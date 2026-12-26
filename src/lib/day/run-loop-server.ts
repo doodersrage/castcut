@@ -186,6 +186,7 @@ import {
 import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { NudityRead } from '../adult/nudity-classifier';
 import {
+  REFUSED_BEFORE_WHY,
   serverClipAdultMark,
   serverClipNotCheckedDetail,
   type ServerClipAdultVerdict,
@@ -357,18 +358,24 @@ type PairTake = TakeLanding | { kind: 'failed'; why: string; take: RunPatchTake 
 export type ServerRunDeps = ServerTakeDeps & {
   /**
    * A take held in the adult register under the run's owner while the run checks it ('pending'
-   * from landing), withheld by its gate, or let go (null) once it passed (run-clip-adult-server.ts
-   * serverTakeHold). Throws when the hold can't be written. Unset: nothing is recorded.
+   * from landing), or withheld by its gate (run-clip-adult-server.ts serverTakeHold). Throws when
+   * the hold can't be written. Unset: nothing is recorded.
    */
+  holdTake?: (take: { promptId: string; imageUrl: string }, hold: 'pending' | 'withheld') => void;
+  /**
+   * With `holdTake`: a take that passed let go, all of its files or none (serverTakePassed).
+   * 'withheld' when one was refused before: they stay held. Throws when it can't be told or
+   * written.
+   */
+  takePassed?: (take: {
+    promptId: string;
+    imageUrls: readonly string[];
+  }) => Promise<'withheld' | undefined>;
   /**
    * Is the job recorded as the run's owner's (the owner rule, comfy-file-owners.ts)? Written
    * again when missing; false when it can't be — said in What it did. Unset: not checked.
    */
   jobOwnerRecorded?: (promptId: string) => boolean;
-  holdTake?: (
-    take: { promptId: string; imageUrl: string },
-    hold: 'pending' | 'withheld' | null
-  ) => void;
   /** A take that landed, checked: face, outfit, marks (run-checks-server.ts). */
   checkTake: (input: {
     promptId: string;
@@ -1595,7 +1602,7 @@ export async function runSceneRunOnServer(
   };
   /**
    * A take held in the adult register (deps.holdTake) under its owner while the run checks it —
-   * 'pending' from landing, then 'withheld' or let go (null) by its own verdict — so no route
+   * 'pending' from landing, then 'withheld' or let go (letTakeGo) by its own verdict — so no route
    * sends it to anyone else before its check. False when the hold couldn't be written (logged):
    * the take is then never shown.
    */
@@ -1607,7 +1614,7 @@ export async function runSceneRunOnServer(
   const takeHold = (
     promptId: string,
     urls: readonly string[],
-    hold: 'pending' | 'withheld' | null
+    hold: 'pending' | 'withheld'
   ): boolean => {
     if (!deps.holdTake) return true;
     try {
@@ -1616,6 +1623,21 @@ export async function runSceneRunOnServer(
     } catch (error) {
       console.error(`[scene-run] a take (${promptId}) could not be held:`, error);
       return false;
+    }
+  };
+  /** A take that passed let go: 'refused' when any of its files was refused before. */
+  const letTakeGo = async (
+    promptId: string,
+    urls: readonly string[]
+  ): Promise<'gone' | 'refused' | 'failed'> => {
+    if (!deps.holdTake) return 'gone';
+    try {
+      if (!deps.takePassed) throw new Error('nothing here can let it go');
+      const left = await deps.takePassed({ promptId, imageUrls: [...new Set(urls)] });
+      return left === 'withheld' ? 'refused' : 'gone';
+    } catch (error) {
+      console.error(`[scene-run] a take (${promptId}) could not be let go:`, error);
+      return 'failed';
     }
   };
   /**
@@ -2427,6 +2449,33 @@ export async function runSceneRunOnServer(
         heldUrls.push(imageUrl);
         if (!takeHold(promptId, [imageUrl], 'pending')) holdBroken = true;
       }
+      const withhold = (
+        decision: AdultGateDecision,
+        marks: Partial<NonNullable<RunPatchTake['adultCheck']>>
+      ): TakeLanding => {
+        const cause = decision.cause ?? 'age';
+        state.sceneTool = withoutSceneTake(state.sceneTool, sceneId, promptId);
+        // Filed hidden for good, with what it was queued with (its prompt, the engine) as a kept
+        // take is — what the owner looks into on a withheld one (#326).
+        const withheldEngine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
+        const withheld: RunPatchTake = {
+          promptId,
+          sceneId,
+          status: 'completed',
+          imageUrl,
+          comfyUrl: jobComfyUrl(landed),
+          ...(report?.prompt ? { prompt: report.prompt } : {}),
+          ...(withheldEngine ? { model: withheldEngine } : {}),
+          adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
+          ...queueNotesOf(report),
+          ...takeRecordsOf(report, promptId),
+        };
+        takeHold(promptId, heldUrls, 'withheld');
+        recordTake(withheld);
+        // Never filed: off the card (and out of its Scene's takes still rendering).
+        if (!second) dropWithheld(sceneId, promptId);
+        return { kind: 'withheld', decision, cause, take: withheld };
+      };
       if (
         wordsAsk ||
         holdBroken ||
@@ -2493,34 +2542,18 @@ export async function runSceneRunOnServer(
             state.gateRedo = rest;
           }
         } else {
-          const cause = decision.cause ?? 'age';
-          state.sceneTool = withoutSceneTake(state.sceneTool, sceneId, promptId);
-          // Filed hidden for good, with what it was queued with (its prompt, the engine) as a kept
-          // take is — what the owner looks into on a withheld one (#326).
-          const withheldEngine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
-          const withheld: RunPatchTake = {
-            promptId,
-            sceneId,
-            status: 'completed',
-            imageUrl,
-            comfyUrl: jobComfyUrl(landed),
-            ...(report?.prompt ? { prompt: report.prompt } : {}),
-            ...(withheldEngine ? { model: withheldEngine } : {}),
-            adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
-            ...queueNotesOf(report),
-            ...takeRecordsOf(report, promptId),
-          };
-          takeHold(promptId, heldUrls, 'withheld');
-          recordTake(withheld);
-          // Never filed: off the card (and out of its Scene's takes still rendering).
-          if (!second) dropWithheld(sceneId, promptId);
-          return { kind: 'withheld', decision, cause, take: withheld };
+          return withhold(decision, marks);
         }
       }
 
       // Passed the adult check (or none was asked for it): filed, and its hold let go.
+      const left = await letTakeGo(promptId, heldUrls);
+      // Refused before: withheld, whatever this run's check said.
+      if (left === 'refused') {
+        return withhold({ verdict: 'withhold', reason: REFUSED_BEFORE_WHY }, pictureMark);
+      }
       if (!second) fileLanded();
-      if (!takeHold(promptId, heldUrls, null)) {
+      if (left === 'failed') {
         heldAfterPass += 1;
         const note = `Held: ${heldAfterPass} take${heldAfterPass === 1 ? '' : 's'} the run let through stay held (the hold couldn’t be let go) — films and exports refuse them until they are checked again.`;
         const latest = runOf()!;

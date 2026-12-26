@@ -4,7 +4,7 @@
  * and Wan Animate 2 renders the still's person doing those moves. Returns the clip's view URL.
  */
 
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { linkToolJobOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -193,12 +193,14 @@ export async function transferMotion(input: {
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ drive)),
         filename: 'castcut-moves.mp4',
         mimeType: 'video/mp4',
+        madeFrom: { sources: { bytes: input.video } },
       }),
       uploadComfyInputContent({
         baseUrl,
         bytes: reference.bytes,
         filename: 'castcut-moves-still.png',
         mimeType: reference.contentType,
+        madeFrom: { sources: madeFrom },
       }),
     ]);
     input.job?.progress({
@@ -208,11 +210,14 @@ export async function transferMotion(input: {
         ? `Copying the moves on ComfyUI, on the still as it is (${seatSkipped})`
         : 'Copying the moves on ComfyUI',
     });
+    let promptId = '';
     const result = await runHeavyComfyGraph<ComfyImageRef>({
       signal: input.job?.signal,
       baseUrl,
       comfyUrl: input.comfyUrl,
       label: 'copy-moves',
+      // The last one: a job run again has another id.
+      onQueued: id => (promptId = id),
       priority: 'queue',
       onRetry: () => input.job?.progress({ note: 'Out of GPU memory — copying the moves again' }),
       timeoutMs: 30 * 60_000,
@@ -236,8 +241,8 @@ export async function transferMotion(input: {
     });
     const clip = result.result;
     if (!clip) throw new Error('Copy moves ended without a clip — check the ComfyUI log.');
-    // Held while its source is (adult/tool-output-server.ts).
-    linkToolOutput(input.userId, madeFrom, [clip]);
+    // Held while anything it was made from is (adult/tool-output-server.ts).
+    linkToolJobOutput(input.userId, promptId, [madeFrom, { bytes: input.video }], [clip]);
     let url = `/api/comfyui/view?${new URLSearchParams({
       filename: clip.filename,
       subfolder: clip.subfolder ?? '',
@@ -267,8 +272,8 @@ export async function transferMotion(input: {
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ out)),
         filename: 'castcut-continued.mp4',
         mimeType: 'video/mp4',
+        madeFrom: { owner: input.userId ?? null, sources: madeFrom },
       });
-      linkToolOutput(input.userId, madeFrom, [{ ...kept, filename: kept.name }]);
       url = `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;
     }
     return seatSkipped ? { url, note: `Done, without the seat — ${seatSkipped}` } : { url };

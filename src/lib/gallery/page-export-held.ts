@@ -18,10 +18,12 @@ import {
 import {
   PICTURE_CHECK_NOT_READY_NOTE,
   TAKE_WAITS_TOGETHER_NOTE,
+  NOT_CHECKED_WHY,
   UNTRACED_UNREAD_WHY,
   SERVER_CHECK_WAITING_WHY,
   UNTRACED_WAITING_WHY,
   unaskableLeftOutMessage,
+  notCheckedLeftOutMessage,
   unreadLeftOutMessage,
   untracedLeftOutMessage,
 } from '../adult/untraced-waiting';
@@ -147,11 +149,13 @@ export function heldReasonOf(
           ? 1.2
           : why === 'unread'
             ? 1.5
-            : why === 'unaskable'
-              ? 2
-              : why === 'withheld'
-                ? 4
-                : 3;
+            : why === 'not-checked'
+              ? 1.7
+              : why === 'unaskable'
+                ? 2
+                : why === 'withheld'
+                  ? 4
+                  : 3;
   for (const raw of urls) {
     const url = raw?.trim() ?? '';
     if (!url) continue;
@@ -167,11 +171,13 @@ export function heldReasonOf(
           ? 'waiting'
           : said === SERVER_CHECK_WAITING_WHY
             ? 'waiting-server'
-            : said === UNTRACED_UNREAD_WHY
-              ? marksOnly.has(url)
-                ? null
-                : 'unread'
-              : said;
+            : said === NOT_CHECKED_WHY
+              ? 'not-checked'
+              : said === UNTRACED_UNREAD_WHY
+                ? marksOnly.has(url)
+                  ? null
+                  : 'unread'
+                : said;
     }
     if (rank(why) > rank(reason)) reason = why;
   }
@@ -185,6 +191,7 @@ export class LeftOutTally {
   private serverWaiting = 0;
   private unaskable = 0;
   private unread = 0;
+  private notChecked = 0;
   private readonly computed = new Map<string, number>();
   private checkNotReady = false;
   private takeWaits = false;
@@ -196,6 +203,7 @@ export class LeftOutTally {
     else if (reason === 'waiting-server') this.serverWaiting += count;
     else if (reason === 'unaskable') this.unaskable += count;
     else if (reason === 'unread') this.unread += count;
+    else if (reason === 'not-checked') this.notChecked += count;
     else this.computed.set(reason, (this.computed.get(reason) ?? 0) + count);
   }
 
@@ -206,7 +214,13 @@ export class LeftOutTally {
   }
 
   get count(): number {
-    let total = this.withheld + this.waiting + this.serverWaiting + this.unaskable + this.unread;
+    let total =
+      this.withheld +
+      this.waiting +
+      this.serverWaiting +
+      this.unaskable +
+      this.unread +
+      this.notChecked;
     for (const count of this.computed.values()) total += count;
     return total;
   }
@@ -236,6 +250,7 @@ export class LeftOutTally {
       adultComputedHoldNote(this.computed),
       unaskableLeftOutMessage(this.unaskable, nouns.waitingNoun ?? 'item'),
       unreadLeftOutMessage(this.unread, nouns.waitingNoun ?? 'item'),
+      notCheckedLeftOutMessage(this.notChecked, nouns.waitingNoun ?? 'item'),
       waiting,
       waiting && this.takeWaits ? TAKE_WAITS_TOGETHER_NOTE : '',
       waiting && this.checkNotReady ? PICTURE_CHECK_NOT_READY_NOTE : '',

@@ -20,7 +20,12 @@ import { currentComfyOwner } from './file-owner-server';
 import { annotatedNameRef, graphFileNames } from './graph-file-names';
 
 export type { ComfyReader };
-export { graphFileNames, graphJobSources, type GraphJobSources } from './graph-file-names';
+export {
+  graphFileNames,
+  graphJobSources,
+  graphSoundFiles,
+  type GraphJobSources,
+} from './graph-file-names';
 
 /** The reader of the work in progress: the request's user, or the server job's recorded owner. */
 export async function currentComfyReader(): Promise<ComfyReader> {

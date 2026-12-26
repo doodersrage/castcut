@@ -81,6 +81,7 @@ export async function relightStill(input: {
     bytes: new Uint8Array(still.buffer),
     filename: 'castcut-relight.png',
     mimeType: still.contentType || 'image/png',
+    madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer } },
   });
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,

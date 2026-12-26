@@ -358,6 +358,8 @@ export async function runFaceFinishInComfy(input: {
   if (!run.result) {
     return { available: false, reason: 'Face finish produced no image.' };
   }
+  // As soon as the pass has a result.
+  recordFinishSources(input.userId, promptId, [input.imageUrl, input.faceUrl], run.result);
   // Her face's distance before the pass: the lead's on two people; on one person the plan's probe
   // (one person was always finished blind before — 18 of 61 of the user's solo passes came out
   // further from her face, 7 of 10 that started under 0.35).
@@ -389,7 +391,6 @@ export async function runFaceFinishInComfy(input: {
       };
     }
   }
-  recordFinishSources(input.userId, promptId, [input.imageUrl, input.faceUrl], run.result);
   return {
     available: true,
     image: {
@@ -486,6 +487,8 @@ export async function runPartnerFaceFinishInComfy(input: {
     subfolder: run.result.subfolder ?? '',
     type: run.result.type ?? 'output',
   };
+  // As soon as the pass has a result.
+  recordFinishSources(input.userId, promptId, [input.imageUrl, input.partnerFaceUrl], image);
   const finishedName = await stageComfyImageAsInput(baseUrl, image, 'partner-finish-check');
   const kept = partnerFinishKeeps({
     decision,
@@ -499,7 +502,6 @@ export async function runPartnerFaceFinishInComfy(input: {
       before: decision.before,
     };
   }
-  recordFinishSources(input.userId, promptId, [input.imageUrl, input.partnerFaceUrl], image);
   return { finished: true, image, before: decision.before, after: kept.after };
 }
 

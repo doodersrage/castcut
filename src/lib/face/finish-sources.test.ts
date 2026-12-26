@@ -122,6 +122,40 @@ const PASSES = {
   },
 };
 
+/** Each pass with a result that is no closer. */
+const rejected: Record<string, (who: Who, still: string, face: string) => Promise<void>> = {
+  'the lead’s face finish': async (who, still, face) => {
+    const { runFaceFinishInComfy } = await import('./finish-server');
+    const probe = [{ x: 100, distance: 0.6 }];
+    probes = [[{ x: 100, distance: 0.7 }]];
+    const result = await runFaceFinishInComfy({
+      imageUrl: view(still),
+      faceUrl: view(face),
+      userId: who.userId,
+      probe,
+    });
+    assert.equal(result.available, false, JSON.stringify(result));
+    assert.match(result.available ? '' : result.reason, /closer/);
+  },
+  'the partner’s face finish': async (who, still, face) => {
+    const { runPartnerFaceFinishInComfy } = await import('./finish-server');
+    probes = [faces(0.2, 0.95), faces(0.95, 0.8), faces(0.2, 0.95), faces(0.95, 0.9)];
+    const result = await runPartnerFaceFinishInComfy({
+      imageUrl: view(still),
+      leadFaceUrl: view(await made(who, 'lead-face.png')),
+      partnerFaceUrl: view(face),
+      noun: 'man',
+      userId: who.userId,
+    });
+    assert.equal(result.finished, false, JSON.stringify(result));
+    assert.match(result.finished ? '' : result.reason, /closer/);
+  },
+};
+async function inOwnersName<T>(who: Who, work: () => Promise<T>): Promise<T> {
+  const { runAsComfyOwner } = await import('../comfyui/file-owner-server');
+  return runAsComfyOwner(who.userId ?? '', work);
+}
+
 /** Makes a job's record unreadable. */
 async function spoil(): Promise<(id: string) => void> {
   const { getStudioDb } = await import('../sqlite/studio-db');
@@ -130,6 +164,18 @@ async function spoil(): Promise<(id: string) => void> {
     const { changes } = getStudioDb()
       .prepare('UPDATE kv SET json = ? WHERE key = ?')
       .run('not a record', `${ADULT_JOB_SOURCES_KEY}:${id}`);
+    assert.equal(changes, 1);
+  };
+}
+
+/** Removes a job's record. */
+async function forget(): Promise<(id: string) => void> {
+  const { getStudioDb } = await import('../sqlite/studio-db');
+  const { ADULT_JOB_SOURCES_KEY } = await import('../sqlite/adult-held');
+  return id => {
+    const { changes } = getStudioDb()
+      .prepare('DELETE FROM kv WHERE key = ?')
+      .run(`${ADULT_JOB_SOURCES_KEY}:${id}`);
     assert.equal(changes, 1);
   };
 }
@@ -168,6 +214,20 @@ for (const mode of MODES) {
               assert.equal(await waysOf(who, url), EVERY_WAY);
             });
           }
+          for (const sealed of [true, false]) {
+            const content = sealed ? 'with its content' : 'by its name';
+            it(`${held} ${state} ${content} before the pass, then passed`, async () => {
+              const who = userOf(mode);
+              await pictureCheckAnswers();
+              const [still, face] = await pictures(who, held);
+              withholdTake(who, sealed, [TAKE], state);
+              const url = await finish(who, still, face);
+              assert.equal(passes.length, 1);
+              assert.equal(await waysOf(who, url), 0);
+              letGo(who);
+              assert.equal(await waysOf(who, url), EVERY_WAY);
+            });
+          }
           it(`${held} ${state} while the pass runs, then passed`, async () => {
             const who = userOf(mode);
             await pictureCheckAnswers();
@@ -178,6 +238,36 @@ for (const mode of MODES) {
             assert.equal(await waysOf(who, url), EVERY_WAY);
           });
         }
+      }
+
+      for (const held of ['the face picture', 'the still'] as const) {
+        for (const kept of [true, false]) it(`the pass brought the face no closer, its job’s own record ${kept ? 'kept' : 'gone'}: ${held}`, async () => {
+          const who = userOf(mode);
+          await pictureCheckAnswers();
+          if (!kept) whenSent = await forget();
+          const [still, face] = await pictures(who, held);
+          const had = new Set(comfyFiles.keys());
+          await inOwnersName(who, () => rejected[name]!(who, still, face));
+          assert.equal(passes.length, 1);
+          const left = [...comfyFiles.keys()].filter(
+            each => !had.has(each) && /^made_|-check-/.test(each)
+          );
+          assert.equal(left.length, 2, left.join(', '));
+          const ways = async () => {
+            const counts: number[] = [];
+            for (const each of left) {
+              const url = view(each);
+              const at = each.startsWith('made_') ? url : url.replace('type=output', 'type=input');
+              counts.push(await waysOf(who, at));
+            }
+            return counts;
+          };
+          assert.ok((await ways()).every(count => count >= 5), 'before that');
+          withholdTake(who, true, [TAKE], 'withheld');
+          assert.deepEqual(await ways(), [0, 0]);
+          letGo(who);
+          assert.ok((await ways()).every(count => count >= 5));
+        });
       }
 
       it('a name used again: the new picture has its own pass’s pictures only', async () => {

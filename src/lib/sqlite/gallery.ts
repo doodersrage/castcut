@@ -6,6 +6,7 @@ import {
   galleryEntriesForSync,
   isGalleryEntryHidden,
   isServerRecordName,
+  isStricterAdultCheck,
   pushedOverStoredRow,
   type AdultHeldMark,
 } from '@/lib/gallery/adult-check';
@@ -15,9 +16,11 @@ import {
   markFilesListedLate,
   noteGalleryRowsChanged,
   noteHoldsOwed,
+  oweInMemory,
   readAdultHeldRegister,
   settleBeforeDelete,
   withAdultHeldPush,
+  type RowFilesBefore,
 } from './adult-held';
 import { addServerNotice } from './server-notices';
 import { entryConfirmed, entryConfirmedWith } from '@/lib/adult/server-verdict-server';
@@ -102,14 +105,17 @@ function rowWriter(owner: string, now: number, existing: 'REPLACE' | 'IGNORE') {
 
 /**
  * The save was undone: what the server doesn't have yet is stored as it was sent, so no take goes
- * missing. A row already there stays as it is, and a deleted id or one of the server's own names
- * is refused as ever. Each row stored is noted, and its hold is recorded next (adult-held.ts
- * settleHoldsOwed). False: these could not be stored, or not be noted, either.
+ * missing. A row already there keeps all it has, except that a stricter mark replaces its own; a
+ * deleted id or one of the server's own names is refused as ever. Each row stored or marked is
+ * noted, and its hold is recorded next (adult-held.ts settleHoldsOwed). False: these could not be
+ * stored, or not be noted, either.
  */
 function storeNewRowsOnly(
   owner: string,
   entries: readonly ComfyGalleryEntry[],
-  now: number
+  now: number,
+  /** Tried again: the first failure was said. */
+  again = false
 ): boolean {
   try {
     withStudioTransaction(db => {
@@ -117,16 +123,31 @@ function storeNewRowsOnly(
       markListedLate(owner, entries);
       const store = rowWriter(owner, now, 'IGNORE');
       const stored: string[] = [];
+      const known = db.prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
+      const mark = db.prepare(
+        'UPDATE gallery_entries SET json = ?, updated_at = ? WHERE owner = ? AND id = ?'
+      );
+      /** The row is there: its mark alone, and only for a stricter one. Is there one to record? */
+      const markStricter = (entry: ComfyGalleryEntry): boolean => {
+        if (!isGalleryEntryHidden(entry)) return false;
+        const row = storedRow(known.get(owner, entry.id));
+        // One that can't be read is held by its own name (settleHoldsOwed).
+        if (!row) return true;
+        const { adultCheck } = entry;
+        const stricter = isStricterAdultCheck(adultCheck, row.adultCheck);
+        if (stricter) mark.run(encodeJson({ ...row, adultCheck }), now, owner, entry.id);
+        return stricter;
+      };
       for (const entry of entries) {
         if (isServerRecordName(entry.id) || tombstoned.get(owner, entry.id)) continue;
-        if (store(entry)) stored.push(entry.id);
+        if (store(entry) || markStricter(entry)) stored.push(entry.id);
       }
       noteHoldsOwed(owner, stored);
     });
     noteGalleryRowsChanged();
     return true;
   } catch (error) {
-    console.error('[gallery] new entries could not be stored:', error);
+    if (!again) console.error('[gallery] new entries could not be stored:', error);
     return false;
   }
 }
@@ -194,9 +215,13 @@ export function upsertGalleryEntries(
   // take.
   const recorded: ComfyGalleryEntry[] = [];
   let refusedHeld = 0;
+  // What the rows named until now: the hold of a take may be about one of those files.
+  const filesBefore = new Map<string, ComfyGalleryEntry['images']>();
   // What the saved data named before these rows, read first: never part of this save.
   ensureComfyOwnerBackfill();
-  const write = (record: (pushed: readonly ComfyGalleryEntry[]) => void): void => {
+  const write = (
+    record: (pushed: readonly ComfyGalleryEntry[], before?: RowFilesBefore) => void
+  ): void => {
     const db = getStudioDb();
     markListedLate(owner, entries, options.allowDeleted);
     // Read in the same write as the rows: no other hold comes between.
@@ -215,6 +240,7 @@ export function upsertGalleryEntries(
       // says (pushedOverStoredRow). Only that take is refused; the rest of the push is saved.
       const row = known.get(owner, pushed.id);
       const stored = storedRow(row);
+      if (stored?.images?.length) filesBefore.set(pushed.id, stored.images);
       const hold = holds[adultEntryHoldId(pushed.id)];
       const entry = pushedOverStoredRow(pushed, stored, hold?.s);
       if (!entry) {
@@ -238,7 +264,7 @@ export function upsertGalleryEntries(
     }
     // What may not leave the app (pending, withheld, unchecked, or made from such a take): the
     // routes that send media out refuse it (adult-held.ts).
-    record(recorded);
+    record(recorded, filesBefore);
     record(askedAbout);
   };
   try {
@@ -247,6 +273,11 @@ export function upsertGalleryEntries(
     // Not for an upload's stub: that upload is refused, and sent again whole.
     if (isAdultRegisterUnreadable(error) && !options.allowDeleted) {
       error.galleryRowsLost = !storeNewRowsOnly(owner, entries, now);
+      // Nothing can be written: what this save holds is kept in memory until it can.
+      const held = entries.filter(isGalleryEntryHidden);
+      if (error.galleryRowsLost && held.length > 0) {
+        oweInMemory(owner, held, owed => storeNewRowsOnly(owner, owed, now, true));
+      }
     }
     throw error;
   }
@@ -329,6 +360,15 @@ export function readGalleryEntryForCheck(
     if (row) return readGalleryEntryById(of, id) ?? 'unreadable';
   }
   return null;
+}
+
+/** Has an account other than this one (and the shared one) a row of this entry? */
+export function galleryEntryIsAnothers(owner: string, id: string): boolean {
+  return Boolean(
+    getStudioDb()
+      .prepare("SELECT 1 FROM gallery_entries WHERE id = ? AND owner NOT IN (?, '') LIMIT 1")
+      .get(id, owner)
+  );
 }
 
 /** The ids of every entry an owner's kept copies can be of: their rows, and the shared ones. */
@@ -440,6 +480,8 @@ export function holdGalleryEntryOnServer(
     sweep: true as const,
     reason: 'held for the adult check',
     at: now,
+    // These very bytes are what it is held for: it names no file and no job yet.
+    ...(sha256 ? { sha256 } : {}),
   };
   if (row) {
     withAdultHeldPush(owner, record => {

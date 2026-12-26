@@ -23,6 +23,7 @@ import {
   parseCastcutMaskRepairReport,
   type CastcutMaskRepairReport,
 } from '@/lib/castcut/nodes';
+import type { UploadMadeFrom } from '@/lib/comfyui/comfy-input-upload-server';
 
 const LOADER_NODE = 'LoadBackgroundRemovalModel';
 const REMOVE_NODE = 'RemoveBackground';
@@ -51,7 +52,11 @@ export function buildComfyMatteGraph(input: {
   };
 }
 
-async function uploadMatteSource(baseUrl: string, png: Buffer): Promise<string> {
+async function uploadMatteSource(
+  baseUrl: string,
+  png: Buffer,
+  madeFrom: UploadMadeFrom
+): Promise<string> {
   try {
     // Named by content: one name per source picture, and a re-cut reuses the staged copy.
     const staged = await uploadComfyInputContent({
@@ -59,6 +64,7 @@ async function uploadMatteSource(baseUrl: string, png: Buffer): Promise<string> 
       bytes: png,
       filename: 'castcut-isolate.png',
       mimeType: 'image/png',
+      madeFrom,
       timeoutMs: 30000,
     });
     return staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
@@ -80,6 +86,8 @@ async function uploadMatteSource(baseUrl: string, png: Buffer): Promise<string> 
  */
 export async function comfyCastcutCutout(input: {
   png: Buffer;
+  /** What the picture is made from: its copy in ComfyUI follows it. */
+  madeFrom: UploadMadeFrom;
   fill: { r: number; g: number; b: number };
   comfyUrl?: string;
   timeoutMs?: number;
@@ -106,7 +114,7 @@ export async function comfyCastcutCutout(input: {
   if (!modelInput || !modelName) {
     return null;
   }
-  const imageName = await uploadMatteSource(baseUrl, input.png);
+  const imageName = await uploadMatteSource(baseUrl, input.png, input.madeFrom);
   const run = await runComfyUtilityGraph<{ image: ComfyImageRef; report: CastcutMaskRepairReport }>(
     {
       baseUrl,
@@ -155,6 +163,8 @@ export async function comfyCastcutCutout(input: {
  */
 export async function comfySubjectMask(input: {
   png: Buffer;
+  /** What the picture is made from: its copy in ComfyUI follows it. */
+  madeFrom: UploadMadeFrom;
   width: number;
   height: number;
   comfyUrl?: string;
@@ -180,7 +190,7 @@ export async function comfySubjectMask(input: {
   if (!modelInput || !modelName) {
     return null;
   }
-  const imageName = await uploadMatteSource(baseUrl, input.png);
+  const imageName = await uploadMatteSource(baseUrl, input.png, input.madeFrom);
   const run = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
     label: 'isolate-matte',

@@ -1,3 +1,4 @@
+import { comfyOwnerOfRequest } from '@/lib/comfyui/file-owner-server';
 import { apiError, apiJson } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -13,6 +14,7 @@ import {
 import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { normalizeSpokenLineTone } from '@/lib/video/ltx25-renderer';
+import { VOICE_INPUT_REFUSED, voiceInputReadableBy } from '@/lib/cast/voice-input-access-server';
 import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import { detachedFromPage, stopsWithPage } from '@/lib/server/request-abort-server';
 
@@ -165,6 +167,12 @@ async function handlePost(request: Request) {
     ...(input.references ?? []).map(reference => reference.url),
   ]);
   if (unreadable) return unreadable;
+  // So is a voice named by its ComfyUI input name.
+  for (const name of [input.voiceClip, input.voiceSample, input.partnerVoiceClip]) {
+    if (name && !(await voiceInputReadableBy(comfyReaderOf(request), name, input.comfyUrl))) {
+      return apiError(VOICE_INPUT_REFUSED, 404);
+    }
+  }
   if (body.plan === true) {
     try {
       return apiJson({ plan: await planClipExtend(input) });
@@ -176,7 +184,8 @@ async function handlePost(request: Request) {
     }
   }
   // The render job outlives this reply: it is not stopped when the page goes (it has its own cancel).
-  return apiJson({ job: detachedFromPage(() => startClipExtendJob(input)) });
+  const comfyOwner = comfyOwnerOfRequest(request);
+  return apiJson({ job: detachedFromPage(() => startClipExtendJob(input, comfyOwner)) });
 }
 
 /** The LLM call stops when the page goes away (issue #142). */

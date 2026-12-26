@@ -7,6 +7,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -199,6 +200,58 @@ describe('the server: a server run clip on the register', () => {
   });
   const held = (name: string) => adultHeldIndexForUser(null).state({ url: view(name) });
   const stillOf = (e: ComfyGalleryEntry) => ({ promptId: e.promptId!, url: view(`${e.id}.png`) });
+
+  for (const owner of [null, 'owner-a']) {
+    for (const flagged of [false, true]) {
+      for (const under of ['its own name', 'another name']) {
+        it(`${owner ? 'with' : 'without'} accounts: ${flagged ? 'its frames' : 'its read'}, and an answer on record under ${under}`, async () => {
+          const verdicts = await import('../adult/server-verdict-server');
+          const bytes = clipBytes();
+          if (flagged) scoreBy = () => 0.6;
+          verdicts.writeGateVerdict(
+            verdicts.gateFileKey(clipFile(under === 'its own name' ? 'again.mp4' : 'first.mp4'))!,
+            createHash('sha256').update(bytes).digest('hex'),
+            'withheld',
+            ['frames'],
+            'no'
+          );
+          const verdict = await serverClipLanded(
+            owner,
+            {
+              still: {},
+              clip: { file: clipFile('again.mp4'), promptId: 'job-again', url: view('again.mp4') },
+            },
+            { load: async () => bytes, ask: (async () => ({ available: true, reply: yes })) as never }
+          );
+          assert.equal(verdict.state, 'withheld');
+          assert.match(verdict.reason, /an earlier check said no/);
+          assert.equal(
+            adultHeldIndexForUser(owner).state({ url: view('again.mp4') }),
+            'withheld'
+          );
+        });
+      }
+    }
+  }
+
+  for (const owner of [null, 'owner-a']) {
+    it(`${owner ? 'with' : 'without'} accounts: an answer on record about another clip`, async () => {
+      const verdicts = await import('../adult/server-verdict-server');
+      const other = createHash('sha256').update('another clip').digest('hex');
+      const key = verdicts.gateFileKey(clipFile('again.mp4'))!;
+      verdicts.writeGateVerdict(key, other, 'withheld', ['frames'], 'no');
+      const verdict = await serverClipLanded(
+        owner,
+        {
+          still: {},
+          clip: { file: clipFile('again.mp4'), promptId: 'job-again', url: view('again.mp4') },
+        },
+        { load: async () => clipBytes() }
+      );
+      assert.equal(verdict.state, 'clear');
+      assert.equal(adultHeldIndexForUser(owner).state({ url: view('again.mp4') }), null);
+    });
+  }
 
   it('a held still: the run asks the register by its job id or its file', () => {
     assert.equal(serverStillHeld(null, { promptId: 'job-still-wait' }), 'pending');

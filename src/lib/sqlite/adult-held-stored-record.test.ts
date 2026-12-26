@@ -1,5 +1,6 @@
 /** The picture check records keep to the stored record, for every reader and every writer. */
 
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -51,6 +52,9 @@ function newCopy(): Copy {
 const file = (name: string) => ({ filename: `${name}.png`, subfolder: '', type: 'output' });
 const url = (name: string) => `/api/comfyui/view?filename=${name}.png&subfolder=&type=output`;
 const sha = (digit: string) => digit.repeat(64);
+/** A picture the checks read, and its own hash. */
+const READ = new Uint8Array([1]);
+const READ_SHA = createHash('sha256').update(READ).digest('hex');
 
 const take = (id: string, state?: 'pending' | 'withheld' | 'passed') =>
   ({
@@ -348,11 +352,13 @@ for (const owner of [null, 'ann']) {
     const checkedWhile = async (change: (who: string) => void) => {
       const who = owner ?? '';
       one.gallery.upsertGalleryEntries(who, [take('t', 'pending')]);
-      one.store.persistGalleryThumbFile({
+      one.store.persistGalleryOriginalFile({
         userId: owner,
         entryId: 't',
         index: 0,
         buffer: Buffer.from('a picture'),
+        contentType: 'image/png',
+        filename: 't.png',
       });
       const asked = wait();
       const answer = wait();
@@ -402,12 +408,12 @@ describe('several checks of one file', () => {
   it('they keep to the stored answer', async () => {
     const asked = wait();
     const answer = wait();
-    const flagged = { flag: 'adult', score: 0.9, top: [], sha256: sha('e') } as never;
+    const flagged = { flag: 'adult', score: 0.9, top: [], sha256: READ_SHA } as never;
     one.untraced.setUntracedCheckDepsForTests({
       classify: async () => {
         asked.done();
         await answer.promise;
-        return { flag: 'clean', score: 0, sha256: sha('e') } as never;
+        return { flag: 'clean', score: 0, sha256: READ_SHA } as never;
       },
       log: () => {},
     });
@@ -421,8 +427,8 @@ describe('several checks of one file', () => {
     const check = (copy: Copy) =>
       copy.untraced.ensureUntracedFileCheck({
         file: file('u'),
-        sha256: sha('e'),
-        load: async () => new Uint8Array([1]),
+        sha256: READ_SHA,
+        load: async () => READ,
         requeue: true,
       });
     check(one);
@@ -444,7 +450,7 @@ describe('several checks of one file', () => {
         classify: async () => {
           started[at]!.done();
           await gates[at]!.promise;
-          return { flag: 'clean', score: 0, sha256: sha('f') } as never;
+          return { flag: 'clean', score: 0, sha256: READ_SHA } as never;
         },
         log: () => {},
       })
@@ -452,8 +458,8 @@ describe('several checks of one file', () => {
     const check = (copy: Copy) =>
       copy.untraced.ensureUntracedFileCheck({
         file: file('v'),
-        sha256: sha('f'),
-        load: async () => new Uint8Array([1]),
+        sha256: READ_SHA,
+        load: async () => READ,
         requeue: true,
         traced: true,
       });

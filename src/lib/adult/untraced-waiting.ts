@@ -58,6 +58,18 @@ export function waitsForServerCheck(index: AdultHeldIndex, ref: AdultMediaRef): 
  */
 export const UNTRACED_UNREAD_WHY = 'could not be checked just now';
 
+/**
+ * Why it names one whose picture may be held, which couldn't be told: it stays out however the page
+ * would get it.
+ */
+export const NOT_CHECKED_WHY = 'could not be checked';
+
+/** What a file was made without because of that, said ('' for none). */
+export function notCheckedLeftOutMessage(count: number, noun = 'item'): string {
+  if (count <= 0) return '';
+  return `${count} ${noun}${count === 1 ? '' : 's'} left out — ${count === 1 ? 'it' : 'they'} could not be checked.`;
+}
+
 /** What a file built in the page says of what it left out for that reason; '' for none. */
 export function unreadLeftOutMessage(count: number, noun = 'item'): string {
   if (count <= 0) return '';

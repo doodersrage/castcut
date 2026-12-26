@@ -10,6 +10,7 @@ import { runUserCampaignWithBestOfN } from '../best-of-n/server';
 import { readUserServerStorage, writeUserExportSnapshot } from '../storage/user-server-storage';
 import type { AuthUser, UserScheduledCampaign } from '../auth/types';
 import { addServerNotice } from '../sqlite/server-notices';
+import { couldNotCheckLeftOutMessage } from '../gallery/adult-check';
 
 function shouldRunCampaign(campaign: UserScheduledCampaign, now = Date.now()): boolean {
   if (!campaign.enabled) {
@@ -57,6 +58,9 @@ export async function runServerUserMaintenance(): Promise<{
   let campaignsRun = 0;
   let exportsWritten = 0;
   let exportsSkipped = 0;
+  /** Takes left out of them because it couldn't be told just now whether they may leave. */
+  let leftOut = 0;
+  let again = false;
 
   for (const user of listUsersWithCampaigns()) {
     const campaign = user.scheduledCampaign;
@@ -105,18 +109,20 @@ export async function runServerUserMaintenance(): Promise<{
     }
     const history = readUserServerStorage<unknown>(user.id, 'prompt-history');
     // The scheduled export carries no take the adult check hasn't passed (adult-held-server.ts).
-    const { adultBackupGallery, adultHeldIndexFor } = await import('../gallery/adult-held-server');
-    const heldIndex = adultHeldIndexFor(user.id);
+    const { adultExportGallery } = await import('../gallery/adult-held-server');
+    const exported = await adultExportGallery(
+      readUserServerStorage<unknown>(user.id, 'comfy-gallery'),
+      user.id
+    );
     // The list can't be read (logged and noticed there): this user's export waits for the next
     // run rather than being written without its Gallery.
-    if (heldIndex.unreadable) {
+    if (!exported) {
       exportsSkipped += 1;
       continue;
     }
-    const gallery = adultBackupGallery(
-      readUserServerStorage<unknown>(user.id, 'comfy-gallery'),
-      heldIndex
-    );
+    const { gallery, notChecked } = exported;
+    leftOut += notChecked;
+    again ||= notChecked > 0 && exported.again;
     if (!history && !gallery) {
       continue;
     }
@@ -124,6 +130,7 @@ export async function runServerUserMaintenance(): Promise<{
       exportedAt: Date.now(),
       history,
       gallery,
+      ...(notChecked ? { couldNotCheckLeftOut: notChecked } : {}),
     });
     exportsWritten += 1;
   }
@@ -131,6 +138,11 @@ export async function runServerUserMaintenance(): Promise<{
   if (exportsSkipped > 0) {
     console.error(
       `[maintenance] ${exportsSkipped} scheduled export(s) not written: the adult check record could not be read`
+    );
+  }
+  if (leftOut > 0) {
+    console.error(
+      `[maintenance] scheduled exports: ${couldNotCheckLeftOutMessage(leftOut, again)}`
     );
   }
   return { campaignsRun, exportsWritten, exportsSkipped };

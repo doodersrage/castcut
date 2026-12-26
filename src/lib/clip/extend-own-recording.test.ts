@@ -75,6 +75,9 @@ describe(
   let clip = Buffer.alloc(0);
   let faces = 0;
   let queued: Graph[] = [];
+  /** The line the first clip speaks, with no voice of its own; unset: as the queue builds it, in the sample. */
+  let firstLine: string | undefined;
+  let uploads: string[] = [];
 
   /** The first talking clip as the queue builds it, spoken in the sample. */
   const firstGraph = (params: Record<string, unknown> = { videoVoiceSample: 'sample.wav' }, line = 'Come here.'): Graph =>
@@ -140,7 +143,7 @@ describe(
           return json({ prompt_id: `job-${queued.length - 1}` });
         }
         if (url.pathname === `/history/${FIRST}`) {
-          return json({ [FIRST]: { prompt: [0, FIRST, firstGraph()], outputs: {} } });
+          return json({ [FIRST]: { prompt: [0, FIRST, firstLine === undefined ? firstGraph() : firstGraph({}, firstLine)], outputs: {} } });
         }
         const job = url.pathname.match(/^\/history\/job-(\d+)$/)?.[1];
         if (job) {
@@ -157,7 +160,12 @@ describe(
         }
         if (url.pathname === '/upload/image') {
           const name = /filename="([^"]+)"/.exec(body.toString('latin1'))?.[1] ?? 'x.png';
+          uploads.push(name);
           return json({ name, subfolder: '', type: 'input' });
+        }
+        if (url.pathname === '/view' && url.searchParams.get('filename') === 'sample.wav') {
+          res.writeHead(200, { 'content-type': 'audio/wav' });
+          return res.end('made up: a sample');
         }
         if (url.pathname === '/view' && req.method === 'GET' && /\.mp4$/.test(url.searchParams.get('filename') ?? '')) {
           res.writeHead(200, { 'content-type': 'video/mp4' });
@@ -207,6 +215,141 @@ describe(
     const node = Object.values(graph).find(entry => [H3_REF_NODE, H3_REQUIRED_NODE].includes(entry.class_type))!;
     return { graph, prompt: String(node.inputs.prompt) };
   }
+
+  /** Make longer with a voice clip cut on the way: what the job said, and the voice clips it made. */
+  async function withCutVoice(line: string, userId: string | null) {
+    const { extendClip } = await import('./extend-server');
+    const { forgetKnownComfyInputs } = await import('../comfyui/comfy-input-upload-server');
+    forgetKnownComfyInputs();
+    firstLine = line;
+    uploads = [];
+    queued = [];
+    try {
+      const job = await extendClip({
+        clipUrl: `data:video/mp4;base64,${clip.toString('base64')}`,
+        clipPromptId: FIRST,
+        scene: 'She waits for someone in a city park.',
+        setting: 'city park, outdoors',
+        heat: 'clean',
+        targetSec: 10,
+        beats: ['She tilts her head a little, staying exactly where she is.'],
+        lines: ['Sit down.'],
+        lead: 'woman',
+        comfyUrl: base,
+        userId,
+      });
+      return { job, voices: uploads.filter(name => name.startsWith('castcut-voice-anchor')) };
+    } finally {
+      firstLine = undefined;
+    }
+  }
+
+  for (const [mode, userId] of [['sign-in off', null], ['sign-in on', 'alice']] as const) {
+    for (const [from, line] of [['the first clip', 'Come here.'], ['the first part that speaks', '']] as const) {
+      it(`a voice clip cut from ${from} is recorded with the first clip (${mode})`, async () => {
+        process.env.PROMPT_AUTH_ENABLED = userId ? 'true' : 'false';
+        const { invalidateAuthStoreCache } = await import('../auth/store');
+        invalidateAuthStoreCache();
+        const held = await import('../sqlite/adult-held');
+        try {
+          const { voices } = await withCutVoice(line, userId);
+          assert.equal(voices.length, 1);
+          const url = `/api/comfyui/view?filename=${voices[0]}&subfolder=&type=input`;
+          // Its own picture check can't run here.
+          const stateWhen = (state: 'withheld' | null) => {
+            held.recordAdultHeldFile(userId, FIRST, { file: { filename: 'first.mp4' } }, state);
+            return held.adultHeldIndexForUser(userId).heldBy({ url })?.state;
+          };
+          assert.equal(stateWhen('withheld'), 'withheld');
+          assert.equal(stateWhen(null), 'pending');
+        } finally {
+          delete process.env.PROMPT_AUTH_ENABLED;
+          invalidateAuthStoreCache();
+        }
+      });
+    }
+  }
+
+  for (const [mode, userId] of [['sign-in off', null], ['sign-in on', 'alice']] as const) {
+    /** The longer clip, and a voice cut on the way, after this voice clip's state changes. */
+    async function heldWith(name: string, input: Partial<ClipExtendInput>, people = 2) {
+      process.env.PROMPT_AUTH_ENABLED = userId ? 'true' : 'false';
+      const { invalidateAuthStoreCache } = await import('../auth/store');
+      invalidateAuthStoreCache();
+      const { forgetKnownComfyInputs } = await import('../comfyui/comfy-input-upload-server');
+      const { getStudioDb } = await import('../sqlite/studio-db');
+      const held = await import('../sqlite/adult-held');
+      // The stand-in gives every row the same clip, so its records start afresh.
+      getStudioDb().prepare('DELETE FROM kv WHERE key IN (?, ?)').run(held.ADULT_LINKS_KEY, 'adult-held-register');
+      held.resetAdultHeldRegisterCache();
+      forgetKnownComfyInputs();
+      uploads = [];
+      try {
+        const { runAsComfyOwner } = await import('../comfyui/file-owner-server');
+        const { recordComfyFileOwner } = await import('../sqlite/comfy-file-owners');
+        // Uploaded by this account, as the voice clips it keeps are.
+        for (const filename of ['still.png', 'lead.mp4', 'partner.mp4'])
+          recordComfyFileOwner({ filename, subfolder: '', type: 'input' }, userId ?? '', 'upload');
+        await runAsComfyOwner(userId ?? '', () => part({ userId, ...input }, people));
+        const file = { filename: name, subfolder: '', type: 'input' };
+        held.recordAdultHeldFile(userId, `test:${name}`, { file }, 'withheld');
+        const of = (start: string) => {
+          const filename = uploads.findLast(each => each.startsWith(start));
+          assert.ok(filename, `${start} was made`);
+          const url = `/api/comfyui/view?filename=${filename}&subfolder=&type=input`;
+          return held.adultHeldIndexForUser(userId).heldBy({ url })?.state === 'withheld';
+        };
+        const cut = uploads.some(each => each.startsWith('castcut-voice-anchor'));
+        const longer = of('castcut-extended');
+        return { longer, ...(cut ? { voice: of('castcut-voice-anchor') } : {}) };
+      } finally {
+        delete process.env.PROMPT_AUTH_ENABLED;
+        invalidateAuthStoreCache();
+      }
+    }
+    const lead = { voiceClip: 'lead.mp4', voiceClipWords: 'Hi.' };
+    const partner = { partnerVoiceClip: 'partner.mp4', partnerVoiceClipWords: 'Hello.', speakers: ['partner' as const] };
+
+    it(`the longer clip is recorded with the lead’s voice clip (${mode})`, async () => {
+      assert.deepEqual(await heldWith('lead.mp4', lead, 0), { longer: true });
+    });
+    it(`…and with the partner’s (${mode})`, async () => {
+      assert.deepEqual(await heldWith('partner.mp4', { ...lead, ...partner }), { longer: true });
+      assert.deepEqual(await heldWith('lead.mp4', { ...lead, ...partner }), { longer: true });
+    });
+    it(`a voice cut from a part made in the other person’s voice is recorded with that one too (${mode})`, async () => {
+      assert.deepEqual(await heldWith('lead.mp4', { ...lead, speakers: ['partner'] }), { longer: true, voice: true });
+    });
+    it(`guard: a voice clip no part was sent, or another one (${mode})`, async () => {
+      assert.deepEqual(await heldWith('other.mp4', lead, 0), { longer: false });
+      assert.deepEqual(await heldWith('lead.mp4', { ...lead, lines: ['Mmm...'] }, 0), { longer: false });
+    });
+  }
+
+  it('a voice clip that can’t be recorded: the longer clip is made without it, and the job says so', async () => {
+    const { ADULT_LINKS_KEY } = await import('../sqlite/adult-held');
+    const { getStudioDb } = await import('../sqlite/studio-db');
+    const db = getStudioDb();
+    const lift = () => {
+      for (const change of ['INSERT', 'UPDATE']) db.exec(`DROP TRIGGER IF EXISTS no_links_${change}`);
+    };
+    for (const change of ['INSERT', 'UPDATE'])
+      db.exec(`CREATE TEMP TRIGGER no_links_${change} BEFORE ${change} ON kv WHEN new.key = '${ADULT_LINKS_KEY}'
+        BEGIN SELECT RAISE(ABORT, 'made up: not written'); END`);
+    // It can be written again once the voice clip has failed: the longer clip is recorded too.
+    const errors = mock.method(console, 'error', (...said: unknown[]) => {
+      if (String(said[0]).includes('a voice was not linked')) lift();
+    });
+    try {
+      const { job } = await withCutVoice('Come here.', null);
+      assert.ok(job.url);
+      assert.match(job.voiceFallback ?? '', /without a kept voice: the voice clip couldn’t be recorded/);
+      assert.equal(queued.some(graph => JSON.stringify(graph).includes('castcut-voice-anchor')), false);
+    } finally {
+      errors.mock.restore();
+      lift();
+    }
+  });
 
   const isTimed = (prompt: string) => {
     assert.match(prompt, /^subject_definitions:\n/);

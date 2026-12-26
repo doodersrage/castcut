@@ -12,6 +12,7 @@ import {
   readComfyFileFor,
   type ComfyReader,
 } from '../comfyui/file-read-server';
+import { askComfy } from '../comfyui/source-reads-server';
 import { lastModifiedMs } from '../gallery/adult-seal-server';
 import { engineFileType } from './engine-view-type';
 import {
@@ -171,20 +172,21 @@ export async function fetchEngineOutputBuffer(asked: {
     input.reader,
     { filename: input.filename, subfolder: input.subfolder, type: input.type },
     { comfyUrl, leaving: input.leaving === true },
-    async () => {
-      const response = await fetch(viewUrl.toString(), {
-        signal: AbortSignal.timeout(15_000),
-        redirect: 'manual',
-      });
-      if (!response.ok) {
-        throw new Error(`ComfyUI view returned HTTP ${response.status}`);
-      }
-      return {
-        bytes: Buffer.from(await response.arrayBuffer()),
-        contentType: response.headers.get('content-type'),
-        modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
-      };
-    }
+    () =>
+      askComfy(comfyUrl, async () => {
+        const response = await fetch(viewUrl.toString(), {
+          signal: AbortSignal.timeout(15_000),
+          redirect: 'manual',
+        });
+        if (!response.ok) {
+          throw new Error(`ComfyUI view returned HTTP ${response.status}`);
+        }
+        return {
+          bytes: Buffer.from(await response.arrayBuffer()),
+          contentType: response.headers.get('content-type'),
+          modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
+        };
+      })
   );
   if (!read) return null;
   return {

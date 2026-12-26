@@ -8,7 +8,11 @@ import { configuredEngineAddresses } from '@/lib/server/engine-addresses';
 import { pinnedFetch } from '@/lib/server/url-safety-server';
 import { ownPathUrl } from '@/lib/server/own-origin';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
-import { sha256Hex, uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import {
+  sha256Hex,
+  uploadComfyInputContent,
+  type UploadedFile,
+} from '@/lib/comfyui/comfy-input-upload-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
 import { uprightStill } from '@/lib/media/arrival-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
@@ -215,7 +219,7 @@ async function uprightPicture(blob: Blob, stored: Uint8Array): Promise<Blob> {
 /**
  * A run's own upload follows the pictures it was read from or made from, as one from the page does
  * (adult/named-source-server.ts): held while any one is. One that names none is judged by itself
- * before it leaves. A tie that can't be written throws: the copy is not used.
+ * before it leaves. A tie that can't be written throws: the copy is not sent.
  */
 function tieToSources(
   owner: string | null,
@@ -301,11 +305,10 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
         mimeType: file.type,
         keepCopy: true,
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as never } : {}),
-      });
-      tieToSources(options.userId ?? null, sourcesOf(file), readHere, {
-        filename: uploaded.name,
-        subfolder: uploaded.subfolder,
-        type: uploaded.type,
+        madeFrom: {
+          link: (made: UploadedFile) =>
+            tieToSources(options.userId ?? null, sourcesOf(file), readHere, made),
+        },
       });
       const size = await orientedImageSize(bytes);
       return { filename: uploaded.name, ...(size ?? {}) };

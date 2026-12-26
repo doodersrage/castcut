@@ -441,7 +441,7 @@ describe('each queue path records its owner', () => {
     }) as typeof fetch;
     const { uploadComfyInputContent } = await import('./comfy-input-upload-server');
     const uploaded = await m.ownerCtx.runAsComfyOwner('carol', () =>
-      uploadComfyInputContent({
+      uploadComfyInputContent({ madeFrom: "the user's own upload", 
         baseUrl: COMFY,
         bytes: new Uint8Array([1, 2, 3]),
         filename: 'plate.png',

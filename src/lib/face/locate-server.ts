@@ -37,6 +37,7 @@ import {
   type FaceLocateRotation,
 } from '@/lib/face/locate';
 import { RequestAbandonedError, rethrowIfAbandoned } from '@/lib/server/request-abort';
+import type { UploadMadeFrom } from '@/lib/comfyui/comfy-input-upload-server';
 
 const BOX_NODES = ['fx', 'fy', 'fw', 'fh'] as const;
 
@@ -133,16 +134,24 @@ async function locateFaceDirect(
  * `available: false` when ComfyUI or the FaceAnalysis pack is missing — the caller keeps its old
  * crop without flagging the plate.
  */
-export async function locateFaceInComfy(input: {
-  bytes?: Uint8Array;
-  imageUrl?: string;
-  mimeType?: string;
-  width: number;
-  height: number;
-  comfyUrl?: string;
-  /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
-  signal?: AbortSignal;
-}): Promise<FaceLocateResult> {
+export async function locateFaceInComfy(
+  input: (
+    | {
+        bytes: Uint8Array;
+        /** What the bytes are made from: their copy in ComfyUI is recorded as made from it. */
+        madeFrom: UploadMadeFrom;
+        imageUrl?: undefined;
+      }
+    | { bytes?: undefined; imageUrl: string }
+  ) & {
+    mimeType?: string;
+    width: number;
+    height: number;
+    comfyUrl?: string;
+    /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
+    signal?: AbortSignal;
+  }
+): Promise<FaceLocateResult> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const direct = await locateFaceDirect(baseUrl, input);
   if (direct) return direct;
@@ -169,6 +178,7 @@ export async function locateFaceInComfy(input: {
       bytes: input.bytes,
       filename: 'face-locate.png',
       mimeType: input.mimeType,
+      madeFrom: input.madeFrom,
       timeoutMs: 30000,
     });
     imageName = staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;

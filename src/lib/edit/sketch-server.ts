@@ -49,6 +49,9 @@ export async function renderSketch(input: {
     bytes: input.image,
     filename: 'castcut-sketch.png',
     mimeType: 'image/png',
+    madeFrom: input.source
+      ? { owner: input.source.owner, sources: input.source }
+      : { noPicture: 'a drawing over nothing the app can name; checked itself before it leaves' },
   });
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
@@ -77,7 +80,6 @@ export async function renderSketch(input: {
   // result is checked itself before it leaves (adult/tool-output-check.ts).
   if (input.source) {
     linkToolOutput(input.source.owner, { url: input.source.url, bytes: input.source.bytes }, [
-      { filename: uploaded.name, subfolder: uploaded.subfolder, type: uploaded.type },
       image,
     ]);
   }

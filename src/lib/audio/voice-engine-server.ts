@@ -110,6 +110,7 @@ export async function readLineWithVoiceEngine(input: {
     bytes,
     filename: 'castcut-line.wav',
     mimeType: 'audio/wav',
+    madeFrom: 'sound only',
     keepCopy: true,
     fetchImpl,
   });

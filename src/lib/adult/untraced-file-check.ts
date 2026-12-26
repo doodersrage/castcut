@@ -27,6 +27,8 @@ import { replyCouldNotCheck, replyShowsNobody } from './adult-appearance-gate';
 
 /** A check's reason until its first answer. */
 export const NEVER_READ = 'waiting for the picture check';
+/** In the words of gallery/adult-seal.ts. */
+export const FILE_CHANGED = 'its file changed since it was checked';
 /** How a reason ends when the adult check gave no answer about the picture. */
 const NO_ANSWER = {
   cannotRun: "the adult check can't run here",
@@ -38,12 +40,12 @@ export const SAW_NOBODY = 'the adult check saw nobody';
 const because = (flagged: string, end: string) => `${flagged}; ${end}`;
 
 /**
- * Has this check, by its stored reason, had no usable answer yet: never read, it couldn't run, or
- * a reply that says nothing? Any other reason, or none, counts as an answer.
+ * Has this check, by its stored reason, had no usable answer yet: no read, no run, or a reply that
+ * says nothing? Any other reason, or none, counts as an answer.
  */
 export function hadNoUsableAnswer(reason: string | null | undefined): boolean {
   if (!reason) return false;
-  if (reason === NEVER_READ) return true;
+  if (reason === NEVER_READ || reason === FILE_CHANGED) return true;
   if (reason.includes(`; ${SAW_NOBODY}`)) return false;
   return Object.values(NO_ANSWER).some(end => reason.includes(`; ${end}`));
 }

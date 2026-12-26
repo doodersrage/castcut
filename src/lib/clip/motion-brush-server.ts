@@ -66,6 +66,9 @@ export async function makeMotionBrushClip(input: {
     bytes: new Uint8Array(png),
     filename: 'castcut-motion-still.png',
     mimeType: 'image/png',
+    madeFrom: {
+      sources: { url: input.stillUrl, entryId: input.entryId, bytes: fetched.buffer },
+    },
   });
   throwIfCancelled(signal);
   progress({ note: 'Moving the still on ComfyUI' });

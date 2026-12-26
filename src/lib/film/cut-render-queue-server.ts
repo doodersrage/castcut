@@ -61,9 +61,28 @@ export type CutRenderQueueDeps = {
   notify: (notice: Parameters<typeof addServerNotice>[0]) => void;
 };
 
+/**
+ * Start a render lined up earlier: its shots are asked about again, as when it was lined up
+ * (api/cut/renders). One that waits for its picture check by now stops the render, and it says so.
+ * Held ones are asked about by the encode itself (assemble-jobs.ts).
+ */
+async function startQueuedRender(input: StartFilmAssembleInput): Promise<{ id: string }> {
+  const { refuseUntracedWaitingShots } = await import('../adult/untraced-egress-server');
+  const waiting = await refuseUntracedWaitingShots(
+    [...input.shots, { url: input.logo?.url }],
+    { userId: input.userId ?? null, requestOrigin: input.requestOrigin },
+    'film'
+  );
+  if (waiting) {
+    const { error } = (await waiting.json()) as { error?: string };
+    throw new Error(error || 'A shot of this film waits for its picture check.');
+  }
+  return startFilmAssembleJob(input);
+}
+
 const defaultDeps: CutRenderQueueDeps = {
   dir: () => path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), 'cut-renders'),
-  start: startFilmAssembleJob,
+  start: startQueuedRender,
   job: getFilmAssembleJob,
   stems: readFilmAssembleStems,
   busy: filmAssembleBusy,

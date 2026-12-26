@@ -9,7 +9,7 @@ import {
   sealOneForPage,
   sha256Hex,
 } from '@/lib/gallery/adult-seal-server';
-import { proveHoldReads, type HeldFileRead } from '@/lib/adult/hold-reads-server';
+import { holdReadAhead, proveHoldReads, type HeldFileRead } from '@/lib/adult/hold-reads-server';
 import { adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
 import {
   isAdultRegisterUnreadable,
@@ -62,8 +62,11 @@ export async function GET(request: Request) {
 /**
  * The page's seal round: for its entries whose adult mark has no content hash, hash ComfyUI's
  * file now and judge it by the rollout's rule (adult-seal.ts) — `{ results }` by entry id. A take
- * of several pictures whose mark has its hash: its further pictures only, and no result. `done`:
- * the takes whose pictures were all asked for (a missing one too) and whose hold was found.
+ * whose mark has its hash gets no result, and the mark stays as it is: its picture is read only to
+ * keep what the server read with the hold, and only when that isn't kept yet and can be shown
+ * (hold-reads-server.ts); its further ones as above. `done`: the takes whose pictures were all
+ * asked for (a missing one too) and whose hold was found; one with nothing but its picture to
+ * prove, once that is kept.
  */
 export async function POST(request: Request) {
   const owner = requestOwner(request);
@@ -75,6 +78,7 @@ export async function POST(request: Request) {
   const read = new Map<string, Parameters<typeof sealAdultHold>[2][number][]>();
   const reads = new Map<string, HeldFileRead[]>();
   const answered = new Set<string>();
+  const onlyToProve = new Set<string>();
   const done: string[] = [];
   for (const raw of items) {
     const item = raw as {
@@ -107,7 +111,7 @@ export async function POST(request: Request) {
       images: pictures.slice(0, 1),
     };
     const furtherOnly = normalizeAdultSha256(item.adultCheck.sha256) !== null;
-    if (furtherOnly && (entry.adultCheck!.state === 'passed' || pictures.length < 2)) continue;
+    if (furtherOnly && entry.adultCheck!.state === 'passed') continue;
     let baseUrl: string;
     try {
       baseUrl = getComfyUiBaseUrl(
@@ -120,6 +124,16 @@ export async function POST(request: Request) {
     }
     try {
       read.set(entry.id, []);
+      const toProve = (
+        { result, modifiedMs }: { result: AdultSealResult; modifiedMs?: number | null },
+        at: number
+      ) => {
+        if (result.c !== 'sealed' || !result.h) return;
+        reads.set(entry.id, [
+          ...(reads.get(entry.id) ?? []),
+          { file: pictures[at]!, sha256: result.h, modifiedMs, comfyUrl: baseUrl },
+        ]);
+      };
       // Unchanged since its mark: this is the picture the hold is about.
       const unchanged = (
         { result, modifiedMs }: { result: AdultSealResult; modifiedMs?: number | null },
@@ -130,17 +144,22 @@ export async function POST(request: Request) {
         const file = pictures[at]!;
         // Its small copy in the Gallery is the same picture under other bytes.
         const small = readGalleryThumbFile({ userId: owner.userId, entryId: entry.id, index: at });
-        reads.set(entry.id, [
-          ...(reads.get(entry.id) ?? []),
-          { file, sha256: result.h, modifiedMs, comfyUrl: baseUrl },
-        ]);
+        toProve({ result, modifiedMs }, at);
         read.set(entry.id, [
           ...known,
           { file, sha256: result.h, first: at === 0 },
           ...(small ? [{ file, sha256: sha256Hex(small.buffer), first: false }] : []),
         ]);
       };
-      if (!furtherOnly) {
+      if (furtherOnly) {
+        // The mark keeps its hash; this read goes with the hold.
+        const ahead = isServerStorageEnabled()
+          ? await holdReadAhead(owner.userId, entry.id, pictures[0] ?? {}, baseUrl)
+          : 'no';
+        const sealed = ahead === 'provable' ? await sealOneForPage(baseUrl, entry) : null;
+        if (sealed) toProve(sealed, 0);
+        if (pictures.length < 2 && ahead !== 'kept') onlyToProve.add(entry.id);
+      } else {
         const sealed = await sealOneForPage(baseUrl, entry);
         if (!sealed) continue;
         results[entry.id] = sealed.result;
@@ -163,8 +182,9 @@ export async function POST(request: Request) {
   if (isServerStorageEnabled()) {
     for (const [id, pictures] of read) {
       try {
-        if (sealAdultHold(owner.userId, id, pictures) && answered.has(id)) done.push(id);
-        await proveHoldReads(owner.userId, id, reads.get(id) ?? []);
+        const found = sealAdultHold(owner.userId, id, pictures);
+        const proven = await proveHoldReads(owner.userId, id, reads.get(id) ?? []);
+        if (found && answered.has(id) && (!onlyToProve.has(id) || proven.length > 0)) done.push(id);
       } catch (error) {
         // Said by sealAdultHold; the page's next push brings the hash.
         if (!isAdultRegisterUnreadable(error))

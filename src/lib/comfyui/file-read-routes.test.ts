@@ -474,14 +474,19 @@ describe('the Gallery ZIP and the Pictures backup', () => {
 
   it('sign-in off: a file no one could be traced to waits for its picture check, then goes', async () => {
     files['plain.png'] = text('plain');
-    // Asking whether the check's model is here would give the stand-in check time to finish.
-    const { setPictureCheckReadyForTests } = await import('../adult/picture-check-ready-server');
-    setPictureCheckReadyForTests(true);
+    let answer = () => {};
+    const asked = new Promise<void>(resolve => (answer = resolve));
+    m.untraced.setUntracedCheckDepsForTests({
+      classify: () => asked.then(() => ({ flag: 'clean', score: 0.01 })),
+      ask: async () => ({ available: false, why: 'no vision model', reply: null }),
+      askClip: async () => null,
+      log: () => {},
+    });
     // Read for the backup, its check starts: left out until it lets it go, and counted.
     const first = await backupTar(undefined, ['plain.png']);
-    setPictureCheckReadyForTests(null);
     assert.doesNotMatch(first, /comfy\/output\/plain\.png/);
     assert.match(first, /"untracedWaitingLeftOut": 1/);
+    answer();
     await m.untraced.untracedChecksIdle();
     m.held.resetAdultHeldRegisterCache();
     const tar = await backupTar(undefined, ['plain.png']);
@@ -1065,6 +1070,23 @@ describe('routes that read a shot on the server: clip/extend, still/upscale, fil
       ).status,
     };
     assert.deepEqual(answers, { extend: 404, upscale: 404, assemble: 404 });
+  });
+
+  it('clip/extend: a voice by its input name, two accounts: each has its own', async () => {
+    const cookie = signIn('admin', 'alice', 'bob');
+    const names = { alice: 'castcut-voice-anchor-00aa.mp4', bob: 'castcut-voice-anchor-00bb.mp4' };
+    for (const who of ['alice', 'bob'] as const) {
+      made(who, `p-${who}`, `clip_${who}_.mp4`);
+      m.owners.recordComfyFileOwner({ filename: names[who], subfolder: '', type: 'input' }, who, 'upload');
+    }
+    const asked = (voice: object) =>
+      m.extend.POST(post('/api/clip/extend', { clipUrl: viewPath('clip_bob_.mp4'), plan: true, ...voice }, cookie.bob));
+    for (const field of ['voiceClip', 'voiceSample', 'partnerVoiceClip']) {
+      const answer = await asked({ [field]: names.alice });
+      assert.equal(answer.status, 404, field);
+      assert.match(await answer.text(), /Not found\./);
+      assert.notEqual((await asked({ [field]: names.bob })).status, 404, `their own ${field}`);
+    }
   });
 
   it('the shared reader (fetchFilmShotBytes): someone else’s file is refused; the owner’s is read', async () => {

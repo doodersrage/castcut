@@ -23,6 +23,8 @@ import {
   untracedWaitingMessage,
   waitsForServerCheck,
 } from '@/lib/adult/untraced-waiting';
+import { voiceHeldShotsMessage, voiceHeldTakesMessage } from '@/lib/adult/voice-hold-reason';
+import { voiceHoldReader } from '@/lib/adult/voice-hold-reason-server';
 import { isOwnUploadAddress } from '@/lib/adult/tool-output-check';
 import {
   refreshPictureCheckReady,
@@ -105,7 +107,9 @@ export function refuseAdultHeldShots(
   extra: readonly AdultMediaRef[] = [],
   ending?: string,
   /** Whose shots they are: a shot named by its take only is found by it. */
-  userId?: string | null
+  userId?: string | null,
+  /** The one asking is that account: told when the only reason is where a shot's voice came from. */
+  forOwner = false
 ): Response | null {
   if (index.unreadable) return unreadableRefusal(what);
   if (index.unread) return apiError(adultUnreadShotMessage(what), 503);
@@ -154,6 +158,10 @@ export function refuseAdultHeldShots(
       }
     );
   }
+  if (forOwner && extraHeld === 0 && bareShots.length === 0) {
+    const byVoice = voiceHeldMessageOf(index, held, what, userId);
+    if (byVoice) return apiError(byVoice, 409, { adultHeld: held.map(each => each.position) });
+  }
   const titles = [
     ...adultHeldShotTitles(held),
     ...Array.from({ length: extraHeld }, () => 'its sound or overlay'),
@@ -187,16 +195,73 @@ export async function adultHeldIndexForShots(
   ]);
 }
 
+/** What to say of these held shots when each is held only through its voice clip; else null. */
+function voiceHeldMessageOf(
+  index: AdultHeldIndex,
+  held: ReturnType<typeof adultHeldShots>,
+  what: string,
+  userId: string | null | undefined
+): string | null {
+  const holdOf = voiceHoldReader(userId, index);
+  const titles = adultHeldShotTitles(held);
+  const shots = held.flatMap(({ shot }, at) => {
+    const hold = holdOf(adultShotRefs(shot));
+    return hold ? [{ title: titles[at]!, hold }] : [];
+  });
+  return held.length > 0 && shots.length === held.length
+    ? voiceHeldShotsMessage(shots, what)
+    : null;
+}
+
+/**
+ * voiceHeldMessageOf for shots an earlier question found waiting, for their owner: null when not
+ * exactly that many of them are held, each only through its voice clip.
+ */
+export async function voiceWaitingMessage(
+  userId: string | null | undefined,
+  shots: readonly AdultShotLike[],
+  waiting: number,
+  what: string
+): Promise<string | null> {
+  const index = await adultHeldIndexForShots(userId, shots);
+  if (index.unreadable || index.unread) return null;
+  const held = adultHeldShots(shots, index);
+  return held.length === waiting ? voiceHeldMessageOf(index, held, what, userId) : null;
+}
+
+/**
+ * adultHeldIndexFor with every other list's word on the addresses a cloud engine is about to be
+ * sent, and on the kept copies they name.
+ */
+export async function adultHeldIndexForSource(
+  userId: string | null | undefined,
+  refs: readonly AdultMediaRef[]
+): Promise<AdultHeldIndex> {
+  const kept = refs.flatMap(ref => keptMediaOf(ref.url ?? undefined) ?? []);
+  try {
+    const { withEveryListOfKept } = await import('@/lib/adult/kept-copy-server');
+    return await withEveryListOfKept(adultHeldIndexFor(userId), userId ?? null, {
+      entryIds: kept.flatMap(item => (item.identity ? [] : [item.entryId])),
+      lock: kept.some(item => item.identity),
+      refs,
+    });
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a route sending media out');
+    return adultHoldAllIndex();
+  }
+}
+
 /** refuseAdultHeldShots for this account's film, package or project, by every list. */
 export async function refuseHeldShotsFor(
   userId: string | null | undefined,
   shots: readonly AdultShotLike[],
   what = 'film',
   extra: readonly AdultMediaRef[] = [],
-  ending?: string
+  ending?: string,
+  forOwner = false
 ): Promise<Response | null> {
   const index = await adultHeldIndexForShots(userId, shots, extra);
-  return refuseAdultHeldShots(index, shots, what, extra, ending, userId);
+  return refuseAdultHeldShots(index, shots, what, extra, ending, userId, forOwner);
 }
 
 /**
@@ -208,7 +273,9 @@ export async function refuseHeldShotsFor(
 export async function refuseHeldFilmDownload(
   owner: string | null | undefined,
   refs: AdultFilmRefs | null | undefined,
-  kind: 'film' | 'editor package' = 'film'
+  kind: 'film' | 'editor package' = 'film',
+  /** The one downloading it is its owner (refuseAdultHeldShots). */
+  forOwner = false
 ): Promise<Response | null> {
   if (!refs || refs.shots.length === 0) {
     return apiError(
@@ -223,7 +290,8 @@ export async function refuseHeldFilmDownload(
     refs.shots,
     kind,
     [{ url: refs.logo }],
-    kind === 'film' ? undefined : 'Take them out of the cut and make the package again.'
+    kind === 'film' ? undefined : 'Take them out of the cut and make the package again.',
+    forOwner
   );
 }
 
@@ -318,6 +386,12 @@ export async function refuseHeldZipDownload(
       }
     );
   }
+  // Only its owner may ask for a ZIP: told when a take's voice is the only reason.
+  const holdOf = voiceHoldReader(owner, index);
+  const holds = heldEntries.map(entry => holdOf(refsOf(entry)));
+  if (holds.every(hold => hold !== null)) {
+    return apiError(voiceHeldTakesMessage(holds), 409, { adultHeldLeftOut: held });
+  }
   return apiError(
     `This ZIP can't leave the app: ${held === 1 ? '1 take in it is' : `${held} takes in it are`} withheld or not passed by the adult check since it was made. Make the ZIP again.`,
     409,
@@ -336,6 +410,8 @@ export async function adultHeldFilmRefusal(
   deps: {
     index?: AdultHeldIndex;
     readEntries?: (owner: string) => readonly ComfyGalleryEntry[];
+    /** The one asking is the film's owner, never a guest of its link (refuseAdultHeldShots). */
+    forOwner?: boolean;
   } = {}
 ): Promise<Response | null> {
   let index = deps.index ?? adultHeldIndexFor(userId);
@@ -355,7 +431,10 @@ export async function adultHeldFilmRefusal(
     );
   };
   const own = filmHeld();
-  if (own) return own;
+  // Held only through its shots' voice clips: its owner is told which, once the shots are read.
+  const byVoice =
+    own && deps.forOwner ? voiceHoldReader(userId, index)([{ entryId }]) !== null : false;
+  if (own && !byVoice) return own;
   let shots: readonly AdultShotLike[] = [];
   try {
     const read = deps.readEntries
@@ -371,7 +450,9 @@ export async function adultHeldFilmRefusal(
   }
   if (!deps.index) index = await adultHeldIndexForShots(userId, shots, [{ entryId }]);
   if (index.unreadable || index.unread) return refuseAdultHeldShots(index, shots, what);
-  return filmHeld() ?? refuseAdultHeldShots(index, shots, what, [], undefined, userId);
+  const byShots = () =>
+    refuseAdultHeldShots(index, shots, what, [], undefined, userId, deps.forOwner);
+  return (byVoice ? byShots() : null) ?? filmHeld() ?? byShots();
 }
 
 /**
@@ -389,6 +470,47 @@ export function adultBackupGallery(gallery: unknown, index: AdultHeldIndex): unk
       adultEntryMayLeave(entry, parentOf) &&
       !index.held({ entryId: entry.id, promptId: entry.promptId })
   );
+}
+
+/**
+ * adultBackupGallery for this account's export, by every account's list: what a take was made from
+ * can be on another's. `notChecked`: the takes left out because it couldn't be told (`again`: a
+ * file couldn't be read, so another try can help). Null: a list can't be read, so nothing is
+ * exported.
+ */
+export async function adultExportGallery(
+  gallery: unknown,
+  userId: string
+): Promise<{ gallery: unknown; notChecked: number; again: boolean } | null> {
+  const [{ galleryRowRefs }, { heldElsewhere, onlyNotChecked, withEveryList }] = await Promise.all([
+    import('@/lib/adult/kept-copy-server'),
+    import('@/lib/adult/shared-lists-server'),
+  ]);
+  const rows = Array.isArray(gallery)
+    ? gallery.filter((entry): entry is ComfyGalleryEntry => Boolean(entry?.id))
+    : [];
+  const index = await withEveryList(
+    adultHeldIndexFor(userId),
+    userId,
+    rows.flatMap(galleryRowRefs),
+    { contents: new Map() }
+  );
+  if (index.unreadable) return null;
+  const unsure = new Set<ComfyGalleryEntry>();
+  const held = new Set<ComfyGalleryEntry>();
+  for (const row of rows) {
+    const refs = galleryRowRefs(row);
+    if (refs.some(ref => heldElsewhere(index, ref) === 'held')) held.add(row);
+    else if (refs.some(ref => heldElsewhere(index, ref))) {
+      (refs.every(ref => !index.held(ref) || onlyNotChecked(index, ref)) ? unsure : held).add(row);
+    }
+  }
+  const kept = adultBackupGallery(gallery, index);
+  return {
+    gallery: Array.isArray(kept) ? kept.filter(row => !held.has(row) && !unsure.has(row)) : kept,
+    notChecked: unsure.size,
+    again: Boolean(index.unreadFile),
+  };
 }
 
 /** An upload said to be the identity lock, with none here to judge. */
@@ -433,9 +555,16 @@ export async function refuseAdultHeldCloudUpload(
       }).toString()}`,
     });
   }
-  const index = deps.index ?? adultHeldIndexFor(await requestUserId(request));
+  // Every account's list, for every address it names: what it was made from can be on another's.
+  const index =
+    deps.index ??
+    (await adultHeldIndexForSource(
+      deps.userId !== undefined ? deps.userId : await requestUserId(request),
+      refs
+    ));
   // Can't be read: no upload goes, whatever it names (its bytes may be a held take's).
   if (index.unreadable) return unreadableRefusal('picture');
+  if (index.unread) return apiError(adultUnreadShotMessage('picture', 'picture'), 503);
   if (refs.length === 0) return null;
   // One of the app's own kept pictures, or the identity lock: the server's copy is judged (what
   // comes up may be a smaller version of it).
@@ -490,13 +619,13 @@ export async function refuseAdultHeldCloudUpload(
   if (!refs.some(ref => index.held(ref))) {
     // A file no one could be traced to, or a tool's result with no link to its source (or a
     // Phantom shot): goes only once its picture check let it go (untraced-egress-server.ts).
-    const { isReadBeforeLeaving, untracedAddressLeaving } =
+    const { isReadBeforeLeaving, readToLeave, withSourceNote } =
       await import('@/lib/adult/untraced-egress-server');
     const owner = deps.userId !== undefined ? deps.userId : await requestUserId(request);
     for (const ref of refs) {
       const url = ref.url?.startsWith('/view?') ? `/api/comfyui${ref.url}` : ref.url;
       if (!url || !isReadBeforeLeaving(url)) continue;
-      const read = await untracedAddressLeaving(url, { userId: owner });
+      const { verdict: read, why } = await readToLeave(url, { userId: owner });
       if (read === 'waiting') {
         await refreshPictureCheckReady();
         const uploaded = isOwnUploadAddress(url) ? 1 : 0;
@@ -504,7 +633,10 @@ export async function refuseAdultHeldCloudUpload(
           !uploaded && waitsForServerCheck(adultHeldIndexFor(owner ?? null), { url }) ? 1 : 0;
         return apiError(
           withPictureCheckState(
-            untracedWaitingMessage(1, 'picture', 'picture', uploaded, 0, server)
+            withSourceNote(
+              untracedWaitingMessage(1, 'picture', 'picture', uploaded, 0, server),
+              why === 'source'
+            )
           ),
           409,
           { untracedWaiting: 1, ...(uploaded ? { uploadedWaiting: 1 } : {}) }

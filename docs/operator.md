@@ -195,6 +195,8 @@ Also stored there when configured:
 
 Copy or snapshot `PROMPT_DATA_DIR` as part of host backups. Settings → Advanced can pull/push namespaces when storage is enabled.
 
+**If a notice says an adult check record is damaged:** administrators are told which account's it is (or that it is a deleted account's, with its id). Until it is repaired, films, backups and exports wait for everyone; no picture or film is changed or removed. Stop the app and copy the whole `PROMPT_DATA_DIR` folder before anything is repaired: that copy doesn't depend on the record.
+
 ## Upgrading {#upgrading}
 
 An upgrade keeps your data: the new version reads what the old one wrote. Still, take a way

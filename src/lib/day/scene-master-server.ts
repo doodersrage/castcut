@@ -4,7 +4,13 @@ import 'server-only';
 import { renderSeed } from '../comfyui/test-seed';
 
 import { randomInt } from 'node:crypto';
-import { sha256Hex, uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import {
+  sha256Hex,
+  uploadComfyInputContent,
+  type UploadedFile,
+  type UploadMadeFrom,
+} from '../comfyui/comfy-input-upload-server';
 import {
   comfyBaseUrl,
   readComfyImageGraph,
@@ -78,11 +84,28 @@ export async function cutShotFromMaster(input: {
   if (!fetched?.buffer.byteLength)
     return { available: false, reason: 'The master could not be read.' };
   const master = { sha256: sha256Hex(new Uint8Array(fetched.buffer)) };
+  // Held while the master is, and so is the cut made from either copy.
+  const madeFromMaster: UploadMadeFrom = {
+    link: (file: UploadedFile) => {
+      const source = {
+        url: input.masterUrl,
+        entryId: input.masterEntryId,
+        bytes: fetched.buffer,
+      };
+      try {
+        linkToolOutput(input.userId, source, [file]);
+      } catch (error) {
+        console.error('[scene-master] a copy could not be tied to its wide:', error);
+        throw new Error('it could not be recorded as made from its wide', { cause: error });
+      }
+    },
+  };
   const staged = await uploadComfyInputContent({
     baseUrl,
     bytes: new Uint8Array(fetched.buffer),
     filename: 'castcut-scene-master.png',
     mimeType: 'image/png',
+    madeFrom: madeFromMaster,
   });
   const stagedName = staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   const ref: ComfyImageRef = { filename: staged.name, subfolder: staged.subfolder, type: 'input' };
@@ -145,6 +168,7 @@ export async function cutShotFromMaster(input: {
       bytes,
       filename: 'castcut-scene-master-cut.png',
       mimeType: 'image/png',
+      madeFrom: madeFromMaster,
     });
     input.onOutput?.({ filename: up.name, subfolder: up.subfolder, type: 'input' }, master);
     cutName = up.subfolder ? `${up.subfolder}/${up.name}` : up.name;

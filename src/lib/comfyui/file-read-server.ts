@@ -59,6 +59,15 @@ import { resolveComfyOutputMediaKind } from './outputs';
 import { getComfyUiBaseUrl } from './client';
 import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
 import { stripEmptyComfyUiRuntime } from './config';
+import {
+  ComfyDidNotAnswer,
+  comfyLastUnanswered,
+  comfySilent,
+  isNoAnswer,
+  SourceMayGo,
+  sourceKey,
+  sourceReads,
+} from './source-reads-server';
 
 /**
  * Why a read was refused. 'waiting': a file no one could be traced to, read to leave the app (an
@@ -71,10 +80,13 @@ export class ComfyFileRefused extends Error {
   readonly status = 404;
   /** For the caller's counts only (a backup's left-out tally); never sent. */
   readonly reason: ComfyFileRefusal;
-  constructor(reason: ComfyFileRefusal) {
+  /** 'waiting' because what it was made from couldn't be read just now. */
+  readonly sourceUnread: boolean;
+  constructor(reason: ComfyFileRefusal, sourceUnread = false) {
     super('Not found.');
     this.name = 'ComfyFileRefused';
     this.reason = reason;
+    this.sourceUnread = sourceUnread;
   }
 }
 
@@ -122,7 +134,9 @@ export type ComfyFileLoaded = {
 /**
  * Read one ComfyUI file for `reader`: the owner rule first (nothing is fetched for a refusal),
  * then `load`, then the adult verdict on the bytes. Null: `load` found nothing. Throws
- * ComfyFileRefused on a refusal; `load`'s own errors pass through.
+ * ComfyFileRefused on a refusal; `load`'s own errors pass through. Inside a backup or a ZIP
+ * (source-reads-server.ts) a source read before isn't read again: judged by its hash, and one that
+ * may go is SourceMayGo.
  */
 export async function readComfyFileFor<T extends ComfyFileLoaded>(
   reader: ComfyReader,
@@ -135,6 +149,12 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
      * file no one could be traced to goes only once its picture check let it go ('waiting').
      */
     leaving?: boolean;
+    /**
+     * With `leaving`: what it was made from was asked about already (kept-copy-server.ts), and what
+     * its own check must cover because of it. Unset: asked about here. Given only when the file is
+     * read as another one's source, not to be sent.
+     */
+    madeFrom?: { full: boolean; bare: boolean };
   },
   load: () => Promise<T | null>
 ): Promise<T | null> {
@@ -148,18 +168,96 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
   if (!access.allowed) throw new ComfyFileRefused('owner');
-  const loaded = await load();
-  if (!loaded) return null;
-  const verdict = comfyFileContentVerdict(reader, ref, loaded, {
-    // An app-queued job's output is checked like one, on its way out only (P3 ruling 5).
-    untraced: access.untraced || (options.leaving === true && access.leaveCheck === true),
-    traced: !access.untraced,
-    load,
-    leaving: options.leaving === true,
-  });
+  const madeFrom =
+    options.leaving === true && !options.madeFrom
+      ? await madeFromLeavingFor(reader, ref, options.comfyUrl)
+      : null;
+  if (madeFrom?.verdict === 'adult') throw new ComfyFileRefused('adult');
+  const own = madeFrom ?? options.madeFrom;
+  const judge = (read: ComfyFileContent) =>
+    comfyFileContentVerdict(reader, ref, read, {
+      // An app-queued job's output is checked like one, on its way out only (P3 ruling 5).
+      untraced:
+        access.untraced ||
+        (options.leaving === true && (access.leaveCheck === true || own?.full === true)),
+      ...(own?.full ? { needsGate: true, bare: own.bare } : {}),
+      traced: !access.untraced,
+      load,
+      leaving: options.leaving === true,
+    });
+  const reads = options.leaving === true ? sourceReads() : null;
+  const asSource = reads && options.madeFrom ? sourceKey(reader, options.comfyUrl, ref) : null;
+  if (reads && asSource) {
+    const known = reads.known.get(asSource);
+    if (known === 'no answer') throw new ComfyDidNotAnswer();
+    if (known) {
+      const verdict = judge(known);
+      if (verdict !== 'serve') throw new ComfyFileRefused(verdict);
+      throw new SourceMayGo(known.sha256);
+    }
+    if (comfySilent(options.comfyUrl)) throw new ComfyDidNotAnswer();
+  }
+  // It waits for a source that is out of reach: where that is so, it isn't asked for either.
+  const waitsForSource = madeFrom?.verdict === 'waiting' && madeFrom.unread;
+  if (waitsForSource && comfySilent(options.comfyUrl)) throw new ComfyFileRefused('waiting', true);
+  let loaded: T | null = null;
+  try {
+    loaded = await load();
+  } catch (error) {
+    if (reads && asSource && isNoAnswer(error)) reads.known.set(asSource, 'no answer');
+    if (!waitsForSource || !comfyLastUnanswered(options.comfyUrl)) throw error;
+  }
+  if (!loaded) {
+    // Out of reach as well: it still waits, and isn't said to be missing.
+    if (waitsForSource && comfyLastUnanswered(options.comfyUrl)) {
+      throw new ComfyFileRefused('waiting', true);
+    }
+    return null;
+  }
+  const { bytes, contentType = null, modifiedMs = null } = loaded;
+  const sha256 = sha256Hex(bytes);
+  if (reads && asSource) reads.known.set(asSource, { sha256, contentType, modifiedMs });
+  const verdict = judge({ bytes, sha256, contentType, modifiedMs });
   if (verdict !== 'serve') throw new ComfyFileRefused(verdict);
+  // Its own check is started above all the same, so that it doesn't wait twice.
+  if (madeFrom?.verdict === 'waiting') throw new ComfyFileRefused('waiting', madeFrom.unread);
   return loaded;
 }
+
+/**
+ * May what this file was made from leave (kept-copy-server.ts madeFromLeaving)? Asked as the reader
+ * and as each account the file is recorded for: the link is in the list of whoever made it. Can't
+ * be told: 'adult'.
+ */
+async function madeFromLeavingFor(reader: ComfyReader, file: NamedComfyFile, comfyUrl: string) {
+  const none = { verdict: 'go' as const, full: false, bare: false, unread: false };
+  try {
+    const owners = new Set([
+      reader?.kind === 'user' ? reader.id : '',
+      ...comfyFileOwners(file)
+        .map(row => row.owner)
+        .filter(owner => owner !== COMFY_OWNER_ADMIN && owner !== COMFY_OWNER_SHARED),
+    ]);
+    // At run time only: it reads ComfyUI files through this module.
+    const { madeFromLeaving, stricterMadeFrom } = await import('@/lib/adult/kept-copy-server');
+    let said: Awaited<ReturnType<typeof madeFromLeaving>> = none;
+    for (const owner of owners) {
+      said = stricterMadeFrom(said, await madeFromLeaving(owner || null, file, comfyUrl));
+    }
+    return said;
+  } catch (error) {
+    console.error('[file-owner] what a file was made from could not be asked about:', error);
+    return { ...none, verdict: 'adult' as const };
+  }
+}
+
+/** What a file held; without `bytes`: read earlier (source-reads-server.ts). */
+type ComfyFileContent = {
+  bytes?: Uint8Array;
+  sha256: string;
+  contentType: string | null;
+  modifiedMs: number | null;
+};
 
 /**
  * The adult half on bytes already read (as /api/comfyui/view judges them): an untraced file is
@@ -169,23 +267,25 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
 function comfyFileContentVerdict(
   reader: ComfyReader,
   file: NamedComfyFile,
-  loaded: ComfyFileLoaded,
+  { bytes, sha256, contentType, modifiedMs }: ComfyFileContent,
   context: {
     untraced: boolean;
     /** Its owner is known (a job's output checked on its way out, not an untraced file). */
     traced?: boolean;
     load: () => Promise<ComfyFileLoaded | null>;
     leaving: boolean;
+    /** Only the full check lets it go (what it was made from can't be asked about any more). */
+    needsGate?: boolean;
+    bare?: boolean;
   }
 ): 'serve' | 'adult' | 'waiting' {
   try {
     const adultActive = adultFileChecksActive();
-    const sha256 = sha256Hex(loaded.bytes);
     // The stored answers about these bytes come first.
     if (context.leaving && refusedContents().has(sha256)) return 'adult';
     if (adultActive) {
       try {
-        resolveMissingSealOnRead(file, sha256, loaded.modifiedMs ?? null);
+        resolveMissingSealOnRead(file, sha256, modifiedMs);
       } catch {
         // best-effort: judged on the next read
       }
@@ -194,14 +294,16 @@ function comfyFileContentVerdict(
       const state = untracedFileState({
         file,
         sha256,
-        contentType: loaded.contentType ?? null,
-        bytes: loaded.bytes,
+        contentType,
+        ...(bytes ? { bytes } : {}),
         load: async () => {
           const again = await context.load();
           if (!again) throw new Error('the file is gone');
           return again.bytes;
         },
         ...(context.traced ? { traced: true } : {}),
+        ...(context.needsGate ? { needsGate: true } : {}),
+        ...(context.bare ? { bare: true } : {}),
       });
       // Its hold couldn't be written, or its check couldn't start: not read until it can be.
       if (state === 'unheld') return 'adult';
@@ -233,7 +335,8 @@ export function untracedFileState(input: {
   file: NamedComfyFile;
   sha256: string;
   contentType: string | null;
-  bytes: Uint8Array;
+  /** Unset: not at hand, `load` gives them. */
+  bytes?: Uint8Array;
   load: () => Promise<Uint8Array>;
   /** Another engine's output: its engine id. */
   engine?: string;
@@ -252,7 +355,7 @@ export function untracedFileState(input: {
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
   if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
   try {
-    const kept = keepableBytes(input.bytes);
+    const kept = input.bytes ? keepableBytes(input.bytes) : null;
     return ensureUntracedFileCheck({
       file: input.file,
       sha256: input.sha256,

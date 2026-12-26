@@ -22,12 +22,18 @@ import {
 } from '@/lib/gallery/adult-check';
 import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
+import { adultFileLinkedInAny } from '@/lib/sqlite/adult-held';
 import {
   isOwnUploadAddress,
   ownedFileNeedsPictureCheck,
   queuedOutputNeedsLeaveCheck,
 } from './tool-output-check';
-import { readGalleryEntryById } from '@/lib/sqlite/gallery';
+import {
+  galleryEntryIsAnothers,
+  readGalleryEntryById,
+  readGalleryEntryForCheck,
+} from '@/lib/sqlite/gallery';
+import { keptGalleryFileIndexes } from '@/lib/gallery/media-store';
 import {
   holdPictureCheckedEntry,
   reapplyPictureCheckIntents,
@@ -35,10 +41,12 @@ import {
 } from '@/lib/sqlite/picture-check-intents';
 import { engineFileUntraced, isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { isComfyFileRefused, type ComfyReader } from '@/lib/comfyui/file-read-server';
+import { SourceMayGo } from '@/lib/comfyui/source-reads-server';
+import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultFileChecksActive } from '@/lib/gallery/adult-seal-server';
-import { fetchFilmShotBytes } from '@/lib/video/shot-fetch';
+import { fetchFilmShotBytes, fetchShotBytesAsStored, ShotGone } from '@/lib/video/shot-fetch';
 import { keptMediaOf } from './kept-media-address';
 import {
   pictureCheckNotReady,
@@ -116,9 +124,31 @@ function mayBeRefusedContent(raw: string): boolean {
   }
 }
 
+/** A ComfyUI file a link says was made from something: that is asked about as it is read. */
+function isMadeFromSomething(raw: string): boolean {
+  try {
+    const url = new URL(raw, 'http://castcut.local');
+    if (engineOfViewPath(url.pathname) || !/\/view\/?$/.test(url.pathname)) return false;
+    const file = comfyRefFromViewUrl(raw);
+    if (!file) return false;
+    return adultFileLinkedInAny(
+      comfyFileOwners(file).map(row => row.owner),
+      file
+    );
+  } catch {
+    // Not known here: the read decides.
+    return true;
+  }
+}
+
 /** Is this address read before it leaves, its name on no list saying enough? */
 export function isReadBeforeLeaving(url: string): boolean {
-  return mayBeUntracedAddress(url) || isMarkableEngineAddress(url) || mayBeRefusedContent(url);
+  return (
+    mayBeUntracedAddress(url) ||
+    isMarkableEngineAddress(url) ||
+    mayBeRefusedContent(url) ||
+    isMadeFromSomething(url)
+  );
 }
 
 /** A picture sent inside the request itself: a framed still, a text card, a logo. */
@@ -176,12 +206,37 @@ export const withTakeNote = (message: string, another: boolean): string =>
 /** A kept copy's verdict: an entry's, or the identity lock's (null). None of it here: it may go. */
 async function keptVerdict(
   entryId: string | null,
-  userId: string | null
+  userId: string | null,
+  notes?: LeavingNotes
 ): Promise<'go' | 'waiting' | 'adult'> {
   const { identityLockLeaving, keptCopyLeaving } = await import('./kept-copy-server');
   const index = adultHeldIndexFor(userId);
   if (!entryId) return identityLockLeaving(userId, index) ?? 'go';
-  return keptCopyLeaving({ owner: userId, entryId, index, comfyUrl: getComfyUiBaseUrl() });
+  return keptCopyLeaving({
+    owner: userId,
+    entryId,
+    index,
+    comfyUrl: getComfyUiBaseUrl(),
+    ...(notes ? { notes } : {}),
+  });
+}
+
+/**
+ * Whose the kept picture at this address is: this account's (a row, or a copy), another's, or
+ * no one's (a row that is only in the page yet). Null: not such an address.
+ */
+export function keptPictureAt(
+  url: string,
+  userId: string | null | undefined
+): 'here' | 'another account' | 'nowhere' | null {
+  const media = keptMediaOf(url);
+  if (!media) return null;
+  if (media.identity) return 'here';
+  const { entryId } = media;
+  if (readGalleryEntryForCheck(scopeOfUser(userId), entryId)) return 'here';
+  const kept = keptGalleryFileIndexes({ userId, entryId });
+  if (kept.originals.length + kept.thumbs.length > 0) return 'here';
+  return galleryEntryIsAnothers(scopeOfUser(userId), entryId) ? 'another account' : 'nowhere';
 }
 
 /**
@@ -196,15 +251,18 @@ async function leavingVerdict(
    * which serves a picture still waiting for its check to its owner, so a read that fails here
    * ('unread': gone, unreachable, someone else's) or is refused is never "go".
    */
-  pageAsk = false
+  pageAsk = false,
+  notes?: LeavingNotes
 ): Promise<'go' | 'waiting' | 'adult' | 'unread'> {
   const kept = keptMediaOf(url);
+  // Another account's: said as any other file it can't have, whoever holds it.
+  if (pageAsk && keptPictureAt(url, who.userId) === 'another account') return 'unread';
   const entries = new Set<string | null>();
   if (entryId) entries.add(entryId);
   if (kept) entries.add(kept.identity ? null : kept.entryId);
   let verdict: 'go' | 'waiting' | 'adult' = 'go';
   for (const entry of entries) {
-    const next = await keptVerdict(entry, who.userId ?? null);
+    const next = await keptVerdict(entry, who.userId ?? null, notes);
     if (next === 'adult') return 'adult';
     if (next === 'waiting') verdict = 'waiting';
   }
@@ -212,7 +270,8 @@ async function leavingVerdict(
   if (verdict !== 'go' || !isReadBeforeLeaving(url)) {
     return verdict;
   }
-  const read = await untracedAddressLeaving(url, who);
+  const { verdict: read, why } = await readToLeave(url, who);
+  if (why === 'source' && notes) notes.sourceUnread = true;
   // Not to be had (someone else's, gone, unreachable): the route's own read answers it. Withheld
   // is said here: one told only by its content is on no list by its name.
   return read === 'unread' && !pageAsk ? 'go' : read;
@@ -244,20 +303,66 @@ async function inlineLeaving(
  */
 export async function untracedAddressLeaving(
   url: string,
-  who: Asker
+  who: Asker,
+  /** Given the content's hash, when it may go. */
+  sees?: (sha256: string) => void
 ): Promise<'go' | 'waiting' | 'adult' | 'unread'> {
+  return (await readToLeave(url, who, sees ? { sees } : {})).verdict;
+}
+
+/** What is said with a refusal, filled in while asking. */
+type LeavingNotes = {
+  /** One waits because what it was made from couldn't be read just now. */
+  sourceUnread?: boolean;
+};
+
+/** Said when a file waits because what it was made from is out of reach. */
+export const SOURCE_UNREAD_NOTE =
+  'What one was made from couldn’t be read just now, so it couldn’t be checked: try again when ComfyUI can be reached.';
+export const withSourceNote = (message: string, unread: boolean | undefined): string =>
+  unread ? `${message} ${SOURCE_UNREAD_NOTE}` : message;
+
+/**
+ * untracedAddressLeaving, with why where it matters: of 'unread', 'gone' (whoever keeps it doesn't
+ * have it) or 'another' (another account's); of 'waiting', 'source' (what it was made from couldn't
+ * be read).
+ */
+export async function readToLeave(
+  url: string,
+  who: Asker,
+  {
+    sees,
+    madeFrom,
+  }: {
+    sees?: (sha256: string) => void;
+    /** What it was made from was asked about already (fetchShotBytesAsStored). */
+    madeFrom?: { full: boolean; bare: boolean };
+  } = {}
+): Promise<{
+  verdict: 'go' | 'waiting' | 'adult' | 'unread';
+  why?: 'gone' | 'another' | 'source';
+}> {
   try {
-    await fetchFilmShotBytes({
+    const { buffer } = await fetchShotBytesAsStored({
       url,
       ...(who.userId !== undefined ? { userId: who.userId } : {}),
       ...(who.reader !== undefined ? { reader: who.reader } : {}),
       ...(who.requestOrigin ? { requestOrigin: who.requestOrigin } : {}),
       leaving: true,
+      ...(madeFrom ? { madeFrom } : {}),
     });
-    return 'go';
+    sees?.(sha256Hex(buffer));
+    return { verdict: 'go' };
   } catch (error) {
-    const reason = isComfyFileRefused(error) ? error.reason : null;
-    return reason === 'waiting' || reason === 'adult' ? reason : 'unread';
+    if (error instanceof SourceMayGo) {
+      sees?.(error.sha256);
+      return { verdict: 'go' };
+    }
+    if (isComfyFileRefused(error)) {
+      if (error.reason === 'owner') return { verdict: 'unread', why: 'another' };
+      return { verdict: error.reason, ...(error.sourceUnread ? { why: 'source' } : {}) };
+    }
+    return { verdict: 'unread', ...(error instanceof ShotGone ? { why: 'gone' } : {}) };
   }
 }
 
@@ -278,6 +383,8 @@ async function judgeShots(
   inline: number;
   /** One of them waits only because another picture of its take does. */
   another: boolean;
+  /** One waits because what it was made from couldn't be read just now. */
+  sourceUnread: boolean;
   stays: string[];
 }> {
   const asked = new Map<string, { url: string; entryId: string; title: string }>();
@@ -303,11 +410,12 @@ async function judgeShots(
     server: 0,
     inline: 0,
     another: false,
+    sourceUnread: false,
     stays: [] as string[],
   };
   const { isGalleryImportEntry } = await import('./kept-copy-server');
   for (const { url, entryId, title } of asked.values()) {
-    const verdict = await leavingVerdict(url, entryId, who);
+    const verdict = await leavingVerdict(url, entryId, who, false, found);
     if (verdict === 'waiting') {
       found.waiting += 1;
       found.another ||= await waitsOnAnotherOfItsTake({ url, entryId }, who.userId ?? null);
@@ -354,19 +462,32 @@ export async function countUntracedWaiting(
 export async function refuseUntracedWaitingShots(
   refs: readonly (AdultShotLike | AdultMediaRef)[],
   who: Asker,
-  what = 'film'
+  what = 'film',
+  /** The one asking is `who.userId`: told when the only reason is where a shot's voice came from. */
+  forOwner = false
 ): Promise<Response | null> {
-  const { waiting, uploaded, imported, server, inline, another, stays } = await judgeShots(
-    refs,
-    who
-  );
+  const { waiting, uploaded, imported, server, inline, another, sourceUnread, stays } =
+    await judgeShots(refs, who);
   if (waiting > 0) {
+    if (forOwner && stays.length === 0) {
+      const { voiceWaitingMessage } = await import('@/lib/gallery/adult-held-server');
+      const byVoice = await voiceWaitingMessage(
+        who.userId,
+        refs as readonly AdultShotLike[],
+        waiting,
+        what
+      );
+      if (byVoice) return apiError(byVoice, 409, { untracedWaiting: waiting });
+    }
     await refreshPictureCheckReady();
     return apiError(
       withPictureCheckState(
-        withTakeNote(
-          untracedWaitingMessage(waiting, what, 'shot', uploaded, imported, server, inline),
-          another
+        withSourceNote(
+          withTakeNote(
+            untracedWaitingMessage(waiting, what, 'shot', uploaded, imported, server, inline),
+            another
+          ),
+          sourceUnread
         )
       ),
       409,
@@ -390,7 +511,8 @@ export async function untracedFilmShareRefusal(
   entryId: string,
   what = 'review link',
   /** Tests: the Gallery read. */
-  readEntry: typeof readGalleryEntryById = readGalleryEntryById
+  readEntry: typeof readGalleryEntryById = readGalleryEntryById,
+  forOwner = false
 ): Promise<Response | null> {
   let shots: readonly AdultShotLike[] = [];
   try {
@@ -407,7 +529,7 @@ export async function untracedFilmShareRefusal(
   }
   // What goes is the film's own kept copy: judged by its shots, or by itself when it has none.
   if (shots.length === 0) shots = [{ entryId }];
-  return refuseUntracedWaitingShots(shots, { userId: userId ?? null }, what);
+  return refuseUntracedWaitingShots(shots, { userId: userId ?? null }, what, forOwner);
 }
 
 /** How long a review link's answer is kept (its film's shots are read to give it). */
@@ -458,8 +580,9 @@ export async function untracedWaitingAddresses(
   const staying = new Map<string, 'waiting' | 'adult' | 'unread'>();
   for (const url of urls) {
     // Could not be read now: stays too (the page would fetch it unchecked).
-    const verdict = await leavingVerdict(url, '', who, true);
-    if (verdict !== 'go') staying.set(url, verdict);
+    const notes: LeavingNotes = {};
+    const verdict = await leavingVerdict(url, '', who, true, notes);
+    if (verdict !== 'go') staying.set(url, notes.sourceUnread ? 'unread' : verdict);
   }
   return staying;
 }
@@ -490,10 +613,14 @@ export async function keptPictureLeaving(input: {
   comfyUrl?: string;
 }): Promise<'go' | 'waiting' | 'adult'> {
   try {
-    const { keptCopyLeaving, keptFileCheck } = await import('./kept-copy-server');
+    const { keptCopyLeaving, keptFileCheck, withEveryListOfKept } =
+      await import('./kept-copy-server');
     // Pictures asked for before whose answer has come since (or a restart cut short): held now.
     await resumePictureCheckIntents(false);
-    const index = adultHeldIndexFor(input.userId);
+    // Every account's list, since what it was made from can be on another's.
+    const index = await withEveryListOfKept(adultHeldIndexFor(input.userId), input.userId, {
+      entryIds: [input.entryId],
+    });
     if (index.unreadable) return 'adult';
     const selfCheck = {
       owner: input.userId,

@@ -3746,8 +3746,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     const holds: string[] = [];
     let heldAtFirstGate: string[] = [];
     await twoTakesRun(undefined, () => ({
-      holdTake: (take: { promptId: string }, hold: string | null) =>
-        void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+      holdTake: (take: { promptId: string }, hold: string) =>
+        void holds.push(`${take.promptId}:${hold}`),
+      takePassed: async (take: { promptId: string }) => void holds.push(`${take.promptId}:let go`),
       adultGate: async (input: { imageUrl: string }) => {
         if (jobOf(input.imageUrl) === 'job-1') heldAtFirstGate = [...holds];
         return jobOf(input.imageUrl) === 'job-2' ? requeue : pass;
@@ -3768,6 +3769,7 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       holdTake: (take: { promptId: string }, hold: string | null) => {
         if (take.promptId === 'job-2' && hold === 'pending') throw new Error('register unreadable');
       },
+      takePassed: async () => undefined,
       adultGate: async () => pass,
       checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
     }));
@@ -3778,8 +3780,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
 
   it('a hold that can’t be let go is never silent: the take passes and is filed, and What it did says so, counted', async () => {
     const { run, state } = await twoTakesRun(undefined, () => ({
-      holdTake: (take: { promptId: string }, hold: string | null) => {
-        if (take.promptId === 'job-2' && hold === null) throw new Error('register unreadable');
+      holdTake: () => {},
+      takePassed: async (take: { promptId: string }) => {
+        if (take.promptId === 'job-2') throw new Error('register unreadable');
       },
       adultGate: async () => pass,
       checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
@@ -3797,6 +3800,23 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     );
   });
 
+  it('a take the run passed and an answer on record: said', async () => {
+    const { run, state, sent } = await twoTakesRun(undefined, () => ({
+      holdTake: () => {},
+      takePassed: async (take: { promptId: string }) =>
+        take.promptId === 'job-2' ? 'withheld' : undefined,
+      adultGate: async () => pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(kitchen.takes.map(take => take.id), ['job-1']);
+    assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
+    assert.equal(
+      run?.log.some(entry => /an earlier check said no to this picture/.test(entry.detail ?? '')),
+      true
+    );
+  });
+
   it('paused while the second renders: the first is already held; picked up again, both are waited for and checked', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, saved } = await harness(intimate());
@@ -3808,8 +3828,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       const gated: string[] = [];
       const common = {
         ...deps,
-        holdTake: (take: { promptId: string }, hold: string | null) =>
-          void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+        holdTake: (take: { promptId: string }, hold: string) =>
+          void holds.push(`${take.promptId}:${hold}`),
+        takePassed: async (take: { promptId: string }) => void holds.push(`${take.promptId}:let go`),
         adultGate: async (input: { imageUrl: string }) => {
           gated.push(jobOf(input.imageUrl));
           return pass;
@@ -3845,11 +3866,14 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
 
   it('a finished picture is held with its take: let go when it passes, withheld with it', async () => {
     const holds: string[] = [];
+    const named = (imageUrl: string) => (/-ff/.test(imageUrl) ? 'finished' : 'raw');
     await twoTakesRun(undefined, () => ({
-      holdTake: (take: { promptId: string; imageUrl: string }, hold: string | null) =>
-        void holds.push(
-          `${take.promptId}:${/-ff/.test(take.imageUrl) ? 'finished' : 'raw'}:${hold ?? 'let go'}`
-        ),
+      holdTake: (take: { promptId: string; imageUrl: string }, hold: string) =>
+        void holds.push(`${take.promptId}:${named(take.imageUrl)}:${hold}`),
+      takePassed: async (take: { promptId: string; imageUrls: readonly string[] }) => {
+        // One ask for both.
+        holds.push(`${take.promptId}:${take.imageUrls.map(named).join('+')}:let go`);
+      },
       finishLead: async (input: { imageUrl: string }) => ({
         imageUrl: input.imageUrl.replace('.png', '-ff.png'),
       }),
@@ -3859,8 +3883,7 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     }));
     for (const line of [
       'job-1:finished:pending',
-      'job-1:raw:let go',
-      'job-1:finished:let go',
+      'job-1:raw+finished:let go',
       'job-2:finished:pending',
       'job-2:raw:withheld',
       'job-2:finished:withheld',
@@ -4227,8 +4250,9 @@ describe('a single take on a server run, before its adult check (2026-12-14)', (
     const holds: string[] = [];
     let tries = 0;
     await singleRun(() => ({
-      holdTake: (take: { promptId: string }, hold: string | null) =>
-        void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+      holdTake: (take: { promptId: string }, hold: string) =>
+        void holds.push(`${take.promptId}:${hold}`),
+      takePassed: async (take: { promptId: string }) => void holds.push(`${take.promptId}:let go`),
       adultGate: async () => {
         tries += 1;
         return tries === 1

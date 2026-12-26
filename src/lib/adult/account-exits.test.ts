@@ -327,6 +327,21 @@ async function startBackup(who: Who, comfyFilesAsked: unknown[] = []) {
   return { body, names, counts };
 }
 
+/** What couldn't be told is counted apart, never as withheld, and not whose record it is. */
+function saysNotChecked(
+  body: Record<string, unknown>,
+  counts: Record<string, unknown>,
+  expected: boolean
+) {
+  assert.equal(body.couldNotCheckLeftOut, expected ? 1 : undefined);
+  assert.equal(counts.couldNotCheckLeftOut, expected ? 1 : undefined);
+  if (!expected) return;
+  assert.equal(body.adultHeldLeftOut, undefined);
+  // Known by its name only: another try may never help, so none is promised.
+  assert.match(String(body.message), /^1 could not be checked, so it was left out\.(?! Try again)/);
+  assert.equal(/alice/.test(JSON.stringify(body)), false);
+}
+
 /** The finished ZIP's job; null: refused before it was made. */
 async function zipOf(who: Who, entry: Record<string, unknown>) {
   refresh();
@@ -392,8 +407,21 @@ function markOlder(owner: string, read = true) {
   ]);
   refresh();
 }
+/** The list reads again: as it was. */
+let whole: { json: string } | undefined;
+function mendList(owner: string) {
+  m.db
+    .getStudioDb()
+    .prepare("UPDATE kv SET json = ? WHERE key = 'adult-held-register' AND scope = ?")
+    .run(whole!.json, `user:${owner}`);
+  refresh();
+}
 /** A list that doesn't read. */
 function breakList(owner: string) {
+  whole = m.db
+    .getStudioDb()
+    .prepare("SELECT json FROM kv WHERE key = 'adult-held-register' AND scope = ?")
+    .get(`user:${owner}`) as { json: string } | undefined;
   m.db
     .getStudioDb()
     .prepare("UPDATE kv SET json = '{no' WHERE key = 'adult-held-register' AND scope = ?")
@@ -739,11 +767,16 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     assert.notEqual((await share()).status, 200);
   });
 
-  it('a backup while a list can’t be read leaves the film out', async () => {
+  it('a backup and a list that can’t be read', async () => {
     await keptFilm(people.bob!);
     mark('alice', 'pending', undefined, 'another.png');
     breakList('alice');
-    assert.ok(!(await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
+    const ordered = await m.backupRoute.POST(
+      req('/api/storage/media-backup', people.bob!.headers, { comfyFiles: [] })
+    );
+    assert.equal(ordered.status, 503);
+    mendList('alice');
+    assert.ok((await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
   });
 
   it('the ask a page makes before it packs a file', async () => {
@@ -827,6 +860,35 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     }
   }
 
+  // A film kept earlier, and another account's record.
+  for (const [said, record, now, goes] of [
+    ['other content, by its content', 'other', 'there', true],
+    ['this content, and no shot', 'same', 'gone', false],
+    ['its name, and no shot', 'name', 'gone', false],
+    ['its name, and the shot', 'name', 'there', false],
+    ['its name, and another file', 'name', 'used again', false],
+  ] as const) {
+    it(`a kept film and another account’s record: ${said}`, async () => {
+      const bob = people.bob!;
+      await keptFilm(bob);
+      if (record === 'other') markOlder('alice');
+      else mark('alice', 'withheld', record === 'same' ? m.seal.sha256Hex(PICTURE) : undefined);
+      if (now === 'gone') delete comfyFiles[SHARED];
+      if (now === 'used again') sharedFile(SHARED, Buffer.concat([PICTURE, Buffer.from('new')]));
+      refresh();
+      const { names, body, counts } = await startBackup(bob);
+      assert.equal(names.some(name => name.includes('film-9/')), goes);
+      saysNotChecked(body, counts, record === 'name');
+    });
+  }
+
+  it('a kept film and a shot on record under another name', async () => {
+    // Two accounts have the same picture.
+    await keptFilm(people.bob!);
+    mark('alice', 'withheld', m.seal.sha256Hex(PICTURE), 'another.png');
+    assert.ok(!(await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
+  });
+
   it('a kept film with nothing held is shared and backed up', async () => {
     await keptFilm(people.bob!);
     mark('alice', 'withheld', undefined, 'another.png');
@@ -878,6 +940,46 @@ const OTHER = 'held-elsewhere.png';
 
 describe('kept pictures with several accounts', () => {
   beforeEach(() => signIn());
+
+  // Another account's record, by its file's name or its content.
+  for (const [said, record, now, goes] of [
+    ['other content, by its content', 'other', 'gone', true],
+    ['this content, and no file', 'same', 'gone', false],
+    ['its name, and no file', 'name', 'gone', false],
+    ['its name, and the file', 'name', 'there', false],
+    ['its name, and another file', 'name', 'used again', false],
+  ] as const) {
+    it(`Pictures backup, a kept picture and another account’s record: ${said}`, async () => {
+      const bob = people.bob!;
+      keep(bob, 'kept-1', { entry: true });
+      await startBackup(bob);
+      await checkPasses();
+      assert.ok((await startBackup(bob)).names.some(name => name.includes('kept-1/')));
+      const sha256 = { other: OLDER(), same: sha(), name: undefined }[record];
+      mark('alice', 'withheld', sha256, 'original-0.png');
+      if (now === 'there') sharedFile('original-0.png');
+      if (now === 'used again') {
+        sharedFile('original-0.png', Buffer.concat([PICTURE, Buffer.from('new')]));
+        refresh();
+      }
+      const { names, body, counts } = await startBackup(bob);
+      assert.equal(names.some(name => name.includes('kept-1/')), goes);
+      saysNotChecked(body, counts, record === 'name');
+    });
+  }
+
+  it('Pictures backup, a ComfyUI file that can’t be read', async () => {
+    const bob = people.bob!;
+    sharedFile();
+    mark('alice', 'withheld');
+    delete comfyFiles[SHARED];
+    const { body, counts } = await startBackup(bob, [output(SHARED)]);
+    assert.equal(counts.couldNotCheckLeftOut, 1);
+    assert.match(
+      String(body.message),
+      /^1 could not be checked, so it was left out\. Try again later\./
+    );
+  });
 
   for (const entry of [false, true]) {
     const kind = entry ? 'with an entry' : 'with no entry';

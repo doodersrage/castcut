@@ -11,6 +11,8 @@ import path from 'node:path';
 import { fetchEngineOutputBuffer } from '../engine/output-fetch';
 import { comfyReaderForOwner, isComfyFileRefused } from '../comfyui/file-read-server';
 import { getComfyUiBaseUrl } from '../comfyui/client';
+import { stripEmptyComfyUiRuntime } from '../comfyui/config';
+import { comfySilent, withSourceReads } from '../comfyui/source-reads-server';
 import { isGalleryImportEntry, keptCopyLeaving } from '../adult/kept-copy-server';
 import {
   refreshPictureCheckReady,
@@ -305,17 +307,16 @@ async function stageEntryImages(input: {
     comfyUrl: getComfyUiBaseUrl(),
     sent: input.entry,
   });
-  if (verdict !== 'go') return verdict;
-  // Its files by name, as the start of the ZIP asked.
+  if (verdict === 'adult') return verdict;
   const images = input.entry.images ?? [];
-  const heldFiles = archivePictureUrls(images).flatMap((url, index) =>
-    heldIndex.held({ url }) ? [{ url, image: images[index]! }] : []
-  );
-  if (heldFiles.some(ref => !heldForPictureCheckOnly(heldIndex, ref))) return 'adult';
-  if (heldFiles.length > 0) {
-    // Waiting for its check: read once more for that alone, since a check that couldn't run is
-    // only tried again when its file is asked for.
-    for (const { image } of heldFiles) {
+  // Read once more for its check alone, since one that never ran or couldn't is only tried (again)
+  // when its file is asked for.
+  const askedFor = async (
+    waiting: readonly GalleryArchiveEntryDescriptor['images'][number][]
+  ): Promise<'waiting' | 'adult'> => {
+    const comfyUrl = getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: input.entry.comfyUrl }));
+    for (const image of waiting) {
+      if (comfySilent(comfyUrl)) break;
       try {
         await readFromEngine(input.ownerId, input.entry, image);
       } catch (error) {
@@ -323,7 +324,15 @@ async function stageEntryImages(input: {
       }
     }
     return 'waiting';
-  }
+  };
+  // Those of its files the engine has are asked for now too, not only on the next try.
+  if (verdict === 'waiting') return askedFor(images.filter((_, index) => !kept.includes(index)));
+  // Its files by name, as the start of the ZIP asked.
+  const heldFiles = archivePictureUrls(images).flatMap((url, index) =>
+    heldIndex.held({ url }) ? [{ url, image: images[index]! }] : []
+  );
+  if (heldFiles.some(ref => !heldForPictureCheckOnly(heldIndex, ref))) return 'adult';
+  if (heldFiles.length > 0) return askedFor(heldFiles.map(({ image }) => image));
   const folder = safeEntryFolder(input.entryIndex, input.entry.promptId);
   const entryDir = path.join(stagingDir(input.jobId), folder);
   fs.mkdirSync(entryDir, { recursive: true });
@@ -404,7 +413,14 @@ async function stageEntryImages(input: {
   return { diskEntries, imageCount, partly: unlisted || imageCount < listed };
 }
 
-export async function runGalleryArchiveJob(
+export function runGalleryArchiveJob(
+  jobId: string,
+  entries: GalleryArchiveEntryDescriptor[]
+): Promise<void> {
+  return withSourceReads(() => buildArchive(jobId, entries));
+}
+
+async function buildArchive(
   jobId: string,
   entries: GalleryArchiveEntryDescriptor[]
 ): Promise<void> {

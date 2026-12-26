@@ -5,7 +5,7 @@
  * clip's view URL.
  */
 
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { linkToolJobOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -185,12 +185,15 @@ export async function lipSyncStill(input: {
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ wav)),
         filename: 'castcut-lipsync.wav',
         mimeType: 'audio/wav',
+        // It may have come out of a clip.
+        madeFrom: { sources: { bytes: input.audio } },
       }),
       uploadComfyInputContent({
         baseUrl,
         bytes: new Uint8Array(still.buffer),
         filename: 'castcut-lipsync-still.png',
         mimeType: still.contentType || 'image/png',
+        madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer } },
       }),
     ]);
     const genSize = lipSyncSize(size.width, size.height);
@@ -215,28 +218,34 @@ export async function lipSyncStill(input: {
           bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ secondWav)),
           filename: 'castcut-lipsync-2.wav',
           mimeType: 'audio/wav',
+          madeFrom: { sources: { bytes: input.secondAudio } },
         }),
         uploadComfyInputContent({
           baseUrl,
           bytes: await halfMask(genSize.width, genSize.height, split, 'left'),
           filename: 'castcut-lipsync-mask-1.png',
           mimeType: 'image/png',
+          madeFrom: { noPicture: 'a plain half-and-half mask' },
         }),
         uploadComfyInputContent({
           baseUrl,
           bytes: await halfMask(genSize.width, genSize.height, split, 'right'),
           filename: 'castcut-lipsync-mask-2.png',
           mimeType: 'image/png',
+          madeFrom: { noPicture: 'a plain half-and-half mask' },
         }),
       ]);
       second = { audio: voice2.name, mask1: mask1.name, mask2: mask2.name };
     }
     input.job?.progress({ total: 2, done: 1, note: 'Lip-syncing on ComfyUI' });
+    let promptId = '';
     const result = await runHeavyComfyGraph<ComfyImageRef>({
       signal: input.job?.signal,
       baseUrl,
       comfyUrl: input.comfyUrl,
       label: 'lip-sync',
+      // The last one: a job run again has another id.
+      onQueued: id => (promptId = id),
       priority: 'queue',
       timeoutMs: 30 * 60_000,
       prompt: buildLipSyncGraph({
@@ -258,8 +267,17 @@ export async function lipSyncStill(input: {
     });
     const clip = result.result;
     if (!clip) throw new Error('Lip-sync ended without a clip — check the ComfyUI log.');
-    // Held while its source is (adult/tool-output-server.ts).
-    linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [clip]);
+    // Held while anything it was made from is (adult/tool-output-server.ts).
+    linkToolJobOutput(
+      input.userId,
+      promptId,
+      [
+        { url: input.stillUrl, bytes: still.buffer },
+        { bytes: input.audio },
+        ...(input.secondAudio ? [{ bytes: input.secondAudio }] : []),
+      ],
+      [clip]
+    );
     return `/api/comfyui/view?${new URLSearchParams({
       filename: clip.filename,
       subfolder: clip.subfolder ?? '',

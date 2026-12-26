@@ -1,9 +1,11 @@
 import {
+  keptPictureAt,
   untracedWaitingAddresses,
   waitsOnAnotherOfItsTake,
 } from '@/lib/adult/untraced-egress-server';
 import {
   heldForPictureCheckOnly,
+  NOT_CHECKED_WHY,
   UNTRACED_UNREAD_WHY,
   SERVER_CHECK_WAITING_WHY,
   UNTRACED_WAITING_WHY,
@@ -16,7 +18,8 @@ import {
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
-import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { heldElsewhere } from '@/lib/adult/shared-lists-server';
+import { adultHeldIndexFor, adultHeldIndexForSource } from '@/lib/gallery/adult-held-server';
 import {
   ADULT_HELD_ASK_MAX,
   adultComputedHoldCounts,
@@ -25,15 +28,19 @@ import {
 
 export const runtime = 'nodejs';
 
+const unreadable = () =>
+  apiError(adultRegisterUnreadableMessage('package'), 503, { adultRegisterUnreadable: true });
+
 /** At most this many addresses per ask (a cut's media); more is refused (413), never cut short. */
 const MAX_URLS = ADULT_HELD_ASK_MAX;
 
 /**
  * POST `{ urls }` → `{ held: [{ url, why? }], pictureCheckNotReady? }`: which of these addresses
  * the server's list says may not leave the app, for this user — its own marks and the holds it
- * works out (a film it can't check from its clips, an unreadable record). A page building a file
- * in the browser (a Cut package, a Gallery or Story ZIP, a LoRA dataset) asks before it packs
- * anything; the answer names addresses the page sent, nothing else. `why` is UNTRACED_WAITING_WHY
+ * works out (a film it can't check from its clips, an unreadable record), and what any other list
+ * holds of a picture this user may have. A page building a file in the browser (a Cut package, a
+ * Gallery or Story ZIP, a LoRA dataset) asks before it packs anything; the answer names addresses
+ * the page sent, nothing else. `why` is UNTRACED_WAITING_WHY
  * (SERVER_CHECK_WAITING_WHY for a job's output or an old page pass waiting once for the server)
  * for one that only waits for its picture check, so the page says it as a ZIP does;
  * `pictureCheckNotReady` when one waits and that check can't run here yet; `takeWaitsTogether` when
@@ -57,11 +64,7 @@ export async function POST(request: Request) {
   }
   const index = adultHeldIndexFor(userId);
   // The record can't be read: no answer — the page refuses its file, saying so (fail closed).
-  if (index.unreadable) {
-    return apiError(adultRegisterUnreadableMessage('package'), 503, {
-      adultRegisterUnreadable: true,
-    });
-  }
+  if (index.unreadable) return unreadable();
   const held: { url: string; why?: string }[] = urls.flatMap(url => {
     if (!index.held({ url })) return [];
     if (heldForPictureCheckOnly(index, { url })) {
@@ -85,6 +88,22 @@ export async function POST(request: Request) {
     urls.filter(url => !asked.has(url)),
     { userId }
   );
+  // Every list is asked. One this user can't have is answered as any other it can't.
+  const theirs = urls.filter(
+    url =>
+      !asked.has(url) && waiting.get(url) !== 'unread' && keptPictureAt(url, userId) !== 'nowhere'
+  );
+  const everywhere = await adultHeldIndexForSource(
+    userId,
+    theirs.map(url => ({ url }))
+  );
+  if (everywhere.unreadable) return unreadable();
+  for (const url of new Set(theirs)) {
+    const elsewhere = heldElsewhere(everywhere, { url });
+    if (!elsewhere) continue;
+    waiting.delete(url);
+    held.push({ url, ...(elsewhere === 'not checked' ? { why: NOT_CHECKED_WHY } : {}) });
+  }
   // Read again after the reads above: a job's output is held from its first read.
   const after = waiting.size > 0 ? adultHeldIndexFor(userId) : index;
   for (const [url, verdict] of waiting) {

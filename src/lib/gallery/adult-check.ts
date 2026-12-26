@@ -521,6 +521,15 @@ export function strictestAdultCheck(
   return ADULT_STATE_RANK[inherited.state] > ADULT_STATE_RANK[own.state] ? inherited : own;
 }
 
+/** Does `next` hold a take back more than its own mark? (Withheld for good over asked again, too.) */
+export function isStricterAdultCheck(
+  next: GalleryAdultCheck | null | undefined,
+  own: GalleryAdultCheck | null | undefined
+): boolean {
+  if (!next || next.state === 'passed') return false;
+  return strictestAdultCheck(own, next) !== own || (withheldForGood(next) && !withheldForGood(own));
+}
+
 /** The strictest mark on a picture or any picture it was made from (undefined: none has one). */
 export function effectiveAdultCheck(
   entry: AdultMarked | null | undefined,
@@ -924,6 +933,11 @@ export type AdultReleaseAsk = {
   entryId: string;
   /** The files the push named for it (names only: the server reads and hashes them itself). */
   files: { filename?: string; subfolder?: string; type?: string }[];
+  /**
+   * More names a hold's file may have: those of the server's own row just before a save. They only
+   * say what to read. In memory only.
+   */
+  before?: { filename?: string; subfolder?: string; type?: string }[];
 };
 
 /** A hold on an entry whose id is one of the server's own names: kept apart from those records. */
@@ -978,6 +992,20 @@ export function entryIdOfHold(holdId: string): string {
 function entryHoldKeys(entry: { id?: string } & Parameters<typeof adultMediaKeys>[0]): string[] {
   const named = entry.id && isServerRecordName(entry.id) ? [`e:${entry.id}`] : [];
   return [...named, ...adultMediaKeys(entry)];
+}
+
+/**
+ * The job a hold is about, and its keys: a save never replaces the job. Another one has a key of
+ * its own (`p:`).
+ */
+export function heldJobs(
+  old: { p?: string; k: string[] } | undefined,
+  promptId: string | undefined,
+  keys: readonly string[]
+): { p?: string; k: string[] } {
+  const p = old?.p ?? promptId;
+  const further = promptId && p !== promptId ? [`p:${promptId}`] : [];
+  return { ...(p ? { p } : {}), k: [...new Set([...(old?.k ?? []), ...keys, ...further])] };
 }
 
 /** How strong a hold a pushed entry's record needs ('p': picture strength — set by the server). */
@@ -1102,11 +1130,10 @@ export function nextAdultHeldRegisterWithAsks(
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
       const old = entries[holdId];
       entries[holdId] = {
-        ...(entry.promptId ? { p: entry.promptId } : {}),
+        ...heldJobs(old, entry.promptId, entryHoldKeys(entry)),
         // The content hash the hold was first recorded with: a push never moves it.
         ...heldHash(entry),
         ...(old?.h ? { h: old.h } : {}),
-        k: [...new Set([...(old?.k ?? []), ...entryHoldKeys(entry)])],
         s: stricterState(holdId, shotHeld.state),
         t: now,
       };
@@ -1127,12 +1154,11 @@ export function nextAdultHeldRegisterWithAsks(
     const state = effectiveAdultCheck(entry, parentOf)?.state ?? 'withheld';
     const old = entries[holdId];
     entries[holdId] = {
-      ...(entry.promptId ? { p: entry.promptId } : old?.p ? { p: old.p } : {}),
+      ...heldJobs(old, entry.promptId, entryHoldKeys(entry)),
       ...heldHash(entry),
       ...(old?.h ? { h: old.h } : {}),
       ...(old?.from ? { from: old.from } : {}),
       ...strengthFor(holdId, entry),
-      k: [...new Set([...(old?.k ?? []), ...entryHoldKeys(entry)])],
       s: stricterState(holdId, state === 'passed' ? 'withheld' : state),
       t: now,
     };
@@ -1172,8 +1198,12 @@ export type AdultHeldIndex = {
   marks?(ref: AdultMediaRef): AdultHeldMark[];
   /** Something asked about couldn't be read just now: nothing goes, and it can be tried again. */
   unread?: true;
+  /** A file of something left out couldn't be read: another try can tell. */
+  unreadFile?: true;
   /** Every mark recorded under one key (adultRefKeys, or `h:` a content hash). */
   marksOf?(key: string): readonly AdultHeldMark[];
+  /** The content hashes a mark has for this very file key (empty: it knows the file by name only). */
+  hashesOf?(mark: AdultHeldMark, fileKey: string): readonly string[];
   /** Any content hash recorded (a route then hashes what it sends). */
   hashes?: number;
   /** Whose lists have a content hash recorded, when the index knows whose they are. */
@@ -1297,6 +1327,8 @@ export function adultHeldIndex(
   };
   /** The bytes the server read under each of a mark's file names (adultReadLinkId). */
   const readUnder = new Map<AdultHeldMark, Map<string, Set<string>>>();
+  /** Marks that name one file, so that their own hash is that file's. */
+  const oneFile = new Set<AdultHeldMark>();
   // A link's mark says why its source is held when it says nothing itself (its source may be in
   // another of these registers: a kept copy's link, and the shared hold on the file it copies).
   const whyOf = new Map<string, string>();
@@ -1321,6 +1353,7 @@ export function adultHeldIndex(
       };
       const read = reads.get(id);
       if (read) readUnder.set(mark, read);
+      if (record.k.filter(key => key.startsWith('f:')).length === 1) oneFile.add(mark);
       add(`e:${id}`, mark);
       if (record.p) add(`p:${record.p}`, mark);
       for (const key of record.k) add(key, mark);
@@ -1364,6 +1397,10 @@ export function adultHeldIndex(
     state: ref => heldBy(ref)?.state ?? null,
     marks,
     marksOf: key => keys.get(key) ?? [],
+    hashesOf: (mark, fileKey) => [
+      ...(mark.h && oneFile.has(mark) ? [mark.h] : []),
+      ...(readUnder.get(mark)?.get(fileKey) ?? []),
+    ],
   };
 }
 
@@ -1980,6 +2017,15 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 /** "2 withheld pictures left out" — the note a route that skips held takes sends back. */
 export function adultHeldLeftOutMessage(count: number, noun = 'picture'): string {
   return `${plural(count, `withheld ${noun}`)} left out — the adult check hasn't passed ${count === 1 ? 'it' : 'them'}.`;
+}
+
+/**
+ * What a backup or an export was made without because it couldn't be told; '' for none. `again`: a
+ * file couldn't be read, so another try can help.
+ */
+export function couldNotCheckLeftOutMessage(count: number, again = false): string {
+  if (count <= 0) return '';
+  return `${count} could not be checked, so ${count === 1 ? 'it was' : 'they were'} left out.${again ? ' Try again later.' : ''}`;
 }
 
 /**

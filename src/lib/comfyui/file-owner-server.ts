@@ -45,6 +45,15 @@ export function serverJobComfyOwner(): string | undefined {
   return ownerStorage.getStore()?.owner;
 }
 
+/**
+ * Whose adult lists what `owner` made is recorded in ('' for the shared ones): the operator's work
+ * goes in the shared lists, which every reader asks. The file itself stays the operator's.
+ */
+export function adultListOwner(owner: string | null | undefined): string {
+  const who = normalizeOwner(owner);
+  return who === COMFY_OWNER_ADMIN ? COMFY_OWNER_SHARED : who;
+}
+
 function bearerToken(headers: Headers): string | undefined {
   const authorization = headers.get('authorization');
   if (authorization?.toLowerCase().startsWith('bearer ')) {

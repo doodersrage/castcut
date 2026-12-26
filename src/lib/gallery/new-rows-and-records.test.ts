@@ -3,7 +3,9 @@
  * written next. Made-up pictures and answers.
  */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   COMFY,
@@ -362,10 +364,10 @@ for (const mode of MODES) {
       assert.equal(ask(who), 'withheld');
     });
 
-    it('a row that was there already is not noted', async () => {
+    it('a row that was there already, saved again with no stricter mark, is not noted', async () => {
       const who = await begin(mode);
       await save(who, take(undefined));
-      await storedWithoutHolds(who, take(WITHHELD));
+      await storedWithoutHolds(who, take(undefined));
       assert.deepEqual(owed(who), []);
     });
 
@@ -454,6 +456,150 @@ for (const mode of MODES) {
       unset(who, HELD);
       assert.equal(await send(who, 'gallery-deleted-ids', ['the-take']), 200);
       assert.equal(m.rows.countGalleryEntries(who.userId ?? ''), 0);
+    });
+  });
+}
+
+/** What the server's own row of a take says. */
+const rowOf = (who: Who, id = 'the-take') => {
+  const row = m.db
+    .getStudioDb()
+    .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
+    .get(who.userId ?? '', id) as { json: string } | undefined;
+  return row ? (JSON.parse(row.json) as ComfyGalleryEntry) : null;
+};
+/** Another process has the database until it is let go. */
+async function taken(): Promise<{ letGo: () => Promise<void> }> {
+  const flag = `${m.db.studioDbPath()}.taken`;
+  const child = spawn(
+    process.execPath,
+    [
+      '-e',
+      `const { DatabaseSync } = require('node:sqlite');
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec('PRAGMA busy_timeout=5000');
+       db.exec('BEGIN IMMEDIATE');
+       require('node:fs').writeFileSync(process.argv[2], '');
+       process.stdin.on('end', () => { db.exec('COMMIT'); db.close(); }).resume();
+       setTimeout(() => process.exit(), 60_000).unref();`,
+      m.db.studioDbPath(),
+      flag,
+    ],
+    { stdio: ['pipe', 'ignore', 'ignore'] }
+  );
+  const gone = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  for (let waited = 0; !existsSync(flag) && waited < 10_000; waited += 20) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.ok(existsSync(flag), 'it has the database');
+  return {
+    letGo: () => {
+      child.stdin!.end();
+      return gone;
+    },
+  };
+}
+
+for (const mode of MODES) {
+  describe(`a take the server has, marked while the database can't be written, ${mode}`, () => {
+    for (const [name, mark, state] of [
+      ['withheld', WITHHELD, 'withheld'],
+      ['waiting', PENDING, 'pending'],
+    ] as const) {
+      for (const again of [false, true]) {
+        it(`${name}${again ? ', after a restart' : ''}: its mark is changed`, async () => {
+          const who = await begin(mode);
+          assert.equal(await save(who, take(PASSED)), 200);
+          const before = rowOf(who)!;
+          await storedWithoutHolds(who, take(mark));
+          assert.deepEqual(owed(who), ['the-take']);
+          const after = rowOf(who)!;
+          assert.equal(after.adultCheck?.state, state);
+          assert.deepEqual({ ...after, adultCheck: null }, { ...before, adultCheck: null });
+          if (again) await restart();
+          assert.deepEqual(await leaves(who), []);
+          assert.equal(holdOf(who), state);
+          assert.deepEqual(owed(who), []);
+        });
+      }
+    }
+
+    for (const [name, has, says] of [
+      ['withheld, then waiting', WITHHELD, PENDING],
+      ['withheld, then passed', WITHHELD, PASSED],
+      ['waiting, then passed', PENDING, PASSED],
+    ] as const) {
+      it(`${name}: the mark it has`, async () => {
+        const who = await begin(mode);
+        await storedWithoutHolds(who, take(has));
+        assert.notEqual(ask(who), undefined);
+        await storedWithoutHolds(who, take(says));
+        assert.equal(rowOf(who)?.adultCheck?.state, has!.state);
+        assert.deepEqual(owed(who), []);
+      });
+    }
+
+    it('withheld until asked again, then for good', async () => {
+      const who = await begin(mode);
+      await save(who, take({ state: 'withheld', cause: 'unchecked', at: 5 } as Mark));
+      await storedWithoutHolds(who, take(WITHHELD));
+      assert.equal(rowOf(who)?.adultCheck?.cause, 'age');
+      assert.deepEqual(await leaves(who), []);
+    });
+
+    it('another copy of the module took the save', async () => {
+      const who = await begin(mode);
+      assert.equal(await save(who, take(undefined)), 200);
+      // As the start-up code and each route have their own in the built app.
+      const copy = (await import(
+        `../sqlite/adult-held.ts?copy=${mode.replace(' ', '-')}`
+      )) as typeof import('../sqlite/adult-held');
+      const holds = () => copy.adultHeldIndexForUser(who.userId).held({ url: view(TAKE) });
+      assert.equal(holds(), false);
+      const { letGo } = await taken();
+      assert.equal(await save(who, take(WITHHELD)), 503);
+      let stays = false;
+      let everyone = false;
+      try {
+        stays = holds();
+      } catch (error) {
+        // Can't be written yet.
+        stays = (error as Error).name === 'AdultRegisterUnreadable';
+      }
+      try {
+        everyone = copy.adultHeldIndexAllOwners().held({ url: view(TAKE) });
+      } catch {
+        everyone = true;
+      }
+      await letGo();
+      assert.equal(stays, true);
+      assert.equal(everyone, true);
+      // Written by one copy, and known to the other.
+      assert.equal(holds(), true);
+      assert.equal(rowOf(who)?.adultCheck?.state, 'withheld');
+      assert.equal(ask(who), 'withheld');
+    });
+
+    it('another process has the database for longer than a save waits', async () => {
+      const who = await begin(mode);
+      assert.equal(await save(who, take(undefined)), 200);
+      assert.equal(ask(who), null);
+      const { letGo } = await taken();
+      assert.equal(await save(who, take(WITHHELD), other(WITHHELD, {})), 503);
+      assert.equal(rowOf(who)?.adultCheck, undefined, 'it was not written');
+      const { adultHeldIndexFor } = await import('./adult-held-server');
+      const started = Date.now();
+      assert.equal(adultHeldIndexFor(who.userId).held({ url: view(TAKE) }), true);
+      assert.equal(m.held.adultHeldIndexAllOwners().held({ url: view(TAKE) }), true);
+      assert.ok(Date.now() - started < 4000, 'asking does not wait for the database');
+      await letGo();
+      assert.equal(ask(who), 'withheld');
+      assert.equal(rowOf(who)?.adultCheck?.state, 'withheld');
+      assert.equal(holdOf(who, 'made-from-it'), 'withheld');
+      await restart();
+      assert.equal(ask(who), 'withheld');
+      assert.deepEqual(await leaves(who), []);
+      assert.deepEqual(await leaves(who, 'made.png', 'job-of-the-other'), []);
     });
   });
 }
