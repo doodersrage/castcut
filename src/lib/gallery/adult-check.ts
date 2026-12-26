@@ -627,9 +627,9 @@ export function propagateAdultCheck<T extends AdultMarked>(
   now = Date.now(),
   options: {
     /**
-     * The picture-check hold for a take that was held only by what it was made from and is now
-     * let go by it (picture-check.ts pictureCheckHoldWanted → pictureCheckHold): it was never
-     * read itself, so it is read now (withOwnPictureRead). Unset: the inherited mark, as before.
+     * The hold for a take that was held only by what it was made from and is now let go by it: it
+     * gets its own full check (comfyui-gallery.ts setGalleryAdultCheck, withOwnPictureRead).
+     * Unset: the inherited mark, as before.
      */
     holdForRead?: (entry: T) => GalleryAdultCheck | undefined;
   } = {}
@@ -659,8 +659,8 @@ export function propagateAdultCheck<T extends AdultMarked>(
       if (!inherited) continue;
       const own = entry.adultCheck;
       let mark = !own || own.inherited ? inherited : strictestAdultCheck(own, inherited)!;
-      // Held so far only by its source (never shown, never read itself): it is read before it
-      // shows, now that the source lets it go.
+      // Held so far only by its source: it gets its own full check before it shows, now that the
+      // source lets it go.
       if (own?.inherited && own.state !== 'passed' && options.holdForRead) {
         mark = withOwnPictureRead(mark, options.holdForRead(entry)) ?? mark;
       }
