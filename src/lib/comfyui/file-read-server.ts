@@ -251,6 +251,13 @@ async function madeFromLeavingFor(reader: ComfyReader, file: NamedComfyFile, com
   }
 }
 
+/** A copy with the same content may be what waits: its own check is asked for again. */
+function askCopyChecks(sha256: string, same: () => Promise<Uint8Array | null>): void {
+  void import('@/lib/adult/copy-check-again-server')
+    .then(copies => copies.askCopyChecksOf(sha256, same))
+    .catch(error => console.error('[file-owner] a check was not asked for again:', error));
+}
+
 /** What a file held; without `bytes`: read earlier (source-reads-server.ts). */
 type ComfyFileContent = {
   bytes?: Uint8Array;
@@ -318,7 +325,9 @@ function comfyFileContentVerdict(
     if (verdict !== 'serve') return 'adult';
     // Its owner may see a picture that waits for its check; it (or a copy, told by its content)
     // doesn't leave until then.
-    return context.leaving && marked ? 'waiting' : 'serve';
+    if (!context.leaving || !marked) return 'serve';
+    askCopyChecks(sha256, async () => (await context.load())?.bytes ?? null);
+    return 'waiting';
   } catch (error) {
     console.error('[file-owner] a file read could not be judged:', error);
     return 'adult';
@@ -436,7 +445,10 @@ export function assertEngineFileServable(
     console.error('[file-owner] an engine file read could not be judged:', error);
   }
   if (verdict?.verdict !== 'serve') throw new ComfyFileRefused('adult');
-  if (leaving && verdict.marked) throw new ComfyFileRefused('waiting');
+  if (leaving && verdict.marked) {
+    askCopyChecks(sha256Hex(bytes), async () => bytes);
+    throw new ComfyFileRefused('waiting');
+  }
 }
 
 /** Is this the address of a ComfyUI the server is configured with? Never throws. */

@@ -279,7 +279,7 @@ export async function readServerComfyFileBytes(file: ComfyFileRef): Promise<Uint
 type FileRead = { bytes: Uint8Array; modifiedMs: number | null };
 
 /** 'gone': that ComfyUI has no such file. 'unread': not just now, or too large. */
-async function readComfyFile(
+export async function readComfyFile(
   file: ComfyFileRef,
   comfyUrl: string
 ): Promise<FileRead | 'gone' | 'unread'> {
@@ -304,7 +304,8 @@ async function readComfyFile(
   }
 }
 
-function mimeOf(bytes: Uint8Array): string {
+/** A picture's type, by its first bytes. */
+export function mimeOf(bytes: Uint8Array): string {
   const head = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
   if (head.startsWith('\x89PNG')) return 'image/png';
   if (head.startsWith('\xff\xd8')) return 'image/jpeg';

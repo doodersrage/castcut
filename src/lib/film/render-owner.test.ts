@@ -544,6 +544,65 @@ describe('a clip smoothed for a render is recorded with the clip it was made fro
     assert.deepEqual(saidTo('carol', false, id), [entry.error]);
   });
 
+  for (const mode of ['sign-in off', 'sign-in on'] as const) {
+    it(`${mode}: the server stopped while the clip sent to be smoothed was checked`, async () => {
+      if (mode === 'sign-in off') {
+        m.db.getStudioDb().exec('DELETE FROM users');
+        userOf('sign-in off');
+      }
+      const who = mode === 'sign-in off' ? LOCAL : carol;
+      const url = clipOf(who, 'src.mp4', 'red');
+      hold();
+      const id = await lineUp(who, url);
+      let answer = () => {};
+      checkWaits = new Promise(resolve => (answer = resolve));
+      // What is stored while that check is open.
+      const db = m.db.getStudioDb();
+      let list: { scope: string; json: string }[] = [];
+      let checks: { file_key: string; sha256: string; reason: string }[] = [];
+      during = async () => {
+        list = db.prepare(`SELECT scope, json FROM kv WHERE key = '${m.held.ADULT_HELD_KEY}'`).all() as never;
+        checks = db.prepare("SELECT * FROM comfy_file_checks WHERE state = 'pending'").all() as never;
+        answer();
+      };
+      await restart();
+      await m.untraced.untracedChecksIdle();
+      assert.equal((await renderOf(id)).status, 'done');
+      const [job] = smoothings as [Smoothing];
+      const key = m.check.adultFileKey({ filename: job.from, subfolder: '', type: 'input' });
+      assert.equal(checks.some(each => each.file_key === key), true);
+      // The server starts with it, eleven minutes later.
+      for (const { scope, json } of list) {
+        db.prepare(`INSERT OR REPLACE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, 1)`).run(
+          scope, m.held.ADULT_HELD_KEY, json
+        );
+      }
+      for (const { file_key, sha256, reason } of checks) {
+        m.owners.writeComfyFileCheck(file_key, sha256, 'pending', reason, Date.now() - 11 * 60_000);
+      }
+      m.held.resetAdultHeldRegisterCache();
+      (await import('../adult/copy-check-again-server')).resetCopyChecksForTests();
+      const out = async () => {
+        const found = await leavesBy({ userId: who.id, cookie: who.cookie }, url);
+        for (let turn = 0; turn < 20; turn += 1) {
+          await new Promise(resolve => setTimeout(resolve, 5));
+          await m.untraced.untracedChecksIdle();
+        }
+        return found.length;
+      };
+      const body = { label: 'x', filename: 'x', request: { smoothMotion: true, shots: [{ url, kind: 'clip' }] } };
+      const refused = await as(who, () => m.renders.POST(ask(who, '/api/cut/renders', body)));
+      assert.equal(refused.status, 409);
+      assert.match(((await refused.json()) as { error: string }).error, /after 10 minutes/);
+      await out();
+      assert.equal(await out(), 7);
+      const again = await lineUp(who, url);
+      await m.queue.cutRenderQueue().idle();
+      const entry = await renderOf(again);
+      assert.deepEqual([entry.status, entry.progress], ['done', 'Ready to download']);
+    });
+  }
+
   it('ComfyUI doesn’t say whether its clip passed', async () => {
     const url = clipOf(carol, 'src.mp4', 'red');
     hold();
