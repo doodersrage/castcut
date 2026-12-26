@@ -1452,7 +1452,14 @@ export function askUnconfirmedRelease(recordId: string): void {
  * it waits between asks). The user's own register first, then the shared one.
  */
 export function askHeldRecordRelease(userId: string | null | undefined, recordId: string): void {
-  if (/^(untraced|picture-check|link|film|legacy|unconfirmed):/.test(recordId)) return;
+  if (/^(picture-check|link|film|legacy|unconfirmed):/.test(recordId)) return;
+  // A file's own check, with no Gallery row (copy-check-again-server.ts).
+  if (recordId.startsWith('untraced:')) {
+    void import('@/lib/adult/copy-check-again-server')
+      .then(copies => copies.askCopyCheckAgain(recordId))
+      .catch(error => console.error('[adult-held] a check was not asked for again:', error));
+    return;
+  }
   const user = userId?.trim() ?? '';
   const owners = !user || user === '_global' ? [''] : [user, ''];
   if (heldAsked) {
