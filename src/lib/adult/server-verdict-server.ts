@@ -511,15 +511,15 @@ export function judgeGateResult(
     };
   }
   const reply = result.reply;
-  if (!reply || replyCouldNotCheck(reply)) {
-    return { state: 'pending', why: 'the adult check gave no usable answer' };
-  }
   const decision = decideAdultGate({
     visionAvailable: true,
     reply,
     strongTake: true,
     clothed: asked.bare,
   });
+  if (replyCouldNotCheck(reply, decision.cause)) {
+    return { state: 'pending', why: 'the adult check gave no usable answer' };
+  }
   if (decision.verdict === 'pass') return { state: 'clear', why: decision.reason };
   if (decision.cause === 'bare') {
     return { state: asked.mustStayClothed ? 'withheld' : 'pending', why: GATE_BARE_PENDING_WHY };
