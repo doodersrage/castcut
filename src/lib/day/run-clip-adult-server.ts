@@ -13,6 +13,7 @@ import { classifyPictureBytes, nudityClassifierEnabled } from '../adult/nudity-c
 import { ADULT_REGISTER_UNREADABLE } from '../gallery/adult-check';
 import {
   adultHeldIndexForUser,
+  adultJobSources,
   isAdultRegisterUnreadable,
   recordAdultHeldClip,
   recordAdultHeldDerived,
@@ -101,12 +102,16 @@ export async function serverClipLanded(
   const verdict = await serverClipAdultCheck({
     linkToStill: () => {
       if (!input.still.promptId && !input.still.url) return;
-      recorded(
-        () => recordAdultHeldDerived(owner, input.still, [input.clip.file]),
-        "a run's clip linked to its still"
-      );
+      recorded(() => {
+        // Every picture its job loaded, as recorded when it was queued, and the still.
+        const sources = [...adultJobSources(input.clip.promptId), input.still];
+        const addresses = sources.flatMap(each => (each.url ? [each.url] : []));
+        recordAdultHeldDerived(owner, sources, [input.clip.file], addresses);
+      }, "a run's clip linked to what it was made from");
     },
-    hold: (state, sha256) =>
+    hold: (state, sha256) => {
+      // Not recorded with what it was made from: it waits.
+      if (state === null && notRecorded) return;
       recorded(
         () =>
           recordAdultHeldClip(
@@ -115,7 +120,8 @@ export async function serverClipLanded(
             state
           ),
         "a run's clip held"
-      ),
+      );
+    },
     // The model switched off reads 'unknown' (held); only the e2e words-only switch skips it.
     ...(nudityClassifierEnabled()
       ? { classify: async () => classifyPictureBytes(await clipBytes()) }

@@ -2158,6 +2158,14 @@ function readAdultJobRecord(id: string): { job: AdultJobRecord; own: boolean } |
   return legacy && Array.isArray(legacy.s) ? { job: legacy, own: false } : null;
 }
 
+/**
+ * What a job was made from, as recorded when it was queued (recordAdultJobSources); none on record:
+ * empty. Throws when the record can't be read.
+ */
+export function adultJobSources(promptId: string): readonly AdultJobSource[] {
+  return readAdultJobRecord(promptId.trim())?.job.s ?? [];
+}
+
 function pruneAdultJobSources(now: number): void {
   if (now - lastJobSourcesPrune < ADULT_JOB_SOURCES_PRUNE_EVERY_MS) return;
   lastJobSourcesPrune = now;
