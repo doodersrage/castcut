@@ -1123,6 +1123,9 @@ const WIDE_DUO_PLACEMENT_RE =
   /\b(?:lies|lie|lying)\b(?! (?:back )?against)|\bbent forward\b|\bon all fours\b|\bspooning\b/i;
 const FROM_BEHIND_RE = /\bfrom behind\b/i;
 
+export const QWEN_IMAGE_21_NSFW_EDIT_LORA = 'Qwen-Image-2.1 NSFW Image Edit.safetensors';
+export const QWEN_IMAGE_21_NSFW_EDIT_DEFAULT_STRENGTH = 0.7;
+
 export const QWEN_IMAGE_21_DUO_BEHIND_GAZE_LINE =
   'He looks down at her body, turned toward her, not toward the camera.';
 
@@ -1335,6 +1338,11 @@ export function convertQwenEditWorkflowToImage21(
      */
     noctDuoPlacement?: boolean;
     /**
+     * Optional default NSFW edit LoRA (e.g. Qwen-Image-2.1 NSFW Image Edit.safetensors at 0.7),
+     * automatically chained onto nude/NSFW renders when installed and not already in `userLoras`.
+     */
+    defaultNsfwLora?: { name: string; strength: number } | null;
+    /**
      * The player's own Qwen-Image 2.1 LoRAs (their LoRA stack, 2.1 family only), chained onto the
      * model in order. Nothing else adds a LoRA here — the source graph's LoRAs are 20B and drop.
      */
@@ -1454,8 +1462,23 @@ export function convertQwenEditWorkflowToImage21(
           },
         })
       : unet;
+  const nudeStill = isNudePrompt(String(encoder.inputs.prompt ?? ''));
   let withUserLoras = lora;
-  for (const user of options.userLoras ?? []) {
+  const effectiveUserLoras = [...(options.userLoras ?? [])];
+  if (
+    nudeStill &&
+    !options.fullUnet &&
+    options.defaultNsfwLora?.name.trim() &&
+    options.defaultNsfwLora.strength > 0
+  ) {
+    const target = options.defaultNsfwLora.name.trim();
+    const targetBase = target.split(/[\\/]/).pop();
+    const already = effectiveUserLoras.some(u => u.name.trim().split(/[\\/]/).pop() === targetBase);
+    if (!already) {
+      effectiveUserLoras.push({ name: target, strength: options.defaultNsfwLora.strength });
+    }
+  }
+  for (const user of effectiveUserLoras) {
     if (!user.name.trim() || !(user.strength > 0)) continue;
     withUserLoras = add({
       class_type: 'LoraLoaderModelOnly',
@@ -1483,7 +1506,6 @@ export function convertQwenEditWorkflowToImage21(
   // A two-person pose map is a limb diagram. 2.1 paints it: fused bodies, a third person, a
   // bare arm in the gap (live, 2026-10-01). Those stay out; a one-person map stays. Fun
   // ControlNet Union made anatomy worse and stays off unless the caller turns it on.
-  const nudeStill = isNudePrompt(String(encoder.inputs.prompt ?? ''));
   const profile = POSE_MODEL_PROFILES['qwen-image-2.1'];
   const duoMapDelivery = nudeStill ? profile.mapDelivery.duoNude : profile.mapDelivery.duoClothed;
   const kept: Array<{ from: number; ref: [string, number] }> = [];
