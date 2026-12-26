@@ -128,7 +128,7 @@ export function useStorySessionGuard(input: {
         !previous &&
         patch.activeSessionId &&
         Object.keys(patch).length === 1 &&
-        isStoredWithoutId(storyRef.current)
+        isStoredWithoutId(storyRef.current, patch.activeSessionId)
       ) {
         write(patch);
         return;

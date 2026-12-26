@@ -2696,6 +2696,7 @@ describe("the Cast's fields in the settings, saved only when one is different", 
 });
 
 describe('a job ends after Story was left', () => {
+  afterEach(() => (saveFast = FAST));
   const HERS = [scene('the mill', 101), scene('the mill at night', 102)];
   const OTHER = 'cast-lead-1';
   const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
@@ -3542,6 +3543,30 @@ describe('a job ends after Story was left', () => {
       await autosave();
       assert.equal(own().length, 1, 'still one story');
     });
+
+    for (const [whose, personality, gets] of [
+      ['the same bible', 'sings', true],
+      ['another bible', 'hums', false],
+    ] as const)
+      it(`${page}: a story without a scene or an id is left, the stored one has ${whose}`, async () => {
+        openBrowser(await begin());
+        await load();
+        await openLink(element, 'lead-5');
+        await autosave();
+        const bio = (words: string) => ({ ...lead(5).bio!, personality: words });
+        saveFast = 1;
+        await act(async () =>
+          story!.updateToolSettings({ activeSessionId: undefined, bio: bio('sings') })
+        );
+        // Another tab's, stored just before this page is left.
+        saveToolSettings('roleplay', { ...draft(), bio: bio(personality) }, { notify: false });
+        await leave();
+        await autosave();
+        const own = loadRoleplayLibrary().filter(entry => !entry.id.startsWith('cast-'));
+        assert.equal(own.length, 1, 'the one left is listed');
+        assert.equal(draft().activeSessionId, gets ? own[0]!.id : undefined);
+        assert.equal(draft().bio?.personality, personality);
+      });
 
     it(`${page}: Start over, Story left, then Undo: the scenes are back`, async () => {
       await begun();

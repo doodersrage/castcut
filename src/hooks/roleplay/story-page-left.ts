@@ -4,7 +4,11 @@ import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/
 import { loadToolSettings } from '@/lib/settings/cache';
 import { sayStorySceneGone } from '@/lib/story/late-send';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
-import { loadRoleplayLibrary } from '@/lib/story/roleplay-library';
+import {
+  getRoleplayLibrarySession,
+  loadRoleplayLibrary,
+  normalizeRoleplayLibrarySnapshot,
+} from '@/lib/story/roleplay-library';
 
 /**
  * A Story page that was left while a job still runs for it. The job puts its result on the story as
@@ -59,14 +63,20 @@ export function anotherStoryStored(
   );
 }
 
-/** The stored draft is this story, and like it has no id yet. */
-export function isStoredWithoutId(story: readonly RoleplayStoryBeat[]): boolean {
+/**
+ * The stored draft is this story, just listed as `sessionId`, and has no id yet. Two stories without
+ * a scene are the same one only with the same bible.
+ */
+export function isStoredWithoutId(story: readonly RoleplayStoryBeat[], sessionId: string): boolean {
   const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   if (openPage || draft.activeSessionId?.trim()) return false;
   const stored = draft.story ?? [];
-  return story.length === 0
-    ? stored.length === 0
-    : stored.some(entry => story.some(beat => beat.id === entry.id && beat.at === entry.at));
+  if (story.length > 0) {
+    return stored.some(entry => story.some(beat => beat.id === entry.id && beat.at === entry.at));
+  }
+  const bible = (cache: unknown) => JSON.stringify(normalizeRoleplayLibrarySnapshot(cache)?.bio);
+  const listed = getRoleplayLibrarySession(sessionId)?.snapshot;
+  return stored.length === 0 && Boolean(listed) && bible(listed) === bible(draft);
 }
 
 const leftPages = new WeakMap<StoryRef, LeftPage>();
