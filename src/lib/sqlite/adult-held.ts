@@ -9,6 +9,8 @@
 import {
   ADULT_ANCESTOR_DEPTH,
   LINK_RECORD,
+  SERVER_RECORD_PREFIXES,
+  adultEntryHoldId,
   ADULT_REGISTER_UNREADABLE,
   adultFileKey,
   adultFilmLink,
@@ -87,6 +89,8 @@ function ownerScope(owner: string | null | undefined): string {
 export class AdultRegisterUnreadable extends Error {
   readonly scope: string;
   readonly reason: 'query-failed' | 'undecodable';
+  /** A Gallery save: its new rows could not be stored either (sqlite/gallery.ts). */
+  galleryRowsLost = false;
   constructor(scope: string, reason: 'query-failed' | 'undecodable', cause?: unknown) {
     const why =
       reason === 'query-failed'
@@ -490,25 +494,79 @@ export function adultUnconfirmedPassRegisterFor(
  */
 const computedCache = new Map<
   string,
-  { legacy: AdultHeldRegister; unconfirmed: AdultHeldRegister; register: AdultHeldRegister }
+  {
+    legacy: AdultHeldRegister;
+    unconfirmed: AdultHeldRegister;
+    named: string;
+    register: AdultHeldRegister;
+  }
 >();
 function adultComputedRegisterFor(owner: string | null | undefined): AdultHeldRegister {
   const legacy = adultLegacyFilmRegisterFor(owner);
   const unconfirmed = adultUnconfirmedPassRegisterFor(owner);
-  const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${owner?.trim() ?? ''}`;
+  const trimmed = owner?.trim() ?? '';
+  const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${trimmed}`;
+  // Rows saved earlier under an id the server keeps for its own records: held by their own mark.
+  // Asked of the database each time (by its key, so only such rows are read).
+  const rowOwner = trimmed === '_global' ? '' : trimmed;
+  let rows: { id: string; json: string }[];
+  try {
+    rows = getStudioDb()
+      .prepare(
+        `SELECT id, json FROM gallery_entries WHERE ${SERVER_RECORD_PREFIXES.map(
+          () => '(owner = ? AND id >= ? AND id < ?)'
+        ).join(' OR ')} ORDER BY id`
+      )
+      // ';' follows ':': every id with the prefix, and nothing else.
+      .all(
+        ...SERVER_RECORD_PREFIXES.flatMap(prefix => [rowOwner, prefix, `${prefix.slice(0, -1)};`])
+      ) as { id: string; json: string }[];
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
+  }
+  const named = rows.map(row => row.json).join('\n');
   const known = computedCache.get(key);
-  if (known && known.legacy === legacy && known.unconfirmed === unconfirmed) return known.register;
+  if (
+    known &&
+    known.legacy === legacy &&
+    known.unconfirmed === unconfirmed &&
+    known.named === named
+  ) {
+    return known.register;
+  }
   // An entry the legacy film hold already names keeps that hold and its reason (re-stitch, cut
   // again): the unconfirmed-pass hold is for the rest.
   const legacyKeys = new Set(Object.values(legacy.entries).flatMap(record => record.k));
   const extra = Object.entries(unconfirmed.entries).filter(
     ([, record]) => !legacyKeys.has(record.k[0] ?? '')
   );
+  for (const row of rows) {
+    let entry: AdultLegacyFilmRow;
+    try {
+      entry = decodeJson<AdultLegacyFilmRow>(row.json);
+    } catch {
+      // It can't be read, so it names only itself, and that is held.
+      entry = { id: row.id, adultCheck: { state: 'withheld', at: 0 } };
+    }
+    const state = entry?.adultCheck?.state;
+    if (!entry?.id || !state || state === 'passed') continue;
+    // Checked by the server since, on bytes it read: the page's next save brings its mark.
+    if (state === 'pending' && entryConfirmed(rowOwner, entry.id)) continue;
+    extra.push([
+      `${adultEntryHoldId(entry.id)}\u0000saved`,
+      {
+        ...(entry.promptId ? { p: entry.promptId } : {}),
+        k: [`e:${entry.id}`, ...adultMediaKeys(entry as Parameters<typeof adultMediaKeys>[0])],
+        s: state === 'pending' ? 'pending' : 'withheld',
+        t: 0,
+      },
+    ]);
+  }
   const register =
     extra.length === 0
       ? legacy
       : { v: 1 as const, entries: { ...Object.fromEntries(extra), ...legacy.entries } };
-  computedCache.set(key, { legacy, unconfirmed, register });
+  computedCache.set(key, { legacy, unconfirmed, named, register });
   return register;
 }
 
@@ -814,12 +872,27 @@ function recordAdultHeldPushUnreported(
   return asks;
 }
 
-const recordPushedHolds = reported('a gallery push', recordAdultHeldPushUnreported);
 export function recordAdultHeldPush(
   owner: string | null | undefined,
   pushed: readonly AdultMarked[]
 ): void {
-  const asks = recordPushedHolds(owner, pushed);
+  withAdultHeldPush(owner, record => record(pushed));
+}
+
+/**
+ * The rows of a Gallery push and their holds, in one write: `write` stores the rows and calls
+ * `record` for their holds; both are kept or neither is (the caller may then store new rows alone:
+ * sqlite/gallery.ts storeNewRowsOnly). What the page asks to be let go is asked
+ * about only once all of it is stored. A failed read is logged and noticed after the undo.
+ */
+export function withAdultHeldPush<T>(
+  owner: string | null | undefined,
+  write: (record: (pushed: readonly AdultMarked[]) => void) => T
+): T {
+  const asks: AdultReleaseAsk[] = [];
+  const result = reported('a gallery push', () =>
+    write(pushed => void asks.push(...recordAdultHeldPushUnreported(owner, pushed)))
+  )();
   // The page asked for these to be lifted: only the server's release step decides.
   if (asks.length > 0) {
     const who = owner?.trim() === '_global' ? '' : (owner?.trim() ?? '');
@@ -830,6 +903,7 @@ export function recordAdultHeldPush(
         .catch(error => console.error('[adult-held] release asks not queued:', error));
     }
   }
+  return result;
 }
 
 /** Is this entry held by the server's own picture check (adultPictureCheckRecordId)? */
@@ -911,6 +985,23 @@ export function liftAdultHolds(
     }
     writeAdultHeldRegister(owner, previous, { v: 1, entries });
     return true;
+  });
+}
+
+/**
+ * What these were made from was let go (adult-release-server.ts, in the same write): a hold that
+ * said "withheld" only for that waits for its own check now, so it is asked about until there is
+ * an answer. It stays held meanwhile.
+ */
+export function awaitOwnCheck(owner: string | null | undefined, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  oneWrite(owner, () => {
+    const previous = readAdultHeldRegister(owner);
+    const entries = { ...previous.entries };
+    for (const id of ids) {
+      if (entries[id]?.s === 'withheld') entries[id] = { ...entries[id], s: 'pending' };
+    }
+    writeAdultHeldRegister(owner, previous, { v: 1, entries });
   });
 }
 

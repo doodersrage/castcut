@@ -25,6 +25,7 @@ import {
   clipLabel,
   isBusyStatus,
   ROLEPLAY_OVERLAY_BTN_CLASS,
+  stillIsBeingChecked,
   stillLabel,
 } from '@/components/roleplay/roleplay-story-helpers';
 import { useGalleryJobEntry } from '@/hooks/useGalleryJobEntry';
@@ -73,11 +74,14 @@ export function RoleplayStillFrame({
   const busy = isBusyStatus(beat.stillStatus) || clipBusy || Boolean(liveUrl && !completedUrl);
   // Queue position / render % from the job's gallery entry (clip first while it's the busy one).
   const jobEntry = useGalleryJobEntry(clipBusy ? beat.clipPromptId : beat.promptId);
-  const job = daySlotJobProgress({
-    stillStatus: clipBusy ? beat.clipStatus : beat.stillStatus,
-    entry: jobEntry,
-    livePreview: Boolean(liveUrl),
-  });
+  const checking = !clipBusy && stillIsBeingChecked(beat);
+  const job = checking
+    ? null
+    : daySlotJobProgress({
+        stillStatus: clipBusy ? beat.clipStatus : beat.stillStatus,
+        entry: jobEntry,
+        livePreview: Boolean(liveUrl),
+      });
   const jobLabel = job
     ? clipBusy && job.phase === 'rendering'
       ? job.percent === null

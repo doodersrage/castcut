@@ -299,7 +299,7 @@ describe('the server: a server run clip on the register', () => {
   it('a still held AFTER its clip was made: the clip is then held; passed again, it may leave (hole 2)', async () => {
     await land(stillOf(plainStill), 'later.mp4');
     assert.equal(held('later.mp4'), null);
-    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'withheld', at: 5 } }]));
+    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'withheld', cause: 'unchecked', at: 5 } }]));
     assert.equal(held('later.mp4'), 'withheld');
     // P3: the pass asks the server, whose own check passes it (stood in).
     const undo = serverPassesEveryAsk();
@@ -410,7 +410,7 @@ describe('egress routes: a server run clip whose still is held, and a film whose
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
   const holdStill = () =>
-    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'withheld', at: 5 } }]));
+    upsertGalleryEntries('', galleryEntriesForSync([{ ...plainStill, adultCheck: { state: 'withheld', cause: 'unchecked', at: 5 } }]));
   const post = (url: string, body: unknown) =>
     new Request(`http://castcut.test${url}`, {
       method: 'POST',

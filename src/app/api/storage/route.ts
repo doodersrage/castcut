@@ -36,7 +36,7 @@ function writeScopedStorage(
   namespace: StorageNamespace,
   data: unknown,
   userId: string | null
-): { userScoped: boolean; refusedDeleted?: number } {
+): { userScoped: boolean; refusedDeleted?: number; refusedHeld?: number } {
   if (isUserNamespace(namespace)) {
     if (isAuthEnabled()) {
       if (!userId) {
@@ -138,21 +138,28 @@ export async function POST(request: Request) {
       // Its Scene run kept as a record of its own (Phase 3: the server's job watcher reads it).
       if (body.namespace === 'settings-cache')
         recordSettingsRun(kvScopeForUser(isAuthEnabled() ? userId : null), body.data);
-      const { userScoped, refusedDeleted } = writeScopedStorage(body.namespace, data, userId);
+      const { userScoped, refusedDeleted, refusedHeld } = writeScopedStorage(
+        body.namespace,
+        data,
+        userId
+      );
       return apiJson({
         ok: true,
         namespace: body.namespace,
         userScoped,
         // A Gallery push: rows whose id the server has deleted are not brought back.
         ...(refusedDeleted !== undefined ? { refusedDeleted } : {}),
+        // Nor does an older copy replace what is withheld here.
+        ...(refusedHeld !== undefined ? { refusedHeld } : {}),
       });
     } catch (error) {
       const status = (error as { status?: number })?.status;
       if (status === 401) {
         return apiError('Sign in required for user storage sync.', 401);
       }
-      // A Gallery push whose adult check record can't be read (sqlite/adult-held.ts): its rows
-      // are kept, the record is not written; the page keeps it and tries again (sync.ts).
+      // A Gallery push whose adult check record can't be read (sqlite/adult-held.ts): only
+      // rows the server didn't have are stored, as sent; those it has stay as they are.
+      // The page tries the whole save again (sync.ts).
       if (isAdultRegisterUnreadable(error)) {
         return apiError(adultRegisterUnreadableSaveMessage('Gallery'), 503, {
           adultRegisterUnreadable: true,

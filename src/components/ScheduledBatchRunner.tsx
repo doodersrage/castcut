@@ -101,6 +101,8 @@ export default function ScheduledBatchRunner() {
                 tool: 'scheduled-batch',
                 params: paramsPerPrompt[index],
                 comfy: runtime,
+                // An Adult generator batch waits as one (held for the adult check when sent).
+                ...(config.target === 'nsfw-generator' ? { fullCheck: true } : {}),
               })),
             });
             if (!held.held) {

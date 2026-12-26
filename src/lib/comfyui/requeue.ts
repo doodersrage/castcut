@@ -1665,6 +1665,8 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
       params,
       comfy: comfyRuntime,
       qualityProfile: 'max',
+      parentGalleryEntryId: input.parentGalleryEntryId,
+      derivedKind: input.derivedKind,
     });
     if (!held) {
       const error = heldMaxFullMessage(1);

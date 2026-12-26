@@ -9,6 +9,7 @@ import {
   loadComfyGallery,
 } from '@/lib/gallery/comfyui-gallery';
 import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
+import { isAdultMoodSignal } from '@/lib/adult/adult-check-needed';
 import { registerComfyGalleryJob } from '@/lib/gallery/comfyui-gallery-client';
 import { attachGalleryPromptIdToHistory, linkGalleryToHistory } from '@/lib/prompt/lineage';
 import { loadActiveProjectId } from '@/lib/prompt/projects';
@@ -100,6 +101,7 @@ export function usePromptResultComfyUiPreviewTracker(config: PromptResultActions
         projectId: loadActiveProjectId(),
         engineId,
         adultCheck: input.adultCheck,
+        mood: input.mood,
       });
 
       if (input.historyId) {
@@ -151,8 +153,8 @@ export function usePromptResultComfyUiPreviewTracker(config: PromptResultActions
 
         if (entry.status === 'completed') {
           const preview = galleryEntryPrimaryViewUrl(entry);
-          // A still the adult-appearance gate holds is never previewed here.
-          if (showPreview && preview && !input.adultCheck) {
+          // A still held for the full adult check is never previewed here.
+          if (showPreview && preview && !input.adultCheck && !isAdultMoodSignal(input.mood)) {
             setComfyUiPreviewUrl(preview);
           }
         }

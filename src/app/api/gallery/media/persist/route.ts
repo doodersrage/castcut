@@ -26,6 +26,7 @@ import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import {
   ADULT_LINK_ADDRESS_MAX,
   adultRegisterUnreadableSaveMessage,
+  isServerRecordName,
 } from '@/lib/gallery/adult-check';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { keepFinishedFilm } from '@/lib/video/assemble-jobs';
@@ -136,6 +137,9 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
   const entryId = String(form.get('galleryEntryId') ?? '').trim();
   if (!entryId) {
     return apiError('galleryEntryId is required.', 400);
+  }
+  if (isServerRecordName(entryId)) {
+    return apiError('This galleryEntryId is a name the app keeps for its own records.', 400);
   }
   const file = form.get('file');
   if (!(file instanceof Blob) || file.size === 0) {

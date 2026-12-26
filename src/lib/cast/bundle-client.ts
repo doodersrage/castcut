@@ -30,7 +30,11 @@ import {
   type MediaRestoreStatus,
 } from '../storage/media-backup-client';
 import { isAssembledFilmEntry } from '../media/kind';
-import { adultEntriesThatMayLeave, adultHeldLeftOutMessage } from '../gallery/adult-check';
+import {
+  adultEntriesThatMayLeave,
+  adultHeldLeftOutMessage,
+  serverNamedEntriesNote,
+} from '../gallery/adult-check';
 import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
 import {
   getRoleplayLibrarySession,
@@ -283,6 +287,8 @@ export type CastBundleImportResult = {
   renamed: boolean;
   entries: number;
   dressPlates: number;
+  /** Said when some of its pictures can only stay in this browser ('' none). */
+  note: string;
   status: MediaRestoreStatus;
   /** Pictures that did not arrive: already missing when exported, or failed here. */
   missing: string[];
@@ -316,6 +322,7 @@ export function addCastFromBundle(raw: CastBundleData): {
   renamed: boolean;
   entries: number;
   dressPlates: number;
+  note: string;
 } {
   const data = withoutOldComfyHost(raw);
   const existing = loadCharacters();
@@ -366,6 +373,7 @@ export function addCastFromBundle(raw: CastBundleData): {
     renamed: placed.renamed || character.name !== data.character.name,
     entries: added.length,
     dressPlates: newPlates.length,
+    note: serverNamedEntriesNote(added),
   };
 }
 

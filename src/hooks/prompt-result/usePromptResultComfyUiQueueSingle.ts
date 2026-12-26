@@ -309,6 +309,10 @@ export function usePromptResultComfyUiQueueSingle(
               params: queueParams,
               comfy: runtime,
               qualityProfile: 'max',
+              rating: options?.rating,
+              fullCheck: Boolean(options?.adultGate),
+              parentGalleryEntryId: options?.parentGalleryEntryId,
+              derivedKind: options?.derivedKind,
             });
             if (!held) {
               setComfyUiStatus(heldMaxFullMessage(1));

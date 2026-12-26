@@ -1,6 +1,11 @@
 import { stripGalleryViewWidthParam } from '@/lib/comfyui/outputs';
 import { looksLikeMotionUrl } from '@/lib/story/roleplay-film';
-import type { RoleplayStillStatus, RoleplayStoryBeat } from '@/lib/story/roleplay';
+import {
+  roleplayStillTakeIndex,
+  roleplayStillTakes,
+  type RoleplayStillStatus,
+  type RoleplayStoryBeat,
+} from '@/lib/story/roleplay';
 
 export function clipLabel(beat: RoleplayStoryBeat): string | null {
   if (beat.clipStatus === 'completed' && beat.clipUrl?.trim()) {
@@ -21,12 +26,20 @@ export function clipLabel(beat: RoleplayStoryBeat): string | null {
   return null;
 }
 
+/** The shown take has rendered and waits for the adult check. */
+export function stillIsBeingChecked(beat: RoleplayStoryBeat): boolean {
+  return roleplayStillTakes(beat)[roleplayStillTakeIndex(beat)]?.adultHold === 'checking';
+}
+
 export function stillLabel(beat: RoleplayStoryBeat, liveUrl: string | null): string {
   if (beat.stillStatus === 'completed' && beat.imageUrl) {
     return beat.title;
   }
   if (beat.stillStatus === 'error') {
     return 'Still failed';
+  }
+  if (stillIsBeingChecked(beat)) {
+    return 'Checking…';
   }
   if (beat.stillStatus === 'running') {
     return 'Rendering…';

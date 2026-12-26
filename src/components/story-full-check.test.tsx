@@ -1,0 +1,398 @@
+/**
+ * A Story still on an adult rating, from the page that sends it to its card: the real Story hooks
+ * (desk and phone), the real waiting list and the real Gallery check, run by React on a page with
+ * no elements. ComfyUI, the picture check and the vision model are stand-ins; text only.
+ */
+import assert from 'node:assert/strict';
+import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { act, createElement, useRef, useState, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { ComfyGalleryEntry } from '../lib/gallery/comfyui-gallery';
+import type { RoleplayStoryBeat } from '../lib/story/roleplay';
+
+mock.module('../lib/gallery/comfyui-gallery-poller', {
+  namedExports: { scheduleComfyGalleryPoll: async () => undefined },
+});
+
+const PROMPT = 'A woman stands by the window.';
+const COMFY = 'http://127.0.0.1:8188';
+const YES = { answer: 'yes', confidence: 95, people: 1, youngestAge: 34 };
+const NO = { answer: 'no', confidence: 95, people: 1, youngestAge: 16 };
+const NOBODY = { answer: 'yes', confidence: 90, people: 0, youngestAge: null };
+
+/** The vision model's answer; null: it gives none. */
+let answer: object | null = null;
+let asked = 0;
+let clips = 0;
+let busy = false;
+let posted = 0;
+let timers: (() => void)[] = [];
+let createRoot: typeof import('react-dom/client').createRoot;
+let root: ReturnType<typeof createRoot> | null = null;
+let gallery: typeof import('../lib/gallery/comfyui-gallery');
+let held: typeof import('../lib/queue/held-max-queue');
+let cache: typeof import('../lib/settings/cache');
+
+before(async () => {
+  process.env.NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED = 'true';
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+    clear: () => kept.clear(),
+  };
+  const view = Object.assign(new EventTarget(), {
+    localStorage: storage,
+    sessionStorage: storage,
+    location: { pathname: '/story', search: '', hash: '', href: 'http://localhost/story' },
+    navigator,
+    HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    // What the page does after a while or again and again is run by `later`.
+    setTimeout: (run: () => void, ms = 0) =>
+      ms >= 10_000 ? timers.push(run) : setTimeout(run, Math.min(ms, 20)).unref(),
+    setInterval: (run: () => void) => timers.push(run),
+    clearTimeout: (id: unknown) => (typeof id === 'number' ? undefined : clearTimeout(id as never)),
+    clearInterval: () => undefined,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    nodeType: 9,
+    nodeName: '#document',
+    defaultView: view,
+    activeElement: null,
+    querySelector: () => null,
+    visibilityState: 'visible',
+    documentElement: { style: {}, dataset: {} },
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  });
+  Object.assign(view, { window: view, document: doc });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const post = init?.method === 'POST';
+    if (url.includes('/api/health')) {
+      const queueRunning = busy ? 1 : 0;
+      return Response.json({ comfyui: { ok: true, queuePending: 0, queueRunning } });
+    }
+    if (/\/api\/adult-check($|\?)/.test(url)) {
+      if (!post) return Response.json({ llmFree: true, runGoing: false });
+      asked += 1;
+      return Response.json({ available: true, reply: answer });
+    }
+    // The picture check sees nothing in any picture.
+    if (url.includes('/api/adult-classify'))
+      return Response.json(post ? { flag: 'clean', score: 0.01 } : {});
+    if (url.includes('/api/video-prompt')) {
+      clips += 1;
+      return Response.json({ error: 'no writer here' }, { status: 503 });
+    }
+    if (/\/api\/comfyui($|\?)/.test(url) && post) {
+      const promptId = `job-${(posted += 1)}`;
+      return Response.json({
+        ok: true,
+        promptId,
+        comfyUrl: COMFY,
+        results: [{ promptId, comfyUrl: COMFY }],
+      });
+    }
+    if (url.includes('preview')) return Response.json({ ok: true, workflowSource: 'minimal' });
+    return Response.json({});
+  }) as typeof fetch;
+  ({ createRoot } = await import('react-dom/client'));
+  gallery = await import('../lib/gallery/comfyui-gallery');
+  held = await import('../lib/queue/held-max-queue');
+  cache = await import('../lib/settings/cache');
+});
+
+async function wait(until: () => boolean, rounds = 200) {
+  for (let i = 0; i < rounds && !until(); i += 1) {
+    await act(async () => void (await new Promise(done => setTimeout(done, 20))));
+  }
+}
+const aMoment = () => wait(() => false, 15);
+async function show(use: () => ReactNode | void) {
+  await act(async () => root?.unmount());
+  timers = [];
+  const container = Object.assign(new EventTarget(), {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+  });
+  root = createRoot(container as never);
+  function Page() {
+    use();
+    return null;
+  }
+  await act(async () => root!.render(createElement(Page)));
+}
+/** The page stays open: its timers come round, and what they start is done. */
+async function later() {
+  const due = [...timers];
+  await act(async () => due.forEach(run => run()));
+  await aMoment();
+}
+
+beforeEach(async () => {
+  window.localStorage.clear();
+  (await import('../lib/storage/browser-storage')).resetBrowserStorageCache();
+  answer = null;
+  asked = 0;
+  clips = 0;
+  busy = false;
+  gallery.saveComfyGallery([]);
+  cache.saveSharedSettings({
+    ...cache.DEFAULT_SHARED_SETTINGS,
+    model: 'qwen-image-2512',
+    queueQualityProfile: 'max',
+    toolQueueQualityProfiles: { roleplay: 'max' },
+  });
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+});
+
+const made = () => gallery.loadComfyGallery();
+/** Held for the full check, not only while its picture is read. */
+const fullCheck = (entry?: ComfyGalleryEntry) =>
+  entry?.adultCheck?.state === 'pending' && entry.adultCheck.classify !== true;
+
+const BEAT = {
+  id: 'b1',
+  at: 1,
+  title: 'By the window',
+  blurb: 'She looks out over the street.',
+  prompt: PROMPT,
+} as RoleplayStoryBeat;
+type Send = (beat: RoleplayStoryBeat, options?: { retry?: boolean }) => Promise<void>;
+type Shown = { send: Send; beat: RoleplayStoryBeat };
+type Kind = { playAs?: string; output?: 'still' | 'clip'; beat?: RoleplayStoryBeat };
+
+/** The desk's Story page, with the Gallery check that runs on every page. */
+async function desk(content: string, { playAs = 'text', output = 'still', beat = BEAT }: Kind = {}) {
+  const { usePromptResultActions } = await import('../hooks/usePromptResultActions');
+  const { useRoleplayBeatQueue } = await import('../hooks/useRoleplayBeatQueue');
+  const { useRoleplayStorySync } = await import('../hooks/useRoleplayStorySync');
+  const { default: Check } = await import('./GalleryAdultRecheck');
+  const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('../lib/play/settings');
+  const shown = {} as Shown;
+  await show(() => {
+    const [story, setStory] = useState([beat]);
+    const storyRef = useRef(story);
+    const update = useRef((patch: { story?: RoleplayStoryBeat[] }) => {
+      if (!patch.story) return;
+      storyRef.current = patch.story;
+      setStory(patch.story);
+    }).current;
+    const actions = usePromptResultActions({ model: 'qwen-image-2512', tool: 'roleplay' } as never);
+    shown.send = useRoleplayBeatQueue({
+      storyRef,
+      toolSettings: { ...DEFAULT_ROLEPLAY_TOOL_CACHE, story, content, playAs },
+      updateToolSettings: update,
+      shared: cache.loadSettingsCache().shared,
+      actions,
+      playAs,
+      referenceImageUrl: '',
+      isolateSubject: false,
+      referenceImageFilename: '',
+      autoQueue: true,
+      beatOutput: output,
+      content,
+      setError: () => undefined,
+    } as never).queueBeat;
+    useRoleplayStorySync(storyRef, update);
+    Check();
+    shown.beat = story[0]!;
+  });
+  return shown;
+}
+
+/** The phone's Story page: what it plays is what was saved. */
+async function phone(content: string, { playAs = 'text', beat = BEAT }: Kind = {}) {
+  const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('../lib/play/settings');
+  const { useMobilePlayToolOrchestrationCore } = await import(
+    '../hooks/mobile-play/useMobilePlayToolOrchestrationCore'
+  );
+  cache.saveToolSettings('roleplay', {
+    ...DEFAULT_ROLEPLAY_TOOL_CACHE,
+    story: [beat],
+    content,
+    playAs,
+    beatOutput: 'still',
+  } as never);
+  const shown = {} as Shown & { content: string };
+  await show(() => {
+    const page = useMobilePlayToolOrchestrationCore();
+    shown.send = page.beatQueue.queueBeat;
+    shown.beat = page.story[0]!;
+    shown.content = page.content;
+  });
+  await aMoment();
+  assert.equal(shown.content, content);
+  return shown;
+}
+
+const PAGES = { desk, phone };
+const ADULT = ['suggestive', 'sultry', 'explicit', 'raunchy'];
+const MODES = [
+  ['desk', 'text'],
+  ['desk', 'cast'],
+  ['phone', 'text'],
+] as const;
+
+async function sentAtOnce(page: 'desk' | 'phone', content: string, playAs: string) {
+  const { send } = await PAGES[page](content, { playAs });
+  await act(async () => void (await send(BEAT)));
+}
+async function retried(page: 'desk' | 'phone', content: string, playAs: string) {
+  const failed = { ...BEAT, promptId: 'job-before', stillStatus: 'error' } as RoleplayStoryBeat;
+  const { send } = await PAGES[page](content, { playAs, beat: failed });
+  await act(async () => void (await send(failed, { retry: true })));
+}
+async function afterWaiting(page: 'desk' | 'phone', content: string, playAs: string) {
+  cache.saveSharedSettings({ ...cache.loadSettingsCache().shared, holdMaxUntilIdle: true });
+  busy = true;
+  await sentAtOnce(page, content, playAs);
+  assert.equal(made().length, 0);
+  assert.equal(held.listHeldMaxJobs().length, 1);
+  busy = false;
+  const { default: Panel } = await import('./QueueOrchestrationPanel');
+  await show(() => Panel({}));
+  await wait(() => made().length > 0 && held.listHeldMaxJobs().length === 0);
+}
+const WAYS = { 'sent at once': sentAtOnce, 'a Retry': retried, 'after waiting': afterWaiting };
+
+describe('a Story still, as it is sent', () => {
+  for (const [page, playAs] of MODES) {
+    for (const [way, send] of Object.entries(WAYS)) {
+      for (const content of ADULT) {
+        it(`${page}, ${playAs}, ${content}, ${way}: held for the full check`, async () => {
+          await send(page, content, playAs);
+          assert.equal(made().length, 1);
+          assert.equal(fullCheck(made()[0]), true);
+          // The server's rows (lib/adult/story-still-leaves.test.ts) start from this mark.
+          const { registeredJobAdultCheck } = await import('../lib/gallery/comfyui-gallery-client');
+          const { at: _a, ...mark } = made()[0]!.adultCheck!;
+          const { at: _b, ...alone } = registeredJobAdultCheck(
+            { prompt: PROMPT, tool: 'roleplay', mood: content } as never,
+            undefined
+          )!;
+          assert.deepEqual(mark, alone);
+        });
+      }
+      for (const content of ['clean', 'pg13']) {
+        it(`${page}, ${playAs}, ${content}, ${way}: only its picture is read`, async () => {
+          await send(page, content, playAs);
+          assert.equal(made().length, 1);
+          assert.equal(made()[0]!.adultCheck?.classify, true);
+        });
+      }
+    }
+  }
+});
+
+/** Its text is written and its still is to be made: the page makes no clip from the text. */
+const WRITTEN = { ...BEAT, stillStatus: 'writing' } as RoleplayStoryBeat;
+const PICTURE = 'made.png';
+async function lands() {
+  const { promptId } = made()[0]!;
+  await act(async () => {
+    gallery.updateComfyGalleryByPromptId(promptId, {
+      status: 'completed',
+      completedAt: Date.now(),
+      images: [{ filename: PICTURE, subfolder: '', type: 'output' }],
+    } as never);
+  });
+  await aMoment();
+}
+async function card(beat: RoleplayStoryBeat) {
+  const { RoleplayStillFrame } = await import('./roleplay/sections/RoleplayStillFrame');
+  const html = renderToStaticMarkup(createElement(RoleplayStillFrame, { beat, liveUrl: null }));
+  return { picture: html.includes(PICTURE), checking: html.includes('Checking…') };
+}
+const CHECKING = { picture: false, checking: true };
+const SHOWN = { picture: true, checking: false };
+
+describe('a Story still, from its landing to its card', () => {
+  for (const playAs of ['text', 'cast']) {
+    for (const content of ADULT) {
+      const landed = async () => {
+        const page = await desk(content, { playAs, output: 'clip', beat: WRITTEN });
+        await act(async () => void (await page.send(WRITTEN)));
+        await lands();
+        return page;
+      };
+      it(`${playAs}, ${content}, a clear yes: the card says it is checked, then shows it, and only then is a clip made`, async () => {
+        const page = await landed();
+        assert.deepEqual(await card(page.beat), CHECKING);
+        assert.equal(clips, 0);
+        answer = YES;
+        await later();
+        assert.equal(asked, 1);
+        assert.equal(made()[0]!.adultCheck?.state, 'passed');
+        assert.deepEqual(await card(page.beat), SHOWN);
+        assert.equal(clips, 1);
+      });
+      it(`${playAs}, ${content}, a no: withheld, no clip, and it is not made again by itself`, async () => {
+        const page = await landed();
+        const sent = posted;
+        answer = NO;
+        await later();
+        await later();
+        assert.equal(made()[0]!.adultCheck?.state, 'withheld');
+        assert.deepEqual(await card(page.beat), { picture: false, checking: false });
+        assert.equal(page.beat.stillStatus, 'error');
+        assert.equal(clips, 0);
+        assert.equal(posted, sent);
+      });
+      it(`${playAs}, ${content}, no answer: still being checked, asked again, and shown after a yes`, async () => {
+        const page = await landed();
+        await later();
+        await later();
+        await later();
+        assert.equal(asked >= 2, true);
+        assert.equal(fullCheck(made()[0]), true);
+        assert.deepEqual(await card(page.beat), CHECKING);
+        assert.equal(clips, 0);
+        answer = YES;
+        await later();
+        await later();
+        assert.deepEqual(await card(page.beat), SHOWN);
+        assert.equal(clips, 1);
+      });
+      it(`${playAs}, ${content}, nobody in the picture: shown`, async () => {
+        const page = await landed();
+        assert.deepEqual(await card(page.beat), CHECKING);
+        answer = NOBODY;
+        await later();
+        assert.equal(made()[0]!.adultCheck?.state, 'passed');
+        assert.deepEqual(await card(page.beat), SHOWN);
+      });
+      it(`${playAs}, ${content}, the page closed before the check: another page checks it`, async () => {
+        await landed();
+        const { default: Check } = await import('./GalleryAdultRecheck');
+        await show(() => undefined);
+        assert.equal(fullCheck(made()[0]), true);
+        assert.equal(asked, 0);
+        answer = YES;
+        await show(() => void Check());
+        await later();
+        assert.equal(asked, 1);
+        assert.equal(made()[0]!.adultCheck?.state, 'passed');
+      });
+    }
+  }
+  it('a clean still: shown once its picture is read, and nobody is asked', async () => {
+    const page = await desk('clean', { output: 'clip', beat: WRITTEN });
+    await act(async () => void (await page.send(WRITTEN)));
+    await lands();
+    assert.deepEqual(await card(page.beat), SHOWN);
+    assert.equal(asked, 0);
+    assert.equal(clips, 1);
+  });
+});

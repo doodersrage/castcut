@@ -250,6 +250,7 @@ export async function postQueueSinglePrompt(input: {
         options?.sessionActiveLoraIds ?? resolveSharedEffectiveSessionLoraIds(queueModel),
       sessionLoraStrengthOverrides: resolveSharedEffectiveSessionLoraStrengthOverrides(queueModel),
       engineId: actualEngineId,
+      mood: options?.rating,
       ...(options?.adultGate
         ? {
             adultCheck: {

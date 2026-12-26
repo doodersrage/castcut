@@ -418,7 +418,7 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
   // The still held, then passed, as another page's push (this page's copy of it never changes:
   // only the server's links can hold the clip's entry).
   const holdStill = (state: 'pending' | 'withheld' = 'pending') =>
-    upsertGalleryEntries('', galleryEntriesForSync([{ ...plain, adultCheck: { state, at: 5 } }]));
+    upsertGalleryEntries('', galleryEntriesForSync([{ ...plain, adultCheck: { state, cause: 'unchecked', at: 5 } }]));
   const passStill = () => upsertGalleryEntries('', [{ ...plain, adultCheck: { state: 'passed', at: 6 } }]);
   const post = (url: string, body: unknown) =>
     new Request(`http://castcut.test${url}`, {

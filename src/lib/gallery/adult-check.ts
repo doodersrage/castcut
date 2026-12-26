@@ -457,6 +457,61 @@ export function adultEntriesThatMayLeave<T extends AdultMarked>(
   return entries.filter(entry => adultEntryMayLeave(entry, parentOf));
 }
 
+/** The gate's reason when the vision model gave nothing it could read (adult-appearance-gate.ts). */
+const NO_READABLE_ANSWER = 'no readable answer from the vision model';
+
+/**
+ * A mark a later check may still change: the check could not run or gave no readable answer, or
+ * the mark was taken from the picture this one was made from (it follows that picture).
+ */
+function markMayBeAskedAgain(check: GalleryAdultCheck | null | undefined): boolean {
+  return (
+    check?.inherited === true ||
+    check?.cause === 'unchecked' ||
+    check?.reason?.trim() === NO_READABLE_ANSWER
+  );
+}
+
+/** Withheld by a check of its own that answered (age, bare skin, no scene, a body), or unsaid. */
+function withheldForGood(check: GalleryAdultCheck | null | undefined): boolean {
+  return check?.state === 'withheld' && !markMayBeAskedAgain(check);
+}
+
+/**
+ * What a pushed Gallery row may do to the server's own row of that take. `stored`: that row (null:
+ * none); `hold`: its hold on the server. A push is a page's word, and a page can have an older copy
+ * (another browser, a restored backup):
+ * - null: refused. The take was withheld for good, and the push says anything else. The row, its
+ *   mark and its hold stay as they are, and nobody is asked about it. So too when only the hold
+ *   says so; with no row at all, one is written
+ *   that says withheld.
+ * - else the row to write: as pushed, except that a pass over a withheld mark that may be asked
+ *   about again still says so, for as long as the hold stands.
+ */
+export function pushedOverStoredRow<T extends AdultMarked>(
+  entry: T,
+  stored: AdultMarked | null,
+  hold: GalleryAdultCheckState | undefined
+): T | null {
+  const own = stored?.adultCheck;
+  const again = markMayBeAskedAgain(own);
+  const pushed = entry.adultCheck;
+  if (withheldForGood(own) || (hold === 'withheld' && !again)) {
+    if (!withheldForGood(pushed)) {
+      return stored
+        ? null
+        : { ...entry, adultCheck: { state: 'withheld', at: pushed?.at ?? Date.now() } };
+    }
+    return withheldForGood(own) && own!.cause !== pushed!.cause ? null : entry;
+  }
+  const waits = again && hold === 'withheld' && pushed?.state !== 'withheld';
+  // A pass taken from another picture says nothing of this one while it is held: the server's own
+  // check has to answer.
+  if (!waits && !(hold && pushed?.state === 'passed' && pushed.inherited)) return entry;
+  const { inherited: _source, ...mark } = pushed ?? { state: 'passed', at: own!.at };
+  return { ...entry, adultCheck: { ...mark, cause: 'unchecked' } };
+}
+
 /** The strictest of two marks (withheld › pending › unchecked › passed); a tie keeps `own`. */
 export function strictestAdultCheck(
   own: GalleryAdultCheck | null | undefined,
@@ -872,6 +927,60 @@ export type AdultReleaseAsk = {
   files: { filename?: string; subfolder?: string; type?: string }[];
 };
 
+/** A hold on an entry whose id is one of the server's own names: kept apart from those records. */
+const ENTRY_HOLD = 'entry-hold:';
+
+/** What the server's own records of holds and links start with: never a Gallery entry's id. */
+export const SERVER_RECORD_PREFIXES: readonly string[] = [
+  ENTRY_HOLD,
+  'link:',
+  'shared-link:',
+  'derived:',
+  'clip:',
+  'picture-check:',
+  'untraced:',
+  'unconfirmed:',
+  'film:',
+  'file:',
+  'keep:',
+  'picture:',
+  'gone:',
+  'waited:',
+  'deleted:',
+];
+/** Does this entry id read as one of the server's own records? The app's own ids never do. */
+export function isServerRecordName(entryId: string): boolean {
+  const id = entryId.trim();
+  return SERVER_RECORD_PREFIXES.some(prefix => id.startsWith(prefix));
+}
+
+/** What an import adds when some of its Gallery entries can't be saved on the server ('' none). */
+export function serverNamedEntriesNote(entries: readonly { id?: string }[]): string {
+  const count = entries.filter(entry => entry?.id && isServerRecordName(entry.id)).length;
+  if (count === 0) return '';
+  const one = count === 1;
+  return (
+    ` ${count} Gallery picture${one ? ' has an id' : 's have ids'} the app keeps for its own ` +
+    `records: ${one ? 'it stays' : 'they stay'} in this browser and can't be saved on the server.`
+  );
+}
+
+/** The id an entry's hold is recorded under: its own, or one no server record has. */
+export function adultEntryHoldId(entryId: string): string {
+  return isServerRecordName(entryId) ? `${ENTRY_HOLD}${entryId}` : entryId;
+}
+
+/** The entry a hold is on (the way back from {@link adultEntryHoldId}). */
+export function entryIdOfHold(holdId: string): string {
+  return holdId.startsWith(ENTRY_HOLD) ? holdId.slice(ENTRY_HOLD.length) : holdId;
+}
+
+/** The keys an entry's hold names it by, when its record's id isn't the entry's own. */
+function entryHoldKeys(entry: { id?: string } & Parameters<typeof adultMediaKeys>[0]): string[] {
+  const named = entry.id && isServerRecordName(entry.id) ? [`e:${entry.id}`] : [];
+  return [...named, ...adultMediaKeys(entry)];
+}
+
 /** How strong a hold a pushed entry's record needs ('p': picture strength — set by the server). */
 export type AdultHoldStrength = (entry: AdultMarked) => 'p' | undefined;
 
@@ -932,7 +1041,7 @@ export function nextAdultHeldRegisterWithAsks(
       };
     }
     // Held on the server: a push saying otherwise doesn't let what was made from it go.
-    const held = entries[id];
+    const held = entries[adultEntryHoldId(id)];
     if (held) {
       return {
         ...fresh,
@@ -985,20 +1094,21 @@ export function nextAdultHeldRegisterWithAsks(
   let filmsStarted = false;
   for (const entry of ordered) {
     if (!entry.id) continue;
+    const holdId = adultEntryHoldId(entry.id);
     if (!filmsStarted && hasShots(entry)) {
       filmsStarted = true;
       heldBefore = adultHeldIndex({ v: 1, entries });
     }
     const shotHeld = heldShot(entry);
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
-      const old = entries[entry.id];
-      entries[entry.id] = {
+      const old = entries[holdId];
+      entries[holdId] = {
         ...(entry.promptId ? { p: entry.promptId } : {}),
         // The content hash the hold was first recorded with: a push never moves it.
         ...heldHash(entry),
         ...(old?.h ? { h: old.h } : {}),
-        k: [...new Set([...(old?.k ?? []), ...adultMediaKeys(entry)])],
-        s: stricterState(entry.id, shotHeld.state),
+        k: [...new Set([...(old?.k ?? []), ...entryHoldKeys(entry)])],
+        s: stricterState(holdId, shotHeld.state),
         t: now,
       };
       continue;
@@ -1008,7 +1118,7 @@ export function nextAdultHeldRegisterWithAsks(
     if (entries[adultPictureCheckRecordId(entry.id)]) continue;
     if (adultEntryMayLeave(entry, parentOf)) {
       // The page's word only asks: the record (and what follows it) stays until the server lifts it.
-      if (entries[entry.id]) ask(entry.id, entry);
+      if (entries[holdId]) ask(holdId, entry);
       // Its clips the server held: asked about too, whatever pass it has (an inherited one
       // included, so a clip held only while its still was isn't stuck); the server checks the
       // clip's own frames before anything comes off.
@@ -1016,15 +1126,15 @@ export function nextAdultHeldRegisterWithAsks(
       continue;
     }
     const state = effectiveAdultCheck(entry, parentOf)?.state ?? 'withheld';
-    const old = entries[entry.id];
-    entries[entry.id] = {
+    const old = entries[holdId];
+    entries[holdId] = {
       ...(entry.promptId ? { p: entry.promptId } : old?.p ? { p: old.p } : {}),
       ...heldHash(entry),
       ...(old?.h ? { h: old.h } : {}),
       ...(old?.from ? { from: old.from } : {}),
-      ...strengthFor(entry.id, entry),
-      k: [...new Set([...(old?.k ?? []), ...adultMediaKeys(entry)])],
-      s: stricterState(entry.id, state === 'passed' ? 'withheld' : state),
+      ...strengthFor(holdId, entry),
+      k: [...new Set([...(old?.k ?? []), ...entryHoldKeys(entry)])],
+      s: stricterState(holdId, state === 'passed' ? 'withheld' : state),
       t: now,
     };
   }
@@ -1480,7 +1590,8 @@ export function withAdultDerivedLinks(
   const ids = Object.keys(links.links);
   const base: Record<string, AdultHeldRecord> = {};
   for (const [id, record] of Object.entries(register.entries)) {
-    if (!id.startsWith(LINK_RECORD)) base[id] = record;
+    // Only what a link itself put here is worked out again: that always says what it follows.
+    if (!id.startsWith(LINK_RECORD) || !record.from) base[id] = record;
   }
   if (ids.length === 0 && Object.keys(base).length === Object.keys(register.entries).length) {
     return register;
