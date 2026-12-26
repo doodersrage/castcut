@@ -63,9 +63,8 @@ export async function POST(request: Request) {
   }
 
   if (body.action === 'disable') {
-    // updateUserProfile() only verifies currentPassword when a new `password` is also being
-    // set, so passing currentPassword through here alone was a no-op — TOTP could be disabled
-    // with no password check at all. Verify it explicitly before touching anything.
+    // Checked here: updateUserProfile() asks for the current password only for a new password or
+    // email.
     if (!body.currentPassword) {
       return apiError('Current password is required to disable two-factor authentication.', 400);
     }
