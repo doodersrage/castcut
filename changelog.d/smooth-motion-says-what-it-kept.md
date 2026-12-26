@@ -1,1 +1,0 @@
-- Cut: a queued render asks about its shots again when it starts. When Smooth motion can’t be used on a clip, the clip plays as it was made and the render says so.

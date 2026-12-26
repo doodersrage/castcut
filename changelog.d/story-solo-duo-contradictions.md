@@ -1,1 +1,0 @@
-- Fixed Story solo/duo contradictions: prevent sending a solo recipe with a two-person pose guide, detect non-pronoun partner wording (such as "shadowed figure"), rewrite `Explicit solo photo:` when repairing two-person prompts, match the braced hand surface in solo recipes instead of hardcoding `bed`, and avoid doubled or broken trailing punctuation in H3 clip `Scene:` lines.

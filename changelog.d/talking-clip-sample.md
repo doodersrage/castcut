@@ -1,1 +1,0 @@
-- A talking clip that speaks in a plain voice sample is recorded with that sample, as one that speaks in a voice clip is.

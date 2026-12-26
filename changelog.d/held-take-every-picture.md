@@ -1,1 +1,0 @@
-- A held take is let go only after every picture it was held for has been checked.

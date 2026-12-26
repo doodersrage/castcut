@@ -9,6 +9,27 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.76.0] - 2026-12-26
+
+- The adult check is more consistent across exports, backups and downloads.
+- A held take is let go only after every picture it was held for has been checked.
+- Make longer and Add voice: every file made on the way is recorded with the clip, the pictures and the voice clips it was made from.
+- Cut: a queued render asks about its shots again when it starts. When Smooth motion can’t be used on a clip, the clip plays as it was made and the render says so.
+- Fixed Story solo/duo contradictions: prevent sending a solo recipe with a two-person pose guide, detect non-pronoun partner wording (such as "shadowed figure"), rewrite `Explicit solo photo:` when repairing two-person prompts, match the braced hand surface in solo recipes instead of hardcoding `bed`, and avoid doubled or broken trailing punctuation in H3 clip `Scene:` lines.
+- A talking clip that speaks in a plain voice sample is recorded with that sample, as one that speaks in a voice clip is.
+- Cast → Voice: a voice clip, one made deeper or higher, and an audition are recorded as made from their clip or picture. When that can't be recorded, nothing new is kept and the page says so. A clip made with a voice clip waits, or is held, with the clip the voice came from.
+- When a film, a package, a review link or a ZIP is refused only because of the clip a voice was taken from, the message says so, and what to do.
+- A plain voice sample is recorded with the clip it was cut from, as a voice clip is. Your own recordings are not.
+
+### Commits
+
+- Operator guide: what a damaged record does not change
+- Docs and notes: what a file was made from, and a damaged record
+- Uploads, tools, Smooth motion and Scene runs record what a file was made from
+- Voice clips, Make longer and Add voice are recorded with what they were made from
+- The adult check is more consistent across exports, backups and downloads
+- fix(story): prevent solo/duo contradictions, hardcoded bed surface, and clip punctuation (#996)
+
 ## [v4.75.0] - 2026-12-26
 
 - Settings → Users: a new user needs a username of its own. Castcut says when a name exists (#987).

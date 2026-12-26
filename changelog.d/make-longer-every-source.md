@@ -1,1 +1,0 @@
-- Make longer and Add voice: every file made on the way is recorded with the clip, the pictures and the voice clips it was made from.
