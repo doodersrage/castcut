@@ -504,6 +504,7 @@ describe('Cut renders: the download is checked again', () => {
       dataDir: () => tempDir,
       pollMs: 5,
       now: () => Date.now(),
+      refusal: () => null,
       notify: () => {},
     });
     (globalThis as { __castcutCutRenders?: unknown }).__castcutCutRenders = queue;

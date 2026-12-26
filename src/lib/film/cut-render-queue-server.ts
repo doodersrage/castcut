@@ -10,11 +10,16 @@
  *
  * A render waits while another film encode runs (a Cut film, a reel), so two never fight over the
  * CPU. A restart starts a render that was running again from its snapshot.
+ *
+ * Each render runs for the account that lined it up. With sign-in on, one whose
+ * account is gone, disabled or not known isn't rendered.
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { jobOwnerRefusal } from '../auth/run-owner-server';
+import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
 import { adultFilmRefsOf } from '../gallery/adult-check';
 import {
@@ -50,6 +55,8 @@ export type CutRenderQueueDeps = {
   dataDir: () => string;
   pollMs: number;
   now: () => number;
+  /** Why a render may not run for the account that lined it up; null: it may (jobOwnerRefusal). */
+  refusal: (userId: string | null | undefined) => string | null;
   /** Say that a render ended (sqlite/server-notices.ts). */
   notify: (notice: Parameters<typeof addServerNotice>[0]) => void;
 };
@@ -64,6 +71,7 @@ const defaultDeps: CutRenderQueueDeps = {
   dataDir: () => resolvePromptDataDir(),
   pollMs: 1000,
   now: () => Date.now(),
+  refusal: userId => jobOwnerRefusal(userId, 'lined it up'),
   notify: addServerNotice,
 };
 
@@ -184,6 +192,29 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     });
   }
 
+  /** Its account may not have it rendered: said on the render, and to the administrator. */
+  async function refuse(entry: CutRender, why: string): Promise<void> {
+    const reason = `Not rendered: ${why}. The cut itself is unchanged.`;
+    patch(entry.id, {
+      status: 'error',
+      ratio: 0,
+      progress: 'Failed',
+      error: reason,
+      finishedAt: deps.now(),
+    });
+    deps.notify({
+      key: `render:${entry.id}`,
+      // No one's: with sign-in on the administrators read it (server-notices.ts).
+      owner: null,
+      title: `${entry.label} didn’t render`,
+      body: reason,
+      href: '/cut',
+      tone: 'danger',
+    });
+    await fs.rm(requestFile(entry.id), { force: true }).catch(() => undefined);
+    await save();
+  }
+
   async function runOne(entry: CutRender): Promise<void> {
     patch(entry.id, { status: 'running', ratio: 0, progress: 'Starting…', startedAt: deps.now() });
     await save();
@@ -262,7 +293,13 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
             await wait(deps.pollMs * 2);
             continue;
           }
-          await runOne(next);
+          const why = deps.refusal(next.userId);
+          if (why) {
+            await refuse(next, why);
+            continue;
+          }
+          // For its own account.
+          await runAsComfyOwner(next.userId, () => runOne(next));
         }
       } finally {
         pumping = null;
