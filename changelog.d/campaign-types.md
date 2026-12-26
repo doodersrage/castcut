@@ -1,0 +1,1 @@
+- Scheduled campaigns of an account run only with the types the settings offer (Random scene, Topics), and only when that account may use what they need. A skipped campaign stays as saved, and the administrator gets one notice.
