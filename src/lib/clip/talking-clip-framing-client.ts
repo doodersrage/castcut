@@ -1,5 +1,6 @@
 'use client';
 
+import { madeFrom } from '@/lib/media/file-source';
 import { locateFaceOnPlateBlob } from '../face/locate-client';
 import {
   stillFootSupported,
@@ -79,7 +80,9 @@ export async function framedTalkingStill(imageUrl: string): Promise<File | null>
       if (!ctx) return null;
       ctx.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
       const out = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-      return out ? new File([out], 'talking-still.png', { type: 'image/png' }) : null;
+      return out
+        ? madeFrom(new File([out], 'talking-still.png', { type: 'image/png' }), imageUrl)
+        : null;
     } finally {
       bitmap.close();
     }

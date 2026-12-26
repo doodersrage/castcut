@@ -85,6 +85,8 @@ export async function POST(request: Request) {
         nodeTitle: body.nodeTitle,
         model: runtime?.queueTargetModel ?? body.model,
         clientId: batchClientId,
+        rating: body.rating,
+        repeatOf: body.repeatOf,
         params: resolveQueueInjectionContext({
           runtime,
           override: body.paramsPerPrompt?.[index] ?? body.params,

@@ -157,6 +157,8 @@ export async function transferMotion(input: {
         baseUrl,
         comfyUrl: input.comfyUrl,
         still: reference.bytes,
+        madeFrom,
+        userId: input.userId,
         contentType: reference.contentType,
         seat: input.seat,
         signal: input.job?.signal,

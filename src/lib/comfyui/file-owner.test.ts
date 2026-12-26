@@ -202,6 +202,13 @@ async function view(name: string, headers: Record<string, string> = {}, type = '
 const heldState = (name: string, sha?: string) =>
   m.held.adultHeldIndexForUser('').state({ url: viewPath(name), ...(sha ? { sha256: sha } : {}) });
 
+/** These Gallery rows were saved before the index: saving one now runs its one pass first. */
+function savedBeforeTheIndex(owner: string, rows: unknown[]) {
+  m.gallery.upsertGalleryEntries(owner, rows);
+  m.db.getStudioDb().prepare("DELETE FROM schema_meta WHERE key LIKE 'comfy-owner-backfill%'").run();
+  m.owners.resetComfyOwnerBackfillMemo();
+}
+
 describe('the index: who a job and its files belong to', () => {
   it('a job queued as a user is theirs; its outputs, once known, are theirs too', () => {
     m.owners.recordComfyJobOwner('p-a', 'alice', { comfyUrl: COMFY });
@@ -227,7 +234,7 @@ describe('the index: who a job and its files belong to', () => {
   });
 
   it('files from before the index: what each user’s saved data and Gallery named, once', () => {
-    m.gallery.upsertGalleryEntries('alice', [
+    savedBeforeTheIndex('alice', [
       {
         id: 'g1',
         promptId: 'p-gallery-1',
@@ -297,7 +304,7 @@ describe('the index: who a job and its files belong to', () => {
   });
 
   it('a back-fill that fails is not marked done: the next start tries again', () => {
-    m.gallery.upsertGalleryEntries('alice', [
+    savedBeforeTheIndex('alice', [
       { id: 'g1', promptId: 'p-retry-1', queuedAt: 1, images: [file('retry_00001_.png')] },
     ]);
     const db = m.db.getStudioDb();
@@ -326,7 +333,7 @@ describe('the index: who a job and its files belong to', () => {
 
   it('rows that can’t be read are counted, and the administrator is told', async () => {
     const cookie = signIn('admin', 'bob');
-    m.gallery.upsertGalleryEntries('bob', [
+    savedBeforeTheIndex('bob', [
       { id: 'g1', promptId: 'p-read-1', queuedAt: 1, images: [file('read_00001_.png')] },
     ]);
     const db = m.db.getStudioDb();

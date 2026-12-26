@@ -116,6 +116,11 @@ export type SendComfyUiOptions = {
   adultGate?: { strong?: boolean; covered?: boolean; backdrop?: boolean };
   /** The rating (Story) or mood (Short) of the scene the prompt was written for. */
   rating?: string;
+  /**
+   * An edit of a still: the job that made it. The server keeps that job's rating for the edit
+   * (submitted-graphs.ts), not one the scene was given since.
+   */
+  repeatOf?: string;
 };
 
 export type TrackComfyUiJobInput = {

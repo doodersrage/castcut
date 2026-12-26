@@ -1,3 +1,4 @@
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { createDeterministicRandom } from '@/lib/prompt/wildcard-expand';
 import type { QueuePictureRole } from '@/lib/workflow/picture-roles';
 import { loadLocations, shotPlacePhoto } from '@/lib/location/records';
@@ -1256,6 +1257,7 @@ export async function runDayTake(
             footwearImage = 'combined';
           }
         } catch (footwearError) {
+          if (footwearError instanceof UploadSourceRefused) throw footwearError;
           console.warn('Day footwear image could not be attached:', footwearError);
           steps.notify.toast({
             text: `${queueTarget.label}: the shoe picture couldn't be attached — the shoes go out in words only.`,
@@ -2102,7 +2104,8 @@ export async function runDayTake(
               }
             );
             partnerBody = { filename: entry.filename, imageUrl: entry.imageUrl };
-          } catch {
+          } catch (plateError) {
+            if (plateError instanceof UploadSourceRefused) throw plateError;
             // No partner plate this time: their body stays in words.
           }
         }

@@ -102,13 +102,13 @@ export default function GalleryAdultRecheck() {
             runGoing: runGoingNow,
             entries: () => gallery.loadComfyGallery(),
             imageUrl: entry => gallery.galleryEntryPrimaryViewUrl(entry),
-            check: (imageUrl, clip) =>
+            check: (imageUrl, clip, clothed) =>
               gate.checkStillAdultAppearance({
                 imageUrl,
                 // One look, no redo: anything but a clear adult read withholds it.
                 strongTake: true,
                 skipBackdrop: true,
-                ...(clip ? { clip } : {}),
+                ...(clip ? { clip } : { byScene: true, clothed }),
                 shared: settings.loadSettingsCache().shared,
               }),
             setMark: (promptId, check) => void gallery.setGalleryAdultCheck(promptId, check),

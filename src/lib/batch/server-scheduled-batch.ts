@@ -1,3 +1,4 @@
+import { queueRatingOf } from '../adult/queue-rating';
 import { renderSeed } from '../comfyui/test-seed';
 import { clampScheduledBatchConfig, type ScheduledBatchConfig } from './scheduled-batch';
 import {
@@ -306,6 +307,7 @@ async function runBatch(
           prompt,
           model,
           params: paramsPerPrompt[index],
+          rating: queueRatingOf({ tool: config.target }),
         }))
       )
     );
@@ -368,7 +370,14 @@ async function runBatch(
         comfyUrl: batchComfyUrl,
       });
       if (cull.culledPromptIds.length > 0) {
-        await removeServerGalleryEntriesByPromptIds(cull.culledPromptIds);
+        try {
+          await removeServerGalleryEntriesByPromptIds(cull.culledPromptIds);
+        } catch (error) {
+          // Rows whose holds are still to be recorded stay until they can be (logged and noticed in
+          // sqlite/adult-held.ts). The run counts as run, as above.
+          const { isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
+          if (!isAdultRegisterUnreadable(error)) throw error;
+        }
       }
       finalPrompts = cull.keptCandidates.map(entry => entry.prompt);
     }

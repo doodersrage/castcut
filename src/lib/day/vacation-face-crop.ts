@@ -1,3 +1,5 @@
+import { madeFrom } from '@/lib/media/file-source';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { DayPlate } from '@/lib/day/plate';
 import { resolveDayFaceOnlyPlate } from '@/lib/day/plate';
@@ -145,10 +147,13 @@ export async function uploadDayOutfitVlPlate(input: {
         return null;
       }
     }
-    const outfitFile = new File([blob], `day-outfit-vl-${stamp}.png`, {
-      type: blob.type || 'image/png',
-      lastModified: stamp,
-    });
+    const outfitFile = madeFrom(
+      new File([blob], `day-outfit-vl-${stamp}.png`, {
+        type: blob.type || 'image/png',
+        lastModified: stamp,
+      }),
+      blob
+    );
     const outfitUploaded = await resolveQueueInputImage({
       tool: 'day',
       file: outfitFile,
@@ -167,7 +172,8 @@ export async function uploadDayOutfitVlPlate(input: {
       isolateSubject: false,
       source: 'keeper',
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     return null;
   }
 }
@@ -199,15 +205,19 @@ export async function uploadDayIdentityLatentPlate(input: {
   try {
     const blob = await ops.loadBlob(urls);
     const stamp = Date.now();
-    const file = new File([blob], `day-identity-rl-${stamp}.png`, {
-      type: blob.type || 'image/png',
-      lastModified: stamp,
-    });
+    const file = madeFrom(
+      new File([blob], `day-identity-rl-${stamp}.png`, {
+        type: blob.type || 'image/png',
+        lastModified: stamp,
+      }),
+      blob
+    );
     const filename = (await ops.upload(file, input.model ?? undefined, comfyUrl))?.trim();
     return filename
       ? { filename, imageUrl: undefined, isolated: false, isolateSubject: false, source: 'keeper' }
       : null;
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     return null;
   }
 }
@@ -247,9 +257,10 @@ export async function resolveDayVacationIdentityVlPlate(input: {
     const blob = await ops.loadBlob(urls);
     const stamp = dayPlateUploadStamp(cacheKey);
     // day-vacation-keep-* is NOT in the VL-only skip list — ReferenceLatent holds face.
-    const file = new File([blob], `day-vacation-keep-${stamp}.png`, {
-      type: blob.type || 'image/png',
-    });
+    const file = madeFrom(
+      new File([blob], `day-vacation-keep-${stamp}.png`, { type: blob.type || 'image/png' }),
+      blob
+    );
     const filename = (await ops.upload(file, input.model ?? undefined, comfyUrl))?.trim();
     if (!filename) {
       return body.filename?.trim() ? body : null;
@@ -263,7 +274,8 @@ export async function resolveDayVacationIdentityVlPlate(input: {
     };
     identityVlCache = { key: cacheKey, plate };
     return plate;
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     return body.filename?.trim() ? body : null;
   }
 }
@@ -368,7 +380,8 @@ export async function resolveDayVacationFaceBreakPlate(input: {
             source: 'cast',
             ops,
           });
-        } catch {
+        } catch (error) {
+          if (error instanceof UploadSourceRefused) throw error;
           facePlate = null;
         }
       }
@@ -413,7 +426,8 @@ export async function resolveDayVacationFaceBreakPlate(input: {
         };
     faceBreakCache = { key: cacheKey, result };
     return result;
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     return { facePlate: null, outfitVlPlate: null, bodyPlate: body, autoCropped: false };
   }
 }

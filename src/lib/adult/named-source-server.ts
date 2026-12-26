@@ -15,6 +15,7 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { apiError } from '@/lib/api/response';
 import { isComfyFileRefused } from '@/lib/comfyui/file-read-server';
+import { sha256Hex } from '@/lib/comfyui/comfy-input-upload-server';
 import { ownPathUrl } from '@/lib/server/own-origin';
 import { fetchFilmShotBytes, isAppMediaViewAddress } from '@/lib/video/shot-fetch';
 import {
@@ -25,7 +26,6 @@ import {
 } from '@/lib/sqlite/adult-held';
 import { readGalleryEntryForCheck } from '@/lib/sqlite/gallery';
 import { keptMediaOf } from './kept-media-address';
-import { linkToolOutput } from './tool-output-server';
 
 export type NamedSource =
   | { kind: 'none' }
@@ -80,21 +80,26 @@ export async function namedSourceOf(
 }
 
 /**
- * Tie the uploaded file to its source. False: that could not be written; the file then gets the
- * full check, and the caller doesn't hand it out.
+ * Tie the uploaded file to its sources (one, or each picture it was drawn from: held while any one
+ * is). False: that could not be written; the file then gets the full check, and the caller doesn't
+ * hand it out.
  */
-export function linkNamedSource(
-  source: Extract<NamedSource, { kind: 'link' | 'unknown' }>,
+export function linkNamedSources(
+  sources: readonly Exclude<NamedSource, { kind: 'refused' }>[],
   uploaded: UploadedFile
 ): boolean {
+  const links = sources.filter(source => source.kind === 'link');
+  const unread =
+    sources.some(source => source.kind === 'unknown') || links.some(link => !link.bytes);
   try {
-    if (source.kind === 'unknown') {
-      markAdultFileFullCheck(uploaded);
-    } else if (source.bytes) {
-      linkToolOutput(source.owner, { url: source.url, bytes: source.bytes }, [uploaded]);
-    } else {
-      markAdultFileFullCheck(uploaded);
-      recordAdultHeldDerived(source.owner, { url: source.url }, [uploaded], source.url);
+    if (unread) markAdultFileFullCheck(uploaded);
+    if (links.length > 0) {
+      recordAdultHeldDerived(
+        links[0]!.owner,
+        links.map(({ url, bytes }) => ({ url, ...(bytes ? { sha256: sha256Hex(bytes) } : {}) })),
+        [uploaded],
+        links.map(link => link.url)
+      );
     }
     return true;
   } catch (error) {

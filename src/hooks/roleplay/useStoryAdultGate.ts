@@ -8,6 +8,7 @@ import type {
 import {
   ADULT_GATE_REQUEUE_MESSAGE,
   ADULT_GATE_WITHHELD_MESSAGE,
+  replyCouldNotCheck,
 } from '@/lib/adult/adult-appearance-gate';
 import {
   galleryEntryPrimaryViewUrl,
@@ -106,6 +107,10 @@ export function useStoryAdultGate(
         setGalleryAdultCheck(promptId, {
           state: 'withheld',
           reason: decision.reason,
+          // No answer at all: the Gallery's re-check looks again when a model answers.
+          ...(decision.cause !== 'backdrop' && replyCouldNotCheck(decision.reply)
+            ? { cause: 'unchecked' as const }
+            : {}),
           ...(strongTake ? { strong: true } : {}),
         });
         console.warn('Adult check withheld a Story still:', label, decision.reason);

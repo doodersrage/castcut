@@ -813,6 +813,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           sendComfyUi: sendWhileSame(board, actions.sendComfyUi),
           model: shared.model,
           characterId: shared.activeCharacterId,
+          rating: normalizeDayMood(toolSettings.dayMood),
+          repeatOf: still?.promptId,
         });
         if (stopped(angles.length > 0)) return;
         if (!angles.length) {
@@ -844,6 +846,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       shared.model,
       slots,
       stillsRef,
+      toolSettings.dayMood,
       updateToolSettings,
       setBusy,
       setError,

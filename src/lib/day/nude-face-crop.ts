@@ -1,3 +1,4 @@
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import type { CharacterRecord } from '@/lib/character/os';
 import {
   dayNudeNeedsAutoFaceCrop,
@@ -118,7 +119,8 @@ export async function resolveDayNudeIdentityPlateWithFaceCrop(input: {
       ...(found === 'missing' ? { noFaceFound: true } : {}),
       ...rejected,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     return { plate: body, autoCropped: false, ...rejected };
   }
 }

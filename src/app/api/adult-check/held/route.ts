@@ -1,4 +1,7 @@
-import { untracedWaitingAddresses } from '@/lib/adult/untraced-egress-server';
+import {
+  untracedWaitingAddresses,
+  waitsOnAnotherOfItsTake,
+} from '@/lib/adult/untraced-egress-server';
 import {
   heldForPictureCheckOnly,
   UNTRACED_UNREAD_WHY,
@@ -33,7 +36,8 @@ const MAX_URLS = ADULT_HELD_ASK_MAX;
  * anything; the answer names addresses the page sent, nothing else. `why` is UNTRACED_WAITING_WHY
  * (SERVER_CHECK_WAITING_WHY for a job's output or an old page pass waiting once for the server)
  * for one that only waits for its picture check, so the page says it as a ZIP does;
- * `pictureCheckNotReady` when one waits and that check can't run here yet.
+ * `pictureCheckNotReady` when one waits and that check can't run here yet; `takeWaitsTogether` when
+ * one waits only because another picture of its take does.
  */
 export async function POST(request: Request) {
   let userId: string | null = null;
@@ -94,13 +98,17 @@ export async function POST(request: Request) {
           : undefined;
     held.push({ url, ...(why ? { why } : {}) });
   }
-  const waits = held.some(
-    item => item.why === UNTRACED_WAITING_WHY || item.why === SERVER_CHECK_WAITING_WHY
-  );
+  const waitingUrls = held
+    .filter(item => item.why === UNTRACED_WAITING_WHY || item.why === SERVER_CHECK_WAITING_WHY)
+    .map(item => item.url);
+  const waits = waitingUrls.length > 0;
+  let another = false;
+  for (const url of waitingUrls) another ||= await waitsOnAnotherOfItsTake({ url }, userId);
   if (waits) await refreshPictureCheckReady();
   return apiJson({
     held,
     ...(waits && pictureCheckNotReady() ? { pictureCheckNotReady: true } : {}),
+    ...(another ? { takeWaitsTogether: true } : {}),
   });
 }
 

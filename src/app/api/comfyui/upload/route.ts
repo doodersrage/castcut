@@ -10,7 +10,7 @@ import {
 } from '@/lib/comfyui/mask-original-server';
 import { ADULT_REGISTER_UNREADABLE } from '@/lib/gallery/adult-check';
 import {
-  linkNamedSource,
+  linkNamedSources,
   namedSourceOf,
   namedSourceRefusal,
   type NamedSource,
@@ -39,11 +39,14 @@ export async function POST(request: Request) {
     }
 
     // A mask names its own source (its original, judged below).
-    const source: NamedSource =
-      incoming.kind === 'mask'
-        ? { kind: 'none' }
-        : await namedSourceOf(request, incoming.sourceUrl);
-    if (source.kind === 'refused') return namedSourceRefusal(source.why);
+    const sources: Exclude<NamedSource, { kind: 'refused' }>[] = [];
+    if (incoming.kind !== 'mask') {
+      for (const url of [incoming.sourceUrl, ...(incoming.moreSourceUrls ?? [])]) {
+        const source = await namedSourceOf(request, url);
+        if (source.kind === 'refused') return namedSourceRefusal(source.why);
+        sources.push(source);
+      }
+    }
 
     let uploaded;
     try {
@@ -70,8 +73,7 @@ export async function POST(request: Request) {
     }
 
     if (
-      source.kind !== 'none' &&
-      !linkNamedSource(source, {
+      !linkNamedSources(sources, {
         filename: uploaded.name,
         subfolder: uploaded.subfolder,
         type: uploaded.type,

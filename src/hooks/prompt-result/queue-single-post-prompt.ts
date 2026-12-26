@@ -1,3 +1,4 @@
+import { queueRatingOf } from '@/lib/adult/queue-rating';
 import type { MutableRefObject } from 'react';
 import type { ComfyImageModel } from '@/lib/comfy-models/client';
 import type { WorkflowParamValues } from '@/lib/comfyui/config';
@@ -91,6 +92,7 @@ export async function postQueueSinglePrompt(input: {
     setComfyUiStatus(null);
     return undefined;
   }
+  const rating = queueRatingOf({ rating: options?.rating, tool: input.pageTool ?? effectiveTool });
   const queued = await engineAdapter.postPrompt({
     prompt: preparedPrompt,
     negativePrompt,
@@ -102,6 +104,8 @@ export async function postQueueSinglePrompt(input: {
       : queueModel,
     params: queueParams,
     front: true,
+    ...(rating ? { rating } : {}),
+    ...(options?.repeatOf?.trim() ? { repeatOf: options.repeatOf.trim() } : {}),
     ...(cloudEngine
       ? {
           ...resolveCloudQueueExtras(engineAdapter.id, {

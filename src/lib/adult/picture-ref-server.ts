@@ -36,7 +36,8 @@ const FETCH_TIMEOUT_MS = 60_000;
 const MAX_BYTES = 400 * 1024 * 1024;
 
 export type PictureRefRead =
-  | { ok: true; bytes: Buffer; sha256: string }
+  /** `copy`: read from a copy the app keeps, not from the file itself. */
+  | { ok: true; bytes: Buffer; sha256: string; copy?: true }
   /** Not a reference this reader takes. */
   | { ok: false; error: 'invalid' }
   /** The owner rules say no (withheld, or held for someone else). */
@@ -51,6 +52,11 @@ export function isPictureRef(url: unknown): url is string {
     url.length <= 2000 &&
     (url.startsWith('/api/comfyui/view?') || /^\/api\/gallery\/media\/[^/?#]+(?:\?|$)/.test(url))
   );
+}
+
+/** Does `url` name a ComfyUI file (not a kept Gallery copy)? */
+export function isComfyViewRef(url: string): boolean {
+  return url.startsWith('/api/comfyui/view?');
 }
 
 async function readComfyView(
@@ -79,6 +85,7 @@ async function readComfyView(
     let bytes: Buffer | null = null;
     let modifiedMs: number | null = null;
     let contentType: string | null = null;
+    let kept = false;
     try {
       const response = await fetch(view.toString(), {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -97,11 +104,14 @@ async function readComfyView(
     }
     if (!bytes && type !== 'temp') {
       const copy = readComfyInputCopy({ filename, subfolder, type });
-      if (copy) bytes = Buffer.from(copy);
+      if (copy) {
+        bytes = Buffer.from(copy);
+        kept = true;
+      }
     }
     if (!bytes || bytes.length === 0) return null;
     if (bytes.length > MAX_BYTES) throw new TooLarge();
-    return { bytes, modifiedMs, contentType };
+    return { bytes, modifiedMs, contentType, kept };
   };
   // The owner rule and the adult verdict, as /api/comfyui/view gives them to this reader
   // (file-read-server.ts): someone else's file, or a held one, is refused.
@@ -113,7 +123,12 @@ async function readComfyView(
       load
     );
     if (!read) return { ok: false, error: 'unreadable' };
-    return { ok: true, bytes: read.bytes, sha256: sha256Hex(read.bytes) };
+    return {
+      ok: true,
+      bytes: read.bytes,
+      sha256: sha256Hex(read.bytes),
+      ...(read.kept ? { copy: true as const } : {}),
+    };
   } catch (error) {
     if (isComfyFileRefused(error)) return { ok: false, error: 'refused' };
     if (error instanceof TooLarge) return { ok: false, error: 'invalid' };
@@ -143,7 +158,7 @@ function readKeptCopy(
     const bytes = Buffer.from(file.buffer);
     const sha256 = sha256Hex(bytes);
     if (adultFileChecksActive() && refused(sha256)) return { ok: false, error: 'refused' };
-    return { ok: true, bytes, sha256 };
+    return { ok: true, bytes, sha256, copy: true };
   } catch {
     return { ok: false, error: 'invalid' };
   }

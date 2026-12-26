@@ -19,6 +19,8 @@ export type H3ReferenceDrop = { shows: string; why: H3ReferenceDropWhy; detail?:
 
 export type H3ReferenceGathered = {
   pictures: Array<{ image: string; shows: string }>;
+  /** The pictures the parts are made with, as read: the longer clip follows each one's check. */
+  sources?: Array<{ url: string; bytes: Uint8Array }>;
   look?: string;
   /** Pictures given that weren't sent — never silent (2026-12-09: both drops were). */
   dropped: H3ReferenceDrop[];
@@ -77,6 +79,7 @@ export async function gatherH3References(
   }
   if (state !== 'ready') return { pictures: [], dropped: [], modelMissing: true };
   const pictures: Array<{ image: string; shows: string }> = [];
+  const sources: Array<{ url: string; bytes: Uint8Array }> = [];
   const dropped: H3ReferenceDrop[] = [];
   const kept: number[] = [];
   for (const [index, reference] of references.entries()) {
@@ -89,10 +92,9 @@ export async function gatherH3References(
       continue;
     }
     try {
-      const uploaded = await deps.upload(
-        new Uint8Array(fetched.buffer),
-        fetched.contentType || 'image/png'
-      );
+      const bytes = new Uint8Array(fetched.buffer);
+      const uploaded = await deps.upload(bytes, fetched.contentType || 'image/png');
+      sources.push({ url: reference.url, bytes });
       pictures.push({ image: uploaded.name, shows: reference.shows });
       kept.push(index);
     } catch (error) {
@@ -100,7 +102,7 @@ export async function gatherH3References(
       dropped.push({ shows: reference.shows, why: 'upload', ...(detail ? { detail } : {}) });
     }
   }
-  return { pictures, look: renumberH3Pictures(input.look, kept), dropped };
+  return { pictures, sources, look: renumberH3Pictures(input.look, kept), dropped };
 }
 
 const DROP_WHY: Record<H3ReferenceDropWhy, string> = {

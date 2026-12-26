@@ -35,6 +35,7 @@
    }
   },
   "front": true,
+  "rating": "suggestive",
   "comfy": {
    "directWorkflowPatching": true,
    "syncWorkflowLoadersToModel": true,

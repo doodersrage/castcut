@@ -146,6 +146,8 @@ export type RequeueComfyJobInput = {
   /** Gallery entry this re-queue derives from. */
   parentGalleryEntryId?: string;
   derivedKind?: ComfyGalleryEntry['derivedKind'];
+  /** The job this one repeats (its rating counts: the server looks it up itself). */
+  repeatOf?: string;
   /** Upload sourceImageUrl even when the model/tool is normally text-to-image. */
   forceInputImage?: boolean;
   /** Force a specific ComfyUI endpoint for this re-queue (e.g. pool failover on OOM). */
@@ -458,6 +460,7 @@ export async function requeueUpscaleFromGalleryEntry(
       params,
       comfy: runtime,
       front: true,
+      repeatOf: entry.promptId,
     });
 
     if (!queued.ok || !queued.promptId) {
@@ -634,6 +637,7 @@ export async function requeueMoireCleanFromGalleryEntry(
     params: { inputImageFilename },
     comfy: runtime,
     front: true,
+    repeatOf: entry.promptId,
   });
 
   if (!queued.ok || !queued.promptId) {
@@ -833,6 +837,7 @@ export async function requeueRefineFromGalleryEntry(
     params,
     comfy: runtime,
     front: true,
+    repeatOf: entry.promptId,
   });
 
   if (!queued.ok || !queued.promptId) {
@@ -1036,6 +1041,7 @@ export async function requeueFaceDetailFromGalleryEntry(
     params: faceDetailParams,
     comfy: runtime,
     front: true,
+    repeatOf: entry.promptId,
   });
 
   if (!queued.ok || !queued.promptId) {
@@ -1426,6 +1432,7 @@ export async function requeueComfyJobFromEntry(
     ...(workflowFinal ? { workflowFinal: true } : {}),
     parentGalleryEntryId: isVariation ? entry.id : undefined,
     derivedKind: isVariation ? 'variation' : undefined,
+    repeatOf: entry.promptId,
     onStatus: options?.onStatus,
   });
   return replayedFrom ? { ...result, replayedFrom } : result;
@@ -1575,14 +1582,23 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
     input.onStatus?.('Refreshing queue images for ComfyUI…');
   }
 
-  const refreshed = await refreshQueueImageParamsForRequeue({
-    model,
-    tool: input.tool,
-    queueParams: baseParams,
-    sourceImageUrl: input.sourceImageUrl,
-    maskImageUrl: input.maskImageUrl,
-    forceInputImage: input.forceInputImage,
-  });
+  let refreshed: Awaited<ReturnType<typeof refreshQueueImageParamsForRequeue>>;
+  try {
+    refreshed = await refreshQueueImageParamsForRequeue({
+      model,
+      tool: input.tool,
+      queueParams: baseParams,
+      sourceImageUrl: input.sourceImageUrl,
+      maskImageUrl: input.maskImageUrl,
+      forceInputImage: input.forceInputImage,
+    });
+  } catch (error) {
+    // Its source may not be used (its check): nothing is queued with the older copy instead.
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : 'Could not upload the source picture.',
+    };
+  }
   const refreshedParams = refreshed.params;
 
   const requestedProfile = input.qualityProfile ?? input.storedQualityProfile ?? undefined;
@@ -1667,6 +1683,7 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
       qualityProfile: 'max',
       parentGalleryEntryId: input.parentGalleryEntryId,
       derivedKind: input.derivedKind,
+      repeatOf: input.repeatOf,
     });
     if (!held) {
       const error = heldMaxFullMessage(1);
@@ -1699,6 +1716,7 @@ export async function requeueComfyJob(input: RequeueComfyJobInput): Promise<Requ
     // Native Diffusers path (no workflow) applies Comfy-parity Lanczos post.
     qualityProfile: effectiveQualityProfile,
     hasInputImage: Boolean(params.inputImageFilename || input.sourceImageUrl?.trim()),
+    ...(input.repeatOf?.trim() ? { repeatOf: input.repeatOf.trim() } : {}),
   });
 
   if (!queued.ok || !queued.promptId) {

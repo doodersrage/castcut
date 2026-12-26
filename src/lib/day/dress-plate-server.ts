@@ -6,6 +6,7 @@
  * queued again, or one ComfyUI forgot, is followed), its picture fetched and uploaded on the
  * server (picture-io-server.ts), the plate kept in the store the caller passes (the run's own).
  */
+import { copyToInputs } from '@/lib/media/picture-io';
 import '@/lib/media/off-page-canvas-server';
 import type { CharacterRecord } from '@/lib/character/os';
 import { COMFY_IMAGE_MODELS } from '@/lib/comfy-models/client';
@@ -94,14 +95,9 @@ export function serverDressPlateDeps(input: {
           // Under the name the take gave the picture, as the page uploads it (the engines read a
           // pose map or a face crop by its name); the upload makes it unique by its content.
           upload: async (url, name) => {
-            const blob = await io.loadBlob([url]);
             uploads += 1;
             const given = name?.trim().split(/[\\/]/).pop();
-            return io.upload(
-              new File([blob], given || `castcut-run-${Date.now()}-${uploads}.png`, {
-                type: blob.type || 'image/png',
-              })
-            );
+            return copyToInputs(io, url, given || `castcut-run-${Date.now()}-${uploads}.png`);
           },
         }
       );

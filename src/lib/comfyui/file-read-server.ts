@@ -35,6 +35,7 @@ import {
   keepableBytes,
   UntracedHoldFailed,
 } from '@/lib/adult/untraced-file-check-server';
+import { refusedContents } from '@/lib/adult/server-verdict-server';
 import { comfyFileOwners, type ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
 import {
   comfyFileAllowed,
@@ -176,6 +177,8 @@ function comfyFileContentVerdict(
   try {
     const adultActive = adultFileChecksActive();
     const sha256 = sha256Hex(loaded.bytes);
+    // The stored answers about these bytes come first.
+    if (context.leaving && refusedContents().has(sha256)) return 'adult';
     if (adultActive) {
       try {
         resolveMissingSealOnRead(file, sha256, loaded.modifiedMs ?? null);
@@ -238,6 +241,8 @@ export function untracedFileState(input: {
   fileKey?: string;
   /** Only the gate lets it go (ensureUntracedFileCheck `needsGate`). */
   needsGate?: boolean;
+  /** Ask about bare skin too (ensureUntracedFileCheck `bare`). */
+  bare?: boolean;
   /** A kept picture: whose it is (ensureUntracedFileCheck `keptBy`). */
   keptBy?: string;
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
@@ -254,6 +259,7 @@ export function untracedFileState(input: {
       ...(input.traced ? { traced: true } : {}),
       ...(input.fileKey ? { fileKey: input.fileKey } : {}),
       ...(input.needsGate ? { needsGate: true } : {}),
+      ...(input.bare ? { bare: true } : {}),
       ...(input.keptBy !== undefined ? { keptBy: input.keptBy } : {}),
     });
   } catch (error) {
@@ -309,6 +315,7 @@ export function assertEngineFileServable(
   }
   let verdict: ReturnType<typeof adultFileVerdict> | null = null;
   try {
+    if (leaving && refusedContents().has(sha256Hex(bytes))) throw new ComfyFileRefused('adult');
     if (!adultFileChecksActive()) return;
     const userId = reader?.kind === 'user' ? reader.id : null;
     const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
@@ -318,6 +325,7 @@ export function assertEngineFileServable(
       ...ownedBy,
     });
   } catch (error) {
+    if (error instanceof ComfyFileRefused) throw error;
     console.error('[file-owner] an engine file read could not be judged:', error);
   }
   if (verdict?.verdict !== 'serve') throw new ComfyFileRefused('adult');

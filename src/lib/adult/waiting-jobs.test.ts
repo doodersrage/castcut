@@ -214,7 +214,12 @@ const MADE: { name: string; direct: Registered; held: Held }[] = [
   {
     name: 'an Adult generator batch',
     direct: { prompt: PROMPT, tool: 'scheduled-batch', adultTarget: true },
-    held: { tool: 'scheduled-batch', fullCheck: true },
+    held: { tool: 'scheduled-batch', fullCheck: true, adultGenerator: true },
+  },
+  {
+    name: 'an Adult generator batch, known by that alone',
+    direct: { prompt: PROMPT, tool: 'scheduled-batch', adultTarget: true },
+    held: { tool: 'scheduled-batch', adultGenerator: true },
   },
   {
     name: 'a clean scene held for its words',
@@ -239,7 +244,12 @@ const MADE: { name: string; direct: Registered; held: Held }[] = [
       parentGalleryEntryId: SOURCE,
       derivedKind: 'variation',
     },
-    held: { tool: 'image-prompt', parentGalleryEntryId: SOURCE, derivedKind: 'variation' },
+    held: {
+      tool: 'image-prompt',
+      parentGalleryEntryId: SOURCE,
+      derivedKind: 'variation',
+      repeatOf: 'job-of-the-source',
+    },
   },
 ];
 
@@ -380,6 +390,14 @@ describe('what a waiting job keeps', () => {
     assert.deepEqual(
       waiting().map(job => (job as parked.HeldMaxGenerateJob).fullCheck === true),
       MADE.map(({ held }) => held.fullCheck === true)
+    );
+    assert.deepEqual(
+      waiting().map(job => (job as parked.HeldMaxGenerateJob).adultGenerator === true),
+      MADE.map(({ held }) => held.adultGenerator === true)
+    );
+    assert.deepEqual(
+      waiting().map(job => (job as parked.HeldMaxGenerateJob).repeatOf),
+      MADE.map(({ held }) => held.repeatOf)
     );
     const cleared = waiting();
     parked.clearHeldMaxJobs();

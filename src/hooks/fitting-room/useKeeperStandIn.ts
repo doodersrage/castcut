@@ -23,7 +23,8 @@ import {
   latestKeeperEntry,
   type KeeperStandInStatus,
 } from '@/lib/fitting/keeper-stand-in';
-import { loadImageBlobFromUrls } from '@/lib/edit/isolate-subject';
+import { storeKeptPlate } from '@/hooks/fitting-room/store-kept-plate';
+import { loadPictureFile } from '@/lib/edit/isolate-subject';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { buildRoleplayQueueStillOptions } from '@/lib/story/roleplay-play-core';
@@ -83,14 +84,10 @@ export function useKeeperStandIn(input: Pick<FittingRoomQueueInput, 'shared' | '
       busyRef.current.add(key);
       const model = input.shared.model;
       try {
-        const blob = await loadImageBlobFromUrls([job.imageUrl]);
         const name = `outfit-standing-${Date.now()}.png`;
         const uploaded = await resolveQueueInputImage({
           tool: 'fitting',
-          file: new File([blob], name, {
-            type: blob.type || 'image/png',
-            lastModified: Date.now(),
-          }),
+          file: await loadPictureFile(job.imageUrl, name),
           filename: name,
           model,
         });
@@ -171,9 +168,7 @@ export function useKeeperStandIn(input: Pick<FittingRoomQueueInput, 'shared' | '
         const plateKey = standIn.dressPlateKey?.trim();
         if (plateKey) {
           const plate = { key: plateKey, model: standIn.model?.trim() || input.shared.model };
-          void import('@/lib/day/dress-plate-client').then(({ registerDressPlateFromImage }) =>
-            registerDressPlateFromImage(plate, imageUrl)
-          );
+          void storeKeptPlate(plate, imageUrl);
         }
       }
     }

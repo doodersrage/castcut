@@ -3,6 +3,7 @@
  * (FINISHING_PLAN Phase 3). The page's way by default (its /api routes); the server passes
  * picture-io-server.ts's, the same steps with ComfyUI asked directly.
  */
+import { madeFrom } from '@/lib/media/file-source';
 import { loadImageBlobFromUrls } from '@/lib/edit/isolate-subject';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
@@ -18,6 +19,16 @@ export type PictureIo = {
   /** Whether ComfyUI still has an input file (an unreachable ComfyUI answers yes: queue finds out). */
   inputExists: (filename: string) => Promise<boolean>;
 };
+
+/** A picture put in ComfyUI's input folder as it is, tied to the address it was read from. */
+export async function copyToInputs(
+  io: Pick<PictureIo, 'loadBlob' | 'upload'>,
+  url: string,
+  name: string
+) {
+  const blob = await io.loadBlob([url]);
+  return io.upload(madeFrom(new File([blob], name, { type: blob.type || 'image/png' }), blob));
+}
 
 export const PAGE_PICTURE_IO: PictureIo = {
   loadBlob: urls => loadImageBlobFromUrls(urls),

@@ -18,9 +18,10 @@ import { adultFileKey } from '@/lib/gallery/adult-check';
 import {
   adultFileLinkedInAny,
   adultFileNeedsOwnCheck,
-  galleryRowNamesFile,
+  galleryRowSpeaksForFile,
 } from '@/lib/sqlite/adult-held';
 import { comfyFileCheckOpen, comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
+import { gateWithheldFile } from './server-verdict-server';
 import { PAGE_MADE_INPUT_PREFIXES } from './page-made-names';
 
 type FileRef = { filename?: string; subfolder?: string; type?: string };
@@ -159,9 +160,11 @@ export function isOwnUploadAddress(raw: string | null | undefined): boolean {
  * waits once; a clean read the page already asked for by reference (/api/adult-classify) or the
  * gate's own pass counts. Read in the app as before.
  *
- * So does an output whose owner was taken from saved data ('before') and that no Gallery row names:
- * no mark can speak for it. One a row names is judged by that row, as before — unless its check was
- * asked for already, which is then seen through (else it would wait with nothing to clear it).
+ * So does an output whose owner was taken from saved data ('before') and that no Gallery row from
+ * then lists: no mark can speak for it, and a row added since doesn't. One such a row lists is
+ * judged by that row, as before — unless its check was asked for already, which is then seen
+ * through (else it would wait with nothing to clear it), or the full check said "no" under its name:
+ * then it is read, and other bytes there now get a check of their own.
  * Never throws: an answer that can't be had is yes.
  */
 export function queuedOutputNeedsLeaveCheck(
@@ -173,8 +176,8 @@ export function queuedOutputNeedsLeaveCheck(
   if (before.length === 0 || (file.type?.trim() || 'output') === 'input') return false;
   try {
     const key = adultFileKey(file);
-    if (!key || comfyFileCheckOpen(key)) return true;
-    return !galleryRowNamesFile(
+    if (!key || comfyFileCheckOpen(key) || gateWithheldFile(key)) return true;
+    return !galleryRowSpeaksForFile(
       before.map(row => row.owner),
       key
     );

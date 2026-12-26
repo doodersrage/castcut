@@ -24,24 +24,24 @@ import {
   comfyFileCheckCleared,
   readComfyFileCheck,
   writeComfyFileCheck,
+  type ComfyFileCheck,
   type ComfyFileCheckState,
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
+import { jobMayShowNudity, ratingAllowsNudity, readJobRating } from '@/lib/sqlite/job-rating';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
+import { adultCheckSignals, adultGraphPositiveText, adultGraphText } from './adult-check-needed';
+import { asksForNudity, mustStayClothed } from './clothed-words';
 import {
   getStudioDb,
   inStudioWrite,
   studioDbInTransaction,
   studioDbStamp,
 } from '@/lib/sqlite/studio-db';
-import { adultCheckSignals } from './adult-check-needed';
-import {
-  ADULT_GATE_MIN_APPARENT_AGE,
-  decideAdultGate,
-  replyCouldNotCheck,
-} from './adult-appearance-gate';
+import { decideAdultGate, isUnsureAgeReason, replyCouldNotCheck } from './adult-appearance-gate';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
+import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 
 const GATE = 'gate:';
 
@@ -55,6 +55,11 @@ export function verdictOwnerScope(owner: string | null | undefined): string {
 export function gateFileKey(file: ComfyFileRef): string | null {
   const key = adultFileKey(file);
   return key ? gateKeyOf(key) : null;
+}
+
+/** The prompt ids of the jobs that wrote the file a gate verdict is kept under. Never throws. */
+export function jobIdsOfGateKey(gateKey: string): string[] {
+  return fileJobIdsByKey(gateKey.slice(GATE.length));
 }
 
 /** gateFileKey, for a file known by its key only. */
@@ -75,27 +80,92 @@ export function gateEntryMarkerKey(owner: string | null | undefined, entryId: st
 /** What the gate was asked: the age question, the bare-skin one, or a clip's frames. */
 export type GateAsked = 'age' | 'bare' | 'frames';
 
-export type GateVerdict = { state: ComfyFileCheckState; asked: Set<GateAsked>; why: string };
+export type GateVerdict = {
+  state: ComfyFileCheckState;
+  asked: Set<GateAsked>;
+  why: string;
+  /** When it was answered. */
+  at: number;
+};
 
 const encodeReason = (asked: readonly GateAsked[], why: string) =>
   `asked=${[...new Set(asked)].sort().join(',')}|${why}`.slice(0, 500);
+
+/**
+ * A stored gate answer. Earlier versions kept an unsure answer about age as 'pending'; it is
+ * withheld, as such an answer is now. The record itself stays as it was written.
+ */
+function gateVerdictOf(row: ComfyFileCheck): GateVerdict {
+  const [head, ...rest] = (row.reason ?? '').split('|');
+  const why = rest.join('|');
+  const asked = new Set<GateAsked>(
+    (head?.startsWith('asked=') ? head.slice(6).split(',') : []).filter(
+      (each): each is GateAsked => each === 'age' || each === 'bare' || each === 'frames'
+    )
+  );
+  const unsure = row.state === 'pending' && isUnsureAgeReason(why);
+  return { state: unsure ? 'withheld' : row.state, asked, why, at: row.at };
+}
+
+/**
+ * Bare skin seen where the server can't tell that the scene allows it: an answer, so it stands
+ * (the take waits, and nobody is asked again), though not a refusal.
+ */
+export function bareAnswerStands(
+  answer: Pick<GateVerdict, 'state' | 'why'> | null | undefined
+): boolean {
+  return answer?.state === 'pending' && answer.why === GATE_BARE_PENDING_WHY;
+}
+
+/**
+ * A check gave no usable answer on these bytes a short while ago: not asked again yet, however
+ * often the file is pushed or refused a way out (and after a restart).
+ */
+export function gateAskedLately(verdict: GateVerdict | null, now = Date.now()): boolean {
+  return (
+    verdict?.state === 'pending' &&
+    !bareAnswerStands(verdict) &&
+    now - verdict.at < UNTRACED_RETRY_AFTER_MS
+  );
+}
 
 /** The gate verdict on these bytes under this key; null: none. Never throws. */
 export function readGateVerdict(key: string | null, sha256: string | null): GateVerdict | null {
   if (!key || !sha256) return null;
   try {
     const row = readComfyFileCheck(key, sha256);
-    if (!row) return null;
-    const [head, ...rest] = (row.reason ?? '').split('|');
-    const asked = new Set<GateAsked>(
-      (head?.startsWith('asked=') ? head.slice(6).split(',') : []).filter(
-        (each): each is GateAsked => each === 'age' || each === 'bare' || each === 'frames'
-      )
-    );
-    return { state: row.state, asked, why: rest.join('|') };
+    return row ? gateVerdictOf(row) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The contents (sha256) any stored check said "no" about: under any name, the picture check's or
+ * the gate's. Read each time. Throws when they can't be read.
+ */
+export function refusedContents(): ReadonlySet<string> {
+  const rows = getStudioDb()
+    .prepare(
+      `SELECT file_key AS key, sha256, state, reason, at FROM comfy_file_checks
+       WHERE state <> 'clear'`
+    )
+    .all() as Array<ComfyFileCheck & { key: string; sha256: string }>;
+  const refused = rows.filter(row =>
+    row.key.startsWith(GATE) ? gateVerdictOf(row).state === 'withheld' : row.state === 'withheld'
+  );
+  return new Set(refused.map(row => row.sha256));
+}
+
+/** Does the gate have a "no" under this file's own name, whatever its bytes were? May throw. */
+export function gateWithheldFile(fileKey: string): boolean {
+  const rows = getStudioDb()
+    .prepare(
+      `SELECT sha256, state, reason, at FROM comfy_file_checks
+       WHERE file_key = ? AND state <> 'clear'`
+    )
+    .all(gateKeyOf(fileKey)) as unknown as ComfyFileCheck[];
+  return rows.some(row => gateVerdictOf(row).state === 'withheld');
 }
 
 /**
@@ -115,7 +185,10 @@ export function writeFileCheckUnlessWithheld(
   });
 }
 
-/** Write a gate verdict (the server's own read only). Throws when it can't be written. */
+/**
+ * Write a gate verdict (the server's own read only). The first answer on these bytes stands.
+ * Throws when it can't be written.
+ */
 export function writeGateVerdict(
   key: string,
   sha256: string,
@@ -123,10 +196,23 @@ export function writeGateVerdict(
   asked: readonly GateAsked[],
   why: string
 ): void {
-  // A withheld verdict on these bytes sticks: asking again (a vision answer can differ) never
-  // turns it into a pass.
-  if (!writeFileCheckUnlessWithheld(key, sha256, state, encodeReason(asked, why))) return;
-  bumpServerVerdictGeneration();
+  const written = inStudioWrite(() => {
+    const row = readComfyFileCheck(key, sha256);
+    const known = row && gateVerdictOf(row);
+    let answers = asked;
+    if (known && state !== 'withheld') {
+      if (known.state === 'withheld' || bareAnswerStands(known)) return false;
+      if (known.state === 'clear') {
+        // No answer to a question that has one says nothing new.
+        if (state === 'pending' && asked.every(each => known.asked.has(each))) return false;
+        // A pass on fewer questions keeps the passes on the others.
+        if (state === 'clear') answers = [...known.asked, ...asked];
+      }
+    }
+    writeComfyFileCheck(key, sha256, state, encodeReason(answers, why));
+    return true;
+  });
+  if (written) bumpServerVerdictGeneration();
 }
 
 /**
@@ -152,6 +238,23 @@ export function readPictureVerdict(file: ComfyFileRef, sha256: string): ComfyFil
 export function entryConfirmed(owner: string | null | undefined, entryId: string): boolean {
   try {
     return comfyFileCheckCleared(gateEntryMarkerKey(owner, entryId));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Did the server confirm this entry with these very bytes, and no check said "no" about them?
+ * Never throws (no: false).
+ */
+export function entryConfirmedWith(
+  owner: string | null | undefined,
+  entryId: string,
+  sha256: string
+): boolean {
+  try {
+    const marker = readComfyFileCheck(gateEntryMarkerKey(owner, entryId), sha256);
+    return marker?.state === 'clear' && !refusedContents().has(sha256);
   } catch {
     return false;
   }
@@ -208,21 +311,36 @@ export function fileJobIds(file: ComfyFileRef): string[] {
 /** fileJobIds, for a file known by its key only. Never throws. */
 export function fileJobIdsByKey(key: string): string[] {
   try {
-    const rows = getStudioDb()
-      .prepare(
-        'SELECT DISTINCT prompt_id FROM comfy_owned_files WHERE file_key = ? AND prompt_id IS NOT NULL'
-      )
-      .all(key) as Array<{ prompt_id?: string | null }>;
-    return rows.map(row => row.prompt_id ?? '').filter(Boolean);
+    return readFileJobIds(key);
   } catch {
     return [];
   }
 }
 
+/** fileJobIdsByKey, for a caller that catches. */
+export function readFileJobIds(key: string): string[] {
+  const rows = getStudioDb()
+    .prepare(
+      'SELECT DISTINCT prompt_id FROM comfy_owned_files WHERE file_key = ? AND prompt_id IS NOT NULL'
+    )
+    .all(key) as Array<{ prompt_id?: string | null }>;
+  return rows.map(row => row.prompt_id ?? '').filter(Boolean);
+}
+
+/**
+ * Was one of these jobs, or one it repeats, kept with a rating that may show nudity
+ * (sqlite/job-rating.ts)? Throws when a job's graph or rating can't be read.
+ */
+export function anyAdultRating(promptIds: readonly string[]): boolean {
+  return promptIds.some(id =>
+    jobMayShowNudity(id, readJobRating(id, readSubmittedGraph(id)?.createdAt ?? 0))
+  );
+}
+
 /**
  * What the server itself knows of a job from the graph it sent (submitted_graphs): 'adult' — its
- * words are adult (the gate is needed; nudity was asked for); 'plain' — a graph with no adult
- * signal; null — no graph kept. Never throws.
+ * words are adult (the gate is needed); 'plain' — a graph with no adult signal; null — no graph
+ * kept. Never throws.
  */
 export function jobGraphRating(promptId: string | null | undefined): 'adult' | 'plain' | null {
   const id = promptId?.trim();
@@ -237,15 +355,106 @@ export function jobGraphRating(promptId: string | null | undefined): 'adult' | '
 }
 
 /**
- * The questions the server asks itself before it lifts a hold on a still: the age question, and
- * the bare-skin question unless the server's own record of the job says nudity was asked for (its
- * graph's words). Unknown mood or rating: the stricter set.
+ * Does the server's own record of one of these jobs (the graph it sent) carry a coverage line? Its
+ * still must then stay clothed. Never throws: not known is no.
  */
-export function stillQuestionsFor(promptIds: readonly (string | null | undefined)[]): {
-  bare: boolean;
-} {
-  const nude = promptIds.some(id => jobGraphRating(id) === 'adult');
-  return { bare: !nude };
+export function jobsMustStayClothed(promptIds: readonly (string | null | undefined)[]): boolean {
+  return promptIds.some(promptId => {
+    try {
+      const graph = readSubmittedGraph(promptId?.trim() || undefined);
+      return graph !== null && mustStayClothed(adultGraphText(graph.graph));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Does the server's own record of this job show that nudity was asked for: by the rating of its
+ * scene (sqlite/job-rating.ts), or in words (asksForNudity) that feed the picture's positive side?
+ * Words only in the negative prompt ask for the opposite, and words whose side can't be told don't
+ * count. A Suggestive scene never asks for it. A job from before ratings were kept is judged by
+ * its adult words alone, as it was then. Never throws.
+ */
+function jobAsksForNudity(promptId: string | null | undefined): boolean {
+  try {
+    const graph = readSubmittedGraph(promptId?.trim() || undefined);
+    // Never fewer questions than the adult words alone gave ("bare breasts" is not one of them),
+    // whatever the rating.
+    if (!graph || adultCheckSignals({ graph: graph.graph }).length === 0) return false;
+    const rating = readJobRating(graph.promptId, graph.createdAt);
+    if (rating === 'earlier') return true;
+    if (rating === 'suggestive') return false;
+    return (
+      (rating !== 'none' && ratingAllowsNudity(rating)) ||
+      asksForNudity(adultGraphPositiveText(graph.graph))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The questions the server asks itself before it lifts a hold on a still: the age question, and
+ * the bare-skin question unless the server's own record says nudity was asked for (jobAsksForNudity)
+ * by every job recorded for the files themselves (`own`). The job ids the page names (`page`)
+ * speak for it only when the files have none. Any job of either that must stay clothed
+ * (jobsMustStayClothed) has the last word. Unknown mood or rating: the stricter set.
+ */
+export function stillQuestionsFor(jobs: {
+  own: readonly (string | null | undefined)[];
+  page?: readonly (string | null | undefined)[];
+}): { bare: boolean } {
+  const own = jobs.own.filter(id => id?.trim());
+  const page = (jobs.page ?? []).filter(id => id?.trim());
+  const speak = own.length > 0 ? own : page;
+  const asked = speak.length > 0 && speak.every(id => jobAsksForNudity(id));
+  return { bare: !asked || jobsMustStayClothed([...own, ...page]) };
+}
+
+/**
+ * Is the bare-skin question part of the server's own check of this file: a job recorded for it, by
+ * the graph the server sent, that must stay clothed or didn't ask for nudity? A file with no known
+ * job (an upload), or none with a graph kept, isn't asked about it; nor is one from before ratings
+ * were kept (sqlite/job-rating.ts), unless it must stay clothed. Asked when that isn't known.
+ * Never throws.
+ */
+export function fileAskedAboutBareSkin(fileKey: string): boolean {
+  let own: string[];
+  try {
+    own = readFileJobIds(fileKey);
+  } catch {
+    return true;
+  }
+  const known = own.some(id => {
+    try {
+      const graph = readSubmittedGraph(id);
+      return graph !== null && readJobRating(graph.promptId, graph.createdAt) !== 'earlier';
+    } catch {
+      return true;
+    }
+  });
+  return jobsMustStayClothed(own) || (known && stillQuestionsFor({ own }).bare);
+}
+
+/**
+ * Does the server know that the scene of one of these jobs must stay clothed: by its coverage line
+ * (jobsMustStayClothed), or by the rating it was sent with? Then bare skin withholds its take; else
+ * the take waits. By what the server keeps of the job itself, never a page's word. False is also
+ * "not known". Never throws.
+ */
+export function sceneMustStayClothed(promptIds: readonly (string | null | undefined)[]): boolean {
+  return (
+    jobsMustStayClothed(promptIds) ||
+    promptIds.some(id => {
+      try {
+        const graph = readSubmittedGraph(id?.trim() || undefined);
+        return graph !== null && readJobRating(graph.promptId, graph.createdAt) === 'suggestive';
+      } catch {
+        return false;
+      }
+    })
+  );
 }
 
 /** Does a stored gate verdict answer what the server needs now? */
@@ -253,6 +462,8 @@ export function gateVerdictCovers(
   verdict: GateVerdict | null,
   need: { clip: boolean; bare: boolean }
 ): boolean {
+  // Bare skin is looked at only once age has passed: where it isn't asked about, that is a pass.
+  if (bareAnswerStands(verdict)) return !need.clip && !need.bare && verdict!.asked.has('age');
   if (!verdict || verdict.state !== 'clear') return false;
   if (need.clip) return verdict.asked.has('frames');
   return verdict.asked.has('age') && (!need.bare || verdict.asked.has('bare'));
@@ -265,12 +476,13 @@ export const GATE_BARE_PENDING_WHY =
 
 /**
  * The server's own reading of a gate answer on a still: 'clear' (a pass on every question asked),
- * 'withheld' (read as not clearly adult: a plain "no", or the youngest read under age), else
- * 'pending' with why (it couldn't check; bare skin on a take whose mood the server can't tell).
+ * 'withheld' (people not read as clearly adult: a "no", the youngest read under age, an unsure
+ * answer or a weak "yes"; or bare skin in a scene the server knows must stay clothed:
+ * `mustStayClothed`), else 'pending' with why (it couldn't check, or bareAnswerStands).
  */
 export function judgeGateResult(
   result: AdultGateVisionResult | null,
-  asked: { bare: boolean }
+  asked: { bare: boolean; mustStayClothed?: boolean }
 ): { state: ComfyFileCheckState; why: string } {
   if (!result || !result.available) {
     return {
@@ -289,13 +501,10 @@ export function judgeGateResult(
     clothed: asked.bare,
   });
   if (decision.verdict === 'pass') return { state: 'clear', why: decision.reason };
-  if (decision.cause === 'bare') return { state: 'pending', why: GATE_BARE_PENDING_WHY };
-  const underAge =
-    reply.answer === 'no' ||
-    (reply.youngestAge != null && reply.youngestAge < ADULT_GATE_MIN_APPARENT_AGE);
-  return underAge
-    ? { state: 'withheld', why: decision.reason }
-    : { state: 'pending', why: decision.reason };
+  if (decision.cause === 'bare') {
+    return { state: asked.mustStayClothed ? 'withheld' : 'pending', why: GATE_BARE_PENDING_WHY };
+  }
+  return { state: 'withheld', why: decision.reason };
 }
 
 /* ---- the vision question the server puts itself (tests put a stand-in) ---- */
@@ -346,7 +555,7 @@ export function keepServerRunVerdict(input: {
   asked?: readonly GateAsked[];
   why: string;
 }): void {
-  if (!input.file || input.state === 'pending') return;
+  if (!input.file || (input.state === 'pending' && !bareAnswerStands(input))) return;
   try {
     const sha256 = createHash('sha256').update(input.bytes).digest('hex');
     if (input.kind === 'gate') {

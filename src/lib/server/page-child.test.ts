@@ -19,6 +19,11 @@ before(async () => {
   ({ POST: loudnessPost } = await import('@/app/api/film/loudness/route'));
   ({ measureFilmLoudness } = await import('@/lib/film/loudness-server'));
   ({ sceneLineSound } = await import('@/lib/audio/scene-line-sound'));
+  // The clip sent with the request gets its picture check first: a stand-in reads it as clean.
+  const { setUntracedCheckDepsForTests } = await import('@/lib/adult/untraced-file-check-server');
+  const { setPictureCheckReadyForTests } = await import('@/lib/adult/picture-check-ready-server');
+  setPictureCheckReadyForTests(true);
+  setUntracedCheckDepsForTests({ classify: async () => ({ flag: 'clean', score: 0 }) });
 });
 
 /**

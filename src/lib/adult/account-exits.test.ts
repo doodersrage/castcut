@@ -381,6 +381,17 @@ function mark(owner: string, state: Mark | null, sha256?: string, filename = SHA
   m.held.recordAdultHeldFile(owner, `take-of-${owner}`, { file: output(filename), sha256 }, state);
   refresh();
 }
+const OLDER = () => m.seal.sha256Hex(Buffer.from('an older picture'));
+/** A hold on other content of the shared name (`read`: with what the server read). */
+function markOlder(owner: string, read = true) {
+  mark(owner, 'withheld', OLDER());
+  if (!read) return;
+  const [fileKey] = m.held.readAdultHeldRegister(owner).entries[`take-of-${owner}`]!.k;
+  m.held.linkAdultFileReads(owner, `take-of-${owner}`, [
+    { fileKey: fileKey!, sha256: OLDER() },
+  ]);
+  refresh();
+}
 /** A list that doesn't read. */
 function breakList(owner: string) {
   m.db
@@ -549,8 +560,13 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     });
     it(`${name}: a hold on other content of that name, it goes`, async () => {
       const get = await make(people.bob!);
-      mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+      markOlder('alice');
       assert.equal((await get()).status, 200);
+    });
+    it(`${name}: a hold known by its name, it stays`, async () => {
+      const get = await make(people.bob!);
+      markOlder('alice', false);
+      assert.equal((await get()).status, 409);
     });
     it(`${name}: a hold on this very content, it stays`, async () => {
       const get = await make(people.bob!);
@@ -567,7 +583,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
       assert.equal((await ask(people.bob!)).status, ok);
     });
     it(`${name}: nothing in it held, it is made`, async () => {
-      mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+      markOlder('alice');
       assert.equal((await ask(people.bob!)).status, ok);
       sharedFile('clean.png');
       assert.equal((await ask(people.bob!, 'clean.png')).status, ok);
@@ -626,7 +642,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     for (const name of ['film job, film', 'editor package']) {
       sharedFile();
       const get = await DOWNLOADS.find(each => each.name === name)!.make(people.bob!);
-      mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+      markOlder('alice');
       delete comfyFiles[SHARED];
       assert.equal((await get()).status, 503, name);
       sharedFile();
@@ -699,7 +715,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     mark('alice', 'withheld');
     assert.equal((await get()).status, 409);
     // A hold on other content of the source's name.
-    mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+    markOlder('alice');
     assert.equal((await get()).status, 200);
   });
 
@@ -820,7 +836,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     assert.equal(share.status, 200);
     assert.ok((await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
     // A hold on other content of that name.
-    mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+    markOlder('alice');
     assert.ok((await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
   });
 });
@@ -841,6 +857,9 @@ function keep(
   });
   if (options.entry) {
     row(who, entryId, { promptId: `upload-${entryId}`, images: [output(filename)] });
+    // Saved before the owner record began: its job and its file are known from then.
+    m.owners.recordComfyJobOwner(`upload-${entryId}`, who.userId, { origin: 'before' });
+    m.owners.recordComfyFileOwner(output(filename), who.userId, 'before');
   }
 }
 const leaving = (who: Who, entryId: string) => {
@@ -1053,6 +1072,8 @@ describe('a kept take whose content is on a list its own account asks', () => {
     keep(who, 'take-1', { filename: file.filename });
     row(who, 'take-1', { images: [file] });
     if (origin === 'before') {
+      // Its row and its job were in the saved data too.
+      m.owners.recordComfyJobOwner('job-take-1', who.userId, { origin: 'before' });
       m.owners.recordComfyFileOwner(file, who.userId, 'before');
       assert.deepEqual(
         m.owners.comfyFileOwners(file).map(each => each.origin),

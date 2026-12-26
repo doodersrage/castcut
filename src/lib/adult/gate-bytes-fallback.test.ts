@@ -93,7 +93,8 @@ describe('the page’s adult check falls back to sending bytes: those never rele
       // The page's own ask, to this app.
       if (raw === '/api/adult-check') {
         const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-        const byReference = typeof body.pictureUrl === 'string';
+        // (Bytes it sends name their picture too; the server then answers for the bytes only.)
+        const byReference = typeof body.pictureUrl === 'string' && !body.image;
         asked.push(byReference ? 'reference' : 'bytes');
         if (byReference && refuseByReference) {
           return new Response(JSON.stringify({ error: 'too large to read by reference' }), {
@@ -175,6 +176,20 @@ describe('the page’s adult check falls back to sending bytes: those never rele
     await release.adultReleasesIdle();
     assert.equal(held('fb'), 'pending', 'the bytes’ pass released nothing');
     assert.equal(gateAsks, 2, 'the release step asked its own check, on bytes it read');
+  });
+
+  it('asked again after a "no": the page is told that the first answer stands, not a pass', async () => {
+    files.set('again.png', Buffer.from('again-real-bytes'));
+    answers = [false, true];
+    const first = await ask('again.png');
+    assert.notEqual(first.verdict, 'pass');
+    assert.equal(first.stands, undefined);
+    const again = await ask('again.png');
+    assert.deepEqual([again.verdict, again.stands], ['withhold', true]);
+    assert.equal(gateAsks, 1, 'nobody is asked again');
+    // Another picture under that name is asked about.
+    files.set('again.png', Buffer.from('another picture'));
+    assert.equal((await ask('again.png')).verdict, 'pass');
   });
 
   it('by reference: the server’s own read of the file passes, and that releases the hold', async () => {

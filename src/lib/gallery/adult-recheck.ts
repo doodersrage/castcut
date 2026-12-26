@@ -17,6 +17,7 @@ import {
   type AdultGateDecision,
   type AdultGateReply,
 } from '../adult/adult-appearance-gate';
+import { mustStayClothed } from '../adult/clothed-words';
 import { isGalleryEntryAwaitingRecheck, type GalleryAdultCheck } from './adult-check';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 
@@ -123,10 +124,13 @@ export type AdultRecheckSteps = {
   /**
    * The adult gate's vision question (checkStillAdultAppearance, no backdrop test). `clip`: the
    * take moves — asked about its frames (`frames`: the picture check's highest-scoring ones).
+   * `clothed`: its words say the scene stays clothed, so the bare-skin question is asked too (the
+   * server also asks it by its own record of the job).
    */
   check: (
     imageUrl: string,
-    clip?: { frames?: readonly number[] }
+    clip?: { frames?: readonly number[] },
+    clothed?: boolean
   ) => Promise<AdultGateDecision & { reply: AdultGateReply | null }>;
   setMark: (promptId: string, check: Omit<GalleryAdultCheck, 'at'>) => void;
   /** A passed picture's durable copies (as the page gates do on a pass). */
@@ -157,7 +161,11 @@ export async function runAdultRecheckOnce(
       ? { frames: entry.adultCheck?.picture?.frames ?? [] }
       : undefined;
     outcome = adultRecheckOutcome(
-      await (clip ? steps.check(imageUrl, clip) : steps.check(imageUrl))
+      await (clip
+        ? steps.check(imageUrl, clip)
+        : mustStayClothed(entry.prompt)
+          ? steps.check(imageUrl, undefined, true)
+          : steps.check(imageUrl))
     );
   } catch {
     outcome = null;

@@ -18,6 +18,7 @@ import {
   userOf,
   view,
   waysOut,
+  tenMinutesLater,
 } from '../adult/copies-of-held-harness';
 import type { GalleryAdultCheck } from './adult-check';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
@@ -171,6 +172,7 @@ for (const mode of MODES) {
       await save(who, takeOf('link:x', {}));
       assert.equal(await filmGoes(who), false);
       answer = 'yes';
+      await tenMinutesLater();
       await save(who, takeOf('link:x', {}));
       assert.deepEqual(await out(who), EVERYWHERE);
       const before = asked;

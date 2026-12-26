@@ -40,6 +40,10 @@ export async function makeFilmAngles(input: {
   sendComfyUi: SendComfyUi;
   model?: string;
   characterId?: string;
+  /** The rating or mood of the still's scene. */
+  rating?: string;
+  /** The job that made the still. */
+  repeatOf?: string;
 }): Promise<Array<{ kind: FilmAngleKind; imageUrl: string }>> {
   const before = await snapshotPlate(
     { imageUrl: input.imageUrl, filename: '' } as FittingPlate,
@@ -63,6 +67,8 @@ export async function makeFilmAngles(input: {
         queueHints: '',
         ...(input.characterId ? { characterId: input.characterId } : {}),
         sourceImageUrl: before.imageUrl,
+        ...(input.rating ? { rating: input.rating } : {}),
+        ...(input.repeatOf ? { repeatOf: input.repeatOf } : {}),
       }
     );
     const id = typeof promptId === 'string' ? promptId.trim() : '';

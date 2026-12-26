@@ -1,5 +1,6 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
@@ -68,7 +69,10 @@ export default function CastBiblePictureButton({
         referenceUrl: pictureUrl.imageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-      }).catch(() => null);
+      }).catch((error: unknown) => {
+        if (error instanceof UploadSourceRefused) throw error;
+        return null;
+      });
       const stillOpts = buildRoleplayQueueStillOptions({
         photoMode: true,
         isolateSubject: false,

@@ -1,5 +1,6 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
@@ -156,6 +157,12 @@ import { loadLocations } from '@/lib/location/records';
 const withForcedPeople = (people: 1 | 2 | undefined) => (people ? { forcePeople: people } : {});
 
 /** The Cast face pin must not be the underwear plate on a nude beat either. */
+/** No face crop: the scene goes on without it. Its picture refused: the step stops and says so. */
+function faceOrStop(error: unknown): null {
+  if (error instanceof UploadSourceRefused) throw error;
+  return null;
+}
+
 function nudeFaceIdentityParams(nudeFace: string | null): Record<string, unknown> {
   return nudeFace ? { ipAdapterImageFilename: nudeFace, ipAdapterImageFilenames: [nudeFace] } : {};
 }
@@ -417,7 +424,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         referenceUrl: referenceImageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-      }).catch(() => null);
+      }).catch(faceOrStop);
     },
     [
       adult,
@@ -452,7 +459,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         referenceUrl: referenceImageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-      }).catch(() => null);
+      }).catch(faceOrStop);
     },
     [playAs, referenceImageFilename, referenceImageUrl, shared.model, stampRoleplayCharacter]
   );

@@ -28,7 +28,8 @@ import {
   type WorkflowParamValues,
 } from './config';
 import { writeQueueArtifact } from '../queue/artifacts';
-import { noteQueuedComfyJob } from './file-owner-server';
+import { currentComfyOwner, noteQueuedComfyJob } from './file-owner-server';
+import type { JobScene } from '../sqlite/submitted-graphs';
 import {
   assertGraphFilesReadable,
   currentComfyReader,
@@ -103,6 +104,10 @@ export type ComfyQueueRequest = {
   clientId?: string;
   /** Jump ahead of pending jobs (ComfyUI `front: true`). Interactive singles only. */
   front?: boolean;
+  /** The rating or mood of the scene the prompt was written for (sqlite/job-rating.ts). */
+  rating?: string;
+  /** The job this one repeats, or whose still it edits: its rating counts, when it is the asker's own. */
+  repeatOf?: string;
 };
 
 export type ComfyQueueResult = {
@@ -278,16 +283,34 @@ function rememberQueuedGraphForWarmUp(graph: unknown, model: string | undefined)
  * Keep the graph as ComfyUI received it, for exact replay on any device and after ComfyUI
  * restarts (M7 T4, sqlite/submitted-graphs.ts); best-effort.
  */
+/** What the request says of its scene: a job it repeats only when it is the asker's own. */
+async function jobSceneOf(request: ComfyQueueRequest): Promise<JobScene> {
+  const repeatOf = typeof request.repeatOf === 'string' ? request.repeatOf.trim() : '';
+  let own = false;
+  if (repeatOf) {
+    try {
+      const owner = await currentComfyOwner();
+      const { comfyJobOwners } = await import('../sqlite/comfy-file-owners');
+      own = owner !== null && comfyJobOwners(repeatOf).includes(owner);
+    } catch (error) {
+      console.warn('[comfyui] whose job is repeated could not be read:', error);
+      return { rating: request.rating, repeatUnread: true };
+    }
+  }
+  return { rating: request.rating, ...(own ? { repeatOf } : {}) };
+}
+
 function rememberSubmittedGraph(input: {
   promptId: string | undefined;
   comfyUrl: string;
   model: string | undefined;
   graph: unknown;
+  scene?: JobScene;
 }): void {
   if (!input.promptId) return;
   void import('../sqlite/submitted-graphs')
     .then(module => module.recordSubmittedGraph(input))
-    .catch(() => undefined);
+    .catch(error => console.warn('[comfyui] a submitted graph was not kept:', error));
 }
 
 /** Max prompts accepted by /api/comfyui in one request. */
@@ -1185,6 +1208,7 @@ export async function queuePromptToComfyUi(
       comfyUrl,
       engineId,
     });
+    const jobScene = await jobSceneOf(request);
     // The id ComfyUI runs the job under (ComfyUI takes a client-set `prompt_id` on /prompt).
     const comfyPromptId = randomUUID();
     const sourcesRecorded = jobSources.sources.length > 0 || jobSources.ownCheck;
@@ -1422,6 +1446,7 @@ export async function queuePromptToComfyUi(
         comfyUrl: routedUrl,
         model: activeRequest.model,
         graph,
+        scene: jobScene,
       });
       if (!(await answeredIdKept(data.prompt_id))) {
         return { ...sentIdNotKept(data.prompt_id, routedUrl), clientId };
@@ -1535,6 +1560,7 @@ export async function queuePromptToComfyUi(
       comfyUrl: routedUrl,
       model: activeRequest.model,
       graph: activePromptBody.prompt,
+      scene: jobScene,
     });
     if (!(await answeredIdKept(data.prompt_id))) {
       return { ...sentIdNotKept(data.prompt_id, routedUrl), clientId };

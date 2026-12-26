@@ -163,7 +163,15 @@ export async function requeueLostJob(
   }
   // The job again is the same owners' (the owner rule: comfy-file-owners.ts).
   if (sourcesKept) for (const who of owners) await noteQueuedComfyJob(next, comfyUrl, who);
-  recordSubmittedGraph({ promptId: next, comfyUrl, model: graph.model, graph: graph.graph, now });
+  // The same job for the same scene: it keeps what is known of its rating.
+  recordSubmittedGraph({
+    promptId: next,
+    comfyUrl,
+    model: graph.model,
+    graph: graph.graph,
+    scene: { repeatOf: promptId },
+    now,
+  });
   markJobSeen(next, { runId: owner.runId, sceneId: owner.sceneId, comfyUrl }, now);
   console.info(`[run-watch] ${owner.runId}: ${promptId} was lost — queued again as ${next}`);
   return next;

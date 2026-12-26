@@ -74,6 +74,7 @@ import {
   untracedCheckKey,
   untracedHoldFailureCount,
 } from './untraced-file-check-server';
+import { fileAskedAboutBareSkin, refusedContents } from './server-verdict-server';
 import { heldForPictureCheckOnly } from './untraced-waiting';
 
 export type LeavingVerdict = 'go' | 'waiting' | 'adult';
@@ -105,6 +106,8 @@ type Asked = {
   judged: Map<string, SourceVerdict>;
   /** What couldn't be read or written on the way. */
   failures: unknown[];
+  /** Filled in, when set: which of the asked entry's own kept pictures wait. */
+  waitingAt?: Set<number>;
 };
 
 const askFor = (
@@ -409,11 +412,14 @@ function linkedSourceOf(
   entryId: string,
   own: FileRef,
   sha256: string
-): { fileKey?: string; engine?: string; traced?: boolean; needsGate?: boolean } {
+): { fileKey?: string; engine?: string; traced?: boolean; needsGate?: boolean; bare?: boolean } {
   const ownKey = adultFileKey(own);
   const sources = adultKeptCopySources(owner, entryId);
   const keys = sources.filter(key => key.startsWith('f:') && key !== ownKey);
-  const gate = keys.some(key => gateNeededFor(key)) ? { needsGate: true } : {};
+  const gate = {
+    ...(keys.some(key => gateNeededFor(key)) ? { needsGate: true } : {}),
+    ...(keys.some(key => fileAskedAboutBareSkin(key)) ? { bare: true } : {}),
+  };
   const rank = { clear: 0, pending: 1, withheld: 2 };
   let found: { fileKey: string; engine?: string; rank: number } | null = null;
   for (const fileKey of sources.includes(`h:${sha256}`) ? keys : []) {
@@ -482,14 +488,47 @@ export async function keptCopyLeaving(input: {
 }
 
 /**
- * An entry's kept files by what the held lists say of their content: the account's own and the
- * shared one (`index`), then the install's others. Nothing is read when no list has a content
- * hash. Never throws: what can't be read doesn't go.
+ * An entry's kept copies wait (keptCopyLeaving): does this one of its pictures wait only because
+ * another does? For what a refusal says; never throws (can't tell: no).
  */
-function keptContentLeaving(owner: string, entryId: string, index: AdultHeldIndex): LeavingVerdict {
+export async function keptTakeWaitsOnAnother(input: {
+  owner: string | null;
+  entryId: string;
+  /** Which of its pictures was asked for (0: the first). */
+  picture: number;
+  index: AdultHeldIndex;
+  comfyUrl: string;
+}): Promise<boolean> {
+  try {
+    const owner = scopeOf(input.owner);
+    const kept = keptGalleryFileIndexes({ userId: owner || null, entryId: input.entryId });
+    if (new Set([...kept.originals, ...kept.thumbs]).size < 2) return false;
+    const waitingAt = new Set<number>();
+    const asked = { ...askFor(input.owner, input.index, input.comfyUrl), waitingAt };
+    const verdict = await entryLeaving(input.entryId, asked);
+    if (verdict === 'adult') return false;
+    if (verdict === 'go') keptContentLeaving(owner, input.entryId, input.index, waitingAt);
+    return waitingAt.size > 0 && !waitingAt.has(input.picture);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * An entry's kept files by what is known of their content: a stored "no" about the same bytes, then
+ * the held lists (the account's own and the shared one, `index`, then the install's others).
+ * Nothing is read when there is no such answer and no list has a content hash. Never throws.
+ */
+function keptContentLeaving(
+  owner: string,
+  entryId: string,
+  index: AdultHeldIndex,
+  waitingAt?: Set<number>
+): LeavingVerdict {
   try {
     const elsewhere = adultHeldContentElsewhere(owner);
-    if (!elsewhere && !index.hashes) return 'go';
+    const refused = refusedContents();
+    if (!elsewhere && !index.hashes && refused.size === 0) return 'go';
     let verdict: LeavingVerdict = 'go';
     const where = { userId: owner || null, entryId };
     const kept = keptGalleryFileIndexes(where);
@@ -500,10 +539,14 @@ function keptContentLeaving(owner: string, entryId: string, index: AdultHeldInde
       for (const at of indexes) {
         const file = read({ ...where, index: at });
         const sha256 = file ? sha256Hex(file.buffer) : null;
+        if (sha256 && refused.has(sha256)) return 'adult';
         const own = sha256 ? heldVerdict(index, { sha256 }) : 'waiting';
         const other = sha256 ? elsewhere?.(sha256) : null;
         if (own === 'adult' || other === 'withheld') return 'adult';
-        if (own === 'waiting' || other) verdict = 'waiting';
+        if (own === 'waiting' || other) {
+          verdict = 'waiting';
+          waitingAt?.add(at);
+        }
       }
     }
     return verdict;
@@ -544,7 +587,10 @@ async function entryLeaving(
     const state = keptFileCheckState({ owner, entryId, index, source, engineId, link });
     if (state === undefined) return false;
     if (state === 'withheld') verdict = 'adult';
-    else if (state === 'pending' || state === 'unheld') verdict = stricter(verdict, 'waiting');
+    else if (state === 'pending' || state === 'unheld') {
+      verdict = stricter(verdict, 'waiting');
+      if (!isSource) asked.waitingAt?.add(index);
+    }
     return true;
   };
   try {

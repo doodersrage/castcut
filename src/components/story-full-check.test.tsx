@@ -22,10 +22,18 @@ const NOBODY = { answer: 'yes', confidence: 90, people: 0, youngestAge: null };
 
 /** The vision model's answer; null: it gives none. */
 let answer: object | null = null;
+/** Its answer about one picture, by file name; else `answer`. */
+let answers: Record<string, object | null> = {};
+/** ComfyUI takes the photo story's picture (else its upload gives nothing). */
+let uploads = false;
+/** The server reads no pictures, as on a page under test (a Playwright build). */
+let readerOff = false;
 let asked = 0;
 let clips = 0;
 let busy = false;
 let posted = 0;
+/** What the last still was sent with. */
+let sent: { rating?: string; repeatOf?: string } = {};
 let timers: (() => void)[] = [];
 let createRoot: typeof import('react-dom/client').createRoot;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -80,16 +88,21 @@ before(async () => {
     if (/\/api\/adult-check($|\?)/.test(url)) {
       if (!post) return Response.json({ llmFree: true, runGoing: false });
       asked += 1;
-      return Response.json({ available: true, reply: answer });
+      const named = Object.keys(answers).find(name => String(init?.body).includes(name));
+      return Response.json({ available: true, reply: named ? answers[named] : answer });
     }
     // The picture check sees nothing in any picture.
     if (url.includes('/api/adult-classify'))
-      return Response.json(post ? { flag: 'clean', score: 0.01 } : {});
+      return Response.json(post ? { flag: 'clean', score: 0.01 } : { wordsOnly: readerOff });
+    if (uploads && url.includes('/api/comfyui/upload')) {
+      return Response.json({ ok: true, filename: 'plate.png', name: 'plate.png', comfyUrl: COMFY });
+    }
     if (url.includes('/api/video-prompt')) {
       clips += 1;
       return Response.json({ error: 'no writer here' }, { status: 503 });
     }
     if (/\/api\/comfyui($|\?)/.test(url) && post) {
+      sent = JSON.parse(String(init?.body)) as typeof sent;
       const promptId = `job-${(posted += 1)}`;
       return Response.json({
         ok: true,
@@ -141,6 +154,9 @@ beforeEach(async () => {
   window.localStorage.clear();
   (await import('../lib/storage/browser-storage')).resetBrowserStorageCache();
   answer = null;
+  answers = {};
+  uploads = false;
+  readerOff = false;
   asked = 0;
   clips = 0;
   busy = false;
@@ -169,7 +185,10 @@ const BEAT = {
   blurb: 'She looks out over the street.',
   prompt: PROMPT,
 } as RoleplayStoryBeat;
-type Send = (beat: RoleplayStoryBeat, options?: { retry?: boolean }) => Promise<void>;
+type Send = (
+  beat: RoleplayStoryBeat,
+  options?: { retry?: boolean; strongAgeLine?: boolean }
+) => Promise<void>;
 type Shown = { send: Send; beat: RoleplayStoryBeat };
 type Kind = { playAs?: string; output?: 'still' | 'clip'; beat?: RoleplayStoryBeat };
 
@@ -215,6 +234,7 @@ async function desk(content: string, { playAs = 'text', output = 'still', beat =
 /** The phone's Story page: what it plays is what was saved. */
 async function phone(content: string, { playAs = 'text', beat = BEAT }: Kind = {}) {
   const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('../lib/play/settings');
+  const { default: Check } = await import('./GalleryAdultRecheck');
   const { useMobilePlayToolOrchestrationCore } = await import(
     '../hooks/mobile-play/useMobilePlayToolOrchestrationCore'
   );
@@ -224,10 +244,19 @@ async function phone(content: string, { playAs = 'text', beat = BEAT }: Kind = {
     content,
     playAs,
     beatOutput: 'still',
+    ...(playAs === 'photo'
+      ? {
+          isolateSubject: false,
+          referenceIsolated: true,
+          referenceImageUrl: '/plate.png',
+          referenceImageFilename: 'plate.png',
+        }
+      : {}),
   } as never);
   const shown = {} as Shown & { content: string };
   await show(() => {
     const page = useMobilePlayToolOrchestrationCore();
+    Check();
     shown.send = page.beatQueue.queueBeat;
     shown.beat = page.story[0]!;
     shown.content = page.content;
@@ -293,6 +322,40 @@ describe('a Story still, as it is sent', () => {
         });
       }
     }
+  }
+});
+
+describe('a Story still made again from its scene goes by the rating now, and names no job', () => {
+  const take = (n: number) => ({ promptId: `take-${n}`, imageUrl: `/${n}.png` });
+  const again = {
+    ...BEAT,
+    ...take(2),
+    stillStatus: 'completed',
+    stillTakes: [take(1), take(2)],
+  } as RoleplayStoryBeat;
+  for (const [page, playAs] of MODES) {
+    for (const [what, options] of [
+      ['Retry', { retry: true }],
+      // As useStoryAdultGate makes it again.
+      ['the check’s redo', { retry: true, strongAgeLine: true }],
+    ] as const) {
+      it(`${page}, ${playAs}: ${what}`, async () => {
+        const { send } = await PAGES[page]('sultry', { playAs, beat: again });
+        await act(async () => void (await send(again, options)));
+        assert.deepEqual([sent.rating, sent.repeatOf], ['sultry', undefined]);
+      });
+    }
+    for (const content of ['clean', 'pg13', 'suggestive']) {
+      it(`${page}, ${playAs}: Retry, its rating now ${content}`, async () => {
+        const { send } = await PAGES[page](content, { playAs, beat: again });
+        await act(async () => void (await send(again, { retry: true })));
+        assert.deepEqual([sent.rating, sent.repeatOf], [content, undefined]);
+      });
+    }
+    it(`${page}, ${playAs}: a first still names none`, async () => {
+      await sentAtOnce(page, 'sultry', playAs);
+      assert.deepEqual([sent.rating, sent.repeatOf], ['sultry', undefined]);
+    });
   }
 });
 
@@ -394,5 +457,109 @@ describe('a Story still, from its landing to its card', () => {
     assert.deepEqual(await card(page.beat), SHOWN);
     assert.equal(asked, 0);
     assert.equal(clips, 1);
+  });
+});
+
+/** The job's picture is there. */
+async function done(promptId: string, filename: string) {
+  await act(async () => {
+    gallery.updateComfyGalleryByPromptId(promptId, {
+      status: 'completed',
+      completedAt: Date.now(),
+      images: [{ filename, subfolder: '', type: 'output' }],
+    } as never);
+  });
+  await aMoment();
+}
+const looks = async (times: number) => {
+  for (let i = 0; i < times; i += 1) await later();
+};
+const markOf = (promptId: string) =>
+  made().find(entry => entry.promptId === promptId)?.adultCheck?.state;
+const shows = async (beat: RoleplayStoryBeat, filename: string) => {
+  const { RoleplayStillFrame } = await import('./roleplay/sections/RoleplayStillFrame');
+  const html = renderToStaticMarkup(createElement(RoleplayStillFrame, { beat, liveUrl: null }));
+  return html.includes(filename);
+};
+
+describe('a picture made from another one gets its own full check', () => {
+  for (const page of ['desk', 'phone'] as const) {
+    for (const content of ['suggestive', 'explicit']) {
+      /** A photo story's still, and the one made again from its scene; neither has an answer yet. */
+      async function both() {
+        uploads = true;
+        const shown = await PAGES[page](content, { playAs: 'photo', beat: WRITTEN });
+        await act(async () => void (await shown.send(WRITTEN)));
+        const first = `job-${posted}`;
+        await done(first, 'first.png');
+        await looks(1);
+        const again = `job-${posted}`;
+        assert.notEqual(again, first);
+        await done(again, 'again.png');
+        return { shown, first, again };
+      }
+      it(`${page}, ${content}: a still made again is shown after its own yes`, async () => {
+        const { shown, first, again } = await both();
+        answers = { 'first.png': YES };
+        await looks(3);
+        assert.deepEqual([markOf(first), markOf(again)], ['passed', 'pending']);
+        assert.equal(await shows(shown.beat, 'again.png'), false);
+        answers = { 'again.png': YES };
+        await looks(3);
+        assert.equal(markOf(again), 'passed');
+        assert.equal(await shows(shown.beat, 'again.png'), true);
+      });
+      it(`${page}, ${content}: a still made again, with a no of its own, stays hidden and is not made once more`, async () => {
+        const { shown, first, again } = await both();
+        answers = { 'first.png': YES, 'again.png': NO };
+        const sends = posted;
+        await looks(4);
+        assert.deepEqual([markOf(first), markOf(again)], ['passed', 'withheld']);
+        assert.equal(await shows(shown.beat, 'again.png'), false);
+        const asks = asked;
+        await looks(4);
+        assert.deepEqual([posted, asked, markOf(again)], [sends, asks, 'withheld']);
+      });
+    }
+  }
+
+  /** A still with no answer yet, and what the Gallery makes from it. */
+  async function madeFrom(derivedKind: 'variation' | 'i2v', filename: string) {
+    const client = await import('../lib/gallery/comfyui-gallery-client');
+    const { default: Check } = await import('./GalleryAdultRecheck');
+    const job = { prompt: PROMPT, tool: 'roleplay', comfyUrl: COMFY };
+    const still = client.registerComfyGalleryJob({ ...job, promptId: 'the-still' });
+    await done('the-still', 'first.png');
+    gallery.setGalleryAdultCheck('the-still', { state: 'withheld', cause: 'unchecked' });
+    client.registerComfyGalleryJob({
+      ...job,
+      promptId: 'made-from-it',
+      derivedKind,
+      parentGalleryEntryId: still.id,
+    });
+    await done('made-from-it', filename);
+    await show(() => void Check());
+    answers = { 'first.png': YES };
+    await looks(3);
+    assert.deepEqual([markOf('the-still'), markOf('made-from-it')], ['passed', 'pending']);
+    answers = { [filename]: YES };
+    await looks(3);
+    assert.equal(markOf('made-from-it'), 'passed');
+  }
+  it('a variation from the Gallery', () => madeFrom('variation', 'again.png'));
+  it('a clip', () => madeFrom('i2v', 'clip.mp4'));
+  it('with the picture reader off', async () => {
+    const { isPictureCheckOff, setPictureCheckOff } = await import('../lib/gallery/picture-check');
+    const was = process.env.NEXT_PUBLIC_PLAYWRIGHT;
+    process.env.NEXT_PUBLIC_PLAYWRIGHT = '1';
+    readerOff = true;
+    try {
+      await madeFrom('variation', 'again.png');
+      assert.equal(isPictureCheckOff(), true);
+    } finally {
+      setPictureCheckOff(false);
+      if (was === undefined) delete process.env.NEXT_PUBLIC_PLAYWRIGHT;
+      else process.env.NEXT_PUBLIC_PLAYWRIGHT = was;
+    }
   });
 });

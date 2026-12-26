@@ -74,6 +74,17 @@ export function unreadLeftOutMessage(count: number, noun = 'item'): string {
 export const PICTURE_CHECK_NOT_READY_NOTE =
   'The picture check can’t run yet: Heal & ready shows what it needs.';
 
+/** Said after what waits when a picture asked for waits only because of another of its take. */
+export const TAKE_WAITS_TOGETHER_NOTE =
+  'Another picture of the same take is waiting for the check: the app’s copies of a take leave together.';
+
+/** "2 framed stills, text cards or logos are waiting…" (sent with the film's own request). */
+function inlineWaitingPhrase(count: number): string {
+  return count === 1
+    ? '1 framed still, text card or logo is waiting for the picture check'
+    : `${count} framed stills, text cards or logos are waiting for the picture check`;
+}
+
 /** "2 uploaded pictures are waiting for the picture check" (an own upload: tool-output-check.ts). */
 export function uploadedWaitingPhrase(count: number): string {
   return ownWaitingPhrase(count, 'uploaded');
@@ -106,13 +117,16 @@ export function untracedWaitingMessage(
   uploaded = 0,
   imported = 0,
   /** How many wait for the server's own picture check (waitsForServerCheck), said as that. */
-  server = 0
+  server = 0,
+  /** How many were sent with the request itself: a framed still, a text card, a logo. */
+  inline = 0
 ): string {
   const ups = Math.max(0, Math.min(uploaded, count));
   const imps = Math.max(0, Math.min(imported, count - ups));
   const srv = Math.max(0, Math.min(server, count - ups - imps));
-  if (ups + imps + srv > 0) {
-    const rest = count - ups - imps - srv;
+  const own = Math.max(0, Math.min(inline, count - ups - imps - srv));
+  if (ups + imps + srv + own > 0) {
+    const rest = count - ups - imps - srv - own;
     const many = count > 1;
     const said = [
       rest > 0
@@ -120,13 +134,14 @@ export function untracedWaitingMessage(
           `(the app couldn’t tell where ${rest === 1 ? 'it' : 'they'} came from)`
         : '',
       srv > 0 ? serverCheckWaitingPhrase(srv) : '',
+      own > 0 ? inlineWaitingPhrase(own) : '',
       ownWaitingPhrases(ups, imps),
     ]
       .filter(Boolean)
       .join(', and ');
     return (
       `This ${what} can't leave the app yet: ${said}. ` +
-      `${many ? 'They can leave once they pass' : 'It can leave once it passes'}. The check runs in the background; if it couldn’t run, it is tried again when the picture is used after ${retryMinutes()} minutes. Heal & ready counts what is waiting.`
+      `${many ? 'They can leave once they pass' : 'It can leave once it passes'}. The check runs in the background${srv > 0 ? ': trying again shortly may work' : ''}; if it couldn’t run, it is tried again when the picture is used after ${retryMinutes()} minutes. Heal & ready counts what is waiting.`
     );
   }
   const one = count === 1;

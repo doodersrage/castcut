@@ -39,6 +39,7 @@ async function load() {
     access: await import('../comfyui/file-access-server'),
     held: await import('../sqlite/adult-held'),
     seal: await import('../gallery/adult-seal-server'),
+    ratings: await import('../sqlite/job-rating'),
     untraced: await import('./untraced-file-check-server'),
     gallery: await import('../sqlite/gallery'),
     media: await import('../gallery/media-store'),
@@ -334,6 +335,8 @@ describe('the one pass over saved data and the adult check’s records', () => {
         m.held.ADULT_JOB_SOURCES_KEY,
         m.held.ADULT_OWN_CHECK_KEY,
         m.held.ADULT_FULL_CHECK_KEY,
+        m.ratings.JOB_RATING_KEY,
+        m.ratings.JOB_RATING_SINCE_KEY,
         m.owners.COMFY_INPUT_SHA_KEY,
         m.seal.SEALS_KEY,
         m.seal.ROLLOUT_KEY,
@@ -537,13 +540,13 @@ for (const mode of MODES) {
       comfyFiles['loose.png'] = 'bytes of loose.png';
       await save(who, 'poster', 'post', {}, { madeFromUrl: view('loose.png') });
       await m.untraced.untracedChecksIdle();
+      push(who, { id: 'named', promptId: 'job-named', images: [file('named.png')] });
       // The pass runs again over everything saved, the result's link with it.
       const db = m.db.getStudioDb();
       db.prepare("DELETE FROM schema_meta WHERE key = 'comfy-owner-backfill'").run();
       db.prepare('DELETE FROM comfy_owned_files').run();
       db.prepare('DELETE FROM comfy_file_checks').run();
       m.owners.resetComfyOwnerBackfillMemo();
-      push(who, { id: 'named', promptId: 'job-named', images: [file('named.png')] });
       m.owners.ensureComfyOwnerBackfill();
       assert.deepEqual(m.owners.comfyFileOwners(file('loose.png')), []);
       // What the user's own Gallery names is still theirs.

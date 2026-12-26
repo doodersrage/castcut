@@ -1,4 +1,5 @@
 import { LLM_FALLBACK_REASON_TEXT, llmFailureReason } from '../llm/fallback-tally';
+import { STORY_RAUNCHY_CLOSING, STORY_SULTRY_CLOSING } from '../prompt/recipe-mark';
 import { LIMB_DIRECTIONS } from '../pose/limb-presets';
 import { spokenLineHeat, type SpokenLineHeat } from '@/lib/audio/spoken-line';
 import { chatCompletion } from '../llm/client';
@@ -257,10 +258,10 @@ function templatePromptFallback(
     return `${lead}${core}, explicit sex, nude bodies, anatomical detail, intimate lighting${gore}, readable scene`;
   }
   if (content === 'sultry') {
-    return `${lead}${core}, erotic undress, bare skin, sultry low-key lighting, sexual pose${gore}, readable scene`;
+    return `${lead}${core}, ${STORY_SULTRY_CLOSING}${gore}, readable scene`;
   }
   if (content === 'raunchy') {
-    return `${lead}${core}, crude sexual gag, explicit wardrobe fail, raunchy comedy lighting${gore}, readable scene`;
+    return `${lead}${core}, ${STORY_RAUNCHY_CLOSING}${gore}, readable scene`;
   }
   if (content === 'suggestive') {
     return `${lead}${core}, charged lighting, teasing pose${gore}, readable scene`;

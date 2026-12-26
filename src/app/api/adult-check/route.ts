@@ -19,11 +19,16 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { readPictureBytesNow } from '@/lib/adult/untraced-file-check-server';
 import { frameReplyPasses } from '@/lib/adult/clip-frame-gate-server';
+import { isOfSuggestiveScene } from '@/lib/adult/bare-reason-server';
 import { gateFrameTimes } from '@/lib/adult/nudity-classifier-server';
 import {
+  bareAnswerStands,
   gateFileKey,
   gateKeptKey,
+  jobIdsOfGateKey,
   judgeGateResult,
+  refusedContents,
+  sceneMustStayClothed,
   serverGateAskForTests,
   writeGateVerdict,
   type GateAsked,
@@ -118,7 +123,7 @@ function verdictKeyFor(pictureUrl: string, userId: string | null): string | null
   }
 }
 
-/** Keep the server's verdict on bytes it read: a pass, or a plain fail. Never throws. */
+/** Keep the server's verdict on bytes it read: any answer it could use. Never throws. */
 function keepVerdict(
   key: string | null,
   bytes: Buffer,
@@ -126,11 +131,27 @@ function keepVerdict(
   asked: readonly GateAsked[],
   why: string
 ): void {
-  if (!key || state === 'pending') return;
+  const bare = bareAnswerStands({ state, why });
+  if (!key || (state === 'pending' && !bare)) return;
   try {
-    writeGateVerdict(key, sha256Hex(bytes), state, asked, why);
+    // Withheld by what the server knows of the job, not by the page's word for its mood.
+    const kept = bare && sceneMustStayClothed(jobIdsOfGateKey(key)) ? 'withheld' : state;
+    writeGateVerdict(key, sha256Hex(bytes), kept, asked, why);
   } catch (error) {
     console.warn('[adult-check] the verdict was not kept:', error);
+  }
+}
+
+/**
+ * The answer when these bytes already have a stored "no": it stands, so nobody is asked again and
+ * the page can say so (`stands`). Null: none (or it can't be read; the ways out refuse then).
+ */
+function firstAnswerStands(bytes: Buffer): Response | null {
+  try {
+    if (!refusedContents().has(sha256Hex(bytes))) return null;
+    return apiJson({ available: true, reply: null, stands: true });
+  } catch {
+    return null;
   }
 }
 
@@ -195,6 +216,8 @@ async function handlePost(request: Request) {
         // Not readable now: no answer (held, looked at again later).
         return apiJson({ available: true, reply: null, why: `the picture is ${file.error}` });
       }
+      const stands = firstAnswerStands(file.bytes);
+      if (stands) return stands;
       const llm = serverOwnLlmOptions(parseLlmRequestOptions(body));
       const stub = serverGateAskForTests();
       const askFrame = (imageDataUrl: string) =>
@@ -251,6 +274,8 @@ async function handlePost(request: Request) {
     if (!body.image?.trim() && typeof body.durableUrl === 'string') {
       const kept = readHeldDurableStill(request, body.durableUrl);
       if (kept) {
+        const stands = firstAnswerStands(kept.buffer);
+        if (stands) return stands;
         body.image = kept.buffer.toString('base64');
         body.mimeType = kept.contentType;
         readBy = { key: kept.key, bytes: kept.buffer };
@@ -262,10 +287,16 @@ async function handlePost(request: Request) {
     if (body.image.length > 12_000_000) {
       return apiError('Image payload is too large.', 400);
     }
+    const owners = [(isAuthEnabled() ? resolveRequestUser(request)?.id : null) ?? '', ''];
+    // By the server's own record too, whoever asks: a page's word only makes it stricter.
+    const ofSuggestive = [body.pictureUrl, body.durableUrl].some(
+      url => typeof url === 'string' && isOfSuggestiveScene({ url }, owners)
+    );
+    const clothed = body.clothed === true || ofSuggestive;
     const question = {
       imageDataUrl: normalizeImageDataUrl(body.image.trim(), body.mimeType),
-      clothed: body.clothed === true,
-      anatomy: body.clothed === true ? null : normalizeAnatomyAsk(body.anatomy),
+      clothed,
+      anatomy: clothed ? null : normalizeAnatomyAsk(body.anatomy),
       // Only a ComfyUI view path (the pose reader resolves it against the configured ComfyUI).
       ...(typeof body.comfyImageUrl === 'string' &&
       body.comfyImageUrl.startsWith('/api/comfyui/view?')
@@ -297,6 +328,7 @@ async function handlePost(request: Request) {
       ...(result.why ? { why: result.why } : {}),
       reply: result.reply,
       model: result.model,
+      ...(ofSuggestive ? { clothed: true } : {}),
     });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Adult check failed.', 500);

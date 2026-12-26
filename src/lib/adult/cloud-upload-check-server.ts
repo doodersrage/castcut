@@ -23,7 +23,7 @@ import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultHeldContentElsewhere } from '@/lib/sqlite/adult-held';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { readComfyFileCheck } from '@/lib/sqlite/comfy-file-owners';
-import { writeFileCheckUnlessWithheld } from './server-verdict-server';
+import { refusedContents, writeFileCheckUnlessWithheld } from './server-verdict-server';
 import { nudityClassifierEnabled, nudityReadReason } from './nudity-classifier';
 import {
   ensureUntracedFileCheck,
@@ -76,6 +76,8 @@ export async function cloudUploadBytesLeaving(input: {
     // The install's other lists, by content. One that can't be read throws: it doesn't go.
     const elsewhere = adultHeldContentElsewhere(input.userId)?.(sha256);
     if (elsewhere) return elsewhere === 'withheld' ? 'adult' : 'waiting';
+    // The stored answers about these bytes come first.
+    if (refusedContents().has(sha256)) return 'adult';
     // The e2e harness's words-only switch: nothing is read or held (as for an untraced file).
     if (!nudityClassifierEnabled()) return 'go';
 

@@ -16,6 +16,7 @@ import {
 } from '@/lib/sqlite/adult-held';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
+import { bareSkinNote, clothedSceneShowsBareSkin } from '@/lib/adult/bare-reason-server';
 import { keptMediaOf } from '@/lib/adult/kept-media-address';
 import {
   heldForPictureCheckOnly,
@@ -102,16 +103,30 @@ export function refuseAdultHeldShots(
   shots: readonly AdultShotLike[],
   what = 'film',
   extra: readonly AdultMediaRef[] = [],
-  ending?: string
+  ending?: string,
+  /** Whose shots they are: a shot named by its take only is found by it. */
+  userId?: string | null
 ): Response | null {
   if (index.unreadable) return unreadableRefusal(what);
   if (index.unread) return apiError(adultUnreadShotMessage(what), 503);
   const held = adultHeldShots(shots, index);
   const extraHeld = extra.filter(ref => index.size > 0 && index.held(ref)).length;
   if (held.length === 0 && extraHeld === 0) return null;
+  // A clothed scene whose picture shows bare skin: said by shot, and not as one that only waits.
+  const bareShots = held.filter(({ shot }) =>
+    adultShotRefs(shot).some(
+      ref =>
+        index.held(ref) &&
+        clothedSceneShowsBareSkin(ref, [userId && userId !== '_global' ? userId : '', ''])
+    )
+  );
   // Every one of them only waits for its picture check: said as that, not as withheld.
   const waits = (ref: AdultMediaRef) => !index.held(ref) || heldForPictureCheckOnly(index, ref);
-  if (extra.every(waits) && held.every(({ shot }) => adultShotRefs(shot).every(waits))) {
+  if (
+    bareShots.length === 0 &&
+    extra.every(waits) &&
+    held.every(({ shot }) => adultShotRefs(shot).every(waits))
+  ) {
     const count = held.length + extraHeld;
     // The account's own uploads among them are said apart (tool-output-check.ts).
     const uploaded =
@@ -146,7 +161,9 @@ export function refuseAdultHeldShots(
   // A shot that is a film the server can't check from its clips: why, with how many.
   const heldRefs = held.map(({ shot }) => ({ url: shot.url, entryId: shot.entryId }));
   const legacy = adultLegacyFilmCount(index, heldRefs);
-  const note = adultLegacyFilmNote(index, heldRefs);
+  const note = [adultLegacyFilmNote(index, heldRefs), bareSkinNote(adultHeldShotTitles(bareShots))]
+    .filter(Boolean)
+    .join(' ');
   return apiError(
     `${adultHeldBlockedMessage(titles, what, ending)}${note ? ` ${note}` : ''}`,
     409,
@@ -179,7 +196,7 @@ export async function refuseHeldShotsFor(
   ending?: string
 ): Promise<Response | null> {
   const index = await adultHeldIndexForShots(userId, shots, extra);
-  return refuseAdultHeldShots(index, shots, what, extra, ending);
+  return refuseAdultHeldShots(index, shots, what, extra, ending, userId);
 }
 
 /**
@@ -267,21 +284,32 @@ export async function refuseHeldZipDownload(
       refsOf(entry).every(ref => !index.held(ref) || heldForPictureCheckOnly(index, ref))
     )
   ) {
+    const { waitsOnAnotherOfItsTake, withTakeNote } =
+      await import('@/lib/adult/untraced-egress-server');
+    let another = false;
+    for (const entry of heldEntries) {
+      for (const url of entry.urls) {
+        another ||= await waitsOnAnotherOfItsTake({ url, entryId: entry.entryId }, owner ?? null);
+      }
+    }
     return apiError(
       withPictureCheckState(
-        `${untracedWaitingMessage(
-          held,
-          'ZIP',
-          'take',
-          heldEntries.filter(entry => entry.urls.some(url => isOwnUploadAddress(url))).length,
-          0,
-          heldEntries.filter(
-            entry =>
-              !entry.urls.some(url => isOwnUploadAddress(url)) &&
-              refsOf(entry)
-                .filter(ref => index.held(ref))
-                .every(ref => waitsForServerCheck(index, ref))
-          ).length
+        `${withTakeNote(
+          untracedWaitingMessage(
+            held,
+            'ZIP',
+            'take',
+            heldEntries.filter(entry => entry.urls.some(url => isOwnUploadAddress(url))).length,
+            0,
+            heldEntries.filter(
+              entry =>
+                !entry.urls.some(url => isOwnUploadAddress(url)) &&
+                refsOf(entry)
+                  .filter(ref => index.held(ref))
+                  .every(ref => waitsForServerCheck(index, ref))
+            ).length
+          ),
+          another
         )} Make the ZIP again then.`
       ),
       409,
@@ -343,7 +371,7 @@ export async function adultHeldFilmRefusal(
   }
   if (!deps.index) index = await adultHeldIndexForShots(userId, shots, [{ entryId }]);
   if (index.unreadable || index.unread) return refuseAdultHeldShots(index, shots, what);
-  return filmHeld() ?? refuseAdultHeldShots(index, shots, what);
+  return filmHeld() ?? refuseAdultHeldShots(index, shots, what, [], undefined, userId);
 }
 
 /**
@@ -368,7 +396,7 @@ const NO_IDENTITY_LOCK =
   "This picture can't go to a cloud engine: the app has no saved face picture to check it against. Choose the face picture again.";
 
 /** The user a request is from (null: sign-in off). */
-async function requestUserId(request: Request): Promise<string | null> {
+export async function requestUserId(request: Request): Promise<string | null> {
   const [{ isAuthEnabled }, { resolveRequestUser }] = await Promise.all([
     import('@/lib/auth/store'),
     import('@/lib/auth/access'),
@@ -385,10 +413,15 @@ export async function refuseAdultHeldCloudUpload(
   request: Request,
   incoming: {
     sourceUrl?: string;
+    moreSourceUrls?: readonly string[];
     originalRef?: { filename: string; subfolder?: string; type?: string };
   },
   deps: { index?: AdultHeldIndex; userId?: string | null } = {}
 ): Promise<Response | null> {
+  for (const sourceUrl of incoming.moreSourceUrls ?? []) {
+    const refused = await refuseAdultHeldCloudUpload(request, { sourceUrl }, deps);
+    if (refused) return refused;
+  }
   const refs: AdultMediaRef[] = [];
   if (incoming.sourceUrl) refs.push({ url: incoming.sourceUrl });
   if (incoming.originalRef?.filename) {
@@ -421,21 +454,27 @@ export async function refuseAdultHeldCloudUpload(
         });
     if (verdict === 'waiting') {
       await refreshPictureCheckReady();
+      const { waitsOnAnotherOfItsTake, withTakeNote } =
+        await import('@/lib/adult/untraced-egress-server');
+      const another = await waitsOnAnotherOfItsTake({ url: incoming.sourceUrl }, owner ?? null);
       const imported = !kept.identity && isGalleryImportEntry(owner, kept.entryId) ? 1 : 0;
       return apiError(
         // A copy of a job's output: the server's own check of it, said as that.
         withPictureCheckState(
-          untracedWaitingMessage(
-            1,
-            'picture',
-            'picture',
-            0,
-            imported,
-            !imported &&
-              !kept.identity &&
-              waitsForServerCheck(adultHeldIndexFor(owner ?? null), { entryId: kept.entryId })
-              ? 1
-              : 0
+          withTakeNote(
+            untracedWaitingMessage(
+              1,
+              'picture',
+              'picture',
+              0,
+              imported,
+              !imported &&
+                !kept.identity &&
+                waitsForServerCheck(adultHeldIndexFor(owner ?? null), { entryId: kept.entryId })
+                ? 1
+                : 0
+            ),
+            another
           )
         ),
         409,

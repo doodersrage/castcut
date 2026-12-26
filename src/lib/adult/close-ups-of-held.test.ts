@@ -172,6 +172,22 @@ async function photoPasses(set: Scene, serverSays: 'yes' | 'no') {
   await forget();
 }
 
+/** The still's old page pass, put to the server's check by a first try: it says yes. */
+async function stillPasses(who: Who, made: Made) {
+  const verdicts = await import('./server-verdict-server');
+  const release = await import('./adult-release-server');
+  release.resetAdultReleasesForTests();
+  const reply = { answer: 'yes', confidence: 95, people: 1, youngestAge: 35, bare: 'no' };
+  verdicts.setServerGateAskForTests(async () => ({ available: true, reply }) as never);
+  try {
+    await waysOut(who, made);
+    await release.adultReleasesIdle();
+  } finally {
+    verdicts.setServerGateAskForTests(null);
+  }
+  await forget();
+}
+
 /** A still as ComfyUI saves it: its graph in the file, a waist-up shot picked. */
 const WITH_GRAPH = JSON.stringify({
   1: {
@@ -298,6 +314,8 @@ for (const mode of MODES) {
           const set = await scene(mode, kind, hash, undefined);
           const { made, stopped } = await closeUps(set, set.still.url);
           assert.ok(made.length, stopped);
+          // The still's own old pass is asked about first, by the server.
+          await stillPasses(set.who, made[0]!);
           assert.deepEqual(await waysOut(set.who, made[0]!), EVERYWHERE, 'free before');
           await push(set, 'withheld');
           assert.deepEqual(await waysOut(set.who, made[0]!), []);
@@ -311,17 +329,16 @@ for (const mode of MODES) {
           assert.ok(stopped, 'said');
           assert.equal(graphs.size, sent);
         });
-      }
-    }
 
-    for (const hash of HASHES) {
-      for (const state of ['pending', 'withheld'] as const) {
-        it(`a still made by the app, ${hash}: the photo becomes ${state}: its close-up stays`, async () => {
-          const set = await scene(mode, 'made by the app', hash, undefined);
-          const { made } = await closeUps(set, set.still.url);
-          await push(set, state, true);
-          assert.deepEqual(await waysOut(set.who, made[0]!), []);
-        });
+        for (const state of ['pending', 'withheld'] as const) {
+          it(`${name}: only the photo is sent, as ${state}: a close-up made before it stays`, async () => {
+            const set = await scene(mode, kind, hash, undefined);
+            const { made } = await closeUps(set, set.still.url);
+            await push(set, state, true);
+            assert.deepEqual(await waysOut(set.who, made[0]!), []);
+            assert.deepEqual(await waysOut(set.who, set.still), [], 'and the still itself');
+          });
+        }
       }
     }
 

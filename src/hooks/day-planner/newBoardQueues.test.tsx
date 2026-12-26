@@ -433,6 +433,8 @@ describe('a press that makes a new board sends its stills', () => {
     for (const body of sent) assert.match(body, /LATE 2/);
   });
 
+  /** The one whose picture check hasn't answered yet. */
+  let unchecked = '';
   /** These are made now, and in the Gallery. */
   const land = (...made: string[]) => {
     const entries = made.map(id => ({
@@ -440,7 +442,20 @@ describe('a press that makes a new board sends its stills', () => {
       images: [{ filename: `${id}.png`, subfolder: '', type: 'output' }],
       imageUrls: [`/${id}.png`],
     }));
-    saveComfyGallery([...loadComfyGallery(), ...entries] as never);
+    // A sent job's own row is finished, and its check passed; one with no row gets one.
+    const rows = loadComfyGallery() as unknown as typeof entries;
+    const finished = rows.map(row => {
+      const { images, imageUrls } = entries.find(entry => entry.promptId === row.promptId) ?? {};
+      const at = Date.now();
+      // (`classify`: its picture is still being read.)
+      const adultCheck =
+        row.promptId === unchecked
+          ? { state: 'pending', classify: true, at }
+          : { state: 'passed', at };
+      return images ? { ...row, status: 'completed', images, imageUrls, adultCheck } : row;
+    });
+    const fresh = entries.filter(entry => !rows.some(row => row.promptId === entry.promptId));
+    saveComfyGallery([...finished, ...fresh] as never);
     window.dispatchEvent(new Event('comfyui-gallery-updated'));
   };
   /** The old Short's take and clip, still being made, are done now. */
@@ -504,6 +519,24 @@ describe('a press that makes a new board sends its stills', () => {
         await start(none, pressed, true);
         assert.equal(cut, cuts ? 1 : 0);
       });
+
+  it('its stills are done, and one still waits for its check: cut once that passes, not before', async () => {
+    const all = ['job-1', 'job-2', 'job-3', 'job-4'];
+    let before = -1;
+    const pressed = async () => {
+      await short.startTomorrow();
+      await until(ids.length);
+      unchecked = 'job-3';
+      land(...all);
+      await soon(50);
+      await untilDone(works, soon);
+      before = cut;
+      unchecked = '';
+      land(...all);
+    };
+    await start(none, pressed, true);
+    assert.deepEqual([before, cut], [0, 1]);
+  });
 
   // (A theme and these moods word every moment anew just before the stills are sent.)
   const REWORDED: Array<[string, () => void, () => unknown]> = [

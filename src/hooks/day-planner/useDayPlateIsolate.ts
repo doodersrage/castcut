@@ -144,6 +144,7 @@ export function useDayPlateIsolate(input: {
       try {
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
         const originalName = originalFilename || `day-plate-${Date.now()}.png`;
+        // The address it is really read from: the first one may be gone.
         let sourceUrl = originalUrl;
         const sourceFile = await (async () => {
           const blob = await loadImageBlobFromUrls(
@@ -193,7 +194,7 @@ export function useDayPlateIsolate(input: {
 
         if (!shouldIsolate) {
           const originalDurable = await persistOwnedPlateImage({
-            madeFrom: originalUrl,
+            madeFrom: sourceUrl,
             mediaId: sessionPlateMediaId('day'),
             file: sourceFile,
             filename: uploadedOriginalFilename,
@@ -225,7 +226,7 @@ export function useDayPlateIsolate(input: {
               throw new Error('Cut-out upload did not return a filename.');
             }
             const cutoutDurable = await persistOwnedPlateImage({
-              madeFrom: originalUrl,
+              madeFrom: sourceUrl,
               mediaId: sessionPlateMediaId('day'),
               file: cutout,
               filename: cutoutFilename,
@@ -255,7 +256,7 @@ export function useDayPlateIsolate(input: {
               `The plate couldn't be cut out (${err instanceof Error ? err.message : 'no matte'}) — takes use the photo as it is, background and all.`
             );
             const originalDurable = await persistOwnedPlateImage({
-              madeFrom: originalUrl,
+              madeFrom: sourceUrl,
               mediaId: sessionPlateMediaId('day'),
               file: sourceFile,
               filename: uploadedOriginalFilename,
