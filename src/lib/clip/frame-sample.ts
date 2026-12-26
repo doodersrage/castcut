@@ -6,6 +6,7 @@
  * face check. No ComfyUI round trip for decoding — only the face check touches ComfyUI.
  */
 
+import { madeFrom } from '@/lib/media/file-source';
 import type { FrameLuma } from '@/lib/clip/quality';
 
 const THUMB = 32;
@@ -81,6 +82,7 @@ export async function sampleClipFrames(clipUrl: string): Promise<{
       const png = await new Promise<Blob | null>(resolve => full.toBlob(resolve, 'image/png'));
       if (png) {
         lastFrame = new File([png], `clip-last-frame-${Date.now()}.png`, { type: 'image/png' });
+        madeFrom(lastFrame, clipUrl);
       }
     }
     return { frames, lastFrame };

@@ -195,6 +195,14 @@ export function isAdultGateCause(value: unknown): value is AdultGateCause {
   );
 }
 
+const UNSURE_REASON = 'the vision model was unsure';
+
+/** Is this the reason of an answer that didn't say "clearly adult": unsure, or a weak "yes"? */
+export function isUnsureAgeReason(reason: string | null | undefined): boolean {
+  const why = reason?.trim() ?? '';
+  return why === UNSURE_REASON || /^low confidence \([\d.]+%\)$/.test(why);
+}
+
 /**
  * What to do with a landed adult still. `reply` null with `visionAvailable` true means the call
  * failed or the reply was unreadable — that is uncertain, and uncertain is withheld.
@@ -228,7 +236,7 @@ export function decideAdultGate(input: {
   });
   if (!reply) return fail('no readable answer from the vision model');
   if (reply.answer === 'no') return fail(`read as not clearly adult (${reply.confidence}%)`);
-  if (reply.answer === 'unsure') return fail('the vision model was unsure');
+  if (reply.answer === 'unsure') return fail(UNSURE_REASON);
   if (reply.confidence < ADULT_GATE_MIN_YES_CONFIDENCE) {
     return fail(`low confidence (${reply.confidence}%)`);
   }

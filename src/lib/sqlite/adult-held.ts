@@ -7,7 +7,7 @@
  */
 
 import {
-  ADULT_ANCESTOR_DEPTH,
+  ADULT_STATE_RANK,
   LINK_RECORD,
   SERVER_RECORD_PREFIXES,
   adultEntryHoldId,
@@ -20,13 +20,16 @@ import {
   adultLegacyFilmRegister,
   adultMediaKeys,
   adultPictureCheckRecordId,
+  adultReadLinkId,
   adultRefKeys,
   adultServerClipRecordId,
   emptyAdultHeldRegister,
+  isGalleryEntryHidden,
   nextAdultHeldRegisterWithAsks,
   normalizeAdultDerivedLinks,
   normalizeAdultHeldRegister,
   normalizeAdultSha256,
+  onlyWaitsForPictureRead,
   withAdultDerivedEntryKeys,
   withAdultDerivedLink,
   withAdultDerivedLinks,
@@ -35,6 +38,7 @@ import {
   type AdultFilmRefs,
   type AdultHeldIndex,
   type AdultHeldMark,
+  type AdultHeldRecord,
   type AdultHeldRegister,
   type AdultLegacyFilmRow,
   type AdultMarked,
@@ -43,8 +47,16 @@ import {
   ADULT_HELD_REGISTER_MAX,
   adultParentLookup,
 } from '@/lib/gallery/adult-check';
-import { kvKeyExists, kvScopeForUser, writeKv } from './kv';
+import { deleteKv, kvKeyExists, kvScopeForUser, writeKv } from './kv';
 import { addServerNotice } from './server-notices';
+import {
+  comfyFileOwnersByKey,
+  comfyJobFromSavedData,
+  readComfyInputSha,
+} from './comfy-file-owners';
+import { readSubmittedGraph } from './submitted-graphs';
+import { graphJobSources } from '@/lib/comfyui/graph-file-names';
+import { adultCheckSignals } from '@/lib/adult/adult-check-needed';
 import {
   decodeJson,
   getStudioDb,
@@ -73,6 +85,12 @@ export const ADULT_JOB_SOURCES_KEY = 'adult-job-sources';
  * an address, an unknown loader): one shared row per file, `adult-own-check:<file key>`.
  */
 export const ADULT_OWN_CHECK_KEY = 'adult-own-check';
+
+/**
+ * Gallery rows whose holds are still to be recorded (sqlite/gallery.ts storeNewRowsOnly), by id.
+ * One row per owner, `{ v: 1, ids }`, gone once settled.
+ */
+export const ADULT_HOLDS_OWED_KEY = 'adult-holds-owed';
 
 /** '' / null / '_global' (sign-in off) is the shared owner. */
 function ownerScope(owner: string | null | undefined): string {
@@ -247,6 +265,12 @@ export function resetAdultHeldRegisterCache(): void {
   unconfirmedCache.clear();
   unconfirmedRoots.clear();
   computedCache.clear();
+  nothingOwed.clear();
+  linksCache.clear();
+  rowLinksCache.clear();
+  graphFileKeys.clear();
+  tiedCache.clear();
+  indexes.clear();
   legacyJobSources.clear();
   allOwners = null;
   galleryRowsSeen = null;
@@ -291,53 +315,161 @@ export function noteGalleryRowsChanged(): void {
   allOwners = null;
 }
 
-function galleryRows(owner: string): AdultLegacyFilmRow[] {
-  const rows = getStudioDb()
-    .prepare('SELECT json FROM gallery_entries WHERE owner = ?')
-    .all(owner) as Array<{ json?: string }>;
-  const entries: AdultLegacyFilmRow[] = [];
-  for (const row of rows) {
-    if (typeof row.json !== 'string') continue;
-    try {
-      const entry = decodeJson<AdultLegacyFilmRow>(row.json);
-      if (entry?.id) entries.push(entry);
-    } catch {
-      // An unreadable row is not a film this rule can judge; its own exits refuse it by its stub.
-    }
-  }
-  return entries;
+/** The Gallery's owner column: '' for the shared one. */
+function galleryOwner(owner: string | null | undefined): string {
+  const trimmed = owner?.trim() ?? '';
+  return trimmed === '_global' ? '' : trimmed;
 }
 
-const namedFilesCache = new Map<string, { generation: number; keys: ReadonlySet<string> }>();
+/** This owner's rows, and which of them can't be read. */
+function galleryRowsForHolds(owner: string): {
+  rows: AdultLegacyFilmRow[];
+  unread: { id: string; promptId?: string }[];
+} {
+  const stored = getStudioDb()
+    .prepare('SELECT id, prompt_id, json FROM gallery_entries WHERE owner = ?')
+    .all(owner) as Array<{ id: string; prompt_id?: string | null; json?: string }>;
+  const rows: AdultLegacyFilmRow[] = [];
+  const unread: { id: string; promptId?: string }[] = [];
+  for (const row of stored) {
+    let entry: AdultLegacyFilmRow | null = null;
+    try {
+      if (typeof row.json === 'string') entry = decodeJson<AdultLegacyFilmRow>(row.json);
+    } catch {
+      // What it is can't be told: said as unread.
+    }
+    if (entry?.id) rows.push(entry);
+    else unread.push({ id: row.id, ...(row.prompt_id ? { promptId: row.prompt_id } : {}) });
+  }
+  return { rows, unread };
+}
+
+/** The rows a film's rule can judge: one that can't be read is refused at its own exits. */
+function galleryRows(owner: string): AdultLegacyFilmRow[] {
+  return galleryRowsForHolds(owner).rows;
+}
+
+/** A Gallery row that names a file: which row, and what it says of itself. */
+type NamingRow = {
+  owner: string;
+  id: string;
+  job: string;
+  /** Among the row's own pictures, not only in its extra keys. */
+  listed: boolean;
+  /** Its adult mark is more than a wait for the picture read. */
+  marked: boolean;
+};
+const namedFilesCache = new Map<
+  string,
+  { generation: number; files: ReadonlyMap<string, readonly NamingRow[]> }
+>();
 
 /**
- * Does a Gallery row of one of these owners (or a shared one) name this file as a picture of its
- * own? Worked out again after any Gallery change. A row that can't be read, or a held one (a stub
- * with no file names), names nothing. Throws when the rows can't be read.
+ * The rows of this owner's Gallery that name this file. Worked out again after any Gallery change.
+ * A row that can't be read names nothing. Throws when the rows can't be read.
  */
-export function galleryRowNamesFile(
+function rowsNamingFile(owner: string, fileKey: string): readonly NamingRow[] {
+  const cacheId = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${owner}`;
+  let known = namedFilesCache.get(cacheId);
+  const generation = galleryRowsGeneration();
+  if (!known || known.generation !== generation) {
+    const files = new Map<string, NamingRow[]>();
+    for (const row of galleryRows(owner)) {
+      const own = new Set((row.images ?? []).map(image => adultFileKey(image)));
+      const names = {
+        owner,
+        id: row.id!,
+        job: row.promptId?.trim() ?? '',
+        marked: Boolean(row.adultCheck?.state) && !onlyWaitsForPictureRead(row.adultCheck),
+      };
+      for (const key of adultMediaKeys(row)) {
+        const naming = { ...names, listed: own.has(key) };
+        const others = files.get(key);
+        if (others) others.push(naming);
+        else files.set(key, [naming]);
+      }
+    }
+    known = { generation, files };
+    // Only what is committed.
+    if (!studioDbInTransaction() || galleryRowsSeen) namedFilesCache.set(cacheId, known);
+  }
+  return known.files.get(fileKey) ?? [];
+}
+
+/** The rows of these owners, and the shared ones, that list this file as a picture of their own. */
+function rowsListingFile(
+  owners: readonly (string | null | undefined)[],
+  fileKey: string
+): NamingRow[] {
+  return [...new Set([...owners, ''].map(galleryOwner))].flatMap(owner =>
+    rowsNamingFile(owner, fileKey).filter(row => row.listed)
+  );
+}
+
+/**
+ * Does a Gallery row of one of these owners (or a shared one) speak for this file, whose owner was
+ * taken from saved data? Only one that lists it as a picture of its own, and whose job was in the
+ * saved data then: a row from later says nothing of an older file. A held row (a stub with no
+ * file names) speaks for nothing. Throws when the rows can't be read.
+ */
+export function galleryRowSpeaksForFile(
   owners: readonly (string | null | undefined)[],
   fileKey: string
 ): boolean {
-  const scopes = new Set(
-    [...owners, ''].map(of => (of?.trim() === '_global' ? '' : (of?.trim() ?? '')))
-  );
-  for (const owner of scopes) {
-    const cacheId = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${owner}`;
-    let known = namedFilesCache.get(cacheId);
-    const generation = galleryRowsGeneration();
-    if (!known || known.generation !== generation) {
-      const keys = new Set<string>();
-      for (const row of galleryRows(owner)) {
-        for (const key of adultMediaKeys(row as Parameters<typeof adultMediaKeys>[0]))
-          keys.add(key);
-      }
-      known = { generation, keys };
-      if (!studioDbInTransaction()) namedFilesCache.set(cacheId, known);
+  return rowsListingFile(owners, fileKey).some(row => comfyJobFromSavedData(row.job, row.owner));
+}
+
+/** The words, graph and tool of a row say it is adult. */
+const rowReadsAdult = (row: AdultLegacyFilmRow & AdultRowWords): boolean =>
+  adultCheckSignals({
+    prompt: row.prompt,
+    graph: row.workflowJson,
+    tool: row.tool,
+    adultTarget: row.adultTarget,
+  }).length > 0;
+type AdultRowWords = { workflowJson?: string; tool?: string; adultTarget?: boolean };
+
+/**
+ * What the Gallery's rows (any account's) say of this file that asks for the full check: one that
+ * names it reads as adult, or carries an adult mark in any state, passed too, that is more than a
+ * wait for the picture read. `jobs`: the jobs those rows name, for what the server knows of them.
+ * The page's word can only add the full check here. Throws when the rows can't be read.
+ */
+export function galleryRowsOnFullCheck(fileKey: string): { needed: boolean; jobs: string[] } {
+  const db = getStudioDb();
+  const owners = db.prepare('SELECT DISTINCT owner FROM gallery_entries').all() as {
+    owner: string;
+  }[];
+  const rows = owners.flatMap(({ owner }) => rowsNamingFile(owner, fileKey));
+  const read = db.prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
+  const needed = rows.some(row => {
+    if (row.marked) return true;
+    const stored = read.get(row.owner, row.id) as { json: string } | undefined;
+    return stored ? rowReadsAdult(decodeJson(stored.json)) : false;
+  });
+  return { needed, jobs: [...new Set(rows.map(row => row.job).filter(Boolean))] };
+}
+
+/**
+ * These rows are about to be saved (inside that save's transaction, before any is written): a file
+ * from saved data that no row listed until now gets its own check from here on, whatever the row
+ * says; the full one when the row reads as adult or carries an adult mark. Throws when it can't be
+ * written: the rows are then not saved.
+ */
+export function markFilesListedLate(rows: readonly (AdultLegacyFilmRow & AdultRowWords)[]): void {
+  for (const row of rows) {
+    for (const image of row.images ?? []) {
+      const key = adultFileKey(image);
+      if (!key) continue;
+      const before = comfyFileOwnersByKey(key).filter(each => each.origin === 'before');
+      if (before.length === 0) continue;
+      const owners = before.map(each => each.owner);
+      if (rowsListingFile(owners, key).length > 0) continue;
+      markAdultFileOwnCheck(key);
+      const marked = row.adultCheck?.state && !onlyWaitsForPictureRead(row.adultCheck);
+      if (marked || rowReadsAdult(row)) markAdultFileFullCheck(image);
     }
-    if (known.keys.has(fileKey)) return true;
   }
-  return false;
 }
 
 /** The ComfyUI jobs this server sent (submitted_graphs): a run's clips are this app's own. */
@@ -450,17 +582,17 @@ export function adultUnconfirmedPassRegisterFor(
       const rootsOf = (row: AdultLegacyFilmRow): string[] => {
         const found = new Set<string>();
         const seen = new Set<string>();
-        const walk = (id: string | undefined, depth: number) => {
-          const trimmedId = id?.trim();
-          if (!trimmedId || seen.has(trimmedId) || depth > 32) return;
-          seen.add(trimmedId);
-          if (roots.has(trimmedId)) found.add(trimmedId);
-          const node = parentOf(trimmedId);
-          if (!node) return;
-          walk(node.parentGalleryEntryId, depth + 1);
-          for (const shot of node.cutRecipe?.shots ?? []) walk(shot?.entryId, depth + 1);
-        };
-        walk(row.id, 0);
+        const next: (string | null | undefined)[] = [row.id];
+        while (next.length > 0) {
+          const id = next.pop()?.trim();
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          if (roots.has(id)) found.add(id);
+          const node = parentOf(id);
+          if (!node) continue;
+          next.push(...(node.cutRecipe?.shots ?? []).map(shot => shot?.entryId).reverse());
+          next.push(node.parentGalleryEntryId);
+        }
         return [...found];
       };
       const entries: AdultHeldRegister['entries'] = {};
@@ -613,16 +745,23 @@ let allOwners: {
   verdicts: number;
   stamp: string;
   /** The stored lists it was worked out from. */
-  rows: Array<{ scope: string; json?: unknown }>;
+  rows: StoredList[];
+  links: StoredList[];
   index: AdultHeldIndex;
 } | null = null;
+type StoredList = { scope: string; json?: unknown };
+const sameRows = (a: readonly StoredList[], b: readonly StoredList[]) =>
+  a.length === b.length &&
+  a.every((row, at) => row.scope === b[at]!.scope && row.json === b[at]!.json);
 
 export function adultHeldIndexAllOwners(): AdultHeldIndex {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
+  const unsettled = settleEveryHoldsOwed();
   const stamp = stampOf('*');
   let generation: number;
   let verdicts: number;
-  let rows: Array<{ scope: string; json?: unknown }>;
+  let rows: StoredList[];
+  let links: StoredList[];
   try {
     generation = galleryRowsGeneration();
     verdicts = serverVerdictGeneration();
@@ -632,17 +771,19 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
       allOwners.verdicts === verdicts
         ? allOwners
         : null;
-    if (known?.stamp === stamp) return known.index;
+    if (known?.stamp === stamp && unsettled.length === 0) return known.index;
     rows = getStudioDb()
       .prepare('SELECT scope, json FROM kv WHERE key = ? ORDER BY scope')
       .all(ADULT_HELD_KEY) as Array<{ scope: string; json?: unknown }>;
+    // What follows from the links is in the index too (adultTiedRegisterFor).
+    links = getStudioDb()
+      .prepare('SELECT scope, json FROM kv WHERE key = ? ORDER BY scope')
+      .all(ADULT_LINKS_KEY) as Array<{ scope: string; json?: unknown }>;
     if (
       known &&
-      known.rows.length === rows.length &&
-      rows.every((row, at) => {
-        const before = known.rows[at]!;
-        return before.scope === row.scope && before.json === row.json;
-      })
+      unsettled.length === 0 &&
+      sameRows(known.rows, rows) &&
+      sameRows(known.links, links)
     ) {
       if (!studioDbInTransaction()) known.stamp = stamp;
       return known.index;
@@ -651,7 +792,7 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
     throw new AdultRegisterUnreadable('*', 'query-failed', error);
   }
   const owned: Array<{ owner: string; register: AdultHeldRegister }> = [];
-  const unreadable: string[] = [];
+  const unreadable: string[] = [...unsettled];
   for (const row of rows) {
     try {
       owned.push({ owner: row.scope, register: decodeAdultHeldRow(row.scope, row.json) });
@@ -683,10 +824,25 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
       reportAdultRegisterUnreadable(error, "every owner's films");
     }
   }
+  // What follows from each owner's own links and rows (adultTiedRegisterFor).
+  const tiedOwners = new Set([
+    ...galleryOwners.map(({ owner }) => ownerScope(owner)),
+    ...rows.map(row => row.scope),
+  ]);
+  for (const scope of tiedOwners) {
+    if (unreadable.includes(scope)) continue;
+    try {
+      const register = adultTiedRegisterFor(ownerOfScope(scope));
+      if (Object.keys(register.entries).length) owned.push({ owner: scope, register });
+    } catch (error) {
+      unreadable.push(scope);
+      reportAdultRegisterUnreadable(error, "every owner's links");
+    }
+  }
   const base = adultHeldIndex(...owned);
-  if (unreadable.length > 0) return adultHoldAllIndex(unreadable, base);
+  if (unreadable.length > 0) return adultHoldAllIndex([...new Set(unreadable)], base);
   if (!studioDbInTransaction()) {
-    allOwners = { dir, generation, verdicts, stamp, rows, index: base };
+    allOwners = { dir, generation, verdicts, stamp, rows, links, index: base };
   }
   return base;
 }
@@ -731,7 +887,8 @@ export function adultHeldElsewhere(
     };
     const seen = new Set<string>();
     let keys = adultRefKeys(ref);
-    for (let depth = 0; keys.length > 0 && depth <= ADULT_ANCESTOR_DEPTH; depth += 1) {
+    // Each key is asked once, so a loop ends.
+    while (keys.length > 0) {
       const next: string[] = [];
       for (const key of keys) {
         if (seen.has(key)) continue;
@@ -798,7 +955,14 @@ export function adultOwnerScope(userId: string | null | undefined): string {
  */
 function readAdultDerivedLinks(owner: string | null | undefined): AdultDerivedLinks {
   const scope = ownerScope(owner);
-  const row = readRowStrict(scope, ADULT_LINKS_KEY);
+  return decodeAdultLinksRow(scope, readRowStrict(scope, ADULT_LINKS_KEY));
+}
+
+/** A stored links row, decoded strictly (none: no links). */
+function decodeAdultLinksRow(
+  scope: string,
+  row: { json?: unknown } | undefined
+): AdultDerivedLinks {
   if (row === undefined) return normalizeAdultDerivedLinks(null);
   if (typeof row.json !== 'string') throw new AdultRegisterUnreadable(scope, 'undecodable');
   let raw: unknown;
@@ -813,13 +977,59 @@ function readAdultDerivedLinks(owner: string | null | undefined): AdultDerivedLi
   return normalizeAdultDerivedLinks(raw);
 }
 
+/** Written only inside oneWrite: memory reads the row again once it is committed. */
+function writeAdultDerivedLinks(owner: string | null | undefined, links: AdultDerivedLinks): void {
+  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+}
+
+const linksCache = new Map<string, { stamp: string; json: unknown; links: AdultDerivedLinks }>();
+
+/** The links for a reader asked on every media request: kept in memory as the register is. */
+function adultDerivedLinksFor(owner: string | null | undefined): AdultDerivedLinks {
+  const key = cacheKey(owner);
+  const scope = ownerScope(owner);
+  const stamp = stampOf(scope);
+  const known = linksCache.get(key);
+  if (known?.stamp === stamp) return known.links;
+  const row = readRowStrict(scope, ADULT_LINKS_KEY);
+  const links = known && known.json === row?.json ? known.links : decodeAdultLinksRow(scope, row);
+  if (!studioDbInTransaction()) linksCache.set(key, { stamp, json: row?.json, links });
+  return links;
+}
+
+/**
+ * A hold that comes off takes along what was read of its files: held again later under the same
+ * id, it is read again.
+ */
+function withoutReadsOfLifted(
+  owner: string | null | undefined,
+  previous: AdultHeldRegister,
+  next: AdultHeldRegister,
+  links: AdultDerivedLinks
+): AdultDerivedLinks {
+  if (previous === next) return links;
+  const lifted = Object.keys(previous.entries).filter(
+    id => !id.startsWith(LINK_RECORD) && !Object.hasOwn(next.entries, id)
+  );
+  if (lifted.length === 0) return links;
+  const prefixes = lifted.map(id => `read:${id}:f:`);
+  const kept = Object.entries(links.links).filter(
+    ([id]) => !id.startsWith('read:') || !prefixes.some(prefix => id.startsWith(prefix))
+  );
+  if (kept.length === Object.keys(links.links).length) return links;
+  const rest: AdultDerivedLinks = { v: 1, links: Object.fromEntries(kept) };
+  writeAdultDerivedLinks(owner, rest);
+  return rest;
+}
+
 /** Write `next` (its links applied) when it differs from what was read. Only inside oneWrite. */
 function writeAdultHeldRegister(
   owner: string | null | undefined,
   previous: AdultHeldRegister,
   next: AdultHeldRegister,
-  links: AdultDerivedLinks = readAdultDerivedLinks(owner)
+  given: AdultDerivedLinks = readAdultDerivedLinks(owner)
 ): AdultHeldRegister {
+  const links = withoutReadsOfLifted(owner, previous, next, given);
   const linked = withAdultDerivedLinks(next, links);
   if (JSON.stringify(linked.entries) === JSON.stringify(previous.entries)) return previous;
   // Memory reads the row again once it is committed (readAdultHeldRegister).
@@ -867,10 +1077,132 @@ function recordAdultHeldPushUnreported(
     links = withAdultDerivedLink(links, id, link);
     linksChanged = true;
   }
-  if (linksChanged) writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  if (linksChanged) writeAdultDerivedLinks(owner, links);
   writeAdultHeldRegister(owner, previous, next, links);
   return asks;
 }
+
+/* ---- rows whose holds are still to be recorded ---- */
+
+function decodeHoldsOwed(scope: string, row: { json?: unknown } | undefined): string[] {
+  if (!row) return [];
+  let raw: unknown;
+  try {
+    raw = decodeJson<unknown>(row.json as string);
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable', error);
+  }
+  const ids = (raw as { ids?: unknown } | null)?.ids;
+  if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) {
+    throw new AdultRegisterUnreadable(scope, 'undecodable');
+  }
+  return ids;
+}
+const readHoldsOwed = (owner: string | null | undefined): string[] =>
+  decodeHoldsOwed(ownerScope(owner), readRowStrict(ownerScope(owner), ADULT_HOLDS_OWED_KEY));
+
+/**
+ * Note these rows, marked or not: their holds are recorded next. Call it in the write that stores
+ * them; it throws when they can't be noted.
+ */
+export function noteHoldsOwed(owner: string | null | undefined, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  const known = readHoldsOwed(owner);
+  writeKv(ownerScope(owner), ADULT_HOLDS_OWED_KEY, { v: 1, ids: [...new Set([...known, ...ids])] });
+}
+
+/**
+ * Record the holds of the noted rows by their own stored marks, as their save would have, and clear
+ * the note: one write. What there is to ask about is returned (askAbout, once it is stored).
+ */
+function settleHoldsOwed(owner: string | null | undefined): AdultReleaseAsk[] {
+  const ids = readHoldsOwed(owner);
+  if (ids.length === 0) return [];
+  const scope = ownerScope(owner);
+  const rowOwner = owner?.trim() === '_global' ? '' : (owner?.trim() ?? '');
+  try {
+    return oneWrite(owner, () => {
+      const stored = getStudioDb().prepare(
+        'SELECT json FROM gallery_entries WHERE owner = ? AND id = ?'
+      );
+      const rows = ids.flatMap((id): AdultMarked[] => {
+        const row = stored.get(rowOwner, id) as { json?: string } | undefined;
+        if (!row) return [];
+        let entry: AdultMarked;
+        try {
+          entry = { ...decodeJson<AdultMarked>(row.json!), id };
+        } catch {
+          // It can't be read, so it names only itself, and that is held.
+          return [{ id, adultCheck: { state: 'withheld', at: 0 } }];
+        }
+        // Checked by the server since, on bytes it read: no new hold of its own.
+        return entry.adultCheck?.state === 'pending' && entryConfirmed(rowOwner, id)
+          ? [{ ...entry, adultCheck: { ...entry.adultCheck, state: 'passed' } }]
+          : [entry];
+      });
+      const asks = recordAdultHeldPushUnreported(owner, rows);
+      deleteKv(scope, ADULT_HOLDS_OWED_KEY);
+      return asks;
+    });
+  } catch (error) {
+    if (isAdultRegisterUnreadable(error)) throw error;
+    throw new AdultRegisterUnreadable(scope, 'query-failed', error);
+  }
+}
+
+/** Owners with nothing noted, and the database's stamp when that was read. */
+const nothingOwed = new Map<string, string>();
+
+/** The noted rows' holds are recorded before this owner's holds are read. */
+function settleHoldsOwedFirst(owner: string | null | undefined): void {
+  const key = cacheKey(owner);
+  const stamp = stampOf(ownerScope(owner));
+  if (nothingOwed.get(key) === stamp) return;
+  if (readHoldsOwed(owner).length > 0) askAbout(owner, settleHoldsOwed(owner));
+  else if (!studioDbInTransaction()) nothingOwed.set(key, stamp);
+}
+
+/** The same for every owner; the scopes whose note can't be read or settled (all is held there). */
+function settleEveryHoldsOwed(): string[] {
+  let scopes: string[];
+  const key = `${cacheKey('')}\u0000*`;
+  const stamp = stampOf('*');
+  if (nothingOwed.get(key) === stamp) return [];
+  try {
+    scopes = (
+      getStudioDb().prepare('SELECT scope FROM kv WHERE key = ?').all(ADULT_HOLDS_OWED_KEY) as {
+        scope: string;
+      }[]
+    ).map(row => row.scope);
+  } catch (error) {
+    throw new AdultRegisterUnreadable('*', 'query-failed', error);
+  }
+  if (scopes.length === 0 && !studioDbInTransaction()) nothingOwed.set(key, stamp);
+  return scopes.filter(scope => {
+    try {
+      settleHoldsOwedFirst(ownerOfScope(scope));
+      return false;
+    } catch (error) {
+      reportAdultRegisterUnreadable(error, "every owner's rows without holds");
+      return true;
+    }
+  });
+}
+const ownerOfScope = (scope: string) => scope.replace(/^user:/, '').replace(/^global$/, '');
+
+/**
+ * Before Gallery rows are deleted, in the same write: a noted one gets its hold first, so it is
+ * deleted as any held take is. Throws when it can't be (the rows then stay). Call the function it
+ * returns once the write is stored.
+ */
+export const settleBeforeDelete = reported(
+  'a deleted take',
+  (owner: string, ids: readonly string[]): (() => void) => {
+    const owed = new Set(readHoldsOwed(owner));
+    const asks = ids.some(id => owed.has(id)) ? settleHoldsOwed(owner) : [];
+    return () => askAbout(owner, asks);
+  }
+);
 
 export function recordAdultHeldPush(
   owner: string | null | undefined,
@@ -883,27 +1215,32 @@ export function recordAdultHeldPush(
  * The rows of a Gallery push and their holds, in one write: `write` stores the rows and calls
  * `record` for their holds; both are kept or neither is (the caller may then store new rows alone:
  * sqlite/gallery.ts storeNewRowsOnly). What the page asks to be let go is asked
- * about only once all of it is stored. A failed read is logged and noticed after the undo.
+ * about only once all of it is stored. A failed read is logged and noticed after the undo. Rows
+ * noted earlier get their holds first, by their own marks.
  */
 export function withAdultHeldPush<T>(
   owner: string | null | undefined,
   write: (record: (pushed: readonly AdultMarked[]) => void) => T
 ): T {
   const asks: AdultReleaseAsk[] = [];
-  const result = reported('a gallery push', () =>
-    write(pushed => void asks.push(...recordAdultHeldPushUnreported(owner, pushed)))
-  )();
-  // The page asked for these to be lifted: only the server's release step decides.
-  if (asks.length > 0) {
-    const who = owner?.trim() === '_global' ? '' : (owner?.trim() ?? '');
-    if (releaseAsked) releaseAsked(who, asks);
-    else {
-      void import('@/lib/adult/adult-release-server')
-        .then(release => release.queueAdultReleases(who, asks))
-        .catch(error => console.error('[adult-held] release asks not queued:', error));
-    }
-  }
+  const result = reported('a gallery push', () => {
+    asks.push(...settleHoldsOwed(owner));
+    return write(pushed => void asks.push(...recordAdultHeldPushUnreported(owner, pushed)));
+  })();
+  askAbout(owner, asks);
   return result;
+}
+
+/** The page asked for these to be lifted: only the server's release step decides. */
+function askAbout(owner: string | null | undefined, asks: AdultReleaseAsk[]): void {
+  if (asks.length === 0) return;
+  const who = owner?.trim() === '_global' ? '' : (owner?.trim() ?? '');
+  if (releaseAsked) releaseAsked(who, asks);
+  else {
+    void import('@/lib/adult/adult-release-server')
+      .then(release => release.queueAdultReleases(who, asks))
+      .catch(error => console.error('[adult-held] release asks not queued:', error));
+  }
 }
 
 /** Is this entry held by the server's own picture check (adultPictureCheckRecordId)? */
@@ -1035,90 +1372,262 @@ export function raiseAdultHold(
   });
 }
 
+/* ---- what follows from the links and the Gallery's own rows (worked out, never stored) ---- */
+
+const rowLinksCache = new Map<string, { generation: number; links: AdultDerivedLinks['links'] }>();
+/** The files each kept graph loads, by job id (a graph never changes once it is sent). */
+const graphFileKeys = new Map<string, readonly string[]>();
+
+/** The file keys this job's kept graph loads its pictures under; none when it wasn't kept. */
+function graphFileKeysOf(promptId: string): readonly string[] {
+  const id = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${promptId}`;
+  const known = graphFileKeys.get(id);
+  if (known) return known;
+  const graph = readSubmittedGraph(promptId)?.graph;
+  if (!graph) return [];
+  const keys = graphJobSources(graph).files.flatMap(file => adultFileKey(file) ?? []);
+  graphFileKeys.set(id, keys);
+  return keys;
+}
+
+/** Every key a take is known by: its entry, its job, its files. */
+function takeKeys(row: AdultLegacyFilmRow): string[] {
+  const job = row.promptId?.trim();
+  return [`e:${row.id}`, ...(job ? [`p:${job}`] : []), ...adultMediaKeys(row)];
+}
+
+/** The id prefix, in the walk only, of a row that can't be read. */
+const UNREAD_ROW = 'unread-row:';
+/** The id prefix, in the walk only, of a take's names for one another. */
+const TAKE_NAMES = 'take:';
+type AdultRowTakes = { starts: AdultHeldRegister; names: AdultDerivedLinks['links'] };
+const rowTakesCache = new Map<string, { generation: number; takes: AdultRowTakes }>();
+
 /**
- * What a user may not send out: their own list and the shared one (a gallery pushed with sign-in
- * off, which a signed-in user's gallery also shows). Throws AdultRegisterUnreadable when either
- * can't be read (adult-held-server.ts adultHeldIndexFor holds everything then).
+ * What this owner's Gallery rows say of the takes themselves, for what was made from them:
+ * - `starts`: a hidden take, and a row that can't be read, whether a list names it or not;
+ * - `names`: each take's entry, job and files, as one: it may be held under one of them, and what
+ *   was made from it may name another.
+ * Worked out once per Gallery change. Throws AdultRegisterUnreadable when the rows can't be read.
  */
-const indexes = new WeakMap<AdultHeldRegister, WeakMap<AdultHeldRegister, AdultHeldIndex>>();
+function adultRowTakesFor(owner: string | null | undefined): AdultRowTakes {
+  const rowOwner = galleryOwner(owner);
+  const key = cacheKey(owner);
+  const known = rowTakesCache.get(key);
+  if (known && known.generation === galleryGeneration) return known.takes;
+  const generation = galleryGeneration;
+  const starts = emptyAdultHeldRegister();
+  const names: AdultDerivedLinks['links'] = {};
+  try {
+    const { rows, unread } = galleryRowsForHolds(rowOwner);
+    for (const row of rows) {
+      const k = takeKeys(row);
+      if (k.length > 1) names[`${TAKE_NAMES}${rowOwner}\u0000${row.id}`] = { k, src: k, t: 0 };
+      if (isGalleryEntryHidden(row)) {
+        starts.entries[row.id!] = { k, s: row.adultCheck!.state, t: 0 };
+      }
+    }
+    for (const { id, promptId } of unread) {
+      const k = [`e:${id}`, ...(promptId ? [`p:${promptId}`] : [])];
+      starts.entries[`${UNREAD_ROW}${id}`] = { k, s: 'pending', t: 0 };
+    }
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
+  }
+  const takes = { starts, names };
+  rowTakesCache.set(key, { generation, takes });
+  return takes;
+}
 
-const withLegacy = new WeakMap<AdultHeldIndex, WeakMap<AdultHeldRegister, AdultHeldIndex>>();
+/** Adds a hold. One already there under the id: the stricter state, and every key of both. */
+function addHold(entries: AdultHeldRegister['entries'], id: string, record: AdultHeldRecord): void {
+  const old = entries[id];
+  if (!old) {
+    entries[id] = record;
+    return;
+  }
+  const keys = [
+    ...old.k,
+    ...record.k,
+    ...(record.p && record.p !== old.p ? [`p:${record.p}`] : []),
+    ...(record.h && record.h !== old.h ? [`h:${record.h}`] : []),
+  ];
+  entries[id] = {
+    ...old,
+    k: [...new Set(keys)],
+    s: ADULT_STATE_RANK[record.s] > ADULT_STATE_RANK[old.s] ? record.s : old.s,
+  };
+}
 
-export function adultHeldIndexForUser(userId: string | null | undefined): AdultHeldIndex {
-  const own = readAdultHeldRegister(userId);
+/** The id of a row's worked-out link: whose Gallery, and the entry. */
+const ROW_LINK = 'row:';
+
+/**
+ * What each of this owner's Gallery rows says it was made from, as links: the take it names as its
+ * parent, a film's shots, and the pictures its job's kept graph loaded, by name and by the content
+ * the app last wrote there. For results from before their source was recorded: held while one of
+ * those is, and let go with it. Worked out once per Gallery change. Rows that can't be read throw
+ * AdultRegisterUnreadable.
+ */
+function adultRowLinksFor(owner: string | null | undefined): AdultDerivedLinks['links'] {
+  const trimmed = owner?.trim() ?? '';
+  const rowOwner = trimmed === '_global' ? '' : trimmed;
+  const key = cacheKey(owner);
+  const known = rowLinksCache.get(key);
+  let generation: number;
+  const links: AdultDerivedLinks['links'] = {};
+  try {
+    generation = galleryRowsGeneration();
+    if (known && known.generation === generation) return known.links;
+    const kept = new Set(
+      (
+        getStudioDb().prepare('SELECT prompt_id FROM submitted_graphs').all() as {
+          prompt_id: string;
+        }[]
+      ).map(row => row.prompt_id)
+    );
+    for (const row of galleryRows(rowOwner)) {
+      const src = new Set(adultFilmLink(row, 0)?.src);
+      const parent = row.parentGalleryEntryId?.trim();
+      if (parent) src.add(`e:${parent}`);
+      const job = row.promptId?.trim();
+      for (const file of job && kept.has(job) ? graphFileKeysOf(job) : []) {
+        src.add(file);
+        const sha = readComfyInputSha(file);
+        if (sha) src.add(`h:${sha}`);
+      }
+      const k = takeKeys(row);
+      for (const own of k) src.delete(own);
+      if (src.size > 0) links[`${ROW_LINK}${rowOwner}\u0000${row.id}`] = { k, src: [...src], t: 0 };
+    }
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
+  }
+  if (!studioDbInTransaction()) rowLinksCache.set(key, { generation, links });
+  return links;
+}
+
+const NOTHING_HELD = emptyAdultHeldRegister();
+/** The registers a user's list is made of: theirs, the shared one, and what is worked out. */
+function registersFor(userId: string | null | undefined) {
   const trimmed = userId?.trim() ?? '';
   const sharedOnly = !trimmed || trimmed === '_global';
-  const shared = sharedOnly ? own : readAdultHeldRegister('');
-  let byShared = indexes.get(own);
-  if (!byShared) {
-    byShared = new WeakMap();
-    indexes.set(own, byShared);
-  }
-  let index = byShared.get(shared);
-  if (!index) {
-    index = shared === own ? adultHeldIndex(own) : adultHeldIndex(own, shared);
-    byShared.set(shared, index);
-  }
-  // This user's links (media made from a source: a Continue last frame, a master cut, a kept
-  // copy) followed into the shared list as well: a source held only there — a file no one could
-  // be traced to, waiting for its picture check — holds what was made from it, and lets it go
-  // when it is let go. (Their own list's links are applied when it is written.)
-  const crossed =
-    !sharedOnly && Object.keys(shared.entries).length > 0
-      ? linksAcrossShared(userId, own, shared)
-      : null;
-  if (crossed) index = adultHeldIndex(own, shared, crossed);
-  // Films the server can't check from their clips ("could not check"): this owner's, and the
-  // shared ones a signed-in user's gallery also shows. Rows that can't be read throw
-  // AdultRegisterUnreadable, as an unreadable register does (adultHeldIndexFor holds everything).
-  // And old page passes the server never confirmed (adultUnconfirmedPassRegisterFor).
-  const legacyOwn = adultComputedRegisterFor(userId);
-  const legacyShared = sharedOnly ? emptyAdultHeldRegister() : adultComputedRegisterFor('');
-  const legacyCount =
-    Object.keys(legacyOwn.entries).length + Object.keys(legacyShared.entries).length;
-  if (legacyCount === 0) return index;
-  const legacy: AdultHeldRegister = {
-    v: 1,
-    entries: { ...legacyShared.entries, ...legacyOwn.entries },
+  // Films the server can't check from their clips ("could not check"), and old page passes the
+  // server never confirmed: this owner's, and the shared ones a signed-in user's gallery also
+  // shows. Rows that can't be read throw AdultRegisterUnreadable, as an unreadable register does
+  // (adultHeldIndexFor holds everything).
+  return {
+    sharedOnly,
+    own: readAdultHeldRegister(userId),
+    shared: sharedOnly ? NOTHING_HELD : readAdultHeldRegister(''),
+    worked: adultComputedRegisterFor(userId),
+    workedShared: sharedOnly ? NOTHING_HELD : adultComputedRegisterFor(''),
   };
-  let byLegacy = withLegacy.get(index);
-  if (!byLegacy) {
-    byLegacy = new WeakMap();
-    withLegacy.set(index, byLegacy);
-  }
-  // Worked out again together after any Gallery change: this owner's register stands for both.
-  const cachedKey = legacyOwn;
-  let combined = byLegacy.get(cachedKey);
-  if (!combined) {
-    combined =
-      shared === own
-        ? adultHeldIndex(own, legacy)
-        : adultHeldIndex(own, shared, legacy, ...(crossed ? [crossed] : []));
-    byLegacy.set(cachedKey, combined);
-  }
-  return combined;
 }
 
+const sameParts = (a: readonly unknown[], b: readonly unknown[]) =>
+  a.every((part, at) => part === b[at]);
+const tiedCache = new Map<string, { parts: unknown[]; register: AdultHeldRegister }>();
+
 /**
- * A signed-in user's links resolved against their list and the shared one together: the link
- * records that hold something only because of a shared hold, or null when there are none.
- * Throws AdultRegisterUnreadable when the links can't be read (as the registers do).
+ * What is held only because of what it was made from, and not in the stored lists as such:
+ * - by a stored link whose source is a worked-out hold, or a hold in the shared list (a file no
+ *   one could be traced to, waiting for its picture check);
+ * - by what its Gallery row and its job's graph say (adultRowLinksFor).
+ * A source counts whichever of its names it is held under, and a hidden take or a row that can't
+ * be read counts without a record in a list (adultRowTakesFor). Each follows its source: held while it is, let go with it. Never stored. Throws
+ * AdultRegisterUnreadable when a list, the links or the rows can't be read.
  */
-function linksAcrossShared(
+function adultTiedRegisterFor(
   userId: string | null | undefined,
-  own: AdultHeldRegister,
-  shared: AdultHeldRegister
-): AdultHeldRegister | null {
-  const links = readAdultDerivedLinks(userId);
-  if (Object.keys(links.links).length === 0) return null;
-  const both: AdultHeldRegister = { v: 1, entries: { ...shared.entries, ...own.entries } };
-  const linked = withAdultDerivedLinks(both, links);
-  const entries: AdultHeldRegister['entries'] = {};
-  for (const [id, record] of Object.entries(linked.entries)) {
-    if (id.startsWith('link:') && !(id in own.entries)) entries[`shared-${id}`] = record;
+  from = registersFor(userId)
+): AdultHeldRegister {
+  const { sharedOnly, own, shared, worked, workedShared } = from;
+  // The links are read in any case.
+  const ownLinks = adultDerivedLinksFor(userId).links;
+  const sharedLinks = sharedOnly ? {} : adultDerivedLinksFor('').links;
+  const takes = [adultRowTakesFor(userId), ...(sharedOnly ? [] : [adultRowTakesFor('')])];
+  const lists = [own, shared, worked, workedShared, ...takes.map(each => each.starts)];
+  if (lists.every(list => Object.keys(list.entries).length === 0)) return NOTHING_HELD;
+  const linkSets = [
+    ...takes.map(each => ({ known: null, prefix: '', links: each.names })),
+    { known: own, prefix: '', links: ownLinks },
+    { known: null, prefix: '', links: adultRowLinksFor(userId) },
+    ...(sharedOnly
+      ? []
+      : [
+          { known: shared, prefix: 'shared:', links: sharedLinks },
+          { known: null, prefix: '', links: adultRowLinksFor('') },
+        ]),
+  ];
+  const parts = [...lists, ...linkSets.map(set => set.links)];
+  const key = cacheKey(userId);
+  const cached = tiedCache.get(key);
+  if (cached && sameParts(parts, cached.parts)) return cached.register;
+
+  const base: AdultHeldRegister['entries'] = {};
+  for (const list of lists) {
+    for (const [id, record] of Object.entries(list.entries)) {
+      if (record.s !== 'passed') addHold(base, id, record);
+    }
   }
-  return Object.keys(entries).length ? { v: 1, entries } : null;
+  const links: AdultDerivedLinks['links'] = {};
+  const stored = new Map<string, AdultHeldRegister['entries'][string]>();
+  for (const set of linkSets) {
+    for (const [id, link] of Object.entries(set.links)) {
+      links[`${set.prefix}${id}`] = link;
+      const record = set.known?.entries[`${LINK_RECORD}${id}`];
+      if (record) stored.set(`${LINK_RECORD}${set.prefix}${id}`, record);
+    }
+  }
+  const entries: AdultHeldRegister['entries'] = {};
+  for (const [id, record] of Object.entries(
+    withAdultDerivedLinks({ v: 1, entries: base }, { v: 1, links }).entries
+  )) {
+    // (A take's own names only carry the hold on to what was made from it.)
+    if (!id.startsWith(LINK_RECORD) || id.startsWith(`${LINK_RECORD}${TAKE_NAMES}`)) continue;
+    // In the stored list already, for the same reason.
+    const known = stored.get(id);
+    if (known && known.s === record.s && known.from === record.from) continue;
+    // Worked out already as an old page pass, or made from one; that record is passed over when it
+    // has a content hash and other bytes carry the file's name now, so this one stays beside it.
+    const row = id.startsWith(`${LINK_RECORD}${ROW_LINK}`)
+      ? `${ADULT_UNCONFIRMED_RECORD}${id.slice(LINK_RECORD.length + ROW_LINK.length)}`
+      : '';
+    if (row && base[row] && !base[row].h && record.from?.startsWith(ADULT_UNCONFIRMED_RECORD))
+      continue;
+    entries[`tied-${id}`] = record;
+  }
+  const register: AdultHeldRegister = Object.keys(entries).length
+    ? { v: 1, entries }
+    : NOTHING_HELD;
+  tiedCache.set(key, { parts, register });
+  return register;
 }
+
+const indexes = new Map<string, { parts: unknown[]; index: AdultHeldIndex }>();
+
+/**
+ * What a user may not send out: their own list and the shared one (a gallery pushed with sign-in
+ * off, which a signed-in user's gallery also shows), what the server works out from its rows, and
+ * what follows from all of them. Throws AdultRegisterUnreadable when any of it can't be read
+ * (adult-held-server.ts adultHeldIndexFor holds everything then).
+ */
+export function adultHeldIndexForUser(userId: string | null | undefined): AdultHeldIndex {
+  settleHoldsOwedFirst(userId);
+  settleHoldsOwedFirst('');
+  const from = registersFor(userId);
+  const tied = adultTiedRegisterFor(userId, from);
+  const parts = [from.own, from.shared, from.worked, from.workedShared, tied];
+  const known = indexes.get(cacheKey(userId));
+  if (known && sameParts(parts, known.parts)) return known.index;
+  const index = adultHeldIndex(...parts);
+  indexes.set(cacheKey(userId), { parts, index });
+  return index;
+}
+
+/** An input file named by its content (comfy-input-upload-server.ts): `<name>-<sha256[:16]>.<ext>`. */
+const CONTENT_NAMED = /-[0-9a-f]{16}\.[a-z0-9]+$/i;
 
 /**
  * Media the server made from a picture (a master cut, a server run's clip of its still): linked
@@ -1149,17 +1658,34 @@ function recordAdultHeldDerivedUnreported(
     const sha = normalizeAdultSha256(each.sha256);
     if (sha && !src.includes(`h:${sha}`)) src.push(`h:${sha}`);
   }
-  const keys = outputs.map(output => adultFileKey(output)).filter((key): key is string => !!key);
+  const named = outputs.filter(output => adultFileKey(output));
+  const keys = named.map(output => adultFileKey(output)!);
+  const contentNamed = named.map(
+    output => output.type?.trim() === 'input' && CONTENT_NAMED.test(output.filename!.trim())
+  );
   if (src.length === 0 || keys.length === 0) return heldBy?.state ?? null;
   let links = readAdultDerivedLinks(owner);
   const now = Date.now();
   const addresses = [...new Set(typeof address === 'string' ? [address] : (address ?? []))].filter(
     each => each && !each.startsWith('data:')
   );
-  const from = addresses.length ? { from: addresses.map(a => ({ a })) } : {};
-  for (const key of keys)
-    links = withAdultDerivedLink(links, `file:${key}`, { k: [key], src, t: now, ...from });
-  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  for (const [at, key] of keys.entries()) {
+    // A name taken from the content keeps the sources it has. Any other name follows the new ones.
+    const before = contentNamed[at] ? links.links[`file:${key}`] : undefined;
+    const all = [...new Set([...(before?.src ?? []), ...src])].filter(each => each !== key);
+    if (all.length === 0) continue;
+    const from = [
+      ...(before?.from ?? []).filter(item => !item.a || !addresses.includes(item.a)),
+      ...addresses.map(a => ({ a })),
+    ];
+    links = withAdultDerivedLink(links, `file:${key}`, {
+      k: [...new Set([key, ...(before?.k ?? [])])],
+      src: all,
+      t: now,
+      ...(from.length ? { from } : {}),
+    });
+  }
+  writeAdultDerivedLinks(owner, links);
   const previous = readAdultHeldRegister(owner);
   writeAdultHeldRegister(owner, previous, previous, links);
   return heldBy?.state ?? null;
@@ -1246,6 +1772,30 @@ export function recordAdultHeldFile(
   });
   if (written) ownHolds.set(own, written);
   return written !== false;
+}
+
+/**
+ * Take one file's own hold off, if the stored record is still 'pending' and about exactly these
+ * bytes: compared and written in one transaction with the stored record. 'other': the record is
+ * about other bytes, or more than waiting, and stays as it is; 'none': there is no such record.
+ * Throws when the list can't be read or written (the hold stands).
+ */
+export function liftAdultHeldFile(
+  owner: string | null | undefined,
+  id: string,
+  sha256: string
+): 'lifted' | 'other' | 'none' {
+  return oneWrite(owner, () => {
+    const previous = readAdultHeldRegister(owner);
+    const record = Object.hasOwn(previous.entries, id) ? previous.entries[id] : undefined;
+    if (!record) return 'none';
+    const h = normalizeAdultSha256(sha256);
+    if (record.s !== 'pending' || !h || record.h !== h) return 'other';
+    const entries = { ...previous.entries };
+    delete entries[id];
+    writeAdultHeldRegister(owner, previous, { v: 1, entries });
+    return 'lifted';
+  });
 }
 
 /**
@@ -1353,7 +1903,7 @@ function recordAdultKeptFilmUnreported(
   for (const owner of scopes.values()) {
     const previous = readAdultHeldRegister(owner);
     const links = withAdultDerivedLink(readAdultDerivedLinks(owner), `keep:${id}`, link);
-    writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+    writeAdultDerivedLinks(owner, links);
     writeAdultHeldRegister(owner, previous, previous, links);
   }
 }
@@ -1401,7 +1951,7 @@ function recordAdultKeptCopyUnreported(
     src: [...src],
     t: Date.now(),
   });
-  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  writeAdultDerivedLinks(owner, links);
   const previous = readAdultHeldRegister(owner);
   writeAdultHeldRegister(owner, previous, previous, links);
 }
@@ -1442,7 +1992,7 @@ function recordAdultMadeCopyUnreported(
     from: [...others, ...named],
   });
   const previous = readAdultHeldRegister(owner);
-  writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  writeAdultDerivedLinks(owner, links);
   writeAdultHeldRegister(owner, previous, previous, links);
 }
 
@@ -1668,8 +2218,9 @@ function sealAdultHoldUnreported(
   const h = hold.h ?? own.find(each => each.first)?.h;
   // A hold has room for one hash: each further picture's is linked to the take, so what has it is
   // held exactly while the take is.
+  // The first picture's too.
   let links = readAdultDerivedLinks(owner);
-  const further = [...new Set(own.flatMap(each => (each.first ? [] : [each.h])))].filter(
+  const further = [...new Set(own.map(each => each.h))].filter(
     each => each !== h && !Object.hasOwn(links.links, `picture:${entryId}:${each}`)
   );
   if (h === hold.h && !further.length) return true;
@@ -1680,7 +2231,7 @@ function sealAdultHoldUnreported(
       t: Date.now(),
     });
   }
-  if (further.length) writeKv(ownerScope(owner), ADULT_LINKS_KEY, links);
+  if (further.length) writeAdultDerivedLinks(owner, links);
   writeAdultHeldRegister(
     owner,
     previous,
@@ -1691,6 +2242,37 @@ function sealAdultHoldUnreported(
 }
 
 type AdultFileName = { filename?: string; subfolder?: string; type?: string };
+
+/**
+ * What the server read of one of a hold's files, shown to be the hold's own bytes
+ * (adult/hold-reads-server.ts proveHoldReads: the only caller).
+ */
+export type AdultProvenRead = { fileKey: string; sha256: string };
+
+/**
+ * Links what the server read of a hold's files to the hold (adultReadLinkId). The hold itself is
+ * not written. Throws when the record can't be read or written.
+ */
+function linkAdultFileReadsUnreported(
+  owner: string | null | undefined,
+  holdId: string,
+  reads: readonly AdultProvenRead[]
+): void {
+  const previous = readAdultHeldRegister(owner);
+  const hold = Object.hasOwn(previous.entries, holdId) ? previous.entries[holdId] : undefined;
+  if (!hold || holdId.startsWith(LINK_RECORD)) return;
+  const known = readAdultDerivedLinks(owner);
+  let links = known;
+  for (const { fileKey, sha256 } of reads) {
+    const h = normalizeAdultSha256(sha256);
+    const id = h ? adultReadLinkId(holdId, fileKey, h) : '';
+    if (!h || !hold.k.includes(fileKey) || Object.hasOwn(links.links, id)) continue;
+    links = withAdultDerivedLink(links, id, { k: [`h:${h}`], src: [`e:${holdId}`], t: Date.now() });
+  }
+  if (links === known) return;
+  writeAdultDerivedLinks(owner, links);
+  writeAdultHeldRegister(owner, previous, previous, links);
+}
 
 /** This output gets the picture check itself (adultFileNeedsOwnCheck). Throws when not written. */
 function markAdultFileOwnCheck(fileKey: string): void {
@@ -1775,6 +2357,7 @@ function linkAdultJobOutputsUnreported(
 export const recordAdultJobSources = reported('a tool job', recordAdultJobSourcesUnreported);
 export const linkAdultJobOutputs = reported("a tool job's result", linkAdultJobOutputsUnreported);
 
+export const linkAdultFileReads = reported('what was read of a hold', linkAdultFileReadsUnreported);
 export const sealAdultHold = reported('the seal of a hold', sealAdultHoldUnreported);
 export const recordAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);
 export const recordAdultMadeCopy = reported('a saved result', recordAdultMadeCopyUnreported);

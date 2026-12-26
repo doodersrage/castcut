@@ -190,7 +190,7 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
   // here before its copy is written, so the copy is never served before the check passes it.
   if (form.get('adultHold') === 'pending') {
     try {
-      holdGalleryEntryOnServer(userId?.trim() || '', entryId);
+      holdGalleryEntryOnServer(userId?.trim() || '', entryId, Date.now(), sha256Hex(buffer));
     } catch (error) {
       // The adult check record can't be read: the copy is not written (its pending stub, if
       // written, keeps it from anyone else); said, logged and noticed (sqlite/adult-held.ts).

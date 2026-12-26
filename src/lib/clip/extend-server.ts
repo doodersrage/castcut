@@ -1140,6 +1140,31 @@ async function h3ReferenceModelReady(
   );
 }
 
+/**
+ * The longer clip, kept in ComfyUI's input folder and held while anything it was made from is: the
+ * first clip, and the pictures its parts were given (adult/tool-output-server.ts).
+ */
+export async function keepExtendedClip(input: {
+  baseUrl: string;
+  userId?: string | null;
+  bytes: Uint8Array;
+  clip: { url: string; bytes: Uint8Array };
+  gathered: H3ReferenceGathered | null;
+}): Promise<Awaited<ReturnType<typeof uploadComfyInputContent>>> {
+  const kept = await uploadComfyInputContent({
+    baseUrl: input.baseUrl,
+    bytes: input.bytes,
+    filename: 'castcut-extended.mp4',
+    mimeType: 'video/mp4',
+  });
+  linkToolOutput(
+    input.userId,
+    [input.clip, ...(input.gathered?.sources ?? [])],
+    [{ ...kept, filename: kept.name }]
+  );
+  return kept;
+}
+
 async function h3ReferencePictures(
   baseUrl: string,
   input: ClipExtendInput
@@ -2984,16 +3009,13 @@ export async function extendClip(
         })
       : at('extended.mp4');
     const done = await probe(ffmpeg, final);
-    const kept = await uploadComfyInputContent({
+    const kept = await keepExtendedClip({
       baseUrl,
+      userId: input.userId,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ final)),
-      filename: 'castcut-extended.mp4',
-      mimeType: 'video/mp4',
+      clip: { url: input.clipUrl, bytes: fetched.buffer },
+      gathered,
     });
-    // Held while its source is (adult/tool-output-server.ts).
-    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [
-      { ...kept, filename: kept.name },
-    ]);
     return {
       url: `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`,
       seconds: Math.round((done.frames / 24) * 10) / 10,

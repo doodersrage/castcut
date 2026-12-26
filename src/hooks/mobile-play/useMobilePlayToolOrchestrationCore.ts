@@ -241,7 +241,8 @@ export function useMobilePlayToolOrchestrationCore() {
           throw new Error('Cut-out upload did not return a filename.');
         }
         const cutoutDurable = await persistOwnedPlateImage({
-          madeFrom: originalUrl,
+          // The address it was really read from: the first one may have been gone.
+          madeFrom: sourceUrl,
           mediaId: sessionPlateMediaId('story'),
           file: cutout,
           filename: cutoutFilename,

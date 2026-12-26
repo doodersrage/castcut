@@ -1,5 +1,6 @@
 'use client';
 
+import { madeFrom } from '@/lib/media/file-source';
 import { useCallback, useState } from 'react';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
@@ -200,13 +201,19 @@ export function useVideoPromptQueue({
             if (uploaded.url) {
               options = buildVideoQueueOptions({ videoUrl: uploaded.url });
               continuePath = 'extend';
+            } else if (uploaded.refused) {
+              setError(uploaded.uploadError ?? 'This clip can’t be sent to Fal.');
+              return;
             } else {
               // Soft-fail → last-frame I2V (same policy as Roleplay).
               try {
                 const blob = await extractVideoLastFrame(parentVideoUrl);
-                const lastFrame = new File([blob], 'video-last-frame.jpg', {
-                  type: blob.type || 'image/jpeg',
-                });
+                const lastFrame = madeFrom(
+                  new File([blob], 'video-last-frame.jpg', {
+                    type: blob.type || 'image/jpeg',
+                  }),
+                  blob
+                );
                 options = buildVideoQueueOptions({
                   clipMode: 'i2v',
                   inputImage: lastFrame,
@@ -238,9 +245,12 @@ export function useVideoPromptQueue({
         ) {
           try {
             const blob = await extractVideoLastFrame(parentVideoUrl);
-            const lastFrame = new File([blob], 'video-last-frame.jpg', {
-              type: blob.type || 'image/jpeg',
-            });
+            const lastFrame = madeFrom(
+              new File([blob], 'video-last-frame.jpg', {
+                type: blob.type || 'image/jpeg',
+              }),
+              blob
+            );
             options = buildVideoQueueOptions({
               clipMode: 'i2v',
               inputImage: lastFrame,

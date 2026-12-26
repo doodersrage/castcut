@@ -1,3 +1,4 @@
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import type { WorkflowParamValues } from '../comfyui/config';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
 import { buildComfyViewPath } from '../comfyui/outputs';
@@ -138,7 +139,8 @@ export async function refreshQueueImageParamsForRequeue(input: {
       if (uploaded?.width && uploaded?.height && uploaded.width > 0 && uploaded.height > 0) {
         figurePixelSize = { width: uploaded.width, height: uploaded.height };
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof UploadSourceRefused) throw error;
       // Keep stale filename; ComfyUI may reject it.
     }
     if (!figurePixelSize && input.sourceImageUrl?.trim()) {

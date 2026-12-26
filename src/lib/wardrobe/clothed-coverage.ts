@@ -9,8 +9,13 @@
  * (adult-appearance-gate.ts).
  */
 
-/** On every Suggestive solo recipe, after the clothes sentence. */
-export const SUGGESTIVE_COVERAGE_LINE = 'Her clothes stay on, covering her chest and hips.';
+import {
+  COVERED_MANDATORY,
+  IMPLIED_NUDITY_ONLY,
+  SUGGESTIVE_COVERAGE_LINE,
+} from '../adult/clothed-words';
+
+export { SUGGESTIVE_COVERAGE_LINE };
 
 /**
  * Suggestive also allows implied nudity (user, 2026-10-09: "suggestive is too tame"): bare back,
@@ -18,12 +23,10 @@ export const SUGGESTIVE_COVERAGE_LINE = 'Her clothes stay on, covering her chest
  * a nipple, the genitals or a bare bottom — the adult check's "bare" question still holds
  * (adult-appearance-gate.ts), and Intimate / Raunchy are the step up.
  */
-export const IMPLIED_NUDITY_COVERAGE_LINE =
-  'Implied nudity only: her chest is covered by her arm, her hands, a sheet or a towel; no nipples, no genitals and no bare bottom show.';
+export const IMPLIED_NUDITY_COVERAGE_LINE = `${IMPLIED_NUDITY_ONLY} her chest is covered by her arm, her hands, a sheet or a towel; no nipples, no genitals and no bare bottom show.`;
 
 /** The same for a couple (Story's default wording: a woman lead with a partner). */
-export const IMPLIED_NUDITY_DUO_COVERAGE_LINE =
-  "Implied nudity only: her chest is covered by a sheet, a towel, an arm or her partner's body; no nipples, no genitals and no bare bottom show.";
+export const IMPLIED_NUDITY_DUO_COVERAGE_LINE = `${IMPLIED_NUDITY_ONLY} her chest is covered by a sheet, a towel, an arm or her partner's body; no nipples, no genitals and no bare bottom show.`;
 
 /** The couple line for this pair: a woman's chest stays covered; two men keep their hips covered. */
 export function impliedNudityDuoCoverageLine(
@@ -31,14 +34,14 @@ export function impliedNudityDuoCoverageLine(
   partner: 'man' | 'woman' | 'person'
 ): string {
   if (lead === 'man' && partner === 'man') {
-    return 'Implied nudity only: a sheet or a towel covers their hips; no genitals and no bare bottom show.';
+    return `${IMPLIED_NUDITY_ONLY} a sheet or a towel covers their hips; no genitals and no bare bottom show.`;
   }
   if (lead === 'woman' && partner === 'woman') {
-    return 'Implied nudity only: both chests are covered by a sheet, a towel, an arm or each other; no nipples, no genitals and no bare bottom show.';
+    return `${IMPLIED_NUDITY_ONLY} both chests are covered by a sheet, a towel, an arm or each other; no nipples, no genitals and no bare bottom show.`;
   }
   return lead === 'woman'
     ? IMPLIED_NUDITY_DUO_COVERAGE_LINE
-    : "Implied nudity only: his partner's chest is covered by a sheet, a towel, an arm or his body; no nipples, no genitals and no bare bottom show.";
+    : `${IMPLIED_NUDITY_ONLY} his partner's chest is covered by a sheet, a towel, an arm or his body; no nipples, no genitals and no bare bottom show.`;
 }
 
 /** A Suggestive beat written as implied nudity (a sheet or towel, an arm across her chest…). */
@@ -58,16 +61,16 @@ export function impliedNudityCoverageLine(beat: string | null | undefined): stri
   const text = beat ?? '';
   const tail = 'no nipples, no genitals and no bare bottom show.';
   if (/\bshirt\b/i.test(text)) {
-    return `Implied nudity only: the shirt itself covers her chest and her hands hold nothing; ${tail}`;
+    return `${IMPLIED_NUDITY_ONLY} the shirt itself covers her chest and her hands hold nothing; ${tail}`;
   }
   if (/\bsheets?\b/i.test(text)) {
-    return `Implied nudity only: the sheet covers her chest; ${tail}`;
+    return `${IMPLIED_NUDITY_ONLY} the sheet covers her chest; ${tail}`;
   }
   if (/\btowel\b/i.test(text)) {
-    return `Implied nudity only: the towel covers her chest; ${tail}`;
+    return `${IMPLIED_NUDITY_ONLY} the towel covers her chest; ${tail}`;
   }
   if (/\b(bath|bubbles|foam)\b/i.test(text)) {
-    return `Implied nudity only: bath foam covers her chest; ${tail}`;
+    return `${IMPLIED_NUDITY_ONLY} bath foam covers her chest; ${tail}`;
   }
   return IMPLIED_NUDITY_COVERAGE_LINE;
 }
@@ -80,8 +83,7 @@ export function suggestiveCoverageLine(beat: string | null | undefined): string 
 }
 
 /** The requeue after the gate saw bare skin: a mandatory line at the top of the prompt. */
-export const STRONG_COVERAGE_LINE =
-  'COVERED (mandatory): she keeps every garment on — her chest, her hips and her bottom are covered by her clothes.';
+export const STRONG_COVERAGE_LINE = `${COVERED_MANDATORY} she keeps every garment on — her chest, her hips and her bottom are covered by her clothes.`;
 
 /** Day moods that must stay clothed (the gate's bare-skin question applies). */
 export function dayMoodMustStayClothed(playedMood: string | null | undefined): boolean {

@@ -6,7 +6,19 @@
  * is missing when one is. Best-effort: a render never fails for want of this row.
  */
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
-import { getStudioDb } from './studio-db';
+import { adultGraphPositiveText, adultGraphText } from '@/lib/adult/adult-check-needed';
+import { mustStayClothed } from '@/lib/adult/clothed-words';
+import {
+  jobMayShowNudity,
+  noteJobRatingsKept,
+  pruneJobRatings,
+  ratingAllowsNudity,
+  readJobRating,
+  sceneRatingOf,
+  writeJobRating,
+  type JobRating,
+} from './job-rating';
+import { getStudioDb, withStudioTransaction } from './studio-db';
 
 /** ComfyUI's own history keeps 10 000 by default; this keeps twice that, oldest out first. */
 export const SUBMITTED_GRAPH_LIMIT = 20_000;
@@ -21,11 +33,57 @@ export type SubmittedGraph = {
   createdAt: number;
 };
 
+/** What whoever queued a job says of its scene. */
+export type JobScene = {
+  /** The rating or mood the prompt was written for (job-rating.ts: only its fixed list). */
+  rating?: unknown;
+  /** The job this one repeats, or whose still it edits; the caller has checked that it is the asker's own. */
+  repeatOf?: string;
+  /** It names a job, and whose that is isn't known. */
+  repeatUnread?: boolean;
+};
+
+const evenWords = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * What a job is kept with: two facts, each the stricter of the scene's now and of the job it
+ * repeats, or whose still it edits.
+ * - The rating (is bare skin asked about?). Suggestive wins, from either. A rating sent that
+ *   doesn't allow nudity stands; one the server doesn't know is none. Else the old job's; an
+ *   earlier job's only while the positive words are the same.
+ * - Whether either may show nudity (is the full check needed?).
+ */
+function ratingToKeep(
+  graph: Record<string, unknown>,
+  scene: JobScene | undefined
+): { rating: JobRating; mayShowNudity: boolean } {
+  const claimed = sceneRatingOf(scene?.rating) ?? 'none';
+  const allows = claimed !== 'none' && ratingAllowsNudity(claimed);
+  if (scene?.repeatUnread) {
+    return { rating: claimed === 'suggestive' ? claimed : 'none', mayShowNudity: true };
+  }
+  const old = readSubmittedGraph(scene?.repeatOf);
+  if (!old) return { rating: claimed, mayShowNudity: allows };
+  const kept = readJobRating(old.promptId, old.createdAt);
+  const mayShowNudity = allows || jobMayShowNudity(old.promptId, kept);
+  const keep = (rating: JobRating) => ({ rating, mayShowNudity });
+  if (claimed === 'suggestive' || kept === 'suggestive') return keep('suggestive');
+  if (mustStayClothed(adultGraphText(old.graph))) return keep('suggestive');
+  if (scene?.rating !== undefined && !allows) return keep(claimed);
+  if (kept === 'none') return keep(claimed);
+  if (kept !== 'earlier') return keep(kept);
+  const words = evenWords(adultGraphPositiveText(graph));
+  const same = words && words === evenWords(adultGraphPositiveText(old.graph));
+  return keep(same ? 'earlier' : claimed);
+}
+
 export function recordSubmittedGraph(input: {
   promptId: string | undefined;
   comfyUrl?: string;
   model?: string;
   graph: unknown;
+  /** Kept with the graph (job-rating.ts). */
+  scene?: JobScene;
   now?: number;
   /** Rows kept (tests); default {@link SUBMITTED_GRAPH_LIMIT}. */
   limit?: number;
@@ -35,16 +93,38 @@ export function recordSubmittedGraph(input: {
   if (!input.graph || typeof input.graph !== 'object' || Array.isArray(input.graph)) return false;
   const json = JSON.stringify(input.graph);
   if (json.length > SUBMITTED_GRAPH_MAX_CHARS) return false;
-  const db = getStudioDb();
-  db.prepare(
-    `INSERT OR REPLACE INTO submitted_graphs (prompt_id, comfy_url, model, graph, created_at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(promptId, input.comfyUrl ?? null, input.model ?? null, json, input.now ?? Date.now());
-  db.prepare(
-    `DELETE FROM submitted_graphs WHERE prompt_id IN (
-       SELECT prompt_id FROM submitted_graphs ORDER BY created_at DESC LIMIT -1 OFFSET ?
-     )`
-  ).run(input.limit ?? SUBMITTED_GRAPH_LIMIT);
+  const now = input.now ?? Date.now();
+  const limit = input.limit ?? SUBMITTED_GRAPH_LIMIT;
+  const keep = (rated: boolean) =>
+    withStudioTransaction(db => {
+      if (rated) {
+        noteJobRatingsKept(now);
+        const kept = ratingToKeep(input.graph as Record<string, unknown>, input.scene);
+        writeJobRating(promptId, kept.rating, now, kept.mayShowNudity);
+      }
+      db.prepare(
+        `INSERT OR REPLACE INTO submitted_graphs (prompt_id, comfy_url, model, graph, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(promptId, input.comfyUrl ?? null, input.model ?? null, json, now);
+      if (rated) pruneJobRatings(limit);
+      db.prepare(
+        `DELETE FROM submitted_graphs WHERE prompt_id IN (
+           SELECT prompt_id FROM submitted_graphs ORDER BY created_at DESC LIMIT -1 OFFSET ?
+         )`
+      ).run(limit);
+    });
+  try {
+    keep(true);
+  } catch (error) {
+    // The render goes on, and its still is asked everything: a later job with no rating.
+    console.error("[submitted-graphs] a job's rating could not be kept:", error);
+    try {
+      noteJobRatingsKept(now);
+    } catch {
+      // said above
+    }
+    keep(false);
+  }
   return true;
 }
 

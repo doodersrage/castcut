@@ -1,5 +1,6 @@
 'use client';
 
+import { madeFrom } from '@/lib/media/file-source';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import {
@@ -142,6 +143,24 @@ export function useRoleplayBeatQueuePart2(
         story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
       });
 
+      /** The clip can't be made: said, and the scene is as it was. */
+      const stop = (why: string) => {
+        setError(why);
+        updateToolSettings({
+          story: patchRoleplayStoryBeat(
+            storyRef.current,
+            latest,
+            roleplayClipQueueResultPatch(
+              storyRef.current.find(entry => entry.id === latest.id && entry.at === latest.at) ?? {
+                ...latest,
+                ...startPatch,
+              },
+              undefined
+            )
+          ),
+        });
+      };
+
       // Story renders on ComfyUI only (engine/play-tools.ts): its continue path is ComfyUI's.
       const engine = engineIdForTool('roleplay', loadEngineSettings().engine);
       const parentClipUrl = source?.fromClip ? source.imageUrl : '';
@@ -163,6 +182,9 @@ export function useRoleplayBeatQueuePart2(
             if (resolved.url) {
               extendUrl = resolved.url;
               continuePath = 'extend';
+            } else if (resolved.refused) {
+              stop(resolved.uploadError ?? 'This clip can’t be sent to Fal.');
+              return;
             } else if (resolved.uploadAttempted) {
               continuePath = 'last-frame';
               pathNote = `${
@@ -188,27 +210,15 @@ export function useRoleplayBeatQueuePart2(
       if (!useNativeExtend && source?.imageUrl && looksLikeVideoUrl(source.imageUrl)) {
         try {
           const blob = await extractVideoLastFrame(source.imageUrl);
-          inputImage = new File([blob], 'roleplay-last-frame.jpg', {
-            type: blob.type || 'image/jpeg',
-          });
+          inputImage = madeFrom(
+            new File([blob], 'roleplay-last-frame.jpg', {
+              type: blob.type || 'image/jpeg',
+            }),
+            blob
+          );
           inputImageUrl = undefined;
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not read the last frame.');
-          updateToolSettings({
-            story: patchRoleplayStoryBeat(
-              storyRef.current,
-              latest,
-              roleplayClipQueueResultPatch(
-                storyRef.current.find(
-                  entry => entry.id === latest.id && entry.at === latest.at
-                ) ?? {
-                  ...latest,
-                  ...startPatch,
-                },
-                undefined
-              )
-            ),
-          });
+          stop(err instanceof Error ? err.message : 'Could not read the last frame.');
           return;
         }
       }

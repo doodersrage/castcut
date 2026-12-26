@@ -310,6 +310,7 @@ export function usePromptResultComfyUiQueueSingle(
               comfy: runtime,
               qualityProfile: 'max',
               rating: options?.rating,
+              repeatOf: options?.repeatOf,
               fullCheck: Boolean(options?.adultGate),
               parentGalleryEntryId: options?.parentGalleryEntryId,
               derivedKind: options?.derivedKind,

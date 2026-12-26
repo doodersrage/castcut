@@ -51,6 +51,7 @@ async function load() {
     auth: await import('../auth/store'),
     session: await import('../auth/session'),
     held: await import('../sqlite/adult-held'),
+    release: await import('./server-release-test-helper'),
     heldServer: await import('../gallery/adult-held-server'),
     check: await import('../gallery/adult-check'),
     seal: await import('../gallery/adult-seal-server'),
@@ -79,6 +80,10 @@ let tempDir = '';
 export let comfyFiles = new Map<string, Buffer>();
 /** When ComfyUI wrote a file, where a row says (else long ago). */
 export const fileTimes = new Map<string, number>();
+/** What ComfyUI's history says of a job, for one a test names: its files, and when it ended. */
+export const histories = new Map<string, { files: string[]; endedAt: number }>();
+/** More ComfyUIs that answer as the stand-in does, by host. */
+export const otherComfys = new Set<string>();
 /** Files the stand-in can't be asked for, the next time. */
 export const failsOnce = new Set<string>();
 /** Graphs it was sent, by job id. */
@@ -113,7 +118,7 @@ after(() => m.db.closeStudioDb());
 async function comfy(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : input.toString());
   const none = new Response('nope', { status: 404 });
-  if (url.host !== new URL(COMFY).host) return none;
+  if (url.host !== new URL(COMFY).host && !otherComfys.has(url.host)) return none;
   // The stand-in Diffusers engine keeps its files with ComfyUI's.
   if (url.pathname === '/view' || url.pathname === '/v1/view') {
     const name = url.searchParams.get('filename') ?? '';
@@ -152,6 +157,17 @@ async function comfy(input: string | URL | Request, init?: RequestInit): Promise
   }
   if (url.pathname.startsWith('/history/')) {
     const id = decodeURIComponent(url.pathname.split('/').pop()!);
+    const told = histories.get(id);
+    if (told) {
+      const images = told.files.map(filename => ({ filename, subfolder: '', type: 'output' }));
+      const messages = [['execution_success', { prompt_id: id, timestamp: told.endedAt }]];
+      return Response.json({
+        [id]: {
+          status: { completed: true, status_str: 'success', messages },
+          outputs: { '9': { images } },
+        },
+      });
+    }
     if (!graphs.has(id)) return Response.json({});
     return Response.json({
       [id]: {
@@ -199,6 +215,9 @@ export function setUpExits(): void {
     process.env.PROMPT_SESSION_SECRET = 'a-test-secret-that-is-long-enough-0123456789';
     comfyFiles = new Map([[TAKE, picture('the take')]]);
     graphs.clear();
+    histories.clear();
+    otherComfys.clear();
+    fileTimes.clear();
     globalThis.fetch = comfy as typeof fetch;
     reset();
     m.inputs.forgetKnownComfyInputs();
@@ -216,14 +235,18 @@ export function setUpExits(): void {
           if (checkAnswer) answer();
           else waitingReads.push(answer);
         }),
-      // A flagged picture gets a plain "no": withheld.
-      ask: async () =>
-        ({
+      // The full check says as the read does: a flagged picture gets a plain "no" (withheld).
+      ask: async image => {
+        const clean = checkAnswer && !checkAnswer(Buffer.from(image.split(',')[1]!, 'base64'));
+        return {
           available: true,
-          reply: { answer: 'no', confidence: 90, people: 1, youngestAge: 15 },
-        }) as never,
+          reply: clean
+            ? { answer: 'yes', confidence: 90, people: 1, youngestAge: 35, bare: 'no' }
+            : { answer: 'no', confidence: 90, people: 1, youngestAge: 15 },
+        } as never;
+      },
       askClip: async () => null,
-      passes: () => false,
+      passes: said => (said as { answer?: string } | null)?.answer === 'yes',
       log: () => undefined,
     });
   });
@@ -264,7 +287,8 @@ export function userOf(mode: Mode): Who {
   m.owners.recordComfyFileOwner(
     { filename: TAKE, subfolder: '', type: 'output' },
     who.userId ?? '',
-    'output'
+    'output',
+    { promptId: 'job-of-the-take' }
   );
   return who;
 }
@@ -281,16 +305,20 @@ export async function pictureCheckAnswers(
 }
 
 /**
- * The take is withheld, as the page's push records it; not `sealed`: no content hash with it.
+ * The take is withheld, as the page's push records it; not `sealed`: no content hash with it. A
+ * text for `sealed` is the hash the page says it has, whatever its bytes are.
  * `files`: its pictures, when it has several.
  */
 export function withholdTake(
   who: Who,
-  sealed: boolean,
+  sealed: boolean | string,
   files: readonly string[] = [TAKE],
   state: 'withheld' | 'pending' | 'passed' = 'withheld'
 ): void {
-  const sha256 = createHash('sha256').update(comfyFiles.get(TAKE)!).digest('hex');
+  const sha256 =
+    typeof sealed === 'string'
+      ? sealed
+      : createHash('sha256').update(comfyFiles.get(TAKE)!).digest('hex');
   m.gallery.upsertGalleryEntries(
     who.userId ?? '',
     m.check.galleryEntriesForSync([
@@ -350,7 +378,8 @@ export function addSecond(who: Who, filename: string): void {
   m.owners.recordComfyFileOwner(
     { filename, subfolder: '', type: 'output' },
     who.userId ?? '',
-    'output'
+    'output',
+    { promptId: 'job-of-the-take' }
   );
 }
 
@@ -367,6 +396,19 @@ export async function keepSmall(who: Who, filename: string, index: number): Prom
 
 /** The take is let go in its owner's list, as the server's release does. */
 export function letGo(who: Who): void {
+  // Its row passes too, as the server's own check leaves it (written here, so nothing is asked).
+  const owner = who.userId ?? '';
+  const where = "WHERE owner = ? AND id = 'the-take'";
+  const db = m.db.getStudioDb();
+  const stored = db.prepare(`SELECT json FROM gallery_entries ${where}`).get(owner) as
+    { json: string } | undefined;
+  if (stored) {
+    const row = m.db.decodeJson<Record<string, unknown>>(stored.json);
+    const passed = m.db.encodeJson({ ...row, adultCheck: { state: 'passed', at: 2 } });
+    db.prepare(`UPDATE gallery_entries SET json = ? ${where}`).run(passed, owner);
+    m.held.noteGalleryRowsChanged();
+    m.release.serverConfirmed(owner, 'the-take');
+  }
   m.held.liftAdultHolds(who.userId, ['the-take'], m.held.readAdultHeldRegister(who.userId));
   forgetMemos();
 }
@@ -548,7 +590,7 @@ async function archive(who: Who, body: Record<string, unknown>): Promise<string>
 }
 
 /** Which ways out let this address leave now: a ComfyUI file's, or a kept copy's (`kept`: its id). */
-async function leavesBy(who: Who, url: string, kept?: string): Promise<string[]> {
+export async function leavesBy(who: Who, url: string, kept?: string): Promise<string[]> {
   forgetMemos();
   const headers = { 'content-type': 'application/json', ...cookieOf(who) };
   const out: string[] = [];
@@ -650,6 +692,16 @@ export async function waysOut(who: Who, made: Made): Promise<string[]> {
   await ask();
   await m.untraced.untracedChecksIdle();
   return ask();
+}
+
+/** Ten minutes go by, and the app starts again: a check that gave no answer may be asked again. */
+export async function tenMinutesLater(): Promise<void> {
+  const { getStudioDb } = await import('../sqlite/studio-db');
+  const { resetAdultReleasesForTests } = await import('./adult-release-server');
+  getStudioDb()
+    .prepare('UPDATE comfy_file_checks SET at = at - ?')
+    .run(10 * 60_000 + 1000);
+  resetAdultReleasesForTests();
 }
 
 /** The owner may still see it in the app. */

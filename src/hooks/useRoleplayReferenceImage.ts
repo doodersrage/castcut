@@ -1,5 +1,6 @@
 'use client';
 
+import { sourcesOf } from '@/lib/media/file-source';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGalleryHandoff } from '@/hooks/useGalleryHandoff';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
@@ -136,7 +137,8 @@ export function useRoleplayReferenceImage({
       try {
         const originalName = input.filename || file?.name || `roleplay-ref-${Date.now()}.png`;
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
-        let sourceUrl = imageUrl;
+        // A file's own source, never the address a form still holds from another picture.
+        let sourceUrl = file ? (sourcesOf(file)[0] ?? '') : imageUrl;
         const sourceFile =
           file ??
           (await (async () => {
@@ -188,7 +190,7 @@ export function useRoleplayReferenceImage({
 
         if (!shouldIsolate) {
           const originalDurable = await persistOwnedPlateImage({
-            madeFrom: imageUrl,
+            madeFrom: sourceUrl,
             mediaId: sessionPlateMediaId('story'),
             file: sourceFile,
             filename: originalFilename,
@@ -215,7 +217,7 @@ export function useRoleplayReferenceImage({
               throw new Error('Cut-out upload did not return a filename.');
             }
             const cutoutDurable = await persistOwnedPlateImage({
-              madeFrom: imageUrl,
+              madeFrom: sourceUrl,
               mediaId: sessionPlateMediaId('story'),
               file: cutout,
               filename: cutoutFilename,
@@ -244,7 +246,7 @@ export function useRoleplayReferenceImage({
                 : ISOLATE_QUEUE_BLOCKED_MESSAGE
             );
             const originalDurable = await persistOwnedPlateImage({
-              madeFrom: imageUrl,
+              madeFrom: sourceUrl,
               mediaId: sessionPlateMediaId('story'),
               file: sourceFile,
               filename: originalFilename,

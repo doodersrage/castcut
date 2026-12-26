@@ -188,15 +188,19 @@ export function useGalleryCompareHandlers({
       entry,
       kinds: ['variation', 'location', 'wardrobe'],
       count: 3,
-    }).then(({ queued, held, jobs }) => {
-      if (held > 0) {
-        toastHeldMax({
-          text: 'Max mutations held until ComfyUI is idle',
-          count: held,
-        });
-      }
-      setCompareStatus(formatMutatedJobsStatus(jobs, queued, held));
-    });
+    })
+      .then(({ queued, held, jobs }) => {
+        if (held > 0) {
+          toastHeldMax({
+            text: 'Max mutations held until ComfyUI is idle',
+            count: held,
+          });
+        }
+        setCompareStatus(formatMutatedJobsStatus(jobs, queued, held));
+      })
+      .catch((error: unknown) => {
+        setCompareStatus(error instanceof Error ? error.message : 'Could not queue the mutations.');
+      });
   }, []);
 
   const onUpscale = useCallback<NonNullable<GalleryComparePanelProps['onUpscale']>>(

@@ -892,6 +892,29 @@ describe('Story pose sweep', () => {
     checkPicks();
   });
 
+  it('an adult still says by its words that nudity was asked for; a clothed rating never does', async () => {
+    // What the server's check goes by (adult/clothed-words.ts), as the queue sends the prompt.
+    const { asksForNudity } = await import('../adult/clothed-words');
+    const { withStoryAdultAges } = await import('./adult-ages');
+    const { applyQueuePromptSteering } = await import('../queue/prompt-prep');
+    const wrong = new Set<string>();
+    let adult = 0;
+    for (const { scene, engine, first, after } of RUNS) {
+      if (!after) continue;
+      const prompt = withStoryAdultAges(after.storedPrompt, {
+        content: scene.rating,
+        manLead: false,
+        people: first.figures,
+      });
+      if (scene.adult) adult += 1;
+      const sent = applyQueuePromptSteering({ positive: prompt, model: engine, tool: 'roleplay' });
+      for (const text of [prompt, sent.positive]) {
+        if (asksForNudity(text) !== scene.adult) wrong.add(`${scene.rating}: ${scene.title}`);
+      }
+    }
+    assert.ok(adult > 100, `adult stills: ${adult}`);
+    assert.deepEqual([...wrong].sort(), []);
+  });
   it('covers every Part, rating, tone and Setting on the three engines', () => {
     assert.deepEqual(ENGINES.map(poseModelFamily), ['rapid-aio', 'qwen-edit-2511', 'qwen-image-2.1']);
     // Nothing in these profiles changes how a Story pose is drawn (B and C run on one engine).

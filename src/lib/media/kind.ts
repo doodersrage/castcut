@@ -71,6 +71,8 @@ export type FilmPlaylistShot = {
   stillEntryId?: string;
   title: string;
   url: string;
+  /** A still framed closer in the page (`url` is then the crop's own bytes): what it was cut from. */
+  cutFrom?: string;
   kind: FilmShotKind;
   holdSec?: number;
   /** Stable id for cut edits (Day slot id, Story beat id@at). */

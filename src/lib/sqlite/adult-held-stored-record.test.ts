@@ -279,7 +279,7 @@ for (const owner of [null, 'ann']) {
     it("what the server works out from the Gallery's rows keeps to the stored rows", () => {
       warm(one, owner);
       warm(two, owner);
-      assert.equal(two.held.galleryRowNamesFile([owner], `f:${'x'}`), false);
+      assert.equal(two.held.galleryRowSpeaksForFile([owner], `f:${'x'}`), false);
       one.gallery.upsertGalleryEntries(owner ?? '', [take('old', 'passed')]);
       assert.equal(two.held.adultHeldIndexForUser(owner).state({ entryId: 'old' }), 'pending');
       assert.equal(two.held.adultHeldIndexAllOwners().held({ entryId: 'old' }), true);
@@ -554,4 +554,29 @@ describe('several writers', () => {
     );
     assert.deepEqual(missing, []);
   });
+
+  for (const owner of [null, 'alice']) {
+    it(`new rows get their records at the next question (${owner ? 'sign-in on' : 'sign-in off'})`, () => {
+      const scope = one.kv.kvScopeForUser(owner);
+      // Everything is read once.
+      for (const copy of [one, two]) {
+        assert.equal(copy.held.adultHeldIndexForUser(owner).held({ url: url('a') }), false);
+        assert.equal(copy.held.adultHeldIndexAllOwners().held({ url: url('a') }), false);
+      }
+      one.kv.writeKv(scope, one.held.ADULT_HELD_KEY, 'not a list');
+      assert.throws(() =>
+        one.gallery.upsertGalleryEntries(owner ?? '', [take('a', 'withheld'), take('b', 'pending')])
+      );
+      one.kv.deleteKv(scope, one.held.ADULT_HELD_KEY);
+      assert.equal(two.held.adultHeldIndexAllOwners().held({ url: url('a') }), true);
+      assert.equal(two.held.adultHeldIndexForUser(owner).held({ url: url('b') }), true);
+      assert.equal(one.held.adultHeldIndexForUser(owner).held({ url: url('a') }), true);
+      assert.equal(one.kv.readKv(scope, one.held.ADULT_HOLDS_OWED_KEY), null);
+      const stored = Object.entries(one.held.readAdultHeldRegister(owner).entries);
+      assert.deepEqual(stored.map(([id, record]) => [id, record.s]), [
+        ['a', 'withheld'],
+        ['b', 'pending'],
+      ]);
+    });
+  }
 });

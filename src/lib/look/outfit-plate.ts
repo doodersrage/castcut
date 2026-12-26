@@ -1,3 +1,4 @@
+import { sourcesOf } from '@/lib/media/file-source';
 import { castMarksPlateLine } from '../cast/marks';
 import { castFaceQueueParamsBase, syncSharedIdentityToCast } from '@/lib/character/identity';
 import {
@@ -951,7 +952,7 @@ export type ApplyCastLookPlateInput = {
   file?: File | null;
   imageUrl?: string;
   filename?: string;
-  /** The address `file` was read from (default: `imageUrl`): the server ties the plate to it. */
+  /** The address `file` was read from (default: what it is known by, file-source.ts): the server ties the plate to it. */
   sourceUrl?: string;
   /** Default true — isolate on white like Outfit. */
   isolate?: boolean;
@@ -1002,7 +1003,7 @@ export async function applyCastLookPlateFromSource(
   const incomingDurable = imageUrl && !imageUrl.startsWith('blob:') ? imageUrl : '';
 
   // Where the picture was really read from (a fallback, maybe): the server ties each copy to it.
-  let sourceUrl = input.sourceUrl?.trim() || imageUrl;
+  let sourceUrl = input.sourceUrl?.trim() || (file ? (sourcesOf(file)[0] ?? '') : imageUrl);
   const sourceFile =
     file ??
     (await (async () => {

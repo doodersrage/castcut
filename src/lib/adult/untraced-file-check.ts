@@ -25,6 +25,39 @@ import { nudityReadReason, type NudityRead } from './nudity-classifier';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import { replyCouldNotCheck, replyShowsNobody } from './adult-appearance-gate';
 
+/** A check's reason until its first answer. */
+export const NEVER_READ = 'waiting for the picture check';
+/** How a reason ends when the adult check gave no answer about the picture. */
+const NO_ANSWER = {
+  cannotRun: "the adult check can't run here",
+  didNotRun: 'the adult check could not run',
+  unusable: 'the adult check gave no usable answer',
+} as const;
+/** The picture read as adult and the check saw nobody: an answer. Held for another look. */
+export const SAW_NOBODY = 'the adult check saw nobody';
+const because = (flagged: string, end: string) => `${flagged}; ${end}`;
+
+/**
+ * Has this check, by its stored reason, had no usable answer yet: never read, it couldn't run, or
+ * a reply that says nothing? Any other reason, or none, counts as an answer.
+ */
+export function hadNoUsableAnswer(reason: string | null | undefined): boolean {
+  if (!reason) return false;
+  if (reason === NEVER_READ) return true;
+  if (reason.includes(`; ${SAW_NOBODY}`)) return false;
+  return Object.values(NO_ANSWER).some(end => reason.includes(`; ${end}`));
+}
+
+/** Is this stored reason that answer? It stands: the picture isn't asked about again by itself. */
+export function sawNobodyIn(reason: string | null | undefined): boolean {
+  return Boolean(reason?.endsWith(`; ${SAW_NOBODY}`));
+}
+
+/** The reason to keep: "saw nobody" stands until a later look has an answer of its own. */
+export function reasonToKeep(before: string | null | undefined, now: string): string {
+  return before && sawNobodyIn(before) && hadNoUsableAnswer(now) ? before : now;
+}
+
 export type UntracedFileState = 'clear' | 'pending' | 'withheld';
 
 export type UntracedFileVerdict = {
@@ -34,6 +67,8 @@ export type UntracedFileVerdict = {
   read?: NudityRead;
   /** The gate itself passed it (not only a clean picture read). */
   gated?: boolean;
+  /** An adult, but something else on it keeps it waiting (`waits`). */
+  waits?: boolean;
 };
 
 export type UntracedFileSteps = {
@@ -45,12 +80,17 @@ export type UntracedFileSteps = {
   gate?: (frames: readonly number[]) => Promise<AdultGateVisionResult | null>;
   /** A gate answer that lets it go (clip-frame-gate-server.ts frameReplyPasses). */
   passes: (reply: AdultGateVisionResult['reply']) => boolean;
+  /** Why an answer that passes still keeps the file waiting (bare skin on a clothed scene). */
+  waits?: (reply: AdultGateVisionResult['reply']) => string | null;
   /**
    * The server can tell the gate was needed (the graph it sent has adult words — P3 ruling 5): a
    * clean picture read alone doesn't let it go.
    */
   needsGate?: boolean;
 };
+
+/** The reason of a file the gate itself passed. */
+export const GATE_PASSED_REASON = 'the adult check passed it';
 
 export async function checkUntracedFile(steps: UntracedFileSteps): Promise<UntracedFileVerdict> {
   steps.hold('pending');
@@ -71,7 +111,7 @@ export async function checkUntracedFile(steps: UntracedFileSteps): Promise<Untra
   // Flagged, or not read at all: the full adult gate decides.
   const flagged = nudityReadReason(read);
   if (!steps.gate) {
-    return { state: 'pending', reason: `${flagged}; the adult check can't run here`, read };
+    return { state: 'pending', reason: because(flagged, NO_ANSWER.cannotRun), read };
   }
   let result: AdultGateVisionResult | null;
   try {
@@ -81,19 +121,21 @@ export async function checkUntracedFile(steps: UntracedFileSteps): Promise<Untra
   }
   if (!result || !result.available) {
     const why = result?.why ? ` (${result.why})` : '';
-    return { state: 'pending', reason: `${flagged}; the adult check could not run${why}`, read };
+    return { state: 'pending', reason: because(flagged, `${NO_ANSWER.didNotRun}${why}`), read };
   }
   // "Nobody shown" on a picture the picture check flagged: held for another look, not cleared.
   if (read.flag === 'adult' && replyShowsNobody(result.reply)) {
-    return { state: 'pending', reason: `${flagged}; the adult check saw nobody`, read };
+    return { state: 'pending', reason: because(flagged, SAW_NOBODY), read };
   }
   if (steps.passes(result.reply)) {
+    const waits = steps.waits?.(result.reply);
+    if (waits) return { state: 'pending', reason: waits, read, waits: true };
     steps.hold(null);
-    return { state: 'clear', reason: 'the adult check passed it', read, gated: true };
+    return { state: 'clear', reason: GATE_PASSED_REASON, read, gated: true };
   }
   // No answer it can use: couldn't check, held for another look (not withheld for good).
   if (replyCouldNotCheck(result.reply)) {
-    return { state: 'pending', reason: `${flagged}; the adult check gave no usable answer`, read };
+    return { state: 'pending', reason: because(flagged, NO_ANSWER.unusable), read };
   }
   steps.hold('withheld', read.sha256);
   return {

@@ -20,6 +20,7 @@ import {
   type AdultMediaRef,
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
+import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
 import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 import {
   isOwnUploadAddress,
@@ -45,10 +46,12 @@ import {
   withPictureCheckState,
 } from './picture-check-ready-server';
 import {
+  TAKE_WAITS_TOGETHER_NOTE,
   UNTRACED_RETRY_AFTER_MS,
   untracedWaitingMessage,
   waitsForServerCheck,
 } from './untraced-waiting';
+import { refusedContents } from './server-verdict-server';
 import { untracedCheckKey } from './untraced-file-check-server';
 import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
 
@@ -101,15 +104,74 @@ function isMarkableEngineAddress(raw: string): boolean {
   }
 }
 
+/** A ComfyUI file while any picture has a stored "no": only its content tells whether it is that one. */
+function mayBeRefusedContent(raw: string): boolean {
+  try {
+    const url = new URL(raw, 'http://castcut.local');
+    if (engineOfViewPath(url.pathname) || !/\/view\/?$/.test(url.pathname)) return false;
+    return Boolean(url.searchParams.get('filename')?.trim()) && refusedContents().size > 0;
+  } catch {
+    // Not known here: the read decides.
+    return true;
+  }
+}
+
 /** Is this address read before it leaves, its name on no list saying enough? */
 export function isReadBeforeLeaving(url: string): boolean {
-  return mayBeUntracedAddress(url) || isMarkableEngineAddress(url);
+  return mayBeUntracedAddress(url) || isMarkableEngineAddress(url) || mayBeRefusedContent(url);
 }
+
+/** A picture sent inside the request itself: a framed still, a text card, a logo. */
+const isInline = (url: string) => /^data:/i.test(url);
 
 export { isOwnUploadAddress } from './tool-output-check';
 export { untracedWaitingMessage } from './untraced-waiting';
 
 type Asker = { userId?: string | null; reader?: ComfyReader; requestOrigin?: string };
+
+/**
+ * A picture that waits as one of a take: does it wait only because another picture of that take
+ * does? Told for a kept copy's own address, and for a shot whose entry lists the file at `url`.
+ * For what a refusal says; never throws (can't tell: no).
+ */
+export async function waitsOnAnotherOfItsTake(
+  { url, entryId }: { url?: string | null; entryId?: string | null },
+  userId: string | null
+): Promise<boolean> {
+  try {
+    const kept = keptMediaOf(url);
+    const id = kept && !kept.identity ? kept.entryId : entryId?.trim();
+    if (!id || kept?.identity || !url) return false;
+    let picture: number;
+    if (kept) {
+      picture = Number(new URL(url, 'http://castcut.local').searchParams.get('index') ?? 0);
+    } else {
+      const file = comfyRefFromViewUrl(url);
+      const key = file ? adultFileKey(file) : null;
+      const images = readGalleryEntryById(scopeOfUser(userId), id)?.images ?? [];
+      picture = key
+        ? images.findIndex(
+            image => adultFileKey({ ...image, type: image.type?.trim() || 'output' }) === key
+          )
+        : -1;
+    }
+    if (!Number.isInteger(picture) || picture < 0) return false;
+    const { keptTakeWaitsOnAnother } = await import('./kept-copy-server');
+    return await keptTakeWaitsOnAnother({
+      owner: userId,
+      entryId: id,
+      picture,
+      index: adultHeldIndexFor(userId),
+      comfyUrl: getComfyUiBaseUrl(),
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** A refusal's words, with why a picture that is ready itself waits when one does. */
+export const withTakeNote = (message: string, another: boolean): string =>
+  another ? `${message} ${TAKE_WAITS_TOGETHER_NOTE}` : message;
 
 /** A kept copy's verdict: an entry's, or the identity lock's (null). None of it here: it may go. */
 async function keptVerdict(
@@ -146,6 +208,7 @@ async function leavingVerdict(
     if (next === 'adult') return 'adult';
     if (next === 'waiting') verdict = 'waiting';
   }
+  if (isInline(url)) return inlineLeaving(url, who);
   if (verdict !== 'go' || !isReadBeforeLeaving(url)) {
     return verdict;
   }
@@ -153,6 +216,26 @@ async function leavingVerdict(
   // Not to be had (someone else's, gone, unreachable): the route's own read answers it. Withheld
   // is said here: one told only by its content is on no list by its name.
   return read === 'unread' && !pageAsk ? 'go' : read;
+}
+
+/** An inline picture: no address names it, so its bytes are checked themselves, as an upload's are. */
+async function inlineLeaving(
+  url: string,
+  who: Asker
+): Promise<'go' | 'waiting' | 'adult' | 'unread'> {
+  let read: Awaited<ReturnType<typeof fetchFilmShotBytes>>;
+  try {
+    read = await fetchFilmShotBytes({ url });
+  } catch {
+    return 'unread';
+  }
+  const { cloudUploadBytesLeaving } = await import('./cloud-upload-check-server');
+  const mime = read.contentType;
+  return cloudUploadBytesLeaving({
+    userId: who.userId ?? (who.reader?.kind === 'user' ? who.reader.id : null),
+    bytes: read.buffer,
+    ...(mime && /^(?:image|video)\//i.test(mime) ? { mime } : {}),
+  });
 }
 
 /**
@@ -192,13 +275,20 @@ async function judgeShots(
   uploaded: number;
   imported: number;
   server: number;
+  inline: number;
+  /** One of them waits only because another picture of its take does. */
+  another: boolean;
   stays: string[];
 }> {
   const asked = new Map<string, { url: string; entryId: string; title: string }>();
   for (const ref of refs) {
     const shot = ref as AdultShotLike;
+    const own = shot.url?.trim() ?? '';
+    const entry = shot.entryId?.trim() ?? '';
     for (const [url, entryId] of [
-      [shot.url?.trim() ?? '', shot.entryId?.trim() ?? ''],
+      // Its own bytes apart from what the page says they were cut from: both are asked about.
+      [own, isInline(own) ? '' : entry],
+      ...(isInline(own) ? [[shot.cutFrom?.trim() ?? '', entry] as const] : []),
       [shot.pipUrl?.trim() ?? '', ''],
     ] as const) {
       if (url || entryId) {
@@ -206,13 +296,23 @@ async function judgeShots(
       }
     }
   }
-  const found = { waiting: 0, uploaded: 0, imported: 0, server: 0, stays: [] as string[] };
+  const found = {
+    waiting: 0,
+    uploaded: 0,
+    imported: 0,
+    server: 0,
+    inline: 0,
+    another: false,
+    stays: [] as string[],
+  };
   const { isGalleryImportEntry } = await import('./kept-copy-server');
   for (const { url, entryId, title } of asked.values()) {
     const verdict = await leavingVerdict(url, entryId, who);
     if (verdict === 'waiting') {
       found.waiting += 1;
-      if (!entryId && isOwnUploadAddress(url)) found.uploaded += 1;
+      found.another ||= await waitsOnAnotherOfItsTake({ url, entryId }, who.userId ?? null);
+      if (isInline(url)) found.inline += 1;
+      else if (!entryId && isOwnUploadAddress(url)) found.uploaded += 1;
       else if (entryId && isGalleryImportEntry(who.userId ?? null, entryId)) found.imported += 1;
       else if (waitsForServerCheckNow(url, entryId, who)) found.server += 1;
     }
@@ -256,12 +356,18 @@ export async function refuseUntracedWaitingShots(
   who: Asker,
   what = 'film'
 ): Promise<Response | null> {
-  const { waiting, uploaded, imported, server, stays } = await judgeShots(refs, who);
+  const { waiting, uploaded, imported, server, inline, another, stays } = await judgeShots(
+    refs,
+    who
+  );
   if (waiting > 0) {
     await refreshPictureCheckReady();
     return apiError(
       withPictureCheckState(
-        untracedWaitingMessage(waiting, what, 'shot', uploaded, imported, server)
+        withTakeNote(
+          untracedWaitingMessage(waiting, what, 'shot', uploaded, imported, server, inline),
+          another
+        )
       ),
       409,
       {
@@ -468,12 +574,22 @@ export async function resumePictureCheckIntents(requeue: boolean): Promise<void>
 
 /**
  * What a route answers while a picture waits for its picture check: the words (with why nothing
- * is checked when the check can't run) and when to ask again.
+ * is checked when the check can't run) and when to ask again. `kept`: the kept picture asked for.
  */
-export async function pictureWaitingAnswer(): Promise<{ message: string; retryAfterSec: number }> {
+export async function pictureWaitingAnswer(kept?: {
+  userId: string | null;
+  entryId: string;
+  index: number;
+}): Promise<{ message: string; retryAfterSec: number }> {
+  const another =
+    !!kept &&
+    (await waitsOnAnotherOfItsTake(
+      { url: `/api/gallery/media/${encodeURIComponent(kept.entryId)}?index=${kept.index}` },
+      kept.userId
+    ));
   await refreshPictureCheckReady();
   return {
-    message: withPictureCheckState(PICTURE_WAITING_MESSAGE),
+    message: withPictureCheckState(withTakeNote(PICTURE_WAITING_MESSAGE, another)),
     retryAfterSec: pictureCheckNotReady()
       ? Math.round(UNTRACED_RETRY_AFTER_MS / 1000)
       : PICTURE_WAITING_RETRY_SEC,

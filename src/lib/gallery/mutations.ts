@@ -155,6 +155,8 @@ export async function queueMutatedGalleryJobs(input: {
     input.entry.queueParams as Record<string, unknown> | undefined
   );
 
+  /** The take each one is made from: its adult mark is taken over. */
+  const source = { parentGalleryEntryId: input.entry.id, derivedKind: 'variation' as const };
   let queued = 0;
   let heldCount = 0;
   const jobs: MutatedGalleryJobSummary[] = [];
@@ -224,6 +226,8 @@ export async function queueMutatedGalleryJobs(input: {
           tool: 'gallery-mutate',
           params,
           comfy: runtime,
+          ...source,
+          repeatOf: input.entry.promptId,
         },
       ],
     });
@@ -237,6 +241,7 @@ export async function queueMutatedGalleryJobs(input: {
       negativePrompt,
       params,
       ...(runtime ? { comfy: runtime } : {}),
+      repeatOf: input.entry.promptId,
     });
 
     if (!queuedJob.ok || !queuedJob.promptId) {
@@ -258,6 +263,7 @@ export async function queueMutatedGalleryJobs(input: {
       historyId: input.entry.historyId,
       projectId: input.entry.projectId,
       queueQualityProfile: runtime.queueQualityProfile,
+      ...source,
     });
     void scheduleComfyGalleryPoll(queuedJob.promptId, {
       comfyUrl: queuedJob.comfyUrl ?? input.entry.comfyUrl,

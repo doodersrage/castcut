@@ -1,3 +1,4 @@
+import { madeFrom } from '@/lib/media/file-source';
 import { UI_LABELS } from '../app/ui-labels';
 import type { ComfyGalleryEntry } from './comfyui-gallery';
 import { buildComfyViewPath } from '../comfyui/outputs';
@@ -239,7 +240,8 @@ export async function fetchHandoffImageFile(payload: GalleryHandoffPayload): Pro
   const fromEntry = payload.galleryEntryId?.trim().slice(0, 8);
   const filename =
     payload.imageFilename?.trim() || `gallery-${fromPrompt || fromEntry || 'still'}.png`;
-  return new File([blob], filename, { type: blob.type || 'image/png' });
+  const file = new File([blob], filename, { type: blob.type || 'image/png' });
+  return madeFrom(file, payload.imageUrl);
 }
 
 export function galleryHandoffPath(

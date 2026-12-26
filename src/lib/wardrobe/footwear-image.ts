@@ -7,6 +7,7 @@
  * Browser only (canvas + upload).
  */
 
+import { madeFrom } from '@/lib/media/file-source';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { collectIsolateSourceUrls } from '@/lib/edit/isolate-subject';
 import { IDENTITY_MEDIA_URL } from '@/lib/gallery/media-client';
@@ -141,8 +142,11 @@ export async function composeFootwearReference(input: {
   }
 }
 
-/** Uploaded combined images by "clothing|shoes" — one upload per pairing per session. */
-const comboCache = new Map<string, string>();
+/**
+ * Uploaded combined images by "clothing|shoes" — one upload per pairing per session, and per the
+ * picture steps that made it: on the server those are one run's, for its account and ComfyUI.
+ */
+const comboCaches = new WeakMap<PictureIo, Map<string, string>>();
 
 const refKey = (ref: FootwearImageRef | GarmentImageRef | null | undefined) =>
   `${ref?.imageFilename?.trim() ?? ''}#${ref?.imageUrl?.trim() ?? ''}`;
@@ -164,16 +168,22 @@ export async function buildFootwearReferenceImage(input: {
   const garment =
     input.garment?.imageUrl?.trim() || input.garment?.imageFilename?.trim() ? input.garment : null;
   const key = `${refKey(garment)}|${refKey(input.footwear)}`;
+  const io = input.io ?? PAGE_PICTURE_IO;
+  const comboCache = comboCaches.get(io) ?? new Map<string, string>();
+  comboCaches.set(io, comboCache);
   const cached = comboCache.get(key);
   if (cached) return { filename: cached, combined: Boolean(garment) };
 
-  const drawn = await composeFootwearReference({
-    shoes: await loadPicture(input.footwear, input.io, input.comfyUrl),
-    clothes: garment ? await loadPicture(garment, input.io, input.comfyUrl) : null,
-  });
+  const shoes = await loadPicture(input.footwear, io, input.comfyUrl);
+  const clothes = garment ? await loadPicture(garment, io, input.comfyUrl) : null;
+  const drawn = await composeFootwearReference({ shoes, clothes });
   const name = `${drawn.combined ? 'outfit-footwear' : 'footwear'}-${Date.now()}.png`;
-  const uploaded = await (input.io ?? PAGE_PICTURE_IO).upload(
-    new File([drawn.png as BlobPart], name, { type: 'image/png', lastModified: Date.now() }),
+  const uploaded = await io.upload(
+    madeFrom(
+      new File([drawn.png as BlobPart], name, { type: 'image/png', lastModified: Date.now() }),
+      shoes,
+      clothes
+    ),
     input.model
   );
   const filename = uploaded?.filename?.trim();

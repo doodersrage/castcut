@@ -192,6 +192,7 @@
    }
   },
   "front": true,
+  "rating": "everyday",
   "comfy": {
    "directWorkflowPatching": true,
    "syncWorkflowLoadersToModel": true,

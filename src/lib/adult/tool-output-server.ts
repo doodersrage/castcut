@@ -41,6 +41,10 @@ export function linkToolOutputByHash(
   outputs: readonly { filename?: string; subfolder?: string; type?: string }[]
 ): void {
   if (sources.length === 0) throw new Error('A tool result must name what it was made from.');
-  const address = sources.map(each => each.url).find(url => url && !url.startsWith('data:'));
-  recordAdultHeldDerived(owner ?? null, sources, outputs, address);
+  recordAdultHeldDerived(
+    owner ?? null,
+    sources,
+    outputs,
+    sources.flatMap(each => (each.url ? [each.url] : []))
+  );
 }

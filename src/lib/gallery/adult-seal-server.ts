@@ -119,6 +119,7 @@ export async function hashComfyFile(
 /* ---- seal results kept per owner, for the page to apply ---- */
 
 export const SEALS_KEY = 'adult-seals';
+/** Past this many results the log says so. */
 const SEALS_MAX = 50_000;
 
 /** A file that was missing when its mark was sealed: judged when it is read again. */
@@ -191,12 +192,11 @@ let missingCache: {
 } | null = null;
 
 function writeAdultSeals(scope: string, store: AdultSealStore): void {
-  const ids = Object.keys(store.entries);
-  if (ids.length > SEALS_MAX) {
-    ids
-      .sort((a, b) => store.entries[a]!.t - store.entries[b]!.t)
-      .slice(0, ids.length - SEALS_MAX)
-      .forEach(id => delete store.entries[id]);
+  const count = Object.keys(store.entries).length;
+  if (count > SEALS_MAX) {
+    console.warn(
+      `[adult-held] a list holds ${count} seal results (past ${SEALS_MAX}); none is dropped`
+    );
   }
   writeKv(scope, SEALS_KEY, store);
 }
@@ -531,7 +531,11 @@ export async function sealOneForPage(
   entry: AdultSealEntry,
   fetchImpl: typeof fetch = fetch,
   now = Date.now()
-): Promise<{ result: AdultSealResult; missing?: AdultSealMissing } | null> {
+): Promise<{
+  result: AdultSealResult;
+  missing?: AdultSealMissing;
+  modifiedMs?: number | null;
+} | null> {
   if (!adultSealDue(entry)) return null;
   const file = adultSealFile(entry)!;
   const hashed = await hashComfyFile(baseUrl, file, fetchImpl);
@@ -542,5 +546,8 @@ export async function sealOneForPage(
     };
   }
   const sealCase = adultSealCase(entry, hashed.mtimeMs ?? Number.POSITIVE_INFINITY);
-  return { result: { c: sealCase === 'sealed' ? 'sealed' : 'changed', h: hashed.sha256, t: now } };
+  return {
+    result: { c: sealCase === 'sealed' ? 'sealed' : 'changed', h: hashed.sha256, t: now },
+    modifiedMs: hashed.mtimeMs,
+  };
 }

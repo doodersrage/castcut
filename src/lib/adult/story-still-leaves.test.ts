@@ -215,10 +215,10 @@ for (const mode of MODES) {
           assert.deepEqual(saidOfIt(), firstSaid);
         };
         await stays();
-        // Asked a second time, by the page's next push.
+        // The answer stands: the page's next push asks nobody again.
         const before = asked;
         await says('passed');
-        assert.equal(asked > before, true);
+        assert.equal(asked, before);
         await stays();
         restart();
         await stays();
@@ -233,7 +233,7 @@ for (const mode of MODES) {
         const inApp = await m.shots.fetchFilmShotBytes({ url: STILL.url, userId: who.userId });
         assert.equal(Boolean(inApp), true);
       });
-      it('the same still, after the check passed it: it goes everywhere', async () => {
+      it('the same still stays, whatever a later look would say: the first answer stands', async () => {
         const who = userOf(mode);
         const { says } = still(who, 'explicit');
         await says();
@@ -243,15 +243,12 @@ for (const mode of MODES) {
         restart();
         answer = YES;
         aWhile();
-        // The first use asks.
         const before = asked;
-        await m.release.adultReleasesIdle();
-        assert.equal(asked, before);
         await waysOut(who, STILL);
         await m.release.adultReleasesIdle();
-        assert.equal(asked > before, true);
-        assert.deepEqual(await waysOut(who, STILL), EVERYWHERE);
-        assert.deepEqual(verdictOfIt(who), { kept: 'clear', hold: null });
+        assert.equal(asked, before);
+        assert.deepEqual(await waysOut(who, STILL), []);
+        assert.deepEqual(verdictOfIt(who), { kept: 'pending', hold: 'pending' });
       });
     });
   }

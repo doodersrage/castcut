@@ -1,5 +1,7 @@
 'use client';
 
+import { ADULT_GENERATOR_TOOL } from '@/lib/adult/adult-check-needed';
+import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { isCancelledJob } from '@/lib/comfyui/queue-cancel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -148,11 +150,17 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
             profile: job.qualityProfile,
             runtime: job.comfy,
           });
+          const rating = queueRatingOf({
+            rating: job.rating,
+            tool: job.adultGenerator === true ? ADULT_GENERATOR_TOOL : job.tool,
+          });
           const queued = await postComfyUiPrompt({
             prompt: job.prompt,
             negativePrompt: job.negativePrompt,
             model: job.model,
             params: job.params,
+            ...(rating ? { rating } : {}),
+            ...(job.repeatOf ? { repeatOf: job.repeatOf } : {}),
             ...(vramGuard.runtime
               ? { comfy: vramGuard.runtime }
               : job.comfy

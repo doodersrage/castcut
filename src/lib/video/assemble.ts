@@ -690,7 +690,13 @@ export async function refuseServerHeldFilmShots(shots: readonly FilmPlaylistShot
       stays.filter(position => reasons[position] === 'waiting-server').length
     );
     throw new Error(
-      answer.checkNotReady ? `${said} ${waiting.PICTURE_CHECK_NOT_READY_NOTE}` : said
+      [
+        said,
+        answer.takeWaits ? waiting.TAKE_WAITS_TOGETHER_NOTE : '',
+        answer.checkNotReady ? waiting.PICTURE_CHECK_NOT_READY_NOTE : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
     );
   }
   throw new Error(

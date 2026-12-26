@@ -4,6 +4,7 @@ import type { FixAreaPoll, FixAreaTarget } from './fix-area-client';
 import {
   createFixAreaSessionStore,
   FIX_AREA_MISSING_READS,
+  fixAreaCandidateCaption,
   fixAreaSessionChipLabel,
   fixAreaSessionMatchesStill,
   fixAreaSessionProgress,
@@ -12,7 +13,12 @@ import {
 
 const image = (name: string) => ({ filename: name, subfolder: '', type: 'output' });
 
-function harness(options?: { adult?: FixAreaTarget['adult']; gatePass?: boolean }) {
+function harness(options?: {
+  adult?: FixAreaTarget['adult'];
+  gatePass?: boolean;
+  /** The server keeps its first answer when asked again. */
+  stands?: boolean;
+}) {
   const polls = new Map<string, FixAreaPoll[]>();
   const cancelled: string[][] = [];
   let ticks = 0;
@@ -22,6 +28,7 @@ function harness(options?: { adult?: FixAreaTarget['adult']; gatePass?: boolean 
     poll: async promptId => polls.get(promptId)?.shift() ?? { status: 'pending' },
     gate: async imageUrl => {
       gated.push(imageUrl);
+      if (options?.stands && gated.length > 1) return { pass: false, reason: 'it stands', stands: true };
       return options?.gatePass === false
         ? { pass: false, reason: 'looked young' }
         : { pass: true, reason: 'adult', verdict: 'passed' };
@@ -156,6 +163,23 @@ describe('fix-area session store', () => {
     const failed = h.store.get(session.id)!;
     assert.equal(failed.candidates[1]!.state.status, 'failed');
     assert.equal(fixAreaSessionChipLabel({ ...failed, open: false }), 'Fix failed — see why');
+  });
+
+  it('a withheld take checked again: the first answer stands, it says so and isn’t asked a third time', async () => {
+    const { store, start, polls, gated } = harness({
+      adult: { clothed: false },
+      gatePass: false,
+      stands: true,
+    });
+    const session = start();
+    polls.set('a', [{ status: 'done', image: image('fix-1.png') }]);
+    await store.tick();
+    await store.recheck(session.id, 'a');
+    const { state } = store.get(session.id)!.candidates[0]!;
+    assert.equal(state.status, 'withheld');
+    assert.match(fixAreaCandidateCaption(state), /the first answer on this picture stands/);
+    await store.recheck(session.id, 'a');
+    assert.equal(gated.length, 2);
   });
 
   it('adult stills: a landed take is checked, then shown or withheld', async () => {

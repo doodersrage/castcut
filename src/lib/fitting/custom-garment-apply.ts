@@ -2,6 +2,8 @@
  * Shared Outfit/Day BYO clothing upload: ready packshot or isolate + ghost-mannequin extract.
  */
 
+import { madeFrom } from '@/lib/media/file-source';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
@@ -99,18 +101,22 @@ export async function applyCustomGarmentUpload(
           comfyUrl,
         })
       );
-      return new File([blob], originalName, {
+      const read = new File([blob], originalName, {
         type: blob.type || 'image/png',
         lastModified: Date.now(),
       });
+      return madeFrom(read, blob);
     })());
 
   // Its own name in ComfyUI: another photo called the same would overwrite it (upload-name.ts).
   const uploadName = stampedUploadName(originalName);
-  const uploadFile = new File([sourceFile], uploadName, {
-    type: sourceFile.type || 'image/png',
-    lastModified: Date.now(),
-  });
+  const uploadFile = madeFrom(
+    new File([sourceFile], uploadName, {
+      type: sourceFile.type || 'image/png',
+      lastModified: Date.now(),
+    }),
+    sourceFile
+  );
 
   if (asPackshot) {
     deps.onStatus('Uploading packshot…');
@@ -222,6 +228,7 @@ export async function applyCustomGarmentUpload(
             type: packshotBlob.type || 'image/png',
             lastModified: Date.now(),
           });
+          madeFrom(packshotFile, packshotBlob);
           uploaded = await resolveQueueInputImage({
             file: packshotFile,
             filename: packshotFile.name,
@@ -269,6 +276,7 @@ export async function applyCustomGarmentUpload(
         }
       }
     } catch (err) {
+      if (err instanceof UploadSourceRefused) throw err;
       garmentFile = cutoutFile;
       filename = cutoutFilename;
       previewUrl = cutoutPreviewUrl;

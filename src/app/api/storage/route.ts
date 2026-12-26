@@ -16,7 +16,10 @@ import {
   type UserStorageNamespace,
 } from '@/lib/storage/user-server-storage';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
-import { adultRegisterUnreadableSaveMessage } from '@/lib/gallery/adult-check';
+import {
+  adultRegisterUnreadableDeleteMessage,
+  adultRegisterUnreadableSaveMessage,
+} from '@/lib/gallery/adult-check';
 import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { resolveStorageUser } from '@/lib/storage/storage-user';
@@ -161,9 +164,14 @@ export async function POST(request: Request) {
       // rows the server didn't have are stored, as sent; those it has stay as they are.
       // The page tries the whole save again (sync.ts).
       if (isAdultRegisterUnreadable(error)) {
-        return apiError(adultRegisterUnreadableSaveMessage('Gallery'), 503, {
-          adultRegisterUnreadable: true,
-        });
+        const deletion = body.namespace === 'gallery-deleted-ids';
+        return apiError(
+          deletion
+            ? adultRegisterUnreadableDeleteMessage()
+            : adultRegisterUnreadableSaveMessage('Gallery'),
+          503,
+          { adultRegisterUnreadable: true }
+        );
       }
       throw error;
     }

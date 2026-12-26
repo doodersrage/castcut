@@ -308,6 +308,11 @@ describe('only the server lifts a hold (P3 release step)', () => {
     await settle();
     assert.equal(held('t9'), null, 'lifted by the server');
     assert.equal(gateAsks, 1, 'no second vision call: the page’s gate call was by reference');
+    // Its own check (no owner on record) had no model to ask: the way out takes the server's pass.
+    await (await import('../adult/untraced-file-check-server')).untracedChecksIdle();
+    const { refuseUntracedWaitingShots } = await import('../adult/untraced-egress-server');
+    assert.equal(await refuseUntracedWaitingShots([{ url: view('t9.png') }], { userId: null }, 'film'), null);
+    assert.equal(gateAsks, 1);
     const film = refuseAdultHeldShots(adultHeldIndexForUser(null), [{ url: view('t9.png'), entryId: 't9' }]);
     assert.equal(film, null, 'the film goes');
   });
@@ -407,7 +412,7 @@ describe('only the server lifts a hold (P3 release step)', () => {
     return refuseAdultHeldShots(adultHeldIndexFor(null), [{ url, entryId }]);
   };
 
-  it('12b. the check comes back (or a restart lost the ask): the next way out asks again, then it goes', async () => {
+  it('12b. the check comes back: a way out ten minutes later asks again, then it goes', async () => {
     files.set('t12b.png', Buffer.from('t12b-bytes'));
     push(take('t12b', { state: 'pending' }));
     gateReply = () => ({ available: false, why: 'no vision model found', reply: null });
@@ -416,6 +421,10 @@ describe('only the server lifts a hold (P3 release step)', () => {
     assert.equal(held('t12b'), 'pending');
     gateReply = () => PASS;
     release.resetAdultReleasesForTests(); // as after a restart: nothing queued
+    assert.notEqual(await exitTwice(view('t12b.png'), 't12b'), null, 'asked a moment ago');
+    const { getStudioDb } = await import('../sqlite/studio-db');
+    getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 601000').run();
+    release.resetAdultReleasesForTests();
     assert.equal(await exitTwice(view('t12b.png'), 't12b'), null, 'the next try goes');
     assert.equal(held('t12b'), null);
   });

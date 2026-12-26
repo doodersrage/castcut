@@ -37,6 +37,7 @@ import {
 import { ComfyFileRefused } from '@/lib/comfyui/file-read-server';
 import { currentComfyOwner } from '@/lib/comfyui/file-owner-server';
 import { randomUUID } from 'node:crypto';
+import { JOB_ID, engineJobIdOfFilename, engineJobIdOfPromptId } from './engine-job-id';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { adultFileNeedsOwnCheck, linkAdultJobOutputs } from '@/lib/sqlite/adult-held';
 
@@ -63,7 +64,6 @@ export function isOwnedEngineId(value: string | null | undefined): value is Owne
 /** The one prefix engine records take in comfy_owned_jobs (ComfyUI ids never hold a colon). */
 export const ENGINE_JOB_KEY_PREFIX = 'engine:';
 
-const JOB_ID = /^[A-Za-z0-9_.-]{1,160}$/;
 /** A Diffusers job id (the engine's uuid4): the only shape looked up in ComfyUI's records too. */
 const DIFFUSERS_JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -84,26 +84,7 @@ function engineInputKey(engine: OwnedEngineId, name: string): string | null {
   return `${ENGINE_JOB_KEY_PREFIX}${engine}:input:${id}`;
 }
 
-/**
- * The job a prompt id names: what follows the last `::` (`<model>::<job>`, every cloud engine),
- * or the whole id (Diffusers' own).
- */
-export function engineJobIdOfPromptId(promptId: string | null | undefined): string | null {
-  const trimmed = promptId?.trim() ?? '';
-  if (!trimmed) return null;
-  const sep = trimmed.lastIndexOf('::');
-  const id = sep >= 0 ? trimmed.slice(sep + 2) : trimmed;
-  return JOB_ID.test(id) ? id : null;
-}
-
-/** The job a file names: `<job>.<ext>`, or `<job>-<n>.<ext>` for a job's later outputs. */
-export function engineJobIdOfFilename(filename: string | null | undefined): string | null {
-  const base = (filename?.trim() ?? '').split('/').pop() ?? '';
-  const stem = base.replace(/\.[A-Za-z0-9]{1,8}$/, '');
-  if (!stem || stem === base) return null;
-  const id = stem.replace(/-\d{1,2}$/, '');
-  return JOB_ID.test(id) ? id : null;
-}
+export { engineJobIdOfFilename, engineJobIdOfPromptId };
 
 /* ----------------------------------------- records ----------------------------------------- */
 

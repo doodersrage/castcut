@@ -169,13 +169,22 @@ export function describeSyncStatus(
     };
   }
   if (current.failed?.unreadable?.length) {
-    const what = [
-      ...new Set(current.failed.unreadable.map(name => NAMESPACE_LABELS[name] ?? name)),
+    const { unreadable, at } = current.failed;
+    const saves = unreadable.filter(name => name !== 'gallery-deleted-ids');
+    const what = [...new Set(saves.map(name => NAMESPACE_LABELS[name] ?? name))];
+    const lines = [
+      ...(what.length
+        ? [
+            `The server couldn't save the ${what.join(', ')} ${ago(at, now)}: the adult check record could not be read — retrying about once a minute. Changes stay in this browser until then.`,
+          ]
+        : []),
+      ...(saves.length < unreadable.length
+        ? [
+            `A deletion in the Gallery wasn't saved on the server ${ago(at, now)}: the adult check record could not be read. It is tried again about once a minute; until then only this browser has it.`,
+          ]
+        : []),
     ];
-    return {
-      tone: 'error',
-      text: `The server couldn't save the ${what.join(', ')} ${ago(current.failed.at, now)}: the adult check record could not be read — retrying about once a minute. Changes stay in this browser until then.`,
-    };
+    return { tone: 'error', text: lines.join(' ') };
   }
   if (current.failed?.namespaces.length) {
     const what = [

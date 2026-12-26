@@ -33,6 +33,10 @@ export type ComfyUiQueueRequest = {
   allowComfyFallback?: boolean;
   /** Diffusers engine URL hint when preferDiffusers is set. */
   engineUrl?: string;
+  /** The rating or mood of the scene the prompt was written for (sqlite/job-rating.ts). */
+  rating?: string;
+  /** The job this one repeats, or whose still it edits: its rating counts, when it is the asker's own. */
+  repeatOf?: string;
 };
 
 /** The request's runtime, its workflow and model, as the route reads them. */
@@ -71,6 +75,8 @@ export async function queueTakeToComfyUi(
       params: resolvedQueue.params,
       clientId: body.clientId?.trim() || undefined,
       front: body.front === true,
+      rating: body.rating,
+      repeatOf: body.repeatOf,
     },
     runtime,
     {

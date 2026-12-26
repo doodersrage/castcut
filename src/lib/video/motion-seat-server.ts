@@ -8,6 +8,7 @@
 import { renderSeed } from '../comfyui/test-seed';
 import sharp from 'sharp';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { linkToolOutput, type ToolOutputSource } from '../adult/tool-output-server';
 import type { ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
 import { runHeavyComfyGraph } from '../server/heavy-graph-server';
 import { buildRelightGraph, RELIGHT_SAVE_NODE, relightSize } from '../edit/relight';
@@ -18,6 +19,9 @@ export async function seatStill(input: {
   baseUrl: string;
   comfyUrl?: string;
   still: Uint8Array;
+  /** What the still was read from, and for whom: the edit is held while that is. */
+  madeFrom: ToolOutputSource;
+  userId?: string | null;
   contentType?: string;
   seat: string;
   signal?: AbortSignal;
@@ -39,6 +43,8 @@ export async function seatStill(input: {
     filename: 'castcut-moves-seat.png',
     mimeType: input.contentType || 'image/png',
   });
+  // The edit's own file follows the copy it is made from.
+  linkToolOutput(input.userId, input.madeFrom, [{ ...uploaded, filename: uploaded.name }]);
   const result = await runHeavyComfyGraph<ComfyImageRef>({
     baseUrl: input.baseUrl,
     comfyUrl: input.comfyUrl,

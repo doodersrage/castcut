@@ -9,6 +9,7 @@ import {
   sealOneForPage,
   sha256Hex,
 } from '@/lib/gallery/adult-seal-server';
+import { proveHoldReads, type HeldFileRead } from '@/lib/adult/hold-reads-server';
 import { adultRegisterUnreadableMessage } from '@/lib/gallery/adult-check';
 import {
   isAdultRegisterUnreadable,
@@ -72,6 +73,7 @@ export async function POST(request: Request) {
   const results: Record<string, AdultSealResult> = {};
   const missing: Record<string, { id: string; m: number }> = {};
   const read = new Map<string, Parameters<typeof sealAdultHold>[2][number][]>();
+  const reads = new Map<string, HeldFileRead[]>();
   const answered = new Set<string>();
   const done: string[] = [];
   for (const raw of items) {
@@ -119,12 +121,19 @@ export async function POST(request: Request) {
     try {
       read.set(entry.id, []);
       // Unchanged since its mark: this is the picture the hold is about.
-      const unchanged = (result: AdultSealResult, at: number) => {
+      const unchanged = (
+        { result, modifiedMs }: { result: AdultSealResult; modifiedMs?: number | null },
+        at: number
+      ) => {
         if (result.c !== 'sealed' || !result.h) return;
         const known = read.get(entry.id) ?? [];
         const file = pictures[at]!;
         // Its small copy in the Gallery is the same picture under other bytes.
         const small = readGalleryThumbFile({ userId: owner.userId, entryId: entry.id, index: at });
+        reads.set(entry.id, [
+          ...(reads.get(entry.id) ?? []),
+          { file, sha256: result.h, modifiedMs, comfyUrl: baseUrl },
+        ]);
         read.set(entry.id, [
           ...known,
           { file, sha256: result.h, first: at === 0 },
@@ -135,14 +144,14 @@ export async function POST(request: Request) {
         const sealed = await sealOneForPage(baseUrl, entry);
         if (!sealed) continue;
         results[entry.id] = sealed.result;
-        unchanged(sealed.result, 0);
+        unchanged(sealed, 0);
         const key = sealed.missing ? adultFileKey(entry.images![0]!) : null;
         if (key && sealed.missing) missing[key] = sealed.missing;
       }
       // The take's further pictures, by the same rule: they are held with it (sealAdultHold).
       for (let at = 1; at < pictures.length; at += 1) {
         const further = await sealOneForPage(baseUrl, { ...entry, images: [pictures[at]!] });
-        if (further) unchanged(further.result, at);
+        if (further) unchanged(further, at);
       }
       answered.add(entry.id);
     } catch {
@@ -155,6 +164,7 @@ export async function POST(request: Request) {
     for (const [id, pictures] of read) {
       try {
         if (sealAdultHold(owner.userId, id, pictures) && answered.has(id)) done.push(id);
+        await proveHoldReads(owner.userId, id, reads.get(id) ?? []);
       } catch (error) {
         // Said by sealAdultHold; the page's next push brings the hash.
         if (!isAdultRegisterUnreadable(error))

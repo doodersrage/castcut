@@ -86,6 +86,7 @@ export function useGalleryExperimentGridHandlers({
               newSeed: true,
               parentGalleryEntryId: entry.id,
               derivedKind: 'variation' as const,
+              repeatOf: entry.promptId,
             })),
             setRequeueStatus
           )

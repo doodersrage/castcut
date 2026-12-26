@@ -355,6 +355,8 @@ export function useDayStillAfterChecks(
               queueHints: '',
               characterId: character?.id,
               sourceImageUrl: before.imageUrl,
+              rating: mood,
+              repeatOf: targetStill.promptId,
             }
           );
           const id = typeof promptId === 'string' ? promptId.trim() : '';

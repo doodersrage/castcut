@@ -67,6 +67,8 @@ export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-job-sources',
   'adult-own-check',
   'adult-full-check',
+  'adult-job-rating',
+  'adult-job-rating-since',
   'adult-seals',
   'adult-hash-rollout',
   'comfy-input-sha',
@@ -360,6 +362,19 @@ export function comfyJobOwners(promptId: string | null | undefined): string[] {
       .prepare('SELECT owner FROM comfy_owned_jobs WHERE prompt_id = ?')
       .all(id) as Array<{ owner: string }>
   ).map(row => row.owner);
+}
+
+/** Was this owner's job named by the data saved before the owner tables began ('before')? */
+export function comfyJobFromSavedData(promptId: string, owner: string): boolean {
+  if (!promptId) return false;
+  ensureComfyOwnerBackfill();
+  return Boolean(
+    getStudioDb()
+      .prepare(
+        "SELECT 1 FROM comfy_owned_jobs WHERE prompt_id = ? AND owner = ? AND origin = 'before'"
+      )
+      .get(promptId, ownerOf(owner))
+  );
 }
 
 /**

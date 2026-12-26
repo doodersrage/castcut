@@ -17,10 +17,13 @@ servicesAbsent();
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   adultHeldIndex,
+  adultFileKey,
+  adultReadLinkId,
   adultServeVerdict,
   emptyAdultHeldRegister,
   galleryEntriesForSync,
   nextAdultHeldRegister,
+  withAdultDerivedLinks,
   type GalleryAdultCheckState,
 } from './adult-check';
 import {
@@ -33,7 +36,11 @@ import {
 } from './adult-seal';
 import { closeStudioDb } from '../sqlite/studio-db';
 import { upsertGalleryEntries } from '../sqlite/gallery';
-import { recordAdultHeldPush, resetAdultHeldRegisterCache } from '../sqlite/adult-held';
+import {
+  linkAdultFileReads,
+  recordAdultHeldPush,
+  resetAdultHeldRegisterCache,
+} from '../sqlite/adult-held';
 import { readServerNotices } from '../sqlite/server-notices';
 import {
   adultFileVerdict,
@@ -80,9 +87,29 @@ describe('a mark is about its content', () => {
     assert.equal(reused?.sha256, NEW);
   });
 
-  it('a new picture reusing a withheld take’s name is not refused; the withheld bytes are, under any name', () => {
+  it('a content hash and another picture under the name', () => {
     const withheld = entry('ComfyUI_00002_', 'withheld', { sha256: OLD });
     const index = adultHeldIndex(nextAdultHeldRegister(emptyAdultHeldRegister(), [withheld]));
+    const sameName = viewOf('ComfyUI_00002_.png');
+    assert.equal(index.state({ url: sameName, sha256: NEW }), 'withheld');
+    assert.equal(index.state({ url: viewOf('copy.png'), sha256: OLD }), 'withheld', 'by content');
+  });
+
+  it('a new picture reusing a withheld take’s name is not refused; the withheld bytes are, under any name', () => {
+    const withheld = entry('ComfyUI_00002_', 'withheld', { sha256: OLD });
+    const key = adultFileKey(withheld.images![0]!)!;
+    const index = adultHeldIndex(
+      withAdultDerivedLinks(nextAdultHeldRegister(emptyAdultHeldRegister(), [withheld]), {
+        v: 1,
+        links: {
+          [adultReadLinkId(withheld.id, key, OLD)]: {
+            k: [`h:${OLD}`],
+            src: [`e:${withheld.id}`],
+            t: 1,
+          },
+        },
+      })
+    );
     const sameName = viewOf('ComfyUI_00002_.png');
     assert.equal(index.state({ url: sameName, sha256: NEW }), null, 'new bytes: no mark');
     assert.equal(index.state({ url: sameName, sha256: OLD }), 'withheld');
@@ -215,6 +242,13 @@ describe('the file readers', () => {
     assert.equal((await view('gone.png')).status, 404, 'withheld, to its owner too');
     assert.equal((await view('copy.png')).status, 404, 'the withheld bytes under another name');
     files['gone.png'] = { body: 'a new picture after the folder was cleaned' };
+    assert.equal((await view('gone.png')).status, 404, 'the server has not read the first one');
+    linkAdultFileReads('', 'gone', [
+      {
+        fileKey: adultFileKey({ filename: 'gone.png', subfolder: '', type: 'output' })!,
+        sha256: sha(withheldBody),
+      },
+    ]);
     assert.equal((await view('gone.png')).status, 200, 'a new picture reusing the name');
     const pending = await view('wait.png');
     assert.equal(pending.status, 200, 'pending: its owner (sign-in off: the local user)');

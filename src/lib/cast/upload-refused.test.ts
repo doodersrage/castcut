@@ -203,4 +203,11 @@ describe('an upload the server refuses because of the picture it is made from', 
     await apply(id, { imageUrl: undefined, file: new File(['mine'], 'me.png', { type: 'image/png' }) });
     assert.deepEqual(sources, [null, null]);
   });
+
+  it('another photo picked while the old address is still set: the old address is not named', async () => {
+    const { id } = await cast();
+    await apply(id, { file: new File(['mine'], 'me.png', { type: 'image/png' }) });
+    assert.deepEqual(sources, [null, null]);
+    assert.deepEqual(kept, [null]);
+  });
 });

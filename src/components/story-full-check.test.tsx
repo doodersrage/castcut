@@ -26,6 +26,8 @@ let asked = 0;
 let clips = 0;
 let busy = false;
 let posted = 0;
+/** What the last still was sent with. */
+let sent: { rating?: string; repeatOf?: string } = {};
 let timers: (() => void)[] = [];
 let createRoot: typeof import('react-dom/client').createRoot;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -90,6 +92,7 @@ before(async () => {
       return Response.json({ error: 'no writer here' }, { status: 503 });
     }
     if (/\/api\/comfyui($|\?)/.test(url) && post) {
+      sent = JSON.parse(String(init?.body)) as typeof sent;
       const promptId = `job-${(posted += 1)}`;
       return Response.json({
         ok: true,
@@ -169,7 +172,10 @@ const BEAT = {
   blurb: 'She looks out over the street.',
   prompt: PROMPT,
 } as RoleplayStoryBeat;
-type Send = (beat: RoleplayStoryBeat, options?: { retry?: boolean }) => Promise<void>;
+type Send = (
+  beat: RoleplayStoryBeat,
+  options?: { retry?: boolean; strongAgeLine?: boolean }
+) => Promise<void>;
 type Shown = { send: Send; beat: RoleplayStoryBeat };
 type Kind = { playAs?: string; output?: 'still' | 'clip'; beat?: RoleplayStoryBeat };
 
@@ -293,6 +299,40 @@ describe('a Story still, as it is sent', () => {
         });
       }
     }
+  }
+});
+
+describe('a Story still made again from its scene goes by the rating now, and names no job', () => {
+  const take = (n: number) => ({ promptId: `take-${n}`, imageUrl: `/${n}.png` });
+  const again = {
+    ...BEAT,
+    ...take(2),
+    stillStatus: 'completed',
+    stillTakes: [take(1), take(2)],
+  } as RoleplayStoryBeat;
+  for (const [page, playAs] of MODES) {
+    for (const [what, options] of [
+      ['Retry', { retry: true }],
+      // As useStoryAdultGate makes it again.
+      ['the check’s redo', { retry: true, strongAgeLine: true }],
+    ] as const) {
+      it(`${page}, ${playAs}: ${what}`, async () => {
+        const { send } = await PAGES[page]('sultry', { playAs, beat: again });
+        await act(async () => void (await send(again, options)));
+        assert.deepEqual([sent.rating, sent.repeatOf], ['sultry', undefined]);
+      });
+    }
+    for (const content of ['clean', 'pg13', 'suggestive']) {
+      it(`${page}, ${playAs}: Retry, its rating now ${content}`, async () => {
+        const { send } = await PAGES[page](content, { playAs, beat: again });
+        await act(async () => void (await send(again, { retry: true })));
+        assert.deepEqual([sent.rating, sent.repeatOf], [content, undefined]);
+      });
+    }
+    it(`${page}, ${playAs}: a first still names none`, async () => {
+      await sentAtOnce(page, 'sultry', playAs);
+      assert.deepEqual([sent.rating, sent.repeatOf], ['sultry', undefined]);
+    });
   }
 });
 

@@ -21,6 +21,7 @@ import {
   waysOut,
   type Mode,
   type Who,
+  tenMinutesLater,
 } from '../adult/copies-of-held-harness';
 import type { GalleryAdultCheck } from './adult-check';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
@@ -359,16 +360,20 @@ for (const mode of MODES) {
       waiting: { state: 'pending', sweep: true },
     };
     for (const [why, mark] of Object.entries(ASKED)) {
-      it(`${why}: asked with each pass until there is an answer`, async () => {
+      it(`${why}: asked with a pass every ten minutes until there is an answer`, async () => {
         const who = await begin(mode);
         await pushed(who, takeOf(mark));
         answersYes = false;
         await pushed(who, takeOf({}));
         await pushed(who, takeOf({}));
+        assert.equal(asked, 1);
+        await tenMinutesLater();
+        await pushed(who, takeOf({}));
         assert.equal(asked, 2);
         assert.ok(holdOf(who));
         assert.deepEqual(await leaves(who), []);
         answersYes = true;
+        await tenMinutesLater();
         await pushed(who, takeOf({}));
         assert.equal(holdOf(who), undefined);
         assert.deepEqual(await leaves(who), EVERYWHERE);
@@ -465,6 +470,7 @@ for (const mode of MODES) {
         answersYes = false;
         assert.deepEqual(await goes(who), []);
         await restart();
+        await tenMinutesLater();
         answersYes = true;
         await pushed(who, takeOf({}), made({}, film));
         await restart();
@@ -478,6 +484,7 @@ for (const mode of MODES) {
         answers = ['yes', null];
         await pushed(who, takeOf({}), made({}, film));
         await restart();
+        await tenMinutesLater();
         await goes(who);
         await restart();
         assert.equal(holdOf(who, MADE), undefined);

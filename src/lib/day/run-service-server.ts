@@ -493,7 +493,10 @@ async function renderOnServer(
         });
         // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
         // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).
-        const judged = judgeGateResult(vision, { bare: clothed === true });
+        const judged = judgeGateResult(vision, {
+          bare: clothed === true,
+          mustStayClothed: clothed === true,
+        });
         keepServerRunVerdict({
           file: comfyRefFromViewUrl(imageUrl),
           bytes,

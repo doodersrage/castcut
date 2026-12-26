@@ -18,7 +18,13 @@ export type FixAreaCandidateState =
   | { status: 'checking'; image: ComfyOutputImage }
   | { status: 'ready'; image: ComfyOutputImage; adultCheck?: 'passed' | 'unchecked' }
   /** Withheld by the adult gate; the picture stays so "Check again" can ask once more. */
-  | { status: 'withheld'; reason: string; image?: ComfyOutputImage }
+  | {
+      status: 'withheld';
+      reason: string;
+      image?: ComfyOutputImage;
+      /** The server keeps its first answer on this picture: asking again can't change it. */
+      stands?: true;
+    }
   | { status: 'failed'; message: string };
 
 export type FixAreaCandidate = FixAreaJob & { state: FixAreaCandidateState };
@@ -46,6 +52,8 @@ export type FixAreaGateVerdict = {
   pass: boolean;
   reason: string;
   verdict?: 'passed' | 'unchecked';
+  /** Not a pass, and the server keeps that answer on this picture for good. */
+  stands?: true;
 };
 
 export type FixAreaSessionDeps = {
@@ -112,7 +120,9 @@ export function fixAreaCandidateCaption(state: FixAreaCandidateState, seconds = 
     case 'checking':
       return `Checking it reads as adult…${elapsed}`;
     case 'withheld':
-      return `Withheld: it did not read as clearly adult (${state.reason}).`;
+      return state.stands
+        ? 'Withheld: the first answer on this picture stands, so checking it again changes nothing. Fix the area again for a new picture.'
+        : `Withheld: it did not read as clearly adult (${state.reason}).`;
     case 'failed':
       return state.message;
     default:
@@ -233,7 +243,12 @@ export function createFixAreaSessionStore(deps: FixAreaSessionDeps): FixAreaSess
               ...entry,
               state: verdict.pass
                 ? { status: 'ready', image, adultCheck: verdict.verdict ?? 'passed' }
-                : { status: 'withheld', reason: verdict.reason, image },
+                : {
+                    status: 'withheld',
+                    reason: verdict.reason,
+                    image,
+                    ...(verdict.stands ? { stands: true } : {}),
+                  },
             }
       ),
     }));
@@ -334,6 +349,7 @@ export function createFixAreaSessionStore(deps: FixAreaSessionDeps): FixAreaSess
         !session?.target.adult ||
         !candidate ||
         candidate.state.status !== 'withheld' ||
+        candidate.state.stands ||
         !candidate.state.image
       ) {
         return;

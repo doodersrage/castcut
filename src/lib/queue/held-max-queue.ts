@@ -42,15 +42,19 @@ export type HeldMaxGenerateJob = {
    * The page asked for the full adult check of it: for its scene's words, or the Adult generator.
    */
   fullCheck?: boolean;
+  /** Made for the Adult generator: only a scheduled batch says so, never worked out from others. */
+  adultGenerator?: boolean;
   /** The Gallery take it is made from, whose adult mark it takes over. */
   parentGalleryEntryId?: string;
   derivedKind?: ComfyGalleryEntry['derivedKind'];
+  /** The job it repeats: the server looks that one up itself when this is sent. */
+  repeatOf?: string;
 };
 
 /** What a held job keeps for the adult check, beside what it is sent with. */
 type HeldJobSource = Pick<
   HeldMaxGenerateJob,
-  'rating' | 'fullCheck' | 'parentGalleryEntryId' | 'derivedKind'
+  'rating' | 'fullCheck' | 'adultGenerator' | 'parentGalleryEntryId' | 'derivedKind' | 'repeatOf'
 >;
 
 export type HeldMaxJob = HeldMaxGalleryJob | HeldMaxGenerateJob;
@@ -159,8 +163,10 @@ function appendHeldMaxGenerateJob(
     comfy: input.comfy,
     rating: input.rating?.trim() ?? '',
     ...(input.fullCheck ? { fullCheck: true } : {}),
+    ...(input.adultGenerator ? { adultGenerator: true } : {}),
     ...(input.parentGalleryEntryId ? { parentGalleryEntryId: input.parentGalleryEntryId } : {}),
     ...(input.derivedKind ? { derivedKind: input.derivedKind } : {}),
+    ...(input.repeatOf?.trim() ? { repeatOf: input.repeatOf.trim() } : {}),
   };
   writeJobs([...existing, job]);
   return job;
@@ -323,6 +329,7 @@ export function heldJobRegistration(
   const parent = job.parentGalleryEntryId;
   const full =
     job.fullCheck === true ||
+    job.adultGenerator === true ||
     typeof job.rating !== 'string' ||
     (parent !== undefined && !inGallery(parent));
   return {
@@ -331,7 +338,10 @@ export function heldJobRegistration(
     ...(job.rating ? { mood: job.rating } : {}),
     ...(parent ? { parentGalleryEntryId: parent } : {}),
     ...(job.derivedKind ? { derivedKind: job.derivedKind } : {}),
-    ...(job.comfy?.workflowJson ? { workflowJson: job.comfy.workflowJson } : {}),
+    // An Adult generator batch is held for the full check either way: the record of one sent at once.
+    ...(job.comfy?.workflowJson && !job.adultGenerator
+      ? { workflowJson: job.comfy.workflowJson }
+      : {}),
     ...(full ? { adultTarget: true as const } : {}),
   };
 }

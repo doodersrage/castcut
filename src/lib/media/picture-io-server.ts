@@ -8,7 +8,7 @@ import { configuredEngineAddresses } from '@/lib/server/engine-addresses';
 import { pinnedFetch } from '@/lib/server/url-safety-server';
 import { ownPathUrl } from '@/lib/server/own-origin';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
-import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import { sha256Hex, uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
 import { uprightStill } from '@/lib/media/arrival-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
@@ -20,6 +20,8 @@ import {
   sanitizeComfyViewFilename,
   sanitizeComfyViewSubfolder,
 } from '@/lib/server/url-safety';
+import { markAdultFileFullCheck, recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { madeFrom, sourcesOf } from './file-source';
 import type { PictureIo } from './picture-io';
 import {
   comfyFileReadableBy,
@@ -201,9 +203,40 @@ export async function loadPictureOnServer(
 ): Promise<Blob | null> {
   const blob = await loadPictureAsStored(url, options);
   if (!blob) return null;
-  const bytes = Buffer.from(await blob.arrayBuffer());
+  return uprightPicture(blob, new Uint8Array(await blob.arrayBuffer()));
+}
+
+async function uprightPicture(blob: Blob, stored: Uint8Array): Promise<Blob> {
+  const bytes = Buffer.from(stored);
   const upright = await uprightStill(bytes).catch(() => bytes);
   return upright === bytes ? blob : new Blob([new Uint8Array(upright)], { type: blob.type });
+}
+
+/**
+ * A run's own upload follows the pictures it was read from or made from, as one from the page does
+ * (adult/named-source-server.ts): held while any one is. One that names none is judged by itself
+ * before it leaves. A tie that can't be written throws: the copy is not used.
+ */
+function tieToSources(
+  owner: string | null,
+  from: readonly string[],
+  read: ReadonlyMap<string, string>,
+  uploaded: { filename: string; subfolder?: string; type?: string }
+): void {
+  if (from.length === 0) return;
+  const sources = from.map(url => ({ url, ...(read.has(url) ? { sha256: read.get(url) } : {}) }));
+  try {
+    // One whose content isn't known here: the copy gets the full check too.
+    if (sources.some(each => !each.sha256)) markAdultFileFullCheck(uploaded);
+    recordAdultHeldDerived(owner, sources, [uploaded], from);
+  } catch (error) {
+    try {
+      markAdultFileFullCheck(uploaded);
+    } catch {
+      // Nothing can be written now: it still gets its own picture check before it leaves.
+    }
+    throw error;
+  }
 }
 
 /**
@@ -243,11 +276,19 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
   const fetchImpl = options.fetchImpl ?? fetch;
   const base = () =>
     getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: options.comfyUrl })).replace(/\/+$/, '');
+  /** The content each address read here had, as stored: a copy is tied to that as well. */
+  const readHere = new Map<string, string>();
   return {
     loadBlob: async urls => {
       for (const url of urls) {
-        const blob = await loadPictureOnServer(url, options).catch(() => null);
-        if (blob && blob.size > 0) return blob;
+        const stored = await loadPictureAsStored(url, options).catch(() => null);
+        if (!stored?.size) continue;
+        const bytes = new Uint8Array(await stored.arrayBuffer());
+        const blob = await uprightPicture(stored, bytes);
+        if (!blob.size) continue;
+        madeFrom(blob, url);
+        for (const from of sourcesOf(blob)) readHere.set(from, sha256Hex(bytes));
+        return blob;
       }
       throw new Error('Could not load the picture.');
     },
@@ -260,6 +301,11 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
         mimeType: file.type,
         keepCopy: true,
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as never } : {}),
+      });
+      tieToSources(options.userId ?? null, sourcesOf(file), readHere, {
+        filename: uploaded.name,
+        subfolder: uploaded.subfolder,
+        type: uploaded.type,
       });
       const size = await orientedImageSize(bytes);
       return { filename: uploaded.name, ...(size ?? {}) };

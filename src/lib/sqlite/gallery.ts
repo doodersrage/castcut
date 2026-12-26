@@ -12,12 +12,16 @@ import {
 import { kvScopeForUser } from './kv';
 import {
   isAdultRegisterUnreadable,
+  markFilesListedLate,
   noteGalleryRowsChanged,
+  noteHoldsOwed,
   readAdultHeldRegister,
+  settleBeforeDelete,
   withAdultHeldPush,
 } from './adult-held';
 import { addServerNotice } from './server-notices';
-import { entryConfirmed } from '@/lib/adult/server-verdict-server';
+import { entryConfirmed, entryConfirmedWith } from '@/lib/adult/server-verdict-server';
+import { ensureComfyOwnerBackfill } from './comfy-file-owners';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
 export const MAX_SERVER_GALLERY_READ = 20_000;
@@ -77,12 +81,13 @@ function rowWriter(owner: string, now: number, existing: 'REPLACE' | 'IGNORE') {
       (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   );
-  return (entry: ComfyGalleryEntry): void => {
+  /** Was it written? */
+  return (entry: ComfyGalleryEntry): boolean => {
     // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): the
     // server keeps none of its text — only a bare stub, so its kept copies are not served
     // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
     const kept = isGalleryEntryHidden(entry) ? galleryEntriesForSync([entry])[0] : entry;
-    stmt.run(
+    const { changes } = stmt.run(
       owner,
       entry.id,
       entry.promptId ?? null,
@@ -91,14 +96,15 @@ function rowWriter(owner: string, now: number, existing: 'REPLACE' | 'IGNORE') {
       encodeJson(kept),
       now
     );
+    return Number(changes) > 0;
   };
 }
 
 /**
- * The holds could not be read, so the save was undone: what the server doesn't have yet is stored
- * as it was sent, so no take goes missing. A row already there stays as it is (what was sent may
- * be older than its mark), and a deleted id or one of the server's own names is refused as ever.
- * The page tries the whole save again. False: these could not be stored either.
+ * The save was undone: what the server doesn't have yet is stored as it was sent, so no take goes
+ * missing. A row already there stays as it is, and a deleted id or one of the server's own names
+ * is refused as ever. Each row stored is noted, and its hold is recorded next (adult-held.ts
+ * settleHoldsOwed). False: these could not be stored, or not be noted, either.
  */
 function storeNewRowsOnly(
   owner: string,
@@ -108,11 +114,14 @@ function storeNewRowsOnly(
   try {
     withStudioTransaction(db => {
       const tombstoned = db.prepare('SELECT 1 FROM gallery_deleted_ids WHERE owner = ? AND id = ?');
+      markListedLate(owner, entries);
       const store = rowWriter(owner, now, 'IGNORE');
+      const stored: string[] = [];
       for (const entry of entries) {
         if (isServerRecordName(entry.id) || tombstoned.get(owner, entry.id)) continue;
-        store(entry);
+        if (store(entry)) stored.push(entry.id);
       }
+      noteHoldsOwed(owner, stored);
     });
     noteGalleryRowsChanged();
     return true;
@@ -120,6 +129,26 @@ function storeNewRowsOnly(
     console.error('[gallery] new entries could not be stored:', error);
     return false;
   }
+}
+
+/**
+ * Older files these rows are the first to list get their own check (markFilesListedLate), marked in
+ * the same write, before any row is stored. A held row lists nothing. Throws when a mark can't be
+ * written: the rows are then not saved.
+ */
+function markListedLate(
+  owner: string,
+  entries: readonly ComfyGalleryEntry[],
+  allowDeleted = false
+): void {
+  const tombstoned = getStudioDb().prepare(
+    'SELECT 1 FROM gallery_deleted_ids WHERE owner = ? AND id = ?'
+  );
+  markFilesListedLate(
+    entries.filter(
+      entry => !isGalleryEntryHidden(entry) && (allowDeleted || !tombstoned.get(owner, entry.id))
+    )
+  );
 }
 
 /** Said once for the same entries: they stay in the browser that sent them. */
@@ -165,8 +194,11 @@ export function upsertGalleryEntries(
   // take.
   const recorded: ComfyGalleryEntry[] = [];
   let refusedHeld = 0;
+  // What the saved data named before these rows, read first: never part of this save.
+  ensureComfyOwnerBackfill();
   const write = (record: (pushed: readonly ComfyGalleryEntry[]) => void): void => {
     const db = getStudioDb();
+    markListedLate(owner, entries, options.allowDeleted);
     // Read in the same write as the rows: no other hold comes between.
     const holds = readAdultHeldRegister(owner).entries;
     const known = db.prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
@@ -390,13 +422,33 @@ export function galleryEntryIdAdultMarks(owner: string, id: string): AdultHeldMa
 /**
  * Hold a picture on the server before its kept copy is written (an upload that needs the adult
  * check — adult-check-needed.ts): a text-free stub marked pending, so /api/gallery/media/[id]
- * refuses its copies until the browser's re-check passes it. Never replaces a row already there.
+ * refuses its copies until the browser's re-check passes it. Never replaces a row already there:
+ * one that is there gets the hold alone.
  */
-export function holdGalleryEntryOnServer(owner: string, id: string, now = Date.now()): void {
-  const exists = getStudioDb()
-    .prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?')
+export function holdGalleryEntryOnServer(
+  owner: string,
+  id: string,
+  now = Date.now(),
+  /** The hash of the bytes to be kept: ones the server has let go for this entry get no new hold. */
+  sha256?: string
+): void {
+  const row = getStudioDb()
+    .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
     .get(owner, id);
-  if (exists) return;
+  const adultCheck = {
+    state: 'pending' as const,
+    sweep: true as const,
+    reason: 'held for the adult check',
+    at: now,
+  };
+  if (row) {
+    withAdultHeldPush(owner, record => {
+      if (readAdultHeldRegister(owner).entries[adultEntryHoldId(id)]) return;
+      if (sha256 && entryConfirmedWith(owner, id, sha256)) return;
+      record([{ ...storedRow(row), id, adultCheck }]);
+    });
+    return;
+  }
   upsertGalleryEntries(
     owner,
     [
@@ -408,7 +460,7 @@ export function holdGalleryEntryOnServer(owner: string, id: string, now = Date.n
         status: 'completed',
         queuedAt: now,
         images: [],
-        adultCheck: { state: 'pending', sweep: true, reason: 'held for the adult check', at: now },
+        adultCheck,
       },
     ],
     { allowDeleted: true }
@@ -427,7 +479,13 @@ export function removeGalleryEntriesByPromptIds(owner: string, promptIds: string
   if (ids.length === 0) {
     return 0;
   }
+  let ask = () => {};
   const result = withStudioTransaction(db => {
+    const named = db.prepare('SELECT id FROM gallery_entries WHERE owner = ? AND prompt_id = ?');
+    ask = settleBeforeDelete(
+      owner,
+      ids.flatMap(promptId => (named.all(owner, promptId) as { id: string }[]).map(row => row.id))
+    );
     const stmt = db.prepare('DELETE FROM gallery_entries WHERE owner = ? AND prompt_id = ?');
     let removed = 0;
     for (const promptId of ids) {
@@ -437,6 +495,7 @@ export function removeGalleryEntriesByPromptIds(owner: string, promptIds: string
     return removed;
   });
   noteGalleryRowsChanged();
+  ask();
   return result;
 }
 
@@ -450,7 +509,9 @@ export function readGalleryDeletedIds(owner: string): string[] {
 export function writeGalleryDeletedIds(owner: string, data: unknown): void {
   const ids = [...new Set(asIds(data))];
   const now = Date.now();
+  let ask = () => {};
   withStudioTransaction(db => {
+    ask = settleBeforeDelete(owner, ids);
     db.prepare('DELETE FROM gallery_deleted_ids WHERE owner = ?').run(owner);
     const insert = db.prepare(
       'INSERT INTO gallery_deleted_ids (owner, id, deleted_at) VALUES (?, ?, ?)'
@@ -462,4 +523,5 @@ export function writeGalleryDeletedIds(owner: string, data: unknown): void {
     }
   });
   noteGalleryRowsChanged();
+  ask();
 }

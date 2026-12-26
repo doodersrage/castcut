@@ -24,7 +24,12 @@ import {
 } from '@/lib/day/short-loss-questions';
 import { pushAppToast } from '@/lib/app/toast';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
-import { dayStillsCachePatch, upsertDaySlotStill, type DaySlotId } from '@/lib/day/planner';
+import {
+  dayStillsCachePatch,
+  normalizeDayMood,
+  upsertDaySlotStill,
+  type DaySlotId,
+} from '@/lib/day/planner';
 import { DEFAULT_VIDEO_TOOL_CACHE, loadToolSettings } from '@/lib/settings/cache';
 import { dayClipEngineFor, type DayClipVideoSettings } from '@/lib/day/clip-engine';
 
@@ -173,6 +178,8 @@ export function useDayEndPose(ctx: DayPlannerToolOrchestrationCore) {
             characterId: shared.activeCharacterId,
             lookId: shared.activeLookId ?? character?.activeLookId,
             sourceImageUrl: imageUrl,
+            rating: normalizeDayMood(toolSettings.dayMood),
+            repeatOf: forTake,
           }
         );
         const id = typeof promptId === 'string' ? promptId.trim() : '';
@@ -208,7 +215,7 @@ export function useDayEndPose(ctx: DayPlannerToolOrchestrationCore) {
         setReposingSlotId(null);
       }
     },
-    [actions, character, save, shared, stillsRef]
+    [actions, character, save, shared, stillsRef, toolSettings.dayMood]
   );
 
   const activeEndPoseFor = useCallback(

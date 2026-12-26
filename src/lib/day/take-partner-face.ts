@@ -6,6 +6,7 @@
  * the caller to keep (the page: its settings; the server: the run's patch queue). The page's
  * steps by default; the server passes its own.
  */
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import type { CharacterRecord } from '@/lib/character/os';
 import { faceNotCheckedNote } from '@/lib/checks/reference-check';
 import { checkReferenceImage, referenceViewUrl } from '@/lib/checks/reference-check-client';
@@ -88,7 +89,10 @@ export async function resolveTakePartnerFace(input: {
           characterId: lead.id,
           elderly: stranger?.elderly,
           ...(steps.standIn ? { steps: steps.standIn } : {}),
-        }).catch(() => null);
+        }).catch((error: unknown) => {
+          if (error instanceof UploadSourceRefused) throw error;
+          return null;
+        });
       }
     }
     const out: TakePartnerFace = standIn

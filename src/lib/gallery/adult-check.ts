@@ -368,15 +368,12 @@ export type AdultMarked = WithAdultCheck & {
 /** The entry a parent id names, if it is known. */
 export type AdultParentLookup = (id: string) => AdultMarked | null | undefined;
 
-const ADULT_STATE_RANK: Record<GalleryAdultCheckState, number> = {
+export const ADULT_STATE_RANK: Record<GalleryAdultCheckState, number> = {
   passed: 0,
   unchecked: 1,
   pending: 2,
   withheld: 3,
 };
-
-/** A long or looping chain of sources is cut short (a broken parent link must not hang). */
-export const ADULT_ANCESTOR_DEPTH = 32;
 
 /** The entries by id, for the walk up a take's sources. */
 export function adultParentLookup(entries: readonly AdultMarked[]): AdultParentLookup {
@@ -416,22 +413,24 @@ function sourceIdsOf(entry: AdultMarked): string[] {
   return ids;
 }
 
-/** Every mark on an entry and on the takes it was made from (each visited once). */
+/**
+ * Every mark on an entry and on the takes it was made from, however long the chain. Each is
+ * visited once, so a broken parent link that loops ends.
+ */
 function marksUpTheChain(entry: AdultMarked, parentOf?: AdultParentLookup): AdultMarked[] {
-  const found: AdultMarked[] = [];
-  const seen = new Set<string>();
-  const walk = (node: AdultMarked | null | undefined, depth: number) => {
-    if (!node || depth > ADULT_ANCESTOR_DEPTH) return;
+  if (!parentOf) return [entry];
+  const found: AdultMarked[] = [entry];
+  const seen = new Set<string>(entry.id ? [entry.id] : []);
+  const next = sourceIdsOf(entry).reverse();
+  while (next.length > 0) {
+    const id = next.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = parentOf(id);
+    if (!node) continue;
     found.push(node);
-    if (!parentOf) return;
-    for (const id of sourceIdsOf(node)) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      walk(parentOf(id), depth + 1);
-    }
-  };
-  if (entry.id) seen.add(entry.id);
-  walk(entry, 0);
+    next.push(...sourceIdsOf(node).reverse());
+  }
   return found;
 }
 
@@ -985,7 +984,7 @@ function entryHoldKeys(entry: { id?: string } & Parameters<typeof adultMediaKeys
 export type AdultHoldStrength = (entry: AdultMarked) => 'p' | undefined;
 
 /** A pending hold with only the picture check's reason (no gate asked for): `classify`. */
-function classifyOnly(check: GalleryAdultCheck | null | undefined): boolean {
+export function onlyWaitsForPictureRead(check: GalleryAdultCheck | null | undefined): boolean {
   return check?.state === 'pending' && check.classify === true && !check.sweep;
 }
 
@@ -1083,7 +1082,7 @@ export function nextAdultHeldRegisterWithAsks(
   };
   /** Picture strength stays only while both the old record and this push allow it. */
   const strengthFor = (id: string, entry: AdultMarked): { n?: 'p' } => {
-    if (!classifyOnly(entry.adultCheck)) return {};
+    if (!onlyWaitsForPictureRead(entry.adultCheck)) return {};
     const old = entries[id];
     if (old && old.n !== 'p') return {};
     return strength(entry) === 'p' ? { n: 'p' } : {};
@@ -1265,6 +1264,15 @@ export function adultRegisterUnreadableSaveMessage(what = 'Gallery', retried = t
   );
 }
 
+/** A deletion the server refused while the register can't be read: the page sends it again. */
+export function adultRegisterUnreadableDeleteMessage(): string {
+  return (
+    `The deletion wasn't saved on the server: ${ADULT_REGISTER_UNREADABLE}. ` +
+    'It stays deleted in this browser and will be tried again about once a minute; if it keeps ' +
+    'happening, the server log says why.'
+  );
+}
+
 /** "3 pictures left out — the adult check record could not be read." */
 export function adultRegisterUnreadableLeftOutMessage(count: number, noun = 'picture'): string {
   return `${count} ${noun}${count === 1 ? '' : 's'} left out — ${ADULT_REGISTER_UNREADABLE}.`;
@@ -1287,8 +1295,8 @@ export function adultHeldIndex(
     if (list) list.push(mark);
     else keys.set(key, [mark]);
   };
-  /** Marks on a take with several files. */
-  const several = new Set<AdultHeldMark>();
+  /** The bytes the server read under each of a mark's file names (adultReadLinkId). */
+  const readUnder = new Map<AdultHeldMark, Map<string, Set<string>>>();
   // A link's mark says why its source is held when it says nothing itself (its source may be in
   // another of these registers: a kept copy's link, and the shared hold on the file it copies).
   const whyOf = new Map<string, string>();
@@ -1301,6 +1309,7 @@ export function adultHeldIndex(
   for (const item of registers) {
     const register = isOwned(item) ? item.register : item;
     const owner = isOwned(item) ? item.owner : undefined;
+    const reads = adultReadsOf(register);
     for (const [id, record] of Object.entries(register.entries)) {
       const why = record.r ?? (record.from ? whyOf.get(record.from) : undefined);
       const mark: AdultHeldMark = {
@@ -1310,7 +1319,8 @@ export function adultHeldIndex(
         ...(record.h ? { h: record.h } : {}),
         ...(why ? { why } : {}),
       };
-      if (record.k.filter(key => key.startsWith('f:')).length > 1) several.add(mark);
+      const read = reads.get(id);
+      if (read) readUnder.set(mark, read);
       add(`e:${id}`, mark);
       if (record.p) add(`p:${record.p}`, mark);
       for (const key of record.k) add(key, mark);
@@ -1329,9 +1339,10 @@ export function adultHeldIndex(
     for (const key of [...adultRefKeys(ref), ...(sha ? [`h:${sha}`] : [])]) {
       for (const mark of keys.get(key) ?? []) {
         // Recorded under this name for other bytes: a new picture now carries the name — that
-        // mark is not about it (it goes through the gate as new). Only when the mark names one
-        // file: with several, its one hash is the first's, and says nothing of the others.
-        if (key.startsWith('f:') && sha && mark.h && mark.h !== sha && !several.has(mark)) continue;
+        // mark is not about it (it goes through the gate as new). Only when the server read this
+        // very file for the hold.
+        const read = key.startsWith('f:') && sha ? readUnder.get(mark)?.get(key) : undefined;
+        if (read && !read.has(sha!)) continue;
         if (!found.includes(mark)) found.push(mark);
       }
     }
@@ -1452,6 +1463,7 @@ function normalizeAdultLinkSources(raw: unknown): AdultLinkSource[] {
 }
 export type AdultDerivedLinks = { v: 1; links: Record<string, AdultDerivedLink> };
 
+/** Past this many links the log says so. */
 export const ADULT_DERIVED_LINKS_MAX = 50_000;
 
 const LINK_KEY = /^[epfh]:\S{1,300}$/;
@@ -1489,19 +1501,18 @@ export function normalizeAdultDerivedLinks(raw: unknown): AdultDerivedLinks {
   return links;
 }
 
-/** The links with one added or replaced; the oldest go past the cap. */
+/** The links with one added or replaced. Past the limit it is said in the log; none is dropped. */
 export function withAdultDerivedLink(
   links: AdultDerivedLinks,
   id: string,
   link: AdultDerivedLink
 ): AdultDerivedLinks {
   const next = { ...links.links, [id]: link };
-  const ids = Object.keys(next);
-  if (ids.length > ADULT_DERIVED_LINKS_MAX) {
-    ids
-      .sort((a, b) => next[a]!.t - next[b]!.t)
-      .slice(0, ids.length - ADULT_DERIVED_LINKS_MAX)
-      .forEach(old => delete next[old]);
+  const count = Object.keys(next).length;
+  if (count > ADULT_DERIVED_LINKS_MAX) {
+    console.warn(
+      `[adult-held] a list holds ${count} links (past ${ADULT_DERIVED_LINKS_MAX}); none is dropped`
+    );
   }
   return { v: 1, links: next };
 }
@@ -1516,7 +1527,14 @@ export function adultFilmLink(
   const src = new Set<string>();
   for (const shot of shots) {
     if (!shot) continue;
-    for (const key of adultRefKeys({ url: shot.url, entryId: shot.entryId })) src.add(key);
+    // Its id may be a job's (a Scene's take), as adultShotRefs asks.
+    for (const key of adultRefKeys({
+      url: shot.url,
+      entryId: shot.entryId,
+      promptId: shot.entryId,
+    })) {
+      src.add(key);
+    }
     if (shot.pipUrl) for (const key of adultRefKeys({ url: shot.pipUrl })) src.add(key);
     const still = shot.stillEntryId?.trim();
     if (still) {
@@ -1567,6 +1585,33 @@ export function withAdultDerivedEntryKeys(
 export const LINK_RECORD = 'link:';
 
 /**
+ * The link that says which bytes a hold's file has, as the server itself read them from that file
+ * for the hold (sqlite/adult-held.ts linkAdultFileReads). Its one key is the content's hash, its
+ * one source the hold.
+ */
+export function adultReadLinkId(holdId: string, fileKey: string, sha256: string): string {
+  return `read:${holdId}:${fileKey}:${sha256}`;
+}
+
+const READ_LINK_RECORD = /^link:read:([^]*):(f:[0-9a-f]{16}):([0-9a-f]{64})$/;
+
+/** What the server read of each hold's files, in one register: by the hold's id, then file key. */
+function adultReadsOf(register: AdultHeldRegister): Map<string, Map<string, Set<string>>> {
+  const reads = new Map<string, Map<string, Set<string>>>();
+  for (const [id, record] of Object.entries(register.entries)) {
+    if (!id.startsWith('link:read:')) continue;
+    const [, holdId, fileKey, sha256] = READ_LINK_RECORD.exec(id) ?? [];
+    if (!holdId || !fileKey || !sha256) continue;
+    // Only as the server writes it.
+    if (!record.from || record.k.length !== 1 || record.k[0] !== `h:${sha256}`) continue;
+    const files = reads.get(holdId) ?? new Map<string, Set<string>>();
+    files.set(fileKey, (files.get(fileKey) ?? new Set()).add(sha256));
+    reads.set(holdId, files);
+  }
+  return reads;
+}
+
+/**
  * The stricter of two marks. Level: one that isn't only waiting for the picture check of a file no
  * one could be traced to, so "only waiting" is never said of media held for more than that.
  */
@@ -1613,30 +1658,41 @@ export function withAdultDerivedLinks(
   };
   for (const [id, record] of Object.entries(base)) noteRecord(id, record);
   const entries = { ...base };
-  let pending = ids;
-  for (let round = 0; round < ADULT_ANCESTOR_DEPTH && pending.length; round += 1) {
-    const later: string[] = [];
-    let added = false;
-    for (const id of pending) {
-      const link = links.links[id]!;
-      let held: { id: string; state: GalleryAdultCheckState } | null = null;
-      for (const key of link.src) {
-        const mark = strictest.get(key);
-        if (mark && (!held || stricterMark(mark, held))) {
-          held = mark;
-        }
-      }
-      if (!held) {
-        later.push(id);
-        continue;
-      }
-      const record: AdultHeldRecord = { k: link.k, s: held.state, t: link.t, from: held.id };
-      entries[`${LINK_RECORD}${id}`] = record;
-      noteRecord(`${LINK_RECORD}${id}`, record);
-      added = true;
+  /** Holds a link as its strictest source is; false when that changes nothing. */
+  const follow = (id: string): boolean => {
+    const link = links.links[id]!;
+    let held: { id: string; state: GalleryAdultCheckState } | null = null;
+    for (const key of link.src) {
+      const mark = strictest.get(key);
+      if (mark && (!held || stricterMark(mark, held))) held = mark;
     }
-    if (!added) break;
-    pending = later;
+    if (!held) return false;
+    const old = entries[`${LINK_RECORD}${id}`];
+    if (old && !stricterMark(held, { id: old.from!, state: old.s })) return false;
+    const record: AdultHeldRecord = { k: link.k, s: held.state, t: link.t, from: held.id };
+    entries[`${LINK_RECORD}${id}`] = record;
+    noteRecord(`${LINK_RECORD}${id}`, record);
+    return true;
+  };
+  // A source is usually stored before what was made from it: one pass follows a whole chain. What
+  // a second pass still changes is followed link by link, until nothing changes: a chain has no
+  // length limit, and a loop ends, since a mark only ever gets stricter.
+  for (const id of ids) follow(id);
+  const changed = ids.filter(follow);
+  if (changed.length > 0) {
+    const madeFrom = new Map<string, string[]>();
+    for (const id of ids) {
+      for (const key of links.links[id]!.src) {
+        const made = madeFrom.get(key);
+        if (made) made.push(id);
+        else madeFrom.set(key, [id]);
+      }
+    }
+    for (let id = changed.pop(); id !== undefined; id = changed.pop()) {
+      for (const key of [`e:${LINK_RECORD}${id}`, ...links.links[id]!.k]) {
+        for (const made of madeFrom.get(key) ?? []) if (follow(made)) changed.push(made);
+      }
+    }
   }
   const next = { v: 1 as const, entries };
   return JSON.stringify(next.entries) === JSON.stringify(register.entries) ? register : next;
@@ -1648,6 +1704,8 @@ export type AdultShotLike = {
   entryId?: string | null;
   promptId?: string | null;
   title?: string | null;
+  /** What a framed still was cut from (`url` is then the crop's own bytes). */
+  cutFrom?: string | null;
   /** A picture-in-picture or cutaway over it. */
   pipUrl?: string | null;
   /**
@@ -1678,7 +1736,9 @@ export function adultFilmRefsOf(
 ): AdultFilmRefs {
   return {
     shots: shots.map(shot => {
-      const url = refText(shot.url);
+      // What an inline picture was cut from is asked about too.
+      const inline = shot.url?.trim().startsWith('data:');
+      const url = (inline ? refText(shot.cutFrom) : undefined) ?? refText(shot.url);
       const entryId = refText(shot.entryId, 200);
       const promptId = refText(shot.promptId, 200);
       const stillEntryId = refText(shot.stillEntryId, 200);
@@ -1706,11 +1766,16 @@ export function normalizeAdultFilmRefs(value: unknown): AdultFilmRefs | null {
   return adultFilmRefsOf(raw.shots as AdultShotLike[], refText(raw.logo));
 }
 
-/** Everything a shot is made of, as the held list is asked about it. */
+/**
+ * Everything a shot is made of, as the held list is asked about it. Its id is an entry's or a job's
+ * (a Scene's take), and may name another entry than its address does: every name is asked.
+ */
 export function adultShotRefs(shot: AdultShotLike): AdultMediaRef[] {
   const still = shot.stillEntryId?.trim();
   return [
-    { url: shot.url, entryId: shot.entryId, promptId: shot.promptId },
+    { url: shot.url, entryId: shot.entryId, promptId: shot.promptId || shot.entryId },
+    ...(shot.promptId && shot.entryId ? [{ promptId: shot.entryId }] : []),
+    ...(shot.cutFrom ? [{ url: shot.cutFrom }] : []),
     ...(shot.pipUrl ? [{ url: shot.pipUrl }] : []),
     ...(still ? [{ promptId: still, entryId: still }] : []),
   ];

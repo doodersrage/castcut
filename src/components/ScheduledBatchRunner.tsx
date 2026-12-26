@@ -1,5 +1,6 @@
 'use client';
 
+import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { useEffect, useRef } from 'react';
 import {
   loadScheduledBatchConfig,
@@ -102,14 +103,18 @@ export default function ScheduledBatchRunner() {
                 params: paramsPerPrompt[index],
                 comfy: runtime,
                 // An Adult generator batch waits as one (held for the adult check when sent).
-                ...(config.target === 'nsfw-generator' ? { fullCheck: true } : {}),
+                ...(config.target === 'nsfw-generator'
+                  ? { fullCheck: true, adultGenerator: true }
+                  : {}),
               })),
             });
             if (!held.held) {
+              const rating = queueRatingOf({ tool: config.target });
               const queued = await postComfyUiPrompt({
                 prompts,
                 negativePrompt,
                 paramsPerPrompt,
+                ...(rating ? { rating } : {}),
                 ...(runtime ? { comfy: runtime } : {}),
               });
               const data = queued.raw as {

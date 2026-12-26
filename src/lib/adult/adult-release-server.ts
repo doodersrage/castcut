@@ -16,7 +16,8 @@
  *    writes what it found. A check that can't run leaves the hold with its reason.
  *
  * Nothing the page sent (its marks, its frames, its bare-skin or anatomy answers, its bytes) can
- * lift a hold here; a source that can't be read keeps it when none can be read.
+ * lift a hold here. Every picture of the take is read and passes, or the hold stays: one that can't
+ * be read just now keeps it, and is asked about again with the next push or way out.
  */
 
 import 'server-only';
@@ -51,22 +52,30 @@ import {
   readGalleryThumbFile,
 } from '@/lib/gallery/media-store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
-import { sha256Hex } from '@/lib/gallery/adult-seal-server';
-import type { ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
+import { lastModifiedMs, sha256Hex } from '@/lib/gallery/adult-seal-server';
+import { readComfyFileCheck, type ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
 import { inStudioWrite } from '@/lib/sqlite/studio-db';
+import { replyShowsNobody } from './adult-appearance-gate';
+import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import { nudityReadReason } from './nudity-classifier';
-import { readPictureBytesNow } from './untraced-file-check-server';
+import { proveHoldReads } from './hold-reads-server';
+import { SAW_NOBODY, sawNobodyIn } from './untraced-file-check';
+import { noticeSawNobody, readPictureBytesNow } from './untraced-file-check-server';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import {
-  fileJobIds,
+  bareAnswerStands,
+  gateAskedLately,
   gateFileKey,
   gateKeptKey,
   gateVerdictCovers,
   judgeGateResult,
   markEntryConfirmed,
   GATE_BARE_PENDING_WHY,
+  readFileJobIds,
   readGateVerdict,
   readPictureVerdict,
+  refusedContents,
+  sceneMustStayClothed,
   serverGateAsk,
   stillQuestionsFor,
   writeGateVerdict,
@@ -76,6 +85,8 @@ import {
 
 const FETCH_TIMEOUT_MS = 60_000;
 const MAX_BYTES = 400 * 1024 * 1024;
+/** What may move: a small copy of one is a single still of it. */
+const MAY_MOVE = /\.(?:mp4|webm|mov|mkv|m4v|avi|gif|webp)$/i;
 /** Asks waiting; more are dropped (asked again on the next push or exit). */
 const QUEUE_MAX = 2000;
 
@@ -210,15 +221,22 @@ type Source = {
   file: ComfyFileRef | null;
   bytes: Uint8Array;
   sha256: string;
+  /** When ComfyUI last wrote the file, as it says. */
+  modifiedMs?: number | null;
+  /** Its place among the take's pictures. */
+  index: number;
+  /** A kept original, or its small copy. */
+  small?: true;
 };
 
-/** A ComfyUI file read from the server's own ComfyUI (null: not readable now). */
 /** A ComfyUI file's bytes, read by the server itself (the background picture check too). */
-export function readServerComfyFileBytes(file: ComfyFileRef): Promise<Uint8Array | null> {
-  return readComfyFile(file);
+export async function readServerComfyFileBytes(file: ComfyFileRef): Promise<Uint8Array | null> {
+  return (await readComfyFile(file))?.bytes ?? null;
 }
 
-async function readComfyFile(file: ComfyFileRef): Promise<Uint8Array | null> {
+async function readComfyFile(
+  file: ComfyFileRef
+): Promise<{ bytes: Uint8Array; modifiedMs: number | null } | null> {
   try {
     const view = new URL(`${getComfyUiBaseUrl()}/view`);
     view.searchParams.set('filename', file.filename ?? '');
@@ -232,7 +250,8 @@ async function readComfyFile(file: ComfyFileRef): Promise<Uint8Array | null> {
     const length = Number(response.headers.get('content-length'));
     if (Number.isFinite(length) && length > MAX_BYTES) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
-    return bytes.byteLength > 0 && bytes.byteLength <= MAX_BYTES ? bytes : null;
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) return null;
+    return { bytes, modifiedMs: lastModifiedMs(response.headers.get('last-modified')) };
   } catch {
     return null;
   }
@@ -246,27 +265,32 @@ function mimeOf(bytes: Uint8Array): string {
   return 'image/png';
 }
 
-/** The entry's kept copies (original, else small copy, per index), read from the server's store. */
-function keptSources(owner: string, entryId: string): Source[] {
+/**
+ * The entry's kept copies (original, else small copy, per index), read from the server's store.
+ * null: there may be one that can't be read just now.
+ */
+function keptSources(owner: string, entryId: string): Source[] | null {
   const where = { userId: owner || null, entryId };
   let indexes: number[] = [];
   try {
     const kept = keptGalleryFileIndexes(where);
     indexes = [...new Set([...kept.originals, ...kept.thumbs])];
   } catch {
-    indexes = [];
+    return null;
   }
   const out: Source[] = [];
   for (const index of indexes) {
-    const file =
-      readGalleryOriginalFile({ ...where, index }) ?? readGalleryThumbFile({ ...where, index });
-    if (!file) continue;
+    const original = readGalleryOriginalFile({ ...where, index });
+    const file = original ?? readGalleryThumbFile({ ...where, index });
+    if (!file) return null;
     const bytes = new Uint8Array(file.buffer);
     out.push({
       gateKey: gateKeptKey(owner, entryId, index),
       file: null,
       bytes,
       sha256: sha256Hex(bytes),
+      index,
+      ...(original ? {} : { small: true as const }),
     });
   }
   return out;
@@ -317,25 +341,63 @@ function withheldOtherwise(
 
 type Found = { state: 'clear' | 'withheld' | 'pending'; why: string };
 
-/** The server's own verdict on one source, asking its checks when it has none yet. */
+/** The reason of the file's own check, when that saw nobody in a picture that read as adult. */
+function ownCheckSawNobody(file: ComfyFileRef, sha256: string): string | null {
+  const key = adultFileKey(file);
+  try {
+    const reason = key ? readComfyFileCheck(key, sha256)?.reason : null;
+    return reason && sawNobodyIn(reason) ? reason : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The server's own verdict on one source, asking its checks when it has none yet. `keys`: every
+ * name the take's pictures have an answer under (the same bytes are asked about once).
+ */
 async function judgeSource(
   source: Source,
-  need: { picture: boolean; bare: boolean }
+  need: { picture: boolean; bare: boolean; mustStayClothed: boolean },
+  keys: readonly string[]
 ): Promise<Found> {
-  const gate = readGateVerdict(source.gateKey, source.sha256);
-  if (gate?.state === 'withheld') return { state: 'withheld', why: gate.why };
-  if (
-    gateVerdictCovers(gate, { clip: true, bare: false }) ||
-    gateVerdictCovers(gate, { clip: false, bare: need.bare })
-  ) {
-    return { state: 'clear', why: gate!.why };
+  const known = [...new Set([source.gateKey, ...keys])].flatMap(
+    key => readGateVerdict(key, source.sha256) ?? []
+  );
+  const withheld = known.find(gate => gate.state === 'withheld');
+  if (withheld) return { state: 'withheld', why: withheld.why };
+  if (refusedContents().has(source.sha256))
+    return { state: 'withheld', why: 'the same picture was withheld under another name' };
+  const bare = need.bare ? known.find(bareAnswerStands) : undefined;
+  if (bare && !need.mustStayClothed) return { state: 'pending', why: bare.why };
+  if (bare) {
+    try {
+      writeGateVerdict(source.gateKey, source.sha256, 'withheld', [...bare.asked], bare.why);
+    } catch {
+      // Read again next time.
+    }
+    return { state: 'withheld', why: bare.why };
   }
+  // It read as adult and nobody was seen in it, under any of its names: that answer stands, it
+  // isn't asked again.
+  const nobody = known.find(gate => gate.state === 'pending' && sawNobodyIn(gate.why));
+  if (nobody) return { state: 'pending', why: nobody.why };
+  const covering = known.find(
+    gate =>
+      gateVerdictCovers(gate, { clip: true, bare: false }) ||
+      gateVerdictCovers(gate, { clip: false, bare: need.bare })
+  );
+  if (covering) return { state: 'clear', why: covering.why };
   if (source.file) {
     const picture = readPictureVerdict(source.file, source.sha256);
     if (picture === 'withheld') return { state: 'withheld', why: 'the picture check withheld it' };
+    const own = ownCheckSawNobody(source.file, source.sha256);
+    if (own) return { state: 'pending', why: own };
     if (need.picture && picture === 'clear')
       return { state: 'clear', why: 'the picture check cleared it' };
   }
+  const lately = known.find(gate => gateAskedLately(gate));
+  if (lately && !need.picture) return { state: 'pending', why: lately.why };
   // No verdict of the strength needed: the server's own checks, now.
   const read = await readPictureBytesNow(source.bytes);
   if (need.picture && read.flag === 'clean') {
@@ -349,6 +411,7 @@ async function judgeSource(
     }
     return { state: 'clear', why: nudityReadReason(read) };
   }
+  if (lately) return { state: 'pending', why: lately.why };
   const { askAboutClipFrames, frameReplyPasses } = await import('./clip-frame-gate-server');
   // A clip: the frames the server's own read scored highest (never the page's).
   const clip = await askAboutClipFrames(Buffer.from(source.bytes), read.top ?? [], imageDataUrl =>
@@ -356,9 +419,18 @@ async function judgeSource(
   );
   let found: Found;
   let asked: GateAsked[];
+  // "Nobody shown" on a picture that read as adult: held for another look, as the file's own check
+  // holds it (untraced-file-check.ts).
+  const sawNobody = (result: AdultGateVisionResult): Found | null =>
+    read.flag === 'adult' && result.available && replyShowsNobody(result.reply)
+      ? { state: 'pending', why: `${nudityReadReason(read)}; ${SAW_NOBODY}` }
+      : null;
   if (clip) {
     asked = ['frames'];
-    if (clip.available && frameReplyPasses(clip.reply)) {
+    const seen = sawNobody(clip);
+    if (seen) {
+      found = seen;
+    } else if (clip.available && frameReplyPasses(clip.reply)) {
       found = { state: 'clear', why: 'the adult check passed its frames' };
     } else {
       const judged = judgeGateResult(clip, { bare: false });
@@ -373,7 +445,7 @@ async function judgeSource(
       imageDataUrl: `data:${mimeOf(source.bytes)};base64,${Buffer.from(source.bytes).toString('base64')}`,
       clothed: need.bare,
     });
-    found = judgeGateResult(result, { bare: need.bare });
+    found = sawNobody(result) ?? judgeGateResult(result, need);
   }
   try {
     writeGateVerdict(source.gateKey, source.sha256, found.state, asked, found.why);
@@ -385,26 +457,34 @@ async function judgeSource(
 
 /**
  * A take stays held: the hashes of its pictures, as just read, go with its hold (sealAdultHold). A
- * kept copy goes under the take's first file. `hashed`: the hold has a picture's hash; without one
- * it takes the first picture's.
+ * kept copy goes under the picture it is a copy of (else the take's first file). `hashed`: the
+ * hold has a picture's hash; without one it takes the first picture's.
  */
-function keepPictures(
+async function keepPictures(
   owner: string,
   id: string,
-  named: readonly ComfyFileRef[],
+  pictures: readonly ComfyFileRef[],
   sources: readonly Source[],
   hashed: boolean
-): void {
-  const firstFile = named[0];
+): Promise<void> {
+  const firstFile = pictures.find(file => adultFileKey(file));
   if (!firstFile) return;
   sealAdultHold(
     owner || null,
     id,
-    sources.map(({ file, sha256 }) => ({
-      file: file ?? firstFile,
+    sources.map(({ file, sha256, index }) => ({
+      file: file ?? (adultFileKey(pictures[index] ?? {}) ? pictures[index]! : firstFile),
       sha256,
       first: !hashed && file === firstFile,
     }))
+  );
+  const comfyUrl = getComfyUiBaseUrl();
+  await proveHoldReads(
+    owner,
+    id,
+    sources.flatMap(({ file, sha256, modifiedMs }) =>
+      file ? [{ file, sha256, modifiedMs, comfyUrl }] : []
+    )
   );
 }
 
@@ -449,7 +529,7 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
 
   // 1. The bytes that can leave, read by the server.
   const keys = record ? new Set(record.k) : null;
-  const named: ComfyFileRef[] = (
+  const pictures: ComfyFileRef[] = (
     isClip
       ? item.kind === 'record'
         ? item.ask.files
@@ -457,31 +537,54 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
       : ((row?.images as ComfyFileRef[] | undefined) ??
         (item.kind === 'record' ? item.ask.files : []))
   ).filter(file => {
-    const key = adultFileKey(file);
     // A clip's record names its own file: only that file is read for it.
-    return !!key && (!isClip || !!keys?.has(key));
+    if (!isClip) return true;
+    const key = adultFileKey(file);
+    return !!key && !!keys?.has(key);
   });
+  const named = pictures.filter(file => adultFileKey(file));
   const sources: Source[] = [];
-  for (const file of named) {
-    const bytes = await readComfyFile(file);
-    if (!bytes) continue;
+  const kept = isClip ? [] : keptSources(owner, entryId);
+  // The pictures that weren't read: with one, the take stays held, whatever the others say.
+  let unread = kept ? 0 : 1;
+  for (const [index, file] of pictures.entries()) {
+    const gateKey = gateFileKey(file);
+    const read = gateKey ? await readComfyFile(file) : null;
+    if (!read || !gateKey) {
+      // The app's copy of that very picture stands for it (a clip's small copy is one still of it).
+      const still = !MAY_MOVE.test(file.filename?.trim() ?? '');
+      if (!kept?.some(copy => copy.index === index && (still || !copy.small))) unread += 1;
+      continue;
+    }
+    const { bytes, modifiedMs } = read;
     const sha256 = sha256Hex(bytes);
     // Other bytes under the name now: not the content this hold is about.
     if (isClip && record?.h && record.h !== sha256) continue;
-    const gateKey = gateFileKey(file);
-    if (gateKey) sources.push({ gateKey, file, bytes, sha256 });
+    sources.push({ gateKey, file, bytes, sha256, modifiedMs, index });
   }
-  if (!isClip) sources.push(...keptSources(owner, entryId));
+  sources.push(...(kept ?? []));
   if (sources.length === 0) return;
 
   // 2. The strength needed, and the questions the server asks itself.
-  const promptIds = [row?.promptId, record?.p, ...named.flatMap(fileJobIds)];
-  const need = { picture: record?.n === 'p', ...stillQuestionsFor(promptIds) };
+  // (The jobs on record for its files.)
+  const own = named.flatMap(file => readFileJobIds(adultFileKey(file)!));
+  const jobs = { own, page: [row?.promptId, record?.p] };
+  const mustStayClothed = sceneMustStayClothed([...jobs.page, ...jobs.own]);
+  const need = {
+    picture: record?.n === 'p',
+    // A scene that must stay clothed is always asked about skin, whatever else its words say.
+    bare: mustStayClothed || stillQuestionsFor(jobs).bare,
+    mustStayClothed,
+  };
+  const answeredAs = [
+    ...named.flatMap(file => gateFileKey(file) ?? []),
+    ...sources.map(source => source.gateKey),
+  ];
 
   // 3. Each source's verdict (the server's own).
   const results: Found[] = [];
   for (const source of sources) {
-    const found = await judgeSource(source, need);
+    const found = await judgeSource(source, need, answeredAs);
     results.push(found);
     if (found.state === 'withheld') break;
   }
@@ -495,16 +598,32 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
       ],
       h: sources[0]!.sha256,
     });
-    if (!isClip) keepPictures(owner, recordId ?? entryId, named, sources, true);
+    if (!isClip) await keepPictures(owner, recordId ?? entryId, pictures, sources, true);
     console.info(`[adult-release] a take was withheld by the server's own check`);
+    if (results.some(found => found.why === GATE_BARE_PENDING_WHY))
+      noticeBareReview(owner, entryId, 'withheld');
     return;
   }
   const waiting = results.find(found => found.state !== 'clear');
   if (waiting) {
     console.info(`[adult-release] a hold stays: ${waiting.why}`);
     if (recordId && record && !isClip)
-      keepPictures(owner, recordId, named, sources, Boolean(record.h));
-    if (waiting.why === GATE_BARE_PENDING_WHY) noticeBareReview(owner, entryId);
+      await keepPictures(owner, recordId, pictures, sources, Boolean(record.h));
+    if (results.some(bareAnswerStands)) noticeBareReview(owner, entryId, 'waits');
+    // Once per picture: its file, and the app's copy of it, have the same place in the take.
+    const said = new Set<number>();
+    results.forEach(({ why }, at) => {
+      const { index, sha256 } = sources[at]!;
+      if (!sawNobodyIn(why) || said.has(index)) return;
+      said.add(index);
+      noticeSawNobody(sha256, `take id: ${entryId}`);
+    });
+    return;
+  }
+  if (unread > 0) {
+    console.info('[adult-release] a hold stays: a picture of it could not be read just now');
+    if (recordId && record && !isClip)
+      await keepPictures(owner, recordId, pictures, sources, Boolean(record.h));
     return;
   }
   // Only the record the checks were about is let go, with what it was made from. One that changed
@@ -605,16 +724,24 @@ function followersOf(owner: string, entryId: string): ComfyGalleryEntry[] {
  * only administrators read those: server-notices.ts). Ids only: no names, prompts or files.
  */
 export const ADULT_BARE_REVIEW_KEY = 'adult-bare-review:';
-function noticeBareReview(owner: string, entryId: string): void {
+function noticeBareReview(owner: string, entryId: string, now: 'waits' | 'withheld'): void {
   try {
     addServerNotice({
-      key: `${ADULT_BARE_REVIEW_KEY}${owner}:${entryId}`,
-      title: 'A take stays held: bare skin, its mood unknown',
+      // A take that waited and is withheld later is said again: other words, so another key.
+      key: `${ADULT_BARE_REVIEW_KEY}${now === 'withheld' ? 'withheld:' : ''}${owner}:${entryId}`,
+      title:
+        now === 'withheld'
+          ? 'A take is withheld: bare skin in a clothed scene'
+          : 'A take stays held: bare skin, its mood unknown',
       // Promises only what the app does: the Gallery doesn't show this hold or its reason (so no
       // link there), and there is no release for it yet (a deferred design).
       body:
-        'The server’s own check saw bare skin on a take whose mood it can’t tell. It stays held ' +
-        `and can't leave the app; it can still be used inside it. (take id: ${entryId})`,
+        (now === 'withheld'
+          ? 'The server’s own check saw bare skin on a take whose scene must stay clothed. ' +
+            "It is withheld and can't leave the app."
+          : 'The server’s own check saw bare skin on a take whose mood it can’t tell. It stays ' +
+            "held and can't leave the app; it can still be used inside it.") +
+        ` (take id: ${entryId})`,
       tone: 'danger',
     });
   } catch {

@@ -49,6 +49,7 @@ export function useGalleryExperimentActions({
         setRequeueStatus('Queueing seed experiment…');
         void queueSeedExperiment({
           prompt: entry.prompt,
+          source: entry,
           model: entry.model ?? 'qwen-image-2512',
           negativePrompt: entry.negativePrompt,
           hints: entry.prompt.slice(0, 200),
@@ -77,6 +78,7 @@ export function useGalleryExperimentActions({
         setRequeueStatus(`Queueing ${paramAxis} experiment…`);
         void queueParamExperiment({
           prompt: entry.prompt,
+          source: entry,
           model: entry.model ?? 'qwen-image-2512',
           negativePrompt: entry.negativePrompt,
           hints: entry.prompt.slice(0, 200),
@@ -109,6 +111,7 @@ export function useGalleryExperimentActions({
           .then(({ queueParamExperimentGrid }) =>
             queueParamExperimentGrid({
               prompt: entry.prompt,
+              source: entry,
               model: entry.model ?? 'qwen-image-2512',
               negativePrompt: entry.negativePrompt,
               hints: entry.prompt.slice(0, 200),
@@ -141,15 +144,21 @@ export function useGalleryExperimentActions({
           entry,
           kinds: ['variation', 'location', 'wardrobe'],
           count: 3,
-        }).then(({ queued, held, jobs }) => {
-          if (held > 0) {
-            toastHeldMax({
-              text: 'Max mutations held until ComfyUI is idle',
-              count: held,
-            });
-          }
-          setRequeueStatus(formatMutatedJobsStatus(jobs, queued, held));
-        });
+        })
+          .then(({ queued, held, jobs }) => {
+            if (held > 0) {
+              toastHeldMax({
+                text: 'Max mutations held until ComfyUI is idle',
+                count: held,
+              });
+            }
+            setRequeueStatus(formatMutatedJobsStatus(jobs, queued, held));
+          })
+          .catch((error: unknown) => {
+            setRequeueStatus(
+              error instanceof Error ? error.message : 'Could not queue the mutations.'
+            );
+          });
       },
       onVariations: () => {
         const entry = selectedEntries[0];
@@ -168,6 +177,7 @@ export function useGalleryExperimentActions({
         if (!entry) return;
         void queueNegativeAbTest({
           prompt: entry.prompt,
+          source: entry,
           model: entry.model ?? 'qwen-image-2512',
           negativeA: entry.negativePrompt,
           hints: entry.prompt.slice(0, 200),

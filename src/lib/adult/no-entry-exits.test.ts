@@ -17,6 +17,8 @@ mock.module('next/headers', {
   namedExports: { headers: async () => requestHeaders },
 });
 
+import { SUGGESTIVE_COVERAGE_LINE } from './clothed-words';
+
 type Mods = {
   ready: typeof import('./picture-check-ready-server');
   db: typeof import('../sqlite/studio-db');
@@ -270,6 +272,12 @@ const keptOf = (id: string) => `/api/gallery/media/${id}?variant=original`;
 
 const STILL = 'ComfyUI_00077_.png';
 const KEPT = 'beat-77';
+/** The same, with the Gallery entry that listed it then: its job was in the saved data too. */
+function fromSavedDataWithEntry(who: Who, id: string, filename = STILL) {
+  row(who, id, { images: [output(filename)] });
+  m.owners.recordComfyJobOwner(`job-${id}`, who.userId, { origin: 'before' });
+  fromSavedData(who, filename);
+}
 /** Kept on the server under an id no Gallery row has. */
 function keepWithoutEntry(who: Who, id = KEPT, index = 0, buffer: Buffer = PICTURE) {
   m.media.persistGalleryOriginalFile({
@@ -825,6 +833,36 @@ describe('what a kept copy with no entry is judged by', () => {
       assert.equal(await leaving(who), 'go');
     });
 
+    it(`${mode}: a job whose scene must stay clothed: asked about bare skin too`, async () => {
+      const who = as(mode);
+      keepWithoutEntry(who);
+      m.owners.recordComfyJobOwner('job-of-it', who.userId);
+      m.owners.recordComfyJobOutputs('job-of-it', [output(STILL)]);
+      m.graphs.recordSubmittedGraph({
+        promptId: 'job-of-it',
+        graph: {
+          '1': { class_type: 'CLIPTextEncode', inputs: { text: SUGGESTIVE_COVERAGE_LINE } },
+        },
+      });
+      m.held.recordAdultKeptCopy(who.userId ?? '', KEPT, { file: output(STILL), sha256: sha() });
+      const asked: boolean[] = [];
+      m.untraced.setUntracedCheckDepsForTests({
+        classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+        ask: async (_picture, clothed) => {
+          asked.push(clothed === true);
+          const reply = { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'yes' };
+          return { available: true, reply } as never;
+        },
+        askClip: async () => null,
+        log: () => {},
+      });
+      assert.equal(await leaving(who), 'waiting');
+      await m.untraced.untracedChecksIdle();
+      refresh();
+      assert.equal(await leaving(who), 'waiting');
+      assert.deepEqual(asked, [true]);
+    });
+
     it(`${mode}: something made from it waits with it`, async () => {
       const who = as(mode);
       keepWithoutEntry(who);
@@ -889,18 +927,16 @@ describe('a ComfyUI output whose owner was taken from saved data', () => {
     );
   };
   for (const mode of MODES) {
-    it(`${mode}: one a Gallery entry names goes as before, with a mark or none`, async () => {
+    it(`${mode}: one a Gallery entry from then lists goes as before, with a mark or none`, async () => {
       const who = as(mode);
-      fromSavedData(who);
-      row(who, 'take-1', { images: [output(STILL)] });
+      fromSavedDataWithEntry(who, 'take-1');
       assert.equal((await asks(who)).status, 200);
       assert.equal(reads, 0);
     });
 
     it(`${mode}: its entry removed since, it waits`, async () => {
       const who = as(mode);
-      fromSavedData(who);
-      row(who, 'take-1', { images: [output(STILL)] });
+      fromSavedDataWithEntry(who, 'take-1');
       assert.equal((await asks(who)).status, 200);
       m.gallery.removeGalleryEntriesByPromptIds(who.userId ?? '', ['job-take-1']);
       await waits(await asks(who));

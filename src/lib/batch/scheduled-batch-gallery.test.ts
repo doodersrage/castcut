@@ -88,6 +88,27 @@ describe('a scheduled batch and its Gallery rows', async () => {
     assert.deepEqual(said(), []);
   });
 
+  it('the records aren’t known just now and most takes are culled: the run ends, every row stays', async () => {
+    unreadable();
+    mock.module('../best-of-n/vision-server', {
+      namedExports: {
+        runServerPostQueueVisionCull: async ({ promptIds }: { promptIds: string[] }) => ({
+          culledPromptIds: promptIds.slice(1),
+          keptCandidates: [{ prompt: 'a lighthouse on a cliff at dusk' }],
+        }),
+      },
+    });
+    const { writeServerStorage } = await import('../storage/server-storage');
+    writeServerStorage('scheduled-batch', { profile: { bestOfN: 2, bestOfNVision: true } });
+    const result = await runServerScheduledBatch({
+      target: 'random-scene' as never,
+      count: 1,
+      autoQueueComfyUi: true,
+    });
+    assert.equal(result.prompts.length, 1);
+    assert.deepEqual(jobsInGallery(), ['job-1', 'job-2']);
+  });
+
   it('the rows can’t be stored either: said, with the count', async () => {
     unreadable();
     getStudioDb().exec(

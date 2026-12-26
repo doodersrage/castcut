@@ -251,12 +251,12 @@ describe('the same room as the scene’s reference (still/room.ts, advisory)', (
 
 describe('her marks repaired on the server, before the take is filed', () => {
   const edit = (results: string[]) => {
-    const sent: Array<{ prompt: string; input: unknown }> = [];
+    const sent: Array<{ prompt: string; input: unknown; rating: unknown }> = [];
     return {
       sent,
       edit: {
         send: async (prompt: string, _a?: null, _b?: undefined, options?: Record<string, unknown>) => {
-          sent.push({ prompt, input: options?.inputImageUrl });
+          sent.push({ prompt, input: options?.inputImageUrl, rating: options?.rating });
           return `fix-${sent.length}`;
         },
         wait: async (ids: string[]) => ids.map(id => ({ promptId: id }) as never),
@@ -289,6 +289,22 @@ describe('her marks repaired on the server, before the take is filed', () => {
     assert.equal(outcome?.marksMissing, '');
     assert.equal(outcome?.note, 'marks repaired');
   });
+
+  for (const dayMood of ['everyday', 'suggestive', 'intimate']) {
+    it(`the repair is sent with the mood of its take (${dayMood})`, async () => {
+      const { repairServerMarks } = await import('./run-checks-server');
+      const fake = edit([]);
+      await repairServerMarks({
+        imageUrl: '/t.png',
+        report: report({ edit: fake.edit, drawnPeople: 1, toolSettings: { dayMood } }),
+        shared: {} as never,
+        io,
+        readMarks: async () => ({ glasses: false, tattoos: [] }),
+      });
+      assert.ok(fake.sent.length > 0);
+      assert.deepEqual([...new Set(fake.sent.map(job => job.rating))], [dayMood]);
+    });
+  }
 
   it("a take the adult check looks at next: its marks read on the server's own LLM only (2026-12-08)", async () => {
     const { repairServerMarks } = await import('./run-checks-server');
