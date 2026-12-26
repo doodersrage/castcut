@@ -44,9 +44,12 @@ async function handlePost(request: Request) {
   }
   const comfyUrl = form.get('comfyUrl');
   try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
     return apiJson(
       await locateFaceInComfy({
-        bytes: new Uint8Array(await file.arrayBuffer()),
+        bytes,
+        // Often a picture the app has already: recorded with it.
+        madeFrom: { sources: { bytes } },
         mimeType: file.type || undefined,
         width,
         height,

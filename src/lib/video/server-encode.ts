@@ -259,9 +259,28 @@ export type FilmServerEncodeResult = {
   leadOffsetSec?: number;
   /** Each shot's colour, with `colourStatsOnly` (the buffer is then empty). */
   colourStats?: Array<ShotColourStats | null>;
-  /** What the sound-only raise did (sound-line-raise.ts soundLineRaiseNote), for the notes. */
+  /**
+   * What the sound-only raise did (sound-line-raise.ts soundLineRaiseNote), for the notes; and how
+   * many clips could not be smoothed (smoothKeptNote).
+   */
   soundLineNote?: string;
+  /** Clips that could not be smoothed and play as made (a long film adds its pieces' up). */
+  smoothKept?: number;
 };
+
+/** What is said of clips Smooth motion could not be used on; none: nothing. */
+function smoothKeptNote(clips: number): string {
+  if (clips <= 0) return '';
+  return clips === 1
+    ? '1 clip could not be smoothed and plays as it was made.'
+    : `${clips} clips could not be smoothed and play as they were made.`;
+}
+
+/** The film's notes in one line (nothing to say: no field). */
+function filmNotes(soundLineNote: string | null | undefined, smoothKept: number) {
+  const said = [smoothKeptNote(smoothKept), soundLineNote ?? ''].filter(Boolean).join(' ');
+  return said ? { soundLineNote: said } : {};
+}
 
 /** The whole film's colour inputs, for one of its pieces. */
 export type FilmColourContext = {
@@ -305,6 +324,7 @@ function atempoChain(speed: number): string {
  */
 async function shotReframeFilter(input: {
   file: string;
+  shot: { url: string; entryId?: string };
   kind: FilmShotKind;
   trimStart: number | null | undefined;
   playSec: number;
@@ -314,6 +334,7 @@ async function shotReframeFilter(input: {
   if (input.kind !== 'clip' && input.kind !== 'still') return null;
   const { shotReframePath } = await import('./cut-reframe-server');
   const path = await shotReframePath({
+    shot: input.shot,
     bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ input.file)),
     kind: input.kind,
     trimStart: input.trimStart,
@@ -1415,6 +1436,9 @@ export async function encodeFilmPlaylistServer(
     const localFiles: string[] = [];
     // Each input before it is read: a still's colour profile applied, what is known kept.
     const prepared: PreparedInput[] = [];
+    /** Each clip's hash as it was read (Smooth motion): what a smoothed one follows. */
+    const readHashes: string[] = [];
+    let smoothKept = 0;
     const kinds: FilmShotKind[] = [];
     const holdSecs: number[] = [];
     const speech: boolean[] = [];
@@ -1437,6 +1461,11 @@ export async function encodeFilmPlaylistServer(
         workDir,
       });
       prepared.push(input);
+      readHashes.push(
+        options.smoothMotion && shot.kind === 'clip'
+          ? createHash('sha256').update(fetched.buffer).digest('hex')
+          : ''
+      );
       localFiles.push(input.file);
       kinds.push(shot.kind);
       const soundSec =
@@ -1747,7 +1776,7 @@ export async function encodeFilmPlaylistServer(
     const inputArgs: string[][] = [];
     // Smooth motion: each clip under the film's rate gets RIFE's in-between frames (same length).
     if (options.smoothMotion) {
-      const { smoothClipFile } = await import('./cut-smooth-server');
+      const { smoothClipFile, smoothSourceState } = await import('./cut-smooth-server');
       for (const [i, file] of localFiles.entries()) {
         if (kinds[i] !== 'clip') continue;
         options.onProgress?.(0.44, `Smoothing motion (${i + 1} of ${localFiles.length})…`);
@@ -1763,9 +1792,24 @@ export async function encodeFilmPlaylistServer(
             );
           }
           const out = `${file}.smooth.mp4`;
-          if (await smoothClipFile({ ffmpeg, file: source, out })) localFiles[i] = out;
+          const { url, entryId } = shots[i]!;
+          const userId = options.userId ?? null;
+          const smoothed = await smoothClipFile({
+            ffmpeg,
+            file: source,
+            out,
+            source: async () => {
+              const state = await smoothSourceState({ url, entryId }, { userId, requestOrigin });
+              if (state === 'waiting') throw new Error('A clip waits for its picture check.');
+              const passed = state === 'passed';
+              return { url, entryId, sha256: readHashes[i]!, owner: userId, passed };
+            },
+          });
+          if (smoothed) localFiles[i] = out;
           else if (source !== file) localFiles[i] = source;
-        } catch {
+        } catch (error) {
+          console.warn('[cut-smooth] a clip was not smoothed:', error);
+          smoothKept += 1;
           options.onProgress?.(0.44, 'A clip could not be smoothed — kept as made');
         }
       }
@@ -1780,6 +1824,7 @@ export async function encodeFilmPlaylistServer(
               out.push(
                 await shotReframeFilter({
                   file,
+                  shot: { url: shots[i]!.url, entryId: shots[i]!.entryId },
                   kind: kinds[i]!,
                   trimStart: trimStarts[i],
                   // A silent, untrimmed clip has no hold yet: the graph plays 4 s of it.
@@ -2386,7 +2431,8 @@ export async function encodeFilmPlaylistServer(
       ...(offsetSec > 0 ? { leadOffsetSec: offsetSec } : {}),
       ...(stemsZip ? { stemsZip } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
-      ...(soundLine.note ? { soundLineNote: soundLine.note } : {}),
+      ...filmNotes(soundLine.note, smoothKept),
+      ...(smoothKept > 0 ? { smoothKept } : {}),
     };
   } finally {
     await fs
@@ -2670,6 +2716,7 @@ export async function encodeFilmLongFormServer(
     });
     const pieces: Array<{ file: string; seconds: number; srt?: string }> = [];
     let leadOffsetSec = 0;
+    let smoothKept = 0;
     for (const [index, [start, end]] of chunks.entries()) {
       const first = index === 0;
       const last = index === chunks.length - 1;
@@ -2721,6 +2768,7 @@ export async function encodeFilmLongFormServer(
         requestOrigin
       );
       if (first) leadOffsetSec = piece.leadOffsetSec ?? 0;
+      smoothKept += piece.smoothKept ?? 0;
       const file = path.join(
         /* turbopackIgnore: true */ workDir,
         `piece-${index}.${codec.extension}`
@@ -3011,7 +3059,7 @@ export async function encodeFilmLongFormServer(
       ...(srtForFile ? { subtitlesSrt: srtForFile } : {}),
       ...(finished.chapters.length ? { chapters: finished.chapters } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
-      ...(soundLine.note ? { soundLineNote: soundLine.note } : {}),
+      ...filmNotes(soundLine.note, smoothKept),
     };
   } finally {
     await fs

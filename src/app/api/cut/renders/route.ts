@@ -54,7 +54,12 @@ export async function GET(request: Request) {
     if (!entry || !file || !stat) return apiError('That render is not here any more.', 404);
     // Checked again as it leaves: a held shot holds it; one lined up by an earlier version
     // (nothing kept to check) doesn't leave.
-    const held = await refuseHeldFilmDownload(entry.userId ?? null, entry.adultRefs);
+    const held = await refuseHeldFilmDownload(
+      entry.userId ?? null,
+      entry.adultRefs,
+      'film',
+      (entry.userId ?? null) === who.userId
+    );
     if (held) return held;
     const name =
       which === 'stems'
@@ -106,11 +111,19 @@ export async function POST(request: Request) {
   const waiting = await refuseUntracedWaitingShots(
     [...film.shots, { url: film.logo?.url }],
     { userId: who.userId, requestOrigin: new URL(request.url).origin },
-    'film'
+    'film',
+    true
   );
   if (waiting) return waiting;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
-  const held = await refuseHeldShotsFor(who.userId, film.shots, 'film', [{ url: film.logo?.url }]);
+  const held = await refuseHeldShotsFor(
+    who.userId,
+    film.shots,
+    'film',
+    [{ url: film.logo?.url }],
+    undefined,
+    true
+  );
   if (held) return held;
   if (!(await isServerFilmEncodeAvailable())) {
     return apiError(

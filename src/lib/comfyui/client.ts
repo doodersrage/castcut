@@ -1172,6 +1172,7 @@ export async function queuePromptToComfyUi(
       jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
         comfyUrl: config.apiUrl,
         reader: fileReader,
+        sounds: true,
       });
     } catch (error) {
       if (!(error instanceof JobSourceNotChecked)) throw error;

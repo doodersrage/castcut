@@ -5,7 +5,11 @@
  */
 import { renderSeed } from '../comfyui/test-seed';
 import { randomInt } from 'node:crypto';
-import { sha256Hex, uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import {
+  sha256Hex,
+  uploadComfyInputContent,
+  type UploadedFile,
+} from '../comfyui/comfy-input-upload-server';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '../comfyui/file-owner-server';
 import {
   comfyBaseUrl,
@@ -100,10 +104,12 @@ export async function queuePhantomShot(input: {
     const lock = identityLockLeaving(owner, adultHeldIndexFor(owner));
     if (lock === 'waiting' || lock === 'adult') throw new PhantomReferenceRefused(lock);
   }
+  const owner = input.userId ?? null;
   const uploaded: string[] = [];
   const sources: { url: string; bytes: Uint8Array }[] = [];
   const staged: { filename: string; subfolder: string; type: string }[] = [];
   for (const url of references) {
+    let notTied = false;
     try {
       const fetched = await fetchFilmShotBytes({
         url,
@@ -116,17 +122,24 @@ export async function queuePhantomShot(input: {
         bytes,
         filename: 'castcut-phantom-ref.png',
         mimeType: fetched.contentType || 'image/png',
+        madeFrom: {
+          link: (file: UploadedFile) => {
+            notTied = true;
+            linkToolOutput(owner, { url, bytes }, [file]);
+            notTied = false;
+          },
+        },
       });
       uploaded.push(file.name);
       sources.push({ url, bytes });
       staged.push({ filename: file.name, subfolder: file.subfolder, type: file.type });
-    } catch {
+    } catch (error) {
+      if (notTied) throw error;
       // A picture that can't be read is left out; the others still carry her.
     }
   }
   if (!uploaded.length) throw new Error('None of the Cast’s pictures could be read.');
   // What the shot is made from: its staged copies follow the pictures now, the shot once it lands.
-  const owner = input.userId ?? null;
   linkToolOutput(owner, sources, staged);
   const graph = buildPhantomGraph({
     prompt: phantomPrompt(input.words, input.cast),

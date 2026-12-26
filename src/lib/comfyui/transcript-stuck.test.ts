@@ -123,7 +123,7 @@ describe('a Whisper stuck on one word is not what a clip said (#376)', () => {
     const comfy = standIn(people);
     const warn = mock.method(console, 'warn', () => {});
     try {
-      assert.deepEqual(await hearPart(comfy.base, file), {
+      assert.deepEqual(await hearPart(comfy.base, file, { noPicture: 'made up' }), {
         unheard: 'Whisper gave nothing usable back',
       });
     } finally {

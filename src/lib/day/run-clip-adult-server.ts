@@ -9,7 +9,11 @@ import 'server-only';
 
 import { askAboutClipFrames, frameReplyPasses } from '../adult/clip-frame-gate-server';
 import type { AdultGateVisionResult } from '../adult/adult-appearance-gate-server';
-import { classifyPictureBytes, nudityClassifierEnabled } from '../adult/nudity-classifier-server';
+import {
+  classifyPictureBytes,
+  nudityClassifierEnabled,
+  sha256Hex,
+} from '../adult/nudity-classifier-server';
 import { ADULT_REGISTER_UNREADABLE } from '../gallery/adult-check';
 import {
   adultHeldIndexForUser,
@@ -19,9 +23,14 @@ import {
   recordAdultHeldDerived,
   reportAdultRegisterUnreadable,
 } from '../sqlite/adult-held';
-import { keepServerRunVerdict } from '@/lib/adult/server-verdict-server';
+import { inStudioWrite } from '../sqlite/studio-db';
+import { keepServerRunVerdict, refusedContents } from '@/lib/adult/server-verdict-server';
 import { comfyRefFromViewUrl } from '../storage/media-backup-refs';
-import { serverClipAdultCheck, type ServerClipAdultVerdict } from './run-clip-adult';
+import {
+  REFUSED_BEFORE_WHY,
+  serverClipAdultCheck,
+  type ServerClipAdultVerdict,
+} from './run-clip-adult';
 
 /**
  * The register's mark on a still: null when it may leave (row missing = nothing held). A
@@ -43,7 +52,7 @@ export function serverStillHold(
 
 /**
  * A run's take held while the run checks it (run-loop-server.ts holdTake) — 'pending'
- * from landing, 'withheld' by its gate, let go (null) once it passed — under its file, as a run's
+ * from landing, 'withheld' by its gate, let go (null: serverTakePassed) once it passed — under its file, as a run's
  * clip is held (the Gallery's own verdict takes over once it files the take). Throws when the
  * file can't be named or the hold can't be written: the run then never shows the take.
  */
@@ -55,6 +64,31 @@ export function serverTakeHold(
   const file = comfyRefFromViewUrl(take.imageUrl);
   if (!file) throw new Error('the take’s file could not be named');
   recordAdultHeldClip(owner, { file, promptId: take.promptId }, state);
+}
+
+/**
+ * A take its run passed: its hold comes off, unless a check refused the content of one of its
+ * files: then it stays, as withheld ('withheld'). Every file is read before any is let go, and all
+ * are, or none. Throws when one or the answers can't be read, or a hold can't be written: all
+ * stand.
+ */
+export async function serverTakePassed(
+  owner: string | null,
+  take: { promptId: string; imageUrls: readonly string[] },
+  load: (url: string) => Promise<Uint8Array>
+): Promise<'withheld' | undefined> {
+  const { promptId } = take;
+  const imageUrls = [...new Set(take.imageUrls)];
+  const contents: string[] = [];
+  for (const imageUrl of imageUrls) contents.push(sha256Hex(await load(imageUrl)));
+  return inStudioWrite(() => {
+    const no = refusedContents();
+    const refused = contents.some(sha256 => no.has(sha256));
+    for (const imageUrl of imageUrls) {
+      serverTakeHold(owner, { promptId, imageUrl }, refused ? 'withheld' : null);
+    }
+    return refused ? 'withheld' : undefined;
+  });
 }
 
 /** serverStillHold's state alone: 'pending' when the register can't be read. Never throws. */
@@ -84,6 +118,9 @@ export async function serverClipLanded(
 ): Promise<ServerClipAdultVerdict> {
   let bytes: Promise<Uint8Array> | null = null;
   const clipBytes = () => (bytes ??= io.load(input.clip.url));
+  let sha256: string | null = null;
+  // Refused before: that stands.
+  let refused = false;
   // A link or hold that could not be recorded: the clip is never 'clear' (it is held, said why).
   let notRecorded: string | null = null;
   const recorded = (record: () => void, where: string) => {
@@ -109,22 +146,33 @@ export async function serverClipLanded(
         recordAdultHeldDerived(owner, sources, [input.clip.file], addresses);
       }, "a run's clip linked to what it was made from");
     },
-    hold: (state, sha256) => {
-      // Not recorded with what it was made from: it waits.
-      if (state === null && notRecorded) return;
-      recorded(
-        () =>
-          recordAdultHeldClip(
-            owner,
-            { file: input.clip.file, promptId: input.clip.promptId, sha256: sha256 ?? null },
-            state
-          ),
-        "a run's clip held"
-      );
-    },
+    hold: (state, readSha256) =>
+      recorded(() => {
+        if (state === null) {
+          if (!sha256) throw new Error('its bytes were not read');
+          refused = refusedContents().has(sha256);
+          // Not recorded with what it was made from: it waits.
+          if (!refused && notRecorded) return;
+        }
+        recordAdultHeldClip(
+          owner,
+          {
+            file: input.clip.file,
+            promptId: input.clip.promptId,
+            sha256: readSha256 ?? (refused ? sha256 : null),
+          },
+          refused ? 'withheld' : state
+        );
+      }, "a run's clip held"),
     // The model switched off reads 'unknown' (held); only the e2e words-only switch skips it.
     ...(nudityClassifierEnabled()
-      ? { classify: async () => classifyPictureBytes(await clipBytes()) }
+      ? {
+          classify: async () => {
+            const read = await clipBytes();
+            sha256 = sha256Hex(read);
+            return classifyPictureBytes(read);
+          },
+        }
       : { wordsOnly: true }),
     ...(io.ask
       ? {
@@ -134,6 +182,8 @@ export async function serverClipLanded(
       : {}),
     passes: frameReplyPasses,
   });
+  // The answer on record is the one kept: this pass isn't written beside it.
+  if (refused) return { ...verdict, state: 'withheld', reason: REFUSED_BEFORE_WHY };
   // The server's own verdict on the clip's bytes (P3): its gate's pass on frames it picked from
   // its own read, a plain fail, or a clean read.
   if (verdict.state !== 'pending' && verdict.read) {

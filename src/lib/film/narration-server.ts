@@ -168,6 +168,7 @@ export async function renderNarration(input: {
         bytes: shaped.bytes,
         filename: 'castcut-line.wav',
         mimeType: 'audio/wav',
+        madeFrom: 'sound only',
         keepCopy: true,
       });
       const view = new URLSearchParams({

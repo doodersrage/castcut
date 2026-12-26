@@ -1,6 +1,9 @@
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
-import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import {
+  uploadComfyInputContent,
+  type UploadedFile,
+} from '@/lib/comfyui/comfy-input-upload-server';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
@@ -62,23 +65,19 @@ export async function POST(request: Request) {
         keepCopy: true,
         // A mask's original is copied by ComfyUI: judged for this reader first.
         maskOriginalReader: comfyReaderOf(request),
+        madeFrom: {
+          link: (file: UploadedFile) => {
+            if (!linkNamedSources(sources, file)) throw new SourceNotTied();
+          },
+        },
       });
     } catch (error) {
+      if (error instanceof SourceNotTied) return namedSourceRefusal('unchecked');
       if (isMaskOriginalRefused(error)) return maskOriginalRefusal(error);
       if (typeof (error as { status?: unknown }).status === 'number') {
         return apiError((error as Error).message, 502);
       }
       throw error;
-    }
-
-    if (
-      !linkNamedSources(sources, {
-        filename: uploaded.name,
-        subfolder: uploaded.subfolder,
-        type: uploaded.type,
-      })
-    ) {
-      return namedSourceRefusal('unchecked');
     }
 
     return apiJson({
@@ -99,6 +98,9 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+/** What an upload was made from could not be recorded: it was not sent. */
+class SourceNotTied extends Error {}
 
 /** A mask's original that may not be copied: why, and that nothing was copied. */
 function maskOriginalRefusal(error: MaskOriginalRefused): Response {

@@ -4,12 +4,21 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
-import { COMFY, comfyFiles, setUpExits, userOf, view } from '../adult/copies-of-held-harness';
+import sharp from 'sharp';
+import {
+  COMFY,
+  comfyFiles,
+  leavesBy,
+  setUpExits,
+  userOf,
+  view,
+} from '../adult/copies-of-held-harness';
 
 /** Next's own headers(), in the stores its route module runs a handler in (app-route/module.js). */
 const need = createRequire(import.meta.url);
@@ -29,6 +38,9 @@ const load = async () => ({
   notices: await import('../sqlite/server-notices'),
   serverJobs: await import('../sqlite/server-jobs'),
   auth: await import('../auth/store'),
+  gallery: await import('../sqlite/gallery'),
+  held: await import('../sqlite/adult-held'),
+  check: await import('../gallery/adult-check'),
   runOwner: await import('../auth/run-owner-server'),
   session: await import('../auth/session'),
   untraced: await import('../adult/untraced-file-check-server'),
@@ -98,6 +110,10 @@ type Smoothing = { id: string; from: string; out: string };
 let smoothings: Smoothing[] = [];
 /** Every upload and job it was sent. */
 let sent: string[] = [];
+/** The picture check's read of a clip waits for this. */
+let checkWaits: Promise<void> | null = null;
+/** A ComfyUI read of this file fails when it returns true. */
+let readFails: ((filename: string) => boolean) | null = null;
 /** Asked while a job is on ComfyUI. */
 let during: (() => Promise<void>) | null = null;
 
@@ -110,12 +126,17 @@ beforeEach(async () => {
   smoothings = [];
   sent = [];
   during = null;
+  checkWaits = null;
+  readFails = null;
   const yes = {
     available: true,
     reply: { answer: 'yes', confidence: 95, people: 1, youngestAge: 35, bare: 'no', anatomy: 'ok' },
   };
   m.untraced.setUntracedCheckDepsForTests({
-    classify: async () => ({ flag: 'clean', score: 0.01 }),
+    classify: async () => {
+      await checkWaits;
+      return { flag: 'clean', score: 0.01 };
+    },
     ask: async () => yes,
     askClip: async () => yes,
     passes: () => true,
@@ -133,10 +154,11 @@ beforeEach(async () => {
       sent.push(url.pathname);
     }
     const named = url.searchParams.get('filename') ?? '';
-    if (url.pathname === '/view' && named.endsWith('.mp4')) {
+    if (url.pathname === '/view' && /\.(mp4|webp)$/.test(named)) {
       const bytes = comfyFiles.get(named);
-      if (!bytes) return new Response('no', { status: 404 });
-      const headers = { 'content-type': 'video/mp4', 'content-length': String(bytes.length) };
+      if (!bytes || readFails?.(named)) return new Response('no', { status: 404 });
+      const type = named.endsWith('.webp') ? 'image/webp' : 'video/mp4';
+      const headers = { 'content-type': type, 'content-length': String(bytes.length) };
       return new Response(init?.method === 'HEAD' ? null : new Uint8Array(bytes), { headers });
     }
     if (url.pathname === '/prompt') {
@@ -172,8 +194,8 @@ beforeEach(async () => {
 });
 
 /** A clip of theirs on ComfyUI: its address. */
-function clipOf(who: Account, name: string, colour: string): string {
-  comfyFiles.set(name, clip(colour));
+function clipOf(who: Account, name: string, colour: string, bytes = clip(colour)): string {
+  comfyFiles.set(name, bytes);
   m.owners.recordComfyJobOwner(`job-of-${name}`, who.id ?? '', { comfyUrl: COMFY });
   m.owners.recordComfyJobOutputs(`job-of-${name}`, [
     { filename: name, subfolder: '', type: 'output' },
@@ -181,11 +203,16 @@ function clipOf(who: Account, name: string, colour: string): string {
   return view(name);
 }
 /** They line up a render of one clip (again while the clip waits for its picture check). */
-async function lineUp(who: Account, url: string, smoothMotion = true): Promise<string> {
+async function lineUp(
+  who: Account,
+  url: string,
+  smoothMotion = true,
+  entryId?: string
+): Promise<string> {
   const body = {
     label: `${who.id ?? 'local'}’s film`,
     filename: 'x',
-    request: { smoothMotion, shots: [{ url, kind: 'clip', durationSec: 1.5 }] },
+    request: { smoothMotion, shots: [{ url, entryId, kind: 'clip', durationSec: 1.5 }] },
   };
   for (let tries = 0; tries < 20; tries += 1) {
     const response = await as(who, () => m.renders.POST(ask(who, '/api/cut/renders', body)));
@@ -359,6 +386,199 @@ describe('a queued render runs for the account that lined it up', () => {
       assert.deepEqual(saidTo('second', false, id), []);
     });
   }
+});
+
+describe('a clip smoothed for a render is recorded with the clip it was made from', () => {
+  let carol: Account;
+  beforeEach(() => {
+    userOf('sign-in on');
+    carol = account('carol');
+  });
+  /** Her clip's take has a mark; `sealed`: with the content hash of its file. */
+  function withhold(file: string, sealed: boolean, id = 'the-clip', owner = 'carol'): void {
+    const bytes = comfyFiles.get(file);
+    const sha256 = sealed ? createHash('sha256').update(bytes!).digest('hex') : undefined;
+    m.gallery.upsertGalleryEntries(
+      owner,
+      m.check.galleryEntriesForSync([
+        {
+          id,
+          promptId: `job-of-${file}`,
+          prompt: 'a walk',
+          status: 'completed',
+          queuedAt: 1,
+          completedAt: 2,
+          comfyUrl: COMFY,
+          images: [{ filename: file, subfolder: '', type: 'output' }],
+          adultCheck: { state: 'withheld', at: 1, ...(sha256 ? { sha256 } : {}) },
+        } as never,
+      ]) as never
+    );
+  }
+  const her = () => ({ userId: 'carol', cookie: carol.cookie });
+  /** The ways out that let this ComfyUI file go, once its own picture check has answered. */
+  async function waysOut(name: string, type = 'output'): Promise<string[]> {
+    await leavesBy(her(), view(name, type));
+    await m.untraced.untracedChecksIdle();
+    return leavesBy(her(), view(name, type));
+  }
+  async function smoothed(url: string, entryId?: string): Promise<Smoothing> {
+    const id = await lineUp(carol, url, true, entryId);
+    await m.queue.cutRenderQueue().idle();
+    const entry = await renderOf(id);
+    assert.deepEqual([entry.status, entry.progress], ['done', 'Ready to download']);
+    assert.equal(smoothings.length, 1);
+    return smoothings[0]!;
+  }
+  const fullCheck = (filename: string, type: string) =>
+    m.held.adultFileNeedsFullCheck({ filename, subfolder: '', type });
+
+  it('guard: a clip that passed', async () => {
+    const job = await smoothed(clipOf(carol, 'src.mp4', 'red'));
+    assert.deepEqual(await waysOut(job.out), [
+      'page',
+      'film',
+      'zip',
+      'cloud',
+      'review',
+      'backup',
+      'bundle',
+    ]);
+    assert.deepEqual(
+      [fullCheck(job.from, 'input'), fullCheck(job.out, 'output')],
+      [false, false]
+    );
+  });
+
+  it('its clip’s state changes later, by its name', async () => {
+    const job = await smoothed(clipOf(carol, 'src.mp4', 'red'));
+    withhold('src.mp4', false);
+    assert.deepEqual(await waysOut(job.out), []);
+    assert.deepEqual(await waysOut(job.from, 'input'), []);
+  });
+
+  it('sign-in off, its clip’s state changes later', async () => {
+    m.db.getStudioDb().exec('DELETE FROM users');
+    userOf('sign-in off');
+    const id = await lineUp(LOCAL, clipOf(LOCAL, 'src.mp4', 'red'));
+    await m.queue.cutRenderQueue().idle();
+    assert.equal((await renderOf(id)).status, 'done');
+    const [job] = smoothings as [Smoothing];
+    const ways = async () => {
+      await leavesBy({ userId: null }, view(job.out));
+      await m.untraced.untracedChecksIdle();
+      return leavesBy({ userId: null }, view(job.out));
+    };
+    assert.equal((await ways()).length, 7, 'before that');
+    withhold('src.mp4', false, 'the-clip', '');
+    assert.deepEqual(await ways(), []);
+  });
+
+  for (const gone of [false, true]) {
+    const also = gone ? ', what it was made from gone since' : '';
+    it(`another account’s record of what it was made from${also}`, async () => {
+      const job = await smoothed(clipOf(carol, 'src.mp4', 'red'));
+      // Its content is another.
+      comfyFiles.set(job.out, clip('green'));
+      assert.equal((await waysOut(job.out)).length, 7, 'before that');
+      const bob = account('bob');
+      clipOf(bob, 'bobs.mp4', 'red');
+      withhold('bobs.mp4', true, 'bobs-clip', 'bob');
+      if (gone) for (const name of ['src.mp4', job.from]) comfyFiles.delete(name);
+      assert.deepEqual(await waysOut(job.out), []);
+      if (!gone) assert.deepEqual(await waysOut(job.from, 'input'), []);
+    });
+  }
+
+  it('made from an animated picture, by its content', async () => {
+    const frames = await Promise.all(
+      ['red', 'green', 'blue', 'white', 'black', 'yellow'].map(background =>
+        sharp({ create: { width: 320, height: 192, channels: 3, background } })
+          .png()
+          .toBuffer()
+      )
+    );
+    const animated = await sharp(frames, { join: { animated: true } })
+      .webp({ delay: 100, loop: 0 })
+      .toBuffer();
+    const job = await smoothed(clipOf(carol, 'src.webp', '', animated));
+    assert.equal(Buffer.compare(comfyFiles.get(job.from)!, animated) !== 0, true);
+    withhold('src.webp', true);
+    assert.deepEqual(await waysOut(job.out), []);
+  });
+
+  it('named by its Gallery entry', async () => {
+    const url = clipOf(carol, 'src.mp4', 'red');
+    const job = await smoothed(url, 'the-clip');
+    // The entry's own file has another name by now.
+    clipOf(carol, 'again.mp4', 'green');
+    withhold('again.mp4', false);
+    assert.deepEqual(await waysOut(job.out), []);
+  });
+
+  it('its clip is waiting for its check when it is lined up', async () => {
+    let answer = () => {};
+    checkWaits = new Promise(resolve => (answer = resolve));
+    const url = clipOf(carol, 'src.mp4', 'red');
+    const body = { label: 'x', filename: 'x', request: { smoothMotion: true, shots: [{ url, kind: 'clip' }] } };
+    const response = await as(carol, () => m.renders.POST(ask(carol, '/api/cut/renders', body)));
+    answer();
+    assert.equal(response.status, 409);
+  });
+
+  it('its clip is waiting for its check when the render starts: said', async () => {
+    const url = clipOf(carol, 'src.mp4', 'red');
+    hold();
+    const id = await lineUp(carol, url);
+    const { changes } = m.db.getStudioDb().prepare('DELETE FROM comfy_file_checks').run();
+    assert.equal(Number(changes) > 0, true);
+    let answer = () => {};
+    checkWaits = new Promise(resolve => (answer = resolve));
+    sent = [];
+    await restart();
+    answer();
+    const entry = await renderOf(id);
+    assert.equal(entry.status, 'error');
+    assert.match(entry.error ?? '', /waiting for .*picture check/);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(saidTo('carol', false, id), [entry.error]);
+  });
+
+  it('ComfyUI doesn’t say whether its clip passed', async () => {
+    const url = clipOf(carol, 'src.mp4', 'red');
+    hold();
+    const id = await lineUp(carol, url);
+    m.db.getStudioDb().exec('DELETE FROM comfy_file_checks');
+    let answer = () => {};
+    checkWaits = new Promise(resolve => (answer = resolve));
+    // ComfyUI answers for the film's own read only.
+    let reads = 0;
+    readFails = name => name === 'src.mp4' && (reads += 1) !== 2;
+    await restart();
+    answer();
+    const entry = await renderOf(id);
+    assert.deepEqual([entry.status, entry.progress], ['done', 'Ready to download']);
+    const [job] = smoothings as [Smoothing];
+    assert.deepEqual([fullCheck(job.from, 'input'), fullCheck(job.out, 'output')], [true, true]);
+  });
+
+  it('what it is made from can’t be recorded: played as made, and said', async () => {
+    const url = clipOf(carol, 'src.mp4', 'red');
+    hold();
+    const id = await lineUp(carol, url);
+    sent = [];
+    for (const change of ['INSERT', 'UPDATE']) {
+      m.db.getStudioDb().exec(
+        `CREATE TRIGGER no_links_${change} BEFORE ${change} ON kv
+         WHEN NEW.key = '${m.held.ADULT_LINKS_KEY}' BEGIN SELECT RAISE(ABORT, 'no'); END`
+      );
+    }
+    await restart();
+    const entry = await renderOf(id);
+    assert.equal(entry.status, 'done');
+    assert.match(entry.progress, /1 clip could not be smoothed and plays as it was made\./);
+    assert.deepEqual(sent, [], 'and nothing was sent');
+  });
 });
 
 describe('an account that can’t be looked up', () => {

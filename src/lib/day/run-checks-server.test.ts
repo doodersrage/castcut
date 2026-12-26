@@ -578,7 +578,10 @@ describe('her face on a still of two: one probe for both sides', () => {
           analyze: { faceAnalysis: true, ops: ['face-distance', 'face-boxes', 'face-probe'] },
         });
       }
-      if (target.pathname === '/castcut/stage') {
+      if (target.pathname === '/view' && init?.method !== 'HEAD') {
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } });
+      }
+      if (target.pathname === '/upload/image') {
         calls.stage += 1;
         return Response.json({ name: `lead-face-check-${calls.stage}.png`, subfolder: '' });
       }
@@ -590,6 +593,9 @@ describe('her face on a still of two: one probe for both sides', () => {
       }
       return new Response('not found', { status: 404 });
     }) as typeof fetch;
+    // Named by content: a copy an earlier test sent is sent again.
+    const { forgetKnownComfyInputs } = await import('../comfyui/comfy-input-upload-server');
+    forgetKnownComfyInputs();
     try {
       return { result: await run(), calls };
     } finally {

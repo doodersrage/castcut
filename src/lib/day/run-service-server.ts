@@ -97,7 +97,12 @@ import {
 } from './run-loop-server';
 import { withRunLog, type SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
-import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
+import {
+  serverClipLanded,
+  serverStillHold,
+  serverTakeHold,
+  serverTakePassed,
+} from './run-clip-adult-server';
 import { collectCastcutFallbacks } from '@/lib/castcut/routes-server';
 import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import { ownerOfRunScope, runOwnerRefusal, SERVER_RUN_FEATURES } from '@/lib/auth/run-owner-server';
@@ -548,6 +553,12 @@ async function renderOnServer(
       stillHeld: still => serverStillHold(userId, still),
       // Two takes: a pair's take held in the register until its own adult check's verdict.
       holdTake: (take, hold) => serverTakeHold(userId, take, hold),
+      takePassed: take =>
+        serverTakePassed(
+          userId,
+          take,
+          async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer())
+        ),
       // Whose each take is, checked after it is queued (written again when missing).
       jobOwnerRecorded: promptId => ensureComfyJobOwner(promptId, ownerOfRunScope(scope), comfyUrl),
       clipLanded: input =>
