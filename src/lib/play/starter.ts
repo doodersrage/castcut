@@ -17,7 +17,9 @@ import {
   type DaySlot,
 } from '../day/planner';
 import { pushSystemTrayMessage } from '../app/system-tray-messages';
+import { hasOwnPlan } from '../day/cast-park';
 import { loadDayBoard } from '../day/day-board-client';
+import { madeIn } from '../day/made-in';
 import {
   isAppWrittenDayNote,
   NEW_DAY_NOTE,
@@ -255,6 +257,24 @@ export function starterOpensTheirShort(existingCharacterId?: string): boolean {
   return Boolean(loadDayBoard().parkedDays?.[id]);
 }
 
+/**
+ * The question before their put-away Short is opened: only for something made with no Cast open.
+ * A Cast's own board is put away when another opens (cast-park.ts); nobody's is replaced.
+ */
+export function openTheirShortQuestion(existingCharacterId?: string) {
+  const day = loadDayBoard();
+  if (loadSettingsCache().shared.activeCharacterId?.trim() || day.stillsCharacterId?.trim())
+    return null;
+  const { stills, shortLink, parkedDays = {} } = day;
+  if (!madeIn({ stills, shortLink }).length && !hasOwnPlan(day, parkedDays)) return null;
+  const open = `Open ${getCharacter(existingCharacterId?.trim())?.name}’s Short`;
+  return {
+    title: `${open}?`,
+    body: 'What you made with no Cast open will be replaced. This can’t be undone. Pictures in the Gallery stay.',
+    confirmLabel: open,
+  };
+}
+
 /** Seed a starter film campaign and return the Day deep link (auto-queue). */
 export function startStarterPlayFilm(input?: {
   name?: string;
@@ -273,7 +293,8 @@ export function startStarterPlayFilm(input?: {
       ...applyCharacterRecordFresh(record),
     });
     pushSystemTrayMessage({
-      text: `${record.name} already had a Short, so it was opened instead. The starter film was not made.`,
+      text: `${record.name} already had a Short, so it was opened instead. The starter film was not made. To make one anyway, press Starter short on Film again. It asks before it replaces anything.`,
+      ttlMs: 12_000,
       always: true,
     });
     const href = `/day?${new URLSearchParams({ character: record.id })}`;

@@ -5,7 +5,7 @@
  * own watcher and the server's scripts and settings.
  */
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'node:test';
+import { beforeEach, describe, it, mock } from 'node:test';
 import { act } from 'react';
 import {
   dismissSystemTrayMessage,
@@ -13,17 +13,31 @@ import {
 } from '../app/system-tray-messages';
 import { getCharacter, loadCharacters, saveCharacters } from '../character/os';
 import { DEFAULT_MOODBOARD_TOOL_CACHE } from '../play/settings';
-import { loadToolSettings, saveToolSettings } from '../settings/cache';
+import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settings/cache';
+import { DEFAULT_DAY_SLOTS } from './planner';
 import { scriptsCacheOf } from './scene-script-store';
 import {
   clearLocalSceneScripts,
   loadSceneScriptStore,
   syncSceneScriptsWithServer,
 } from './scene-script-store-client';
-import { ada, bea, board, cid, goneQuiet, made, onShort, openAndWhole, picture, pickOnShort, putAwayWhole, reload, withTheApp, writtenShort } from './cast-pick-test-helper';
+import { ada, bea, board, cid, goneQuiet, held, leave, made, onShort, openAndWhole, picture, pickOnShort, putAwayWhole, reload, short, withTheApp, writtenShort } from './cast-pick-test-helper';
 
 const NAME = 'Bea';
-const NOTICE = `${NAME} already had a Short, so it was opened instead. The starter film was not made.`;
+const NOTICE = `${NAME} already had a Short, so it was opened instead. The starter film was not made. To make one anyway, press Starter short on Film again. It asks before it replaces anything.`;
+
+/** The questions asked, and what is answered. */
+const questions: { title: string; body: string }[] = [];
+let answer = true;
+mock.module('../../components/ui/ConfirmDialog', {
+  namedExports: {
+    confirmAction: async (question: { title: string; body: string }) => {
+      questions.push(question);
+      return answer;
+    },
+    chooseAction: async () => null,
+  },
+});
 const said = () => getSystemTrayMessages().map(message => message.text);
 
 type Scripts = typeof import('../../app/api/scene-scripts/route');
@@ -67,6 +81,28 @@ async function beaPutAway(withPicture = true) {
   putAwayWhole(bea, 'at the start');
 }
 
+/** "Starter short" on Film, for Bea. */
+async function press() {
+  let result: Awaited<ReturnType<typeof asking>> = null;
+  await act(async () => void (result = await asking({ existingCharacterId: bea })));
+  return result as Awaited<ReturnType<typeof asking>>;
+}
+
+/** Bea's Short is put away and None is picked: the board is nobody's. */
+async function noCastOpen(words = '') {
+  await beaPutAway();
+  await onShort();
+  await act(async () => short!.updateShared({ activeCharacterId: undefined }));
+  await goneQuiet();
+  if (words)
+    await act(async () => short!.updateSlot(short!.slots[0]!.id, { sceneHints: words }));
+  await goneQuiet();
+  await leave();
+  assert.equal(loadSettingsCache().shared.activeCharacterId ?? '', '');
+  assert.equal(board().stillsCharacterId ?? '', '');
+}
+const saved = () => JSON.stringify([board(), loadSettingsCache().shared, loadSceneScriptStore()]);
+
 describe('a starter film for a Cast whose own Short is put away', () => {
   withTheApp();
   beforeEach(async () => {
@@ -93,6 +129,8 @@ describe('a starter film for a Cast whose own Short is put away', () => {
       setItem: (key: string, value: string) => void kept.set(key, value),
       removeItem: (key: string) => void kept.delete(key),
     });
+    questions.length = 0;
+    answer = true;
     for (const { id } of getSystemTrayMessages()) dismissSystemTrayMessage(id);
     saveCharacters(
       loadCharacters().map(cast =>
@@ -146,20 +184,89 @@ describe('a starter film for a Cast whose own Short is put away', () => {
     await beaPutAway();
     const cast = JSON.stringify(getCharacter(bea));
     saveToolSettings('moodboard', { ...DEFAULT_MOODBOARD_TOOL_CACHE, instruction: 'soft light' });
-    let opened: string | null = null;
-    await act(async () => {
-      // (There is no page here to draw a question on: asking one fails.)
-      void asking({ existingCharacterId: bea }).then(
-        result => (opened = result?.characterId ?? ''),
-        () => (opened = 'asked')
-      );
-      await new Promise(done => setTimeout(done, 50));
-    });
-    assert.equal(opened, bea, 'opened without a question');
+    const opened = await press();
+    assert.equal(questions.length, 0);
+    assert.equal(opened?.characterId, bea);
     const mood = loadToolSettings('moodboard', DEFAULT_MOODBOARD_TOOL_CACHE);
     assert.equal(mood.instruction, 'soft light');
     assert.equal(JSON.stringify(getCharacter(bea)), cast);
   });
+
+  for (const yes of [true, false])
+    it(`words made with no Cast open: asked about first, ${yes ? 'yes opens Bea’s Short' : 'Cancel changes nothing'}`, async () => {
+      await noCastOpen('made with no Cast');
+      const before = saved();
+      answer = yes;
+      const result = await press();
+      assert.deepEqual(
+        questions.map(({ title, body }) => [title, body]),
+        [
+          [
+            'Open Bea’s Short?',
+            'What you made with no Cast open will be replaced. This can’t be undone. Pictures in the Gallery stay.',
+          ],
+        ]
+      );
+      if (yes) {
+        await follow(result!.href);
+        openAndWhole(bea, 'after yes');
+        assert.deepEqual(said(), [NOTICE]);
+      } else {
+        assert.equal(result, null);
+        assert.equal(saved() === before, true, 'as it was');
+        assert.deepEqual(said(), []);
+      }
+      putAwayWhole(ada, 'either way');
+    });
+
+  it('a picture made with no Cast open: asked about first', async () => {
+    await noCastOpen();
+    saveToolSettings('day', { ...board(), stills: [picture('nobodys')] });
+    answer = false;
+    assert.equal(await press(), null);
+    assert.equal(questions[0]?.title, 'Open Bea’s Short?');
+  });
+
+  it('no Cast open and only cards left from the last one: no question', async () => {
+    await noCastOpen();
+    assert.equal((await press())?.characterId, bea);
+    assert.equal(questions.length, 0);
+    putAwayWhole(ada, 'still');
+  });
+
+  it('no Cast open and an empty board: no question', async () => {
+    await noCastOpen();
+    const { slots: _slots, slotOrder: _order, dayLength: _length, ...rest } = board();
+    saveToolSettings('day', { ...rest, slots: DEFAULT_DAY_SLOTS });
+    assert.equal((await press())?.characterId, bea);
+    assert.equal(questions.length, 0);
+  });
+
+  for (const yes of [true, false])
+    it(`the way on, pressed again with Bea open: ${yes ? 'the starter film is made' : 'Cancel keeps her Short'}`, async () => {
+      await beaPutAway();
+      await follow((await press())!.href);
+      assert.equal(questions.length, 0);
+      await leave();
+      answer = yes;
+      const result = await press();
+      assert.equal(questions.length, 1);
+      const { name } = scriptsCacheOf(loadSceneScriptStore()).scripts.find(
+        script => script.id === made.get(bea)!.script
+      )!;
+      assert.ok(name && questions[0]!.body.includes(`“${name}”`), 'names her Short');
+      if (yes) {
+        assert.ok(result!.href.includes('starter=1&autoqueue=1'));
+        assert.equal(board().slots?.filter(slot => slot.location?.trim()).length, 4);
+        assert.equal(held(board()).words.includes(made.get(bea)!.words[0]!), false);
+      } else {
+        assert.equal(result, null);
+        await onShort();
+        await goneQuiet();
+        openAndWhole(bea, 'after Cancel');
+      }
+      putAwayWhole(ada, 'either way');
+    });
 
   it('said with Activity notifications off too', async () => {
     await beaPutAway();

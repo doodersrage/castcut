@@ -64,7 +64,7 @@ function planOf({ slots = [], dayLength, dayEvent }: Partial<DayToolCache>, take
  * board when the next Cast has none put away, so ones another Cast has put away were taken over
  * from them: not this Cast's. Any difference counts: a copy too many can be removed.
  */
-function hasOwnPlan(day: DayToolCache, parked: Record<string, ParkedDay>): boolean {
+export function hasOwnPlan(day: DayToolCache, parked: Record<string, ParkedDay>): boolean {
   const plan = planOf(day);
   // Brought back for its Cast and marked so: theirs, also when another Cast's is the same.
   if (!plan || day.stillsCharacterId?.trim()) return Boolean(plan);

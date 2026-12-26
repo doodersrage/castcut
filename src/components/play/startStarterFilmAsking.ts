@@ -8,6 +8,7 @@
  */
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
+  openTheirShortQuestion,
   starterOpensTheirShort,
   startStarterPlayFilm,
   starterReplaceQuestion,
@@ -26,13 +27,17 @@ export async function startStarterFilmAsking(
   input?: Parameters<typeof startStarterPlayFilm>[0]
 ): Promise<PlayStarterResult | null> {
   if (asking) return null;
-  // (Their own Short opens instead: nothing is replaced.)
-  const list = starterOpensTheirShort(input?.existingCharacterId) ? null : starterWouldReplaceNow();
-  if (list) {
+  const theirs = input?.existingCharacterId;
+  const list = starterWouldReplaceNow();
+  // (Their own Short opens instead: only what was made with no Cast open is replaced.)
+  const question = starterOpensTheirShort(theirs)
+    ? openTheirShortQuestion(theirs)
+    : list && starterReplaceQuestion(list);
+  if (question) {
     asking = true;
     try {
       const go = await confirmAction({
-        ...starterReplaceQuestion(list),
+        ...question,
         tone: 'danger',
         testId: 'starter-replace-confirm',
       });
