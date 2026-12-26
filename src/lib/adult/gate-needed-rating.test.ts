@@ -12,7 +12,9 @@ import {
   COMFY,
   EVERYWHERE,
   MODES,
+  picture,
   setUpExits,
+  upload,
   userOf,
   view,
   waysOut,
@@ -181,6 +183,61 @@ for (const mode of MODES) {
       const verdict = m.verdicts.readGateVerdict(m.verdicts.gateKeyOf(key), sha256);
       assert.deepEqual([verdict?.state, verdict?.asked.has('frames')], ['clear', true]);
     });
+    for (const rating of ['suggestive', 'sultry', 'explicit', 'raunchy']) {
+      it(`a clip from its text, ${rating}: it waits, and goes after a clear yes`, async () => {
+        clip = true;
+        read = 'clean';
+        age = 'nothing';
+        const who = userOf(mode);
+        const made = await make(who, { rating });
+        assert.equal(m.untraced.gateNeededFor(m.check.adultFileKey(made.image)!), true);
+        assert.deepEqual(await waysOut(who, made), []);
+        assert.deepEqual([...new Set(asked)], [false]);
+        m.db.getStudioDb().exec('DELETE FROM comfy_file_checks');
+        age = 'yes';
+        assert.deepEqual(await waysOut(who, made), EVERYWHERE);
+      });
+    }
+    for (const rating of ['clean', 'pg13']) {
+      it(`a clip from its text, ${rating}: it goes once its frames are read`, async () => {
+        clip = true;
+        read = 'clean';
+        age = 'nothing';
+        const who = userOf(mode);
+        const made = await make(who, { rating });
+        assert.equal(m.untraced.gateNeededFor(m.check.adultFileKey(made.image)!), false);
+        assert.deepEqual(await waysOut(who, made), EVERYWHERE);
+        assert.deepEqual(asked, []);
+      });
+    }
+    it('a continued clip, explicit: it waits, and goes after a clear yes', async () => {
+      clip = true;
+      read = 'clean';
+      const who = userOf(mode);
+      const last = await make(who, { rating: 'explicit' });
+      assert.deepEqual(await waysOut(who, last), EVERYWHERE);
+      const loads = await upload(who, 'last-frame.png', picture('its last frame'), last.url);
+      age = 'nothing';
+      const next = await make(who, { text: `${PLAIN}, later`, rating: 'explicit', loads });
+      assert.deepEqual(await waysOut(who, next), []);
+      m.db.getStudioDb().exec('DELETE FROM comfy_file_checks');
+      age = 'yes';
+      assert.deepEqual(await waysOut(who, next), EVERYWHERE);
+    });
+    for (const said of ['yes', 'no'] as const) {
+      it(`a still, suggestive: it waits, and after a clear ${said} it ${said === 'yes' ? 'goes' : 'stays'}`, async () => {
+        read = 'clean';
+        age = 'nothing';
+        const who = userOf(mode);
+        const made = await make(who, { rating: 'suggestive' });
+        assert.equal(m.untraced.gateNeededFor(m.check.adultFileKey(made.image)!), true);
+        assert.deepEqual(await waysOut(who, made), []);
+        assert.equal(asked.length > 0, true);
+        m.db.getStudioDb().exec('DELETE FROM comfy_file_checks');
+        age = said;
+        assert.deepEqual(await waysOut(who, made), said === 'yes' ? EVERYWHERE : []);
+      });
+    }
     for (const [was, now] of [
       ['sultry', 'clean'],
       ['intimate', 'everyday'],
