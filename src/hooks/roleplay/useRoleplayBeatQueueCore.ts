@@ -527,13 +527,18 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+yours\b/i.test(
           beat.blurb ?? ''
         ) ||
+        /\b(?:shadowed\s+figure|unseen\s+(?:guest|figure|stranger)|(?:his|their|the\s+(?:figure|stranger|partner|lover))['’]s\s+(?:hands?|fingers?|arms?|mouth|lips|body|hips|shoulder|chest|thighs))\b/i.test(
+          beat.blurb ?? ''
+        ) ||
         (!leadIsMan() &&
           /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+him\b|\bhis\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+his\b|\bwaits?\s+for\s+him\b/i.test(
             beat.blurb ?? ''
           ));
+      // Never send a solo recipe when the drawn pose guide has two skeletons.
       const isSoloBeat =
-        beatLayout === 'solo' ||
-        (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo'));
+        clothed?.people !== 2 &&
+        (beatLayout === 'solo' ||
+          (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo')));
       if (isSoloBeat) {
         const soloRecipe = buildStoryRapidSoloRecipe({
           model: queueModel,

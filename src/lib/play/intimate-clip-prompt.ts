@@ -78,6 +78,7 @@ export function buildIntimateClipPrompt(
     // Scissors stills render as missionary (two men: kneeling) — don't ask the clip for scissoring.
     .replace(/\bscissor(?:ing|ed|s)?(?:\s+(?:position|pose|style))?\b/gi, 'making love');
   const act = options?.nude ? stripClipWardrobeMentions(rawAct) || rawAct : rawAct;
+  const sceneAct = act.replace(/[.]{2,}(?=['’"”)]*$)/, '.').trim();
   const layout = parseIntimateLayout(beat);
   const solo = layout === 'solo';
   const ageLine =
@@ -85,7 +86,7 @@ export function buildIntimateClipPrompt(
     adultAgeLine({ lead: { noun: twoMen ? 'man' : 'woman' }, people: solo ? 1 : 2 });
   return [
     `${durationSec}s clip, one continuous shot.`,
-    `Scene: ${act}.`,
+    `Scene: ${sceneAct}${/[.!?]['’"”)]*$/.test(sceneAct) ? '' : '.'}`,
     // Every person's adult age, right after the scene (WAN runs at CFG 1: the positive says it).
     ageLine,
     `Motion: ${twoWomen ? twoWomenMotion(layout, beat) : twoMen ? twoMenMotion(layout, beat) : layoutMotion(layout, beat)}`,

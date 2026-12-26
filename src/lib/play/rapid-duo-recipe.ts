@@ -1098,6 +1098,14 @@ function soloSupportHand(placement: string): 'braced' | 'prone' | 'leaning' | nu
 
 const SOLO_FINGERS_IN_RE = /\bboth\s+hands\b|\bfingers?\s+(?:deep\s+)?inside\b|\binside\s+her\b/i;
 
+function soloSupportSurface(placement: string): string {
+  const m =
+    /\b(armchair|chair|bench|sofa|couch|counter|table|desk|windowsill|bathtub|tub|rug|floor|daybed|mattress|bed)\b/i.exec(
+      placement
+    );
+  return m ? m[1]!.toLowerCase() : 'bed';
+}
+
 function soloHands(
   beat: string,
   toy: boolean,
@@ -1105,17 +1113,18 @@ function soloHands(
   placement = ''
 ): string {
   const support = soloSupportHand(placement);
+  const supportSurface = soloSupportSurface(placement);
   if (toy && support) {
     return support === 'prone'
       ? 'One arm reaches down under her hips, hand wrapped firmly around the lower handle of a bright purple silicone dildo pushed halfway inside her vagina, thumb and fingers closed around it; her other forearm is folded under her chest.'
-      : 'One hand is braced on the bed; the other is wrapped firmly around the lower handle of a bright purple silicone dildo, thumb and fingers closed around it, pushing it halfway inside her vagina between her spread thighs.';
+      : `One hand is braced on the ${supportSurface}; the other is wrapped firmly around the lower handle of a bright purple silicone dildo, thumb and fingers closed around it, pushing it halfway inside her vagina between her spread thighs.`;
   }
   if (!toy && support) {
     const touch = SOLO_FINGERS_IN_RE.test(beat)
       ? 'two fingers pushed inside her vagina, her palm against her vulva'
       : 'her fingers on her vulva';
     if (support === 'braced') {
-      return `One hand reaches back between her thighs, ${touch}; the other is braced on the bed.`;
+      return `One hand reaches back between her thighs, ${touch}; the other is braced on the ${supportSurface}.`;
     }
     if (support === 'prone') {
       return `One arm reaches down under her hips, her hand between her thighs, ${touch}; her other forearm is folded under her chest.`;

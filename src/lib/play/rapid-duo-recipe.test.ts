@@ -330,7 +330,7 @@ describe('Rapid solo recipe', () => {
         );
         assert.match(
           prompt,
-          /braced on the bed|forearm is folded under her chest|holds herself up on that one hand/,
+          /braced on the (?:bed|armchair|chair|bench|sofa|couch|counter|table|desk|windowsill|bathtub|tub|rug|floor|daybed|mattress)|forearm is folded under her chest|holds herself up on that one hand/,
           beat
         );
       }

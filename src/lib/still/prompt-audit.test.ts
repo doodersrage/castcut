@@ -301,3 +301,18 @@ describe('a spoken line is heard, never drawn (2026-11-11 live run)', () => {
     assert.equal(repairStillPrompt(plain).prompt, plain);
   });
 });
+
+describe('duo-says-alone cleans Explicit solo photo label too', () => {
+  it('rewrites Explicit solo photo to Explicit sex photo when repairing a two-person still', () => {
+    const out = repairStillPrompt(
+      'Explicit solo photo: One woman alone, masturbating. Both are adults.',
+      { people: 2 }
+    );
+    assert.doesNotMatch(out.prompt, /solo photo|one woman alone/i);
+    assert.match(out.prompt, /Explicit sex photo: masturbating\./);
+    assert.deepEqual(
+      out.repaired.map(issue => issue.code),
+      ['duo-says-alone']
+    );
+  });
+});
