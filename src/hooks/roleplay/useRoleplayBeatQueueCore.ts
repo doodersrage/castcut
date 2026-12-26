@@ -112,7 +112,7 @@ import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
 import { saySentNotAdded } from '@/lib/story/scene-take-notices';
 import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
-import { snapshotRoleplaySession } from '@/lib/story/roleplay-library';
+import { snapshotRoleplaySession, withCastFieldsOfNow } from '@/lib/story/roleplay-library';
 import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
 import {
   loadWardrobeGarmentThumbManifest,
@@ -373,7 +373,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       if (!session) {
         return undefined;
       }
-      const character = upsertCharacterFromRoleplaySession(session);
+      const character = upsertCharacterFromRoleplaySession(withCastFieldsOfNow(session));
       if (character) {
         saveSharedSettings({
           ...loadSettingsCache().shared,

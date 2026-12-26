@@ -738,6 +738,21 @@ const STORY_CAST_FIELDS = [
   'playAs',
 ] as const;
 
+/**
+ * The session a job is sent for, with what its Cast has now. The job began with older values, and
+ * what was changed since would be lost (#920). The job's bible only where the Cast has none.
+ */
+export function withCastFieldsOfNow(session: RoleplayLibrarySession): RoleplayLibrarySession {
+  const cast = castOfStorySession(session.id);
+  if (!cast) return session;
+  const own = Object.fromEntries(STORY_CAST_FIELDS.map(field => [field, cast[field]]));
+  return {
+    ...session,
+    title: cast.name,
+    snapshot: { ...session.snapshot, ...own, bio: cast.bio ?? session.snapshot.bio },
+  };
+}
+
 /** Story's draft as the page opened it, or last saved it: null until the page has opened one. */
 let openedStory: { sessionId: string | undefined; snapshot: RoleplayToolCache | null } | null =
   null;

@@ -15,8 +15,10 @@ import {
   applyCharacterRecordFresh,
   createBlankCharacter,
   getCharacter,
+  loadCharacters,
   saveCharacters,
   subscribeCharacters,
+  upsertCharacter,
   type CharacterRecord,
 } from '../character/os';
 import { saveCastSettings } from '../../hooks/useRoleplayLibraryPersist';
@@ -147,7 +149,7 @@ let serverSlow: Promise<void> | null = null;
 /** The scene writer's answer. */
 let writer: () => Promise<Response> = async () => Response.json({ ok: true });
 /** A still or clip is sent: its job number. Not set: it's sent for real, which fails here. */
-let sender: (() => Promise<string>) | null = null;
+let sender: ((...sent: unknown[]) => Promise<string>) | null = null;
 /** Every notice shown, by its id: they go again after a while. */
 const notices = new Map<string, string>();
 subscribeSystemTrayMessages(() => {
@@ -560,7 +562,7 @@ before(async () => {
     namedExports: {
       usePromptResultActions: (config: Parameters<typeof useActions>[0]) => {
         const real = useActions(config);
-        return { ...real, sendComfyUi: ((...sent) => sender?.() ?? real.sendComfyUi(...sent)) as typeof real.sendComfyUi };
+        return { ...real, sendComfyUi: ((...sent) => sender?.(...sent) ?? real.sendComfyUi(...sent)) as typeof real.sendComfyUi };
       },
     },
   });
@@ -1298,10 +1300,7 @@ describe('Clear bible on the Cast page', () => {
       });
     }
 
-    // #920: sending the still puts the bible the scene began with on the Cast. The rows passed while
-    // Story's next save wrote the whole Cast; it writes only what was changed since (#643).
-    const SENT_WITH_OLD_BIBLE = { todo: '#920' };
-    it(`${page}: a bible typed in Story while a scene is written stays when it finishes`, SENT_WITH_OLD_BIBLE, async () => {
+    it(`${page}: a bible typed in Story while a scene is written stays when it finishes`, async () => {
       await onCastPage();
       await openLink(element);
       const finish = await beginScene();
@@ -1413,7 +1412,7 @@ describe('Clear bible on the Cast page', () => {
         ['at once', 100],
         ['once Story has saved it', 1500],
       ] as const) {
-        it(`a scene still being written at Undo, ${when}, and finished 2 s later`, SENT_WITH_OLD_BIBLE, async () => {
+        it(`a scene still being written at Undo, ${when}, and finished 2 s later`, async () => {
           await clearedThenStory(false);
           const finish = await beginScene();
           await pause(ms);
@@ -3060,6 +3059,138 @@ describe('a job ends after Story was left', () => {
       assert.equal(story!.story[0]!.clipPromptId, 'clip-1');
       assert.equal(story!.story[0]!.promptId, 'still-1');
     });
+
+    // Sending puts nothing on the Cast that the job began with (#920).
+    for (const [what, start] of [
+      ['a scene is written', () => story!.playScene(door)],
+      ['a scene is written again', () => story!.rewrite(story!.story[1]!)],
+      ['a clip is written', () => story!.clip(story!.story[1]!)],
+    ] as const) {
+      const NEW = { ...lead(0).bio!, look: 'in a red coat', personality: 'sings' };
+      type Sent = Record<string, unknown> & { queueParamsBase?: Record<string, unknown> };
+      /** Begins it, with a photo; `finish` brings the words. What was sent then. */
+      async function begins(content: 'pg13' | 'suggestive' = 'pg13') {
+        await begun();
+        const face = { imageFilename: 'face.png', imageUrl: '/view/face.png' };
+        // Without what is rolled for each run: the words sent follow it.
+        const { bio, descriptor } = lead(0);
+        const her = { id: CAST, name: NAMES[0]!, characterName: NAMES[0]!, version: 1 as const };
+        const began = { setting: 'a pier', tone: 'cinematic', content, playAs: 'photo' } as const;
+        saveCharacters([
+          { ...her, ...began, bio, descriptor, ipAdapter: face, loraLibraryIds: ['lora-1'], updatedAt: 1 },
+          ...loadCharacters().filter(entry => entry.id !== CAST),
+        ]);
+        await act(async () =>
+          story!.updateToolSettings({
+            ...began,
+            autoQueue: true,
+            isolateSubject: false,
+            referenceIsolated: true,
+            referenceImageUrl: '/plate.png',
+            referenceImageFilename: 'plate.png',
+          })
+        );
+        await autosave();
+        const sends: [string, Sent][] = [];
+        sender = async (prompt, _hook, _more, options) => {
+          sends.push([String(prompt), options as Sent]);
+          return `job-${sends.length}`;
+        };
+        const job = held(written);
+        writer = clipWriter = job.answer;
+        const finish = await starts({ title: '', start: () => ({ done: start(), end: job.end }) });
+        return async () => {
+          await finish();
+          assert.equal(sends.length, 1, 'sent once');
+          return sends[0]!;
+        };
+      }
+      const cast = () => {
+        const { name, characterName, bio, setting, tone, content, playAs } = getCharacter(CAST)!;
+        return { name, characterName, bio, setting, tone, content, playAs };
+      };
+      /** On the Cast, and in Story once it is opened again. */
+      async function assertStays(wanted: Partial<CharacterRecord>) {
+        const now = { ...cast(), ...wanted };
+        assert.deepEqual(cast(), now, 'right after');
+        await autosave();
+        assert.deepEqual(cast(), now, 'once Story has saved');
+        await leave();
+        await openLink(element);
+        await autosave();
+        assert.deepEqual(cast(), now, 'opened again');
+        const open = draft();
+        for (const key of ['bio', 'setting', 'tone', 'content'] as const) {
+          assert.deepEqual(open[key], now[key], `${key} in Story`);
+        }
+      }
+
+      it(`${page}: ${what}, the Cast is changed on its page meanwhile: that stays`, async () => {
+        const finish = await begins();
+        const changed = {
+          name: 'Lead Zero',
+          characterName: 'Lead Zero',
+          bio: { ...NEW, name: 'Lead Zero' },
+          setting: 'a mill',
+          tone: 'noir',
+          content: 'clean',
+        } as const;
+        await act(async () => void upsertCharacter({ ...getCharacter(CAST)!, ...changed }));
+        await finish();
+        await assertStays(changed);
+      });
+
+      it(`${page}: ${what}, a bible typed in Story meanwhile and saved: it stays`, async () => {
+        const finish = await begins();
+        await act(async () => story!.updateToolSettings({ bio: NEW }));
+        await autosave();
+        assert.deepEqual(cast().bio, NEW, 'saved');
+        await finish();
+        await assertStays({ bio: NEW });
+      });
+
+      it(`${page}: ${what}, a setting typed in Story just before it is sent: it stays`, async () => {
+        const finish = await begins();
+        saveFast = 1;
+        await act(async () => story!.updateToolSettings({ setting: 'a mill', tone: 'noir' }));
+        await finish();
+        await until(() => cast().setting === 'a mill', "Story's save");
+        saveFast = FAST;
+        await assertStays({ setting: 'a mill', tone: 'noir' });
+      });
+
+      for (const [began, now] of [
+        ['pg13', 'suggestive'],
+        ['suggestive', 'pg13'],
+      ] as const)
+        it(`${page}: ${what} as ${began}, now it is ${now}: sent as it began`, async () => {
+          /** What was sent, and the face and LoRAs it goes with. */
+          async function sentWith(change?: () => void) {
+            const finish = await begins(began);
+            if (change) await act(async () => change());
+            const [prompt, { lookId: _look, ...options }] = await finish();
+            const { ipAdapterImageFilename, sessionActiveLoraIds, sessionActiveLoraIdsByModel } =
+              loadSettingsCache().shared;
+            const { ipAdapter, reference, loraLibraryIds } = getCharacter(CAST)!;
+            const shared = { ipAdapterImageFilename, sessionActiveLoraIds, sessionActiveLoraIdsByModel };
+            await leave();
+            return { prompt, options, shared, cast: { ipAdapter, reference, loraLibraryIds } };
+          }
+          const usual = await sentWith();
+          assert.equal(usual.options.characterId, CAST);
+          assert.equal(usual.cast.ipAdapter?.imageFilename, 'face.png');
+          assert.deepEqual(usual.options.sessionActiveLoraIds, ['lora-1']);
+          if (what !== 'a clip is written') {
+            assert.equal(Boolean(usual.options.adultGate), began === 'suggestive');
+          }
+          const onCast = await sentWith(
+            () => void upsertCharacter({ ...getCharacter(CAST)!, content: now })
+          );
+          assert.deepEqual(onCast, usual, 'changed on the Cast page');
+          const inStory = await sentWith(() => story!.updateToolSettings({ content: now }));
+          assert.deepEqual(inStory, usual, 'changed in Story');
+        });
+    }
 
     // Sending the still makes the first Cast the active one, and the page goes to her story (#920).
     for (const [what, start] of [
