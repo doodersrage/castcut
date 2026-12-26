@@ -304,8 +304,7 @@ describe('two-factor authentication on Profile', () => {
     await type(PASSWORD, 'not-the-password');
     await press(OFF);
     assert.equal(user().totpEnabled, true);
-    assert.equal(alerts().length, 1);
-    assert.match(alerts()[0]!, /Current password/);
+    assert.deepEqual(alerts(), ['Current password is incorrect.']);
     assert.equal(has('TOTP status: enabled'), true);
   });
 
