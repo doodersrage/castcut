@@ -1,0 +1,1 @@
+- Scene runs: a shot cut from its wide is recorded with its wide.

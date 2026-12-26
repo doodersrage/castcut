@@ -442,6 +442,8 @@ export type ServerRunDeps = ServerTakeDeps & {
    */
   cutFromMaster?: (input: {
     masterUrl: string;
+    /** The wide's Gallery entry (its take's id). */
+    masterEntryId?: string;
     cut: { who: 'both' | 'lead' | 'partner'; shot: 'waist' | 'head' };
     /** The shot's name (the Queue page's Interrupt question names its cut's jobs by it). */
     shot?: string;
@@ -2001,6 +2003,7 @@ export async function runSceneRunOnServer(
         ? await deps
             .cutFromMaster({
               masterUrl: masterTake.imageUrl,
+              masterEntryId: masterTake.id,
               cut: { who: cutPlan.who, shot: cutPlan.shot },
               shot: scene.name,
             })

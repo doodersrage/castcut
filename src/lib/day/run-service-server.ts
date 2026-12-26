@@ -52,6 +52,12 @@ import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
 import { cutShotFromMaster } from './scene-master-server';
+import {
+  assertAdultRecordReadable,
+  isAdultRegisterUnreadable,
+  recordAdultHeldDerived,
+} from '@/lib/sqlite/adult-held';
+import { ADULT_REGISTER_UNREADABLE } from '@/lib/gallery/adult-check';
 import { savedScenesReader } from './run-saved-scenes-server';
 import { sceneScriptSides, screenSideKey } from './screen-sides';
 import { chainPlanFor } from './continuous-take';
@@ -586,7 +592,15 @@ async function renderOnServer(
       },
       // A covered moment's shot cut from its wide, its detail given back (scene-master-server.ts).
       // A master with no detail-pass settings isn't cut soft: said, and the shot rendered instead.
-      cutFromMaster: async ({ masterUrl, cut, shot }) => {
+      // Each file it puts in ComfyUI is recorded with the wide's address and content hash; when
+      // that can't be recorded, the shot is rendered on its own.
+      cutFromMaster: async ({ masterUrl, masterEntryId, cut, shot }) => {
+        try {
+          assertAdultRecordReadable(userId);
+        } catch (error) {
+          if (!isAdultRegisterUnreadable(error)) throw error;
+          return { reason: ADULT_REGISTER_UNREADABLE };
+        }
         let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
         try {
           // Its ComfyUI jobs named to the Queue page's Interrupt question while the run waits on
@@ -601,6 +615,19 @@ async function renderOnServer(
                 requestOrigin: appOrigin,
                 userId,
                 onQueued,
+                onOutput: (image, master) => {
+                  try {
+                    recordAdultHeldDerived(
+                      userId,
+                      { url: masterUrl, entryId: masterEntryId, sha256: master.sha256 },
+                      [image],
+                      masterUrl
+                    );
+                  } catch (error) {
+                    console.error('[scene-run] a cut could not be tied to its wide:', error);
+                    throw new Error('it could not be recorded as made from its wide');
+                  }
+                },
               })
           );
         } catch (error) {

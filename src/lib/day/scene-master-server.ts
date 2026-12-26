@@ -4,7 +4,7 @@ import 'server-only';
 import { renderSeed } from '../comfyui/test-seed';
 
 import { randomInt } from 'node:crypto';
-import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { sha256Hex, uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import {
   comfyBaseUrl,
   readComfyImageGraph,
@@ -59,11 +59,12 @@ export async function cutShotFromMaster(input: {
   /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
   signal?: AbortSignal;
   /**
-   * Called with each picture ComfyUI writes for this cut (the plain crop, the detailed cut) as
-   * soon as it is known — before anything else can fail or the page go away — so the route links
-   * it to its master's adult hold whatever happens next.
+   * Called with each file this cut puts in ComfyUI (the master and the plain crop as staged, the
+   * plain crop and the detailed cut as written) as soon as it is known — before anything else can
+   * fail or the page go away — so the caller links it to its master's adult hold whatever happens
+   * next. `master`: the content hash of the master as read. A throw stops the cut.
    */
-  onOutput?: (image: ComfyImageRef) => void;
+  onOutput?: (image: ComfyImageRef, master: { sha256: string }) => void;
   /** Told each ComfyUI job it queues (the crop, the detail pass), as soon as it is queued. */
   onQueued?: (promptId: string) => void;
 }): Promise<MasterCutResult> {
@@ -76,6 +77,7 @@ export async function cutShotFromMaster(input: {
   }).catch(() => null);
   if (!fetched?.buffer.byteLength)
     return { available: false, reason: 'The master could not be read.' };
+  const master = { sha256: sha256Hex(new Uint8Array(fetched.buffer)) };
   const staged = await uploadComfyInputContent({
     baseUrl,
     bytes: new Uint8Array(fetched.buffer),
@@ -84,6 +86,7 @@ export async function cutShotFromMaster(input: {
   });
   const stagedName = staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   const ref: ComfyImageRef = { filename: staged.name, subfolder: staged.subfolder, type: 'input' };
+  input.onOutput?.(ref, master);
   const graph = await readComfyImageGraph(baseUrl, ref);
   // The picture's own size when its graph doesn't say (a face finish): the cut needs only that.
   const size = reframeSourceOf(graph)?.size ?? pngSize(new Uint8Array(fetched.buffer));
@@ -125,7 +128,7 @@ export async function cutShotFromMaster(input: {
     });
     const image = cropped.result;
     if (!image?.filename) return { available: false, reason: 'The cut made no picture.' };
-    input.onOutput?.(image);
+    input.onOutput?.(image, master);
     plainCut = image;
     // The crop, as an input the detail pass loads.
     const view = new URLSearchParams({
@@ -143,6 +146,7 @@ export async function cutShotFromMaster(input: {
       filename: 'castcut-scene-master-cut.png',
       mimeType: 'image/png',
     });
+    input.onOutput?.({ filename: up.name, subfolder: up.subfolder, type: 'input' }, master);
     cutName = up.subfolder ? `${up.subfolder}/${up.name}` : up.name;
   }
   const seed = renderSeed('scene-master', { roll: () => randomInt(1, 2 ** 31 - 1) });
@@ -191,6 +195,6 @@ export async function cutShotFromMaster(input: {
     read: firstImage,
   });
   if (!run.result) return { available: false, reason: 'The detail pass made no picture.' };
-  input.onOutput?.(run.result);
+  input.onOutput?.(run.result, master);
   return { available: true, image: run.result };
 }
