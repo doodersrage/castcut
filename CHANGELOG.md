@@ -9,6 +9,26 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.74.0] - 2026-12-26
+
+- The adult check looks more closely at some results before it lets them go. A take of several pictures goes once every picture of it has been checked.
+- An older picture that a Gallery entry starts to list only now gets its own check. Some older pictures and clips wait once for the adult check when you next export or share them.
+- The adult check on a still follows the scene as it was sent. A still made again after you change its scene's rating is checked by the new rating.
+- A picture or clip made from another one gets its own full check.
+- When a film can't leave the app because a scene meant to stay clothed shows bare skin, the message says so and names the shot. When a picture waits only for another picture of its take, the message says that too.
+- A picture that read as adult, but in which the adult check saw nobody, stays held, and the administrator gets one notice about it.
+- Never run two versions of Castcut on one data folder.
+- A picture made from another one follows it: a repaired or changed version, a crop, a longer clip, the seat step of Copy moves. If that picture can't be used, the step stops and says why.
+- Video and Story: when a clip can't be sent to Fal to be extended, the step stops and says why.
+- **Fix an area:** when a withheld take already has a kept answer, the page says that checking it again changes nothing, instead of showing it as ready.
+- Shoes drawn under the clothes are kept for the run that drew them.
+
+### Commits
+
+- Docs only: one line less in the notes for the next version
+- A picture made from another one gets its own full check
+- The adult check looks more closely at what was made from other pictures
+
 ## [v4.73.0] - 2026-12-26
 
 - Gallery: an older copy of a picture, from another browser or a restored backup, no longer replaces the check result the server has for it. New pictures are still saved while the picture check records can't be read, and the save is tried again.

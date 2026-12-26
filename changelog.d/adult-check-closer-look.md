@@ -1,7 +1,0 @@
-- The adult check looks more closely at some results before it lets them go. A take of several pictures goes once every picture of it has been checked.
-- An older picture that a Gallery entry starts to list only now gets its own check. Some older pictures and clips wait once for the adult check when you next export or share them.
-- The adult check on a still follows the scene as it was sent. A still made again after you change its scene's rating is checked by the new rating.
-- A picture or clip made from another one gets its own full check.
-- When a film can't leave the app because a scene meant to stay clothed shows bare skin, the message says so and names the shot. When a picture waits only for another picture of its take, the message says that too.
-- A picture that read as adult, but in which the adult check saw nobody, stays held, and the administrator gets one notice about it.
-- Never run two versions of Castcut on one data folder.

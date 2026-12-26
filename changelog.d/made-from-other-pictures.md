@@ -1,4 +1,0 @@
-- A picture made from another one follows it: a repaired or changed version, a crop, a longer clip, the seat step of Copy moves. If that picture can't be used, the step stops and says why.
-- Video and Story: when a clip can't be sent to Fal to be extended, the step stops and says why.
-- **Fix an area:** when a withheld take already has a kept answer, the page says that checking it again changes nothing, instead of showing it as ready.
-- Shoes drawn under the clothes are kept for the run that drew them.
