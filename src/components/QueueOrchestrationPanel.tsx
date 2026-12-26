@@ -19,6 +19,7 @@ import { postComfyUiPrompt } from '@/lib/comfyui/queue-request';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import {
   clearHeldMaxJobs,
+  heldJobRegistration,
   isComfyQueueIdle,
   removeHeldMaxJob,
   HELD_MAX_JOBS_LIMIT,
@@ -166,9 +167,8 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
           const { registerComfyGalleryJob } = await import('@/lib/gallery/comfyui-gallery-client');
           registerComfyGalleryJob({
             promptId: queued.promptId,
-            prompt: job.prompt,
+            ...heldJobRegistration(job, id => gallery.some(item => item.id === id)),
             negativePrompt: job.negativePrompt,
-            tool: job.tool ?? 'held-max',
             model: job.model,
             comfyUrl: queued.comfyUrl ?? 'http://127.0.0.1:8188',
             clientId: queued.clientId,

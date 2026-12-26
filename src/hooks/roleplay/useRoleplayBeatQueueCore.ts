@@ -1239,6 +1239,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                   },
                 }
               : {}),
+            rating: content,
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
             ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: {} }
@@ -1530,6 +1531,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                   parentGalleryEntryId: parentEntry?.id,
                 }
               : {}),
+            rating: content,
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
             ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: { strong: options?.strongAgeLine === true } }

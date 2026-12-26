@@ -1,12 +1,23 @@
+import { createHash } from 'node:crypto';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, encodeJson, getStudioDb, withStudioTransaction } from './studio-db';
 import {
+  adultEntryHoldId,
   galleryEntriesForSync,
   isGalleryEntryHidden,
+  isServerRecordName,
+  pushedOverStoredRow,
   type AdultHeldMark,
 } from '@/lib/gallery/adult-check';
 import { kvScopeForUser } from './kv';
-import { noteGalleryRowsChanged, recordAdultHeldPush } from './adult-held';
+import {
+  isAdultRegisterUnreadable,
+  noteGalleryRowsChanged,
+  readAdultHeldRegister,
+  withAdultHeldPush,
+} from './adult-held';
+import { addServerNotice } from './server-notices';
+import { entryConfirmed } from '@/lib/adult/server-verdict-server';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
 export const MAX_SERVER_GALLERY_READ = 20_000;
@@ -35,6 +46,8 @@ function asIds(data: unknown): string[] {
 export type GalleryUpsertResult = {
   /** Pushed rows refused because this owner's tombstones (gallery_deleted_ids) hold their id. */
   refusedDeleted: number;
+  /** Pushed rows refused because the take is withheld here and the push says otherwise. */
+  refusedHeld: number;
 };
 
 export type GalleryUpsertOptions = {
@@ -45,6 +58,89 @@ export type GalleryUpsertOptions = {
    */
   allowDeleted?: boolean;
 };
+
+/** A stored row as it is, a held one's stub too (null: none, or one that won't decode). */
+function storedRow(row: unknown): ComfyGalleryEntry | null {
+  const json = (row as { json?: unknown } | undefined)?.json;
+  if (typeof json !== 'string') return null;
+  try {
+    return decodeJson<ComfyGalleryEntry>(json);
+  } catch {
+    return null;
+  }
+}
+
+/** Writes Gallery rows; 'IGNORE' leaves a row that is there as it is. */
+function rowWriter(owner: string, now: number, existing: 'REPLACE' | 'IGNORE') {
+  const stmt = getStudioDb().prepare(
+    `INSERT OR ${existing} INTO gallery_entries
+      (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  return (entry: ComfyGalleryEntry): void => {
+    // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): the
+    // server keeps none of its text — only a bare stub, so its kept copies are not served
+    // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
+    const kept = isGalleryEntryHidden(entry) ? galleryEntriesForSync([entry])[0] : entry;
+    stmt.run(
+      owner,
+      entry.id,
+      entry.promptId ?? null,
+      entry.queuedAt ?? null,
+      entry.completedAt ?? null,
+      encodeJson(kept),
+      now
+    );
+  };
+}
+
+/**
+ * The holds could not be read, so the save was undone: what the server doesn't have yet is stored
+ * as it was sent, so no take goes missing. A row already there stays as it is (what was sent may
+ * be older than its mark), and a deleted id or one of the server's own names is refused as ever.
+ * The page tries the whole save again. False: these could not be stored either.
+ */
+function storeNewRowsOnly(
+  owner: string,
+  entries: readonly ComfyGalleryEntry[],
+  now: number
+): boolean {
+  try {
+    withStudioTransaction(db => {
+      const tombstoned = db.prepare('SELECT 1 FROM gallery_deleted_ids WHERE owner = ? AND id = ?');
+      const store = rowWriter(owner, now, 'IGNORE');
+      for (const entry of entries) {
+        if (isServerRecordName(entry.id) || tombstoned.get(owner, entry.id)) continue;
+        store(entry);
+      }
+    });
+    noteGalleryRowsChanged();
+    return true;
+  } catch (error) {
+    console.error('[gallery] new entries could not be stored:', error);
+    return false;
+  }
+}
+
+/** Said once for the same entries: they stay in the browser that sent them. */
+function noticeRefusedNames(owner: string, ids: readonly string[]): void {
+  const one = ids.length === 1;
+  const key = createHash('sha256')
+    .update([...ids].sort().join('\n'))
+    .digest('hex')
+    .slice(0, 16);
+  addServerNotice({
+    key: `gallery-entry-names:${owner}:${key}`,
+    owner,
+    title: `${ids.length} Gallery picture${one ? '' : 's'} not saved on the server`,
+    body:
+      `${one ? 'Its id is a name' : 'Their ids are names'} the app keeps for its own records; ` +
+      `an edited backup can have one. ${one ? 'It stays' : 'They stay'} in this browser. ` +
+      `To save ${one ? 'it' : 'them'}, download and upload ${one ? 'it' : 'them'} again.`,
+    href: '/gallery',
+    tone: 'danger',
+  });
+}
 
 /**
  * Writes pushed Gallery rows for one owner. A row whose id is in that owner's tombstones
@@ -58,53 +154,72 @@ export function upsertGalleryEntries(
 ): GalleryUpsertResult {
   const entries = asEntries(data);
   if (entries.length === 0) {
-    return { refusedDeleted: 0 };
+    return { refusedDeleted: 0, refusedHeld: 0 };
   }
   const now = Date.now();
   const refusedIds = new Set<string>();
-  withStudioTransaction(db => {
+  const refusedNames: string[] = [];
+  // Refused, and passed only by the page: held until the server's own check, as a saved row is.
+  const askedAbout: ComfyGalleryEntry[] = [];
+  // What the holds are recorded from: the rows as written, and the server's own row of a refused
+  // take.
+  const recorded: ComfyGalleryEntry[] = [];
+  let refusedHeld = 0;
+  const write = (record: (pushed: readonly ComfyGalleryEntry[]) => void): void => {
+    const db = getStudioDb();
+    // Read in the same write as the rows: no other hold comes between.
+    const holds = readAdultHeldRegister(owner).entries;
+    const known = db.prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
     const tombstoned = db.prepare('SELECT 1 FROM gallery_deleted_ids WHERE owner = ? AND id = ?');
-    const stmt = db.prepare(
-      `INSERT OR REPLACE INTO gallery_entries
-        (owner, id, prompt_id, queued_at, completed_at, json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const entry of entries) {
-      if (!options.allowDeleted && tombstoned.get(owner, entry.id)) {
-        refusedIds.add(entry.id);
+    const store = rowWriter(owner, now, 'REPLACE');
+    for (const pushed of entries) {
+      if (!options.allowDeleted && tombstoned.get(owner, pushed.id)) {
+        refusedIds.add(pushed.id);
+        const kept = pushedOverStoredRow(pushed, null, holds[adultEntryHoldId(pushed.id)]?.s);
+        if (kept) recorded.push(kept);
         continue;
       }
-      // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): the
-      // server keeps none of its text — only a bare stub, so its kept copies are not served
-      // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
-      if (isGalleryEntryHidden(entry)) {
-        const [stub] = galleryEntriesForSync([entry]);
-        stmt.run(
-          owner,
-          entry.id,
-          entry.promptId ?? null,
-          entry.queuedAt ?? null,
-          entry.completedAt ?? null,
-          encodeJson(stub),
-          now
-        );
+      // Read before it is replaced: a take withheld for good stays so whatever a page's older copy
+      // says (pushedOverStoredRow). Only that take is refused; the rest of the push is saved.
+      const row = known.get(owner, pushed.id);
+      const stored = storedRow(row);
+      const hold = holds[adultEntryHoldId(pushed.id)];
+      const entry = pushedOverStoredRow(pushed, stored, hold?.s);
+      if (!entry) {
+        refusedHeld += 1;
+        if (stored && !hold) recorded.push(stored);
         continue;
       }
-      stmt.run(
-        owner,
-        entry.id,
-        entry.promptId ?? null,
-        entry.queuedAt ?? null,
-        entry.completedAt ?? null,
-        encodeJson(entry),
-        now
-      );
+      // An id that reads as one of the server's own records gets no new row; what holds the
+      // picture is recorded all the same.
+      if (!row && isServerRecordName(entry.id)) {
+        refusedNames.push(entry.id);
+        const mark = entry.adultCheck;
+        const waits =
+          mark?.state === 'passed' && !mark.inherited && !entryConfirmed(owner, entry.id);
+        recorded.push(waits ? { ...entry, adultCheck: { ...mark, state: 'pending' } } : entry);
+        if (waits) askedAbout.push(entry);
+        continue;
+      }
+      recorded.push(entry);
+      store(entry);
     }
-  });
-  // What may not leave the app (pending, withheld, unchecked, or made from such a take): the
-  // routes that send media out refuse it (adult-held.ts).
-  recordAdultHeldPush(owner, entries);
+    // What may not leave the app (pending, withheld, unchecked, or made from such a take): the
+    // routes that send media out refuse it (adult-held.ts).
+    record(recorded);
+    record(askedAbout);
+  };
+  try {
+    withAdultHeldPush(owner, write);
+  } catch (error) {
+    // Not for an upload's stub: that upload is refused, and sent again whole.
+    if (isAdultRegisterUnreadable(error) && !options.allowDeleted) {
+      error.galleryRowsLost = !storeNewRowsOnly(owner, entries, now);
+    }
+    throw error;
+  }
   noteGalleryRowsChanged();
+  if (refusedNames.length > 0) noticeRefusedNames(owner, refusedNames);
   if (refusedIds.size > 0) {
     console.warn(
       `[gallery] refused ${refusedIds.size} pushed ${
@@ -112,7 +227,14 @@ export function upsertGalleryEntries(
       } the server has deleted (${owner ? 'a user' : 'shared'} Gallery)`
     );
   }
-  return { refusedDeleted: refusedIds.size };
+  if (refusedHeld > 0) {
+    console.warn(
+      `[gallery] refused ${refusedHeld} pushed ${
+        refusedHeld === 1 ? 'entry' : 'entries'
+      }: an older copy of what is withheld here (${owner ? 'a user' : 'shared'} Gallery)`
+    );
+  }
+  return { refusedDeleted: refusedIds.size, refusedHeld };
 }
 
 export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {

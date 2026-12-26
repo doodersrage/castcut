@@ -22,9 +22,11 @@
 import 'server-only';
 
 import {
+  adultEntryHoldId,
   adultEntryMayLeave,
   adultFileKey,
   adultMediaKeys,
+  entryIdOfHold,
   nextAdultHeldRegisterWithAsks,
   type AdultReleaseAsk,
 } from '@/lib/gallery/adult-check';
@@ -35,6 +37,7 @@ import {
   adultHeldIndexForUser,
   adultPictureCheckHeld,
   adultUnconfirmedRootsOf,
+  awaitOwnCheck,
   liftAdultHolds,
   onAdultReleaseAsked,
   raiseAdultHold,
@@ -148,7 +151,7 @@ export function queueHeldRecordRelease(owners: readonly string[], recordId: stri
       const row = recordId.startsWith('clip:')
         ? (readGalleryEntries(owner).find(entry => entry.promptId && entry.promptId === record.p) ??
           null)
-        : readGalleryEntryById(owner, recordId);
+        : readGalleryEntryById(owner, entryIdOfHold(recordId));
       if (!row?.id || !adultEntryMayLeave(row)) return;
       enqueueFromExit({
         kind: 'record',
@@ -504,8 +507,9 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
     if (waiting.why === GATE_BARE_PENDING_WHY) noticeBareReview(owner, entryId);
     return;
   }
-  // Only the record the checks were about is let go. One that changed while they ran is checked
-  // again.
+  // Only the record the checks were about is let go, with what it was made from. One that changed
+  // while they ran is checked again.
+  const followers = followersOf(owner, entryId);
   const letGo = inStudioWrite(() => {
     if (rowSays(readGalleryEntryById(owner, entryId)) !== rowSays(row)) return false;
     if (adultPictureCheckHeld(readAdultHeldRegister(owner || null), entryId)) return false;
@@ -513,6 +517,7 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
     if (withheldOtherwise(owner, entryId, row, selfIds)) return false;
     if (recordId && !liftAdultHolds(owner || null, [recordId], register)) return false;
     if (!isClip) markEntryConfirmed(owner || null, entryId, sources[0]!.sha256);
+    awaitOwnCheck(owner || null, followers.filter(heldOnlyForItsSource(owner)).map(holdIdOf));
     return true;
   });
   if (!letGo) {
@@ -523,8 +528,21 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
     const rowNow = readGalleryEntryById(owner, entryId);
     return now?.s !== 'withheld' && rowNow && adultEntryMayLeave(rowNow) ? 'changed' : undefined;
   }
-  queueFollowers(owner, entryId);
+  queueFollowers(owner, followers);
 }
+
+const holdIdOf = (row: ComfyGalleryEntry) => adultEntryHoldId(row.id);
+
+/** No check of its own withheld it, and nothing else it was made from is held any more. */
+const heldOnlyForItsSource =
+  (owner: string) =>
+  ({ id }: ComfyGalleryEntry): boolean => {
+    const row = readGalleryEntryById(owner, id);
+    if (!row) return false;
+    const own = row.adultCheck;
+    if (own?.state === 'withheld' && !own.inherited) return false;
+    return !sourcesHeld(owner, row, new Set([holdIdOf(row)]));
+  };
 
 /**
  * What was made from an entry the server just let go (its clips, films cutting it): the page's
@@ -532,7 +550,22 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
  * push that may never come (the page pushes only when its Gallery changes). Each is then checked
  * by the server itself, as any ask. Never throws.
  */
-function queueFollowers(owner: string, entryId: string): void {
+function queueFollowers(owner: string, followers: readonly ComfyGalleryEntry[]): void {
+  try {
+    if (followers.length === 0) return;
+    const { asks } = nextAdultHeldRegisterWithAsks(
+      readAdultHeldRegister(owner || null),
+      followers,
+      Date.now()
+    );
+    queueAdultReleases(owner, asks);
+  } catch (error) {
+    console.error('[adult-release] what was made from a released take was not asked about:', error);
+  }
+}
+
+/** This owner's rows made from an entry: from it, or a film with a shot of it. Never throws. */
+function followersOf(owner: string, entryId: string): ComfyGalleryEntry[] {
   try {
     const rows = readGalleryEntries(owner);
     const lifted = rows.find(row => row.id === entryId);
@@ -559,16 +592,10 @@ function queueFollowers(owner: string, entryId: string): void {
             return Boolean(key && liftedUrls.has(key));
           })
       );
-    const followers = rows.filter(row => row.id !== entryId && madeFrom(row));
-    if (followers.length === 0) return;
-    const { asks } = nextAdultHeldRegisterWithAsks(
-      readAdultHeldRegister(owner || null),
-      followers,
-      Date.now()
-    );
-    queueAdultReleases(owner, asks);
+    return rows.filter(row => row.id !== entryId && madeFrom(row));
   } catch (error) {
-    console.error('[adult-release] what was made from a released take was not asked about:', error);
+    console.error('[adult-release] what was made from a released take was not found:', error);
+    return [];
   }
 }
 

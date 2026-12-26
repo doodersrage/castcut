@@ -157,9 +157,10 @@ export function CastImportButton() {
                   ? ` ${result.missing.length} picture${result.missing.length === 1 ? ' did' : 's did'} not come along (${result.missing.slice(0, 3).join(', ')}${result.missing.length > 3 ? '…' : ''}).`
                   : '';
                 setNote(
-                  `${result.character.name} added to the Cast with ${result.entries} Gallery ${result.entries === 1 ? 'entry' : 'entries'} and ${result.dressPlates} dress plate${result.dressPlates === 1 ? '' : 's'}.${result.renamed ? ' (Renamed: one with that name was already here.)' : ''}${missing}`
+                  `${result.character.name} added to the Cast with ${result.entries} Gallery ${result.entries === 1 ? 'entry' : 'entries'} and ${result.dressPlates} dress plate${result.dressPlates === 1 ? '' : 's'}.${result.renamed ? ' (Renamed: one with that name was already here.)' : ''}${missing}${result.note}`
                 );
-                if (!result.missing.length) router.push(characterHomeHref(result.character.id));
+                if (!result.missing.length && !result.note)
+                  router.push(characterHomeHref(result.character.id));
               })
               .catch(err => setError(err instanceof Error ? err.message : 'Could not import.'))
               .finally(() => setBusy(false));

@@ -276,6 +276,8 @@ export function ensureUntracedFileCheck(input: {
   const holdId = untracedHoldId(fileKey, input.engine);
   const checkKey = untracedCheckKey(fileKey, input.engine);
   const id = `${checkKey}|${input.sha256}`;
+  // The gate's answer on these bytes comes first.
+  if (readGateVerdict(gateKeyOf(fileKey), input.sha256)?.state === 'withheld') return 'withheld';
   let known: ReturnType<typeof readComfyFileCheck> = null;
   try {
     known = readComfyFileCheck(checkKey, input.sha256);

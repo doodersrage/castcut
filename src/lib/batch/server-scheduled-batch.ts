@@ -337,11 +337,24 @@ async function runBatch(
     try {
       await appendServerGalleryEntries(entries);
     } catch (error) {
-      // Its Gallery rows are written; the adult check record can't be read, so it isn't
-      // (logged and noticed in sqlite/adult-held.ts — every take is held meanwhile). The run
-      // goes on and counts as run: thrown, it was queued again on the next tick.
+      // The adult check record can't be read (logged and noticed in sqlite/adult-held.ts). Its new
+      // Gallery rows are stored all the same; if they couldn't be, that is said here. The run goes on and counts as run: thrown, it was
+      // queued again on the next tick.
       const { isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
       if (!isAdultRegisterUnreadable(error)) throw error;
+      if (error.galleryRowsLost) {
+        const { addServerNotice } = await import('../sqlite/server-notices');
+        const one = entries.length === 1;
+        addServerNotice({
+          key: `scheduled-batch-not-in-gallery:${queuedAt}`,
+          title: `${entries.length} scheduled batch picture${one ? ' is' : 's are'} not in the Gallery`,
+          body:
+            `${one ? 'It was' : 'They were'} sent to ComfyUI, but could not be saved in the ` +
+            `Gallery. Look for ${one ? 'it' : 'them'} in ComfyUI's output folder. The server ` +
+            'log says why.',
+          tone: 'danger',
+        });
+      }
     }
 
     if (useVisionRank && queuedPromptIds.length > config.count) {

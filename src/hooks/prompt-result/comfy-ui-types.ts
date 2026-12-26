@@ -114,6 +114,8 @@ export type SendComfyUiOptions = {
    * strong coverage line (the one requeue after bare skin on a clothed-mood still).
    */
   adultGate?: { strong?: boolean; covered?: boolean; backdrop?: boolean };
+  /** The rating (Story) or mood (Short) of the scene the prompt was written for. */
+  rating?: string;
 };
 
 export type TrackComfyUiJobInput = {
@@ -140,6 +142,8 @@ export type TrackComfyUiJobInput = {
   engineId?: import('@/lib/engine/types').EngineId;
   /** Registered held by the adult-appearance gate (SendComfyUiOptions.adultGate). */
   adultCheck?: import('@/lib/gallery/adult-check').GalleryAdultCheck;
+  /** Its scene's rating or mood: an adult one no page gate asked for is held for the Gallery's check. */
+  mood?: string;
 };
 
 export type ComfyUiTrackerApi = {
