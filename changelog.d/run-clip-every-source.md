@@ -1,1 +1,0 @@
-- Scene runs: a clip is recorded with every picture it was made from.

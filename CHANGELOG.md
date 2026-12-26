@@ -9,6 +9,39 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.75.0] - 2026-12-26
+
+- Settings → Users: a new user needs a username of its own. Castcut says when a name exists (#987).
+- Settings → Users: emptying a user's email address or quota and saving now removes it.
+- Saving accounts and groups is more reliable.
+- Profile: switching off two-factor authentication asks for your current password and says when something is wrong.
+- Profile: changing your email address asks for your current password.
+- The adult check keeps a fuller record of where a picture file came from.
+- Adult check: an age in the answer always counts.
+- Scheduled campaigns of an account run only with the types the settings offer (Random scene, Topics), and only when that account may use what they need. A skipped campaign stays as saved, and the administrator gets one notice.
+- Cut: each render and each line read runs for the account that lined it up.
+- Face finish: the finished picture is recorded with every picture it was made from.
+- Pictures backup: a restore asks ComfyUI first which pictures it has, and leaves a picture alone when it can't tell that it is yours. If ComfyUI doesn't say, nothing is written for that picture. The message afterwards counts both, also when you import a Cast bundle. Putting the app’s own pictures back into ComfyUI works the same way when ComfyUI can’t say.
+- Pictures sent to ComfyUI always get their name from the app.
+- Scene runs: a clip is recorded with every picture it was made from.
+- Scene runs: a shot cut from its wide is recorded with its wide.
+- Story: a clip follows the Story's rating when it is made from a scene's text or from the Story's own picture, when you retry it, and when it continues another clip. On Suggestive and above, clips and stills wait for the adult check before they can leave the app.
+
+### Commits
+
+- Adult check: an age in the answer always counts
+- Face finish: the finished picture is recorded with every picture it was made from
+- Scene runs: a clip is recorded with every picture it was made from
+- Words only: two changelog notes
+- Scene runs: a shot cut from its wide is recorded with its wide
+- Words only: a comment in the TOTP route
+- Cut: each render and each line read runs for the account that lined it up
+- Disable TOTP: a wrong password is answered as incorrect
+- Saving accounts and groups is more reliable (#987)
+- Scheduled campaigns: check the type and the account's features before a run
+- Story clips follow the Story's rating
+- A fuller record of picture files, and restores that check first
+
 ## [v4.74.0] - 2026-12-26
 
 - The adult check looks more closely at some results before it lets them go. A take of several pictures goes once every picture of it has been checked.

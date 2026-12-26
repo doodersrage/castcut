@@ -1,1 +1,0 @@
-- Face finish: the finished picture is recorded with every picture it was made from.

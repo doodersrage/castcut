@@ -1,1 +1,0 @@
-- Adult check: an age in the answer always counts.
