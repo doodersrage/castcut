@@ -3,7 +3,7 @@
  * finished image as a ComfyUI view ref.
  */
 
-import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { adultJobSources, recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
 import {
   castcutCanAnalyze,
   castcutFaceProbe,
@@ -124,6 +124,22 @@ async function probeLeadFace(
     // No face found, or the probe failed: treated as "cannot tell who is who".
     return null;
   }
+}
+
+/**
+ * The finished picture is recorded with every picture it was made from: the still and the face
+ * picture by their own addresses, and what the job loaded as recorded when it was queued. Throws
+ * when that can't be read or written: the finished picture is then not used.
+ */
+function recordFinishSources(
+  userId: string | null | undefined,
+  promptId: string,
+  pictures: readonly string[],
+  finished: ComfyImageRef
+): void {
+  const sources = [...adultJobSources(promptId), ...pictures.map(url => ({ url }))];
+  const addresses = sources.flatMap(each => (each.url ? [each.url] : []));
+  recordAdultHeldDerived(userId, sources, [finished], addresses);
 }
 
 /** The finisher a still would get (installed packs + the still's own checkpoint). */
@@ -317,9 +333,12 @@ export async function runFaceFinishInComfy(input: {
       };
     }
   }
+  let promptId = '';
   const run = await runComfyUtilityGraph({
     baseUrl,
     label: 'face-finish',
+    // The last one: a job run again past ComfyUI's cache has another id.
+    onQueued: id => (promptId = id),
     timeoutMs: input.timeoutMs ?? 240_000,
     signal: input.signal,
     prompt: buildFaceFinishGraph({
@@ -370,8 +389,7 @@ export async function runFaceFinishInComfy(input: {
       };
     }
   }
-  // Held while the still it was made from is.
-  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [run.result]);
+  recordFinishSources(input.userId, promptId, [input.imageUrl, input.faceUrl], run.result);
   return {
     available: true,
     image: {
@@ -440,9 +458,11 @@ export async function runPartnerFaceFinishInComfy(input: {
       ...(decision.before !== undefined ? { before: decision.before } : {}),
     };
   }
+  let promptId = '';
   const run = await runComfyUtilityGraph({
     baseUrl,
     label: 'partner-face-finish',
+    onQueued: id => (promptId = id),
     timeoutMs: input.timeoutMs ?? 240_000,
     prompt: buildFaceFinishGraph({
       stillName,
@@ -479,8 +499,7 @@ export async function runPartnerFaceFinishInComfy(input: {
       before: decision.before,
     };
   }
-  // Held while the still it was made from is.
-  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [image]);
+  recordFinishSources(input.userId, promptId, [input.imageUrl, input.partnerFaceUrl], image);
   return { finished: true, image, before: decision.before, after: kept.after };
 }
 
