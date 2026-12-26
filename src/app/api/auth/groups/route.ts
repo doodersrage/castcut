@@ -5,8 +5,10 @@ import type { AppFeatureId } from '@/lib/auth/features';
 import {
   deleteGroup,
   findUserById,
+  freshAuthStore,
   isAuthEnabled,
   listGroups,
+  NameTakenError,
   upsertGroup,
 } from '@/lib/auth/store';
 
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
     name?: string;
     description?: string;
     blockedFeatures?: AppFeatureId[];
-    quotaMaxPerMinute?: number;
+    quotaMaxPerMinute?: number | null;
   };
 
   try {
@@ -58,13 +60,16 @@ export async function POST(request: Request) {
   if (!body.name?.trim()) {
     return apiError('Group name is required.', 400);
   }
+  if (body.id && !freshAuthStore().groups.groups.some(group => group.id === body.id)) {
+    return apiError('This group no longer exists. Reload the page.', 404);
+  }
 
   try {
     const group = upsertGroup({
       id: body.id,
       name: body.name,
       description: body.description,
-      blockedFeatures: body.blockedFeatures ?? [],
+      blockedFeatures: body.blockedFeatures,
       quotaMaxPerMinute: body.quotaMaxPerMinute,
     });
     appendAuditLog({
@@ -76,6 +81,9 @@ export async function POST(request: Request) {
     });
     return apiJson({ group });
   } catch (error) {
+    if (error instanceof NameTakenError) {
+      return apiError(error.message, 409, { code: 'name_taken' });
+    }
     return apiError(error instanceof Error ? error.message : 'Failed to save group.', 400);
   }
 }

@@ -491,16 +491,22 @@ describe('the Gallery ZIP and the Pictures backup', () => {
 
 describe('the Pictures backup restore', () => {
   /** A backup holding these ComfyUI input files, as an export would write it. */
-  async function backupOf(content: Record<string, string>): Promise<Buffer> {
+  async function backupOf(
+    content: Record<string, string>,
+    type: 'input' | 'output' = 'input'
+  ): Promise<Buffer> {
     // Files no one could be traced to wait for their picture check before a backup carries them:
     // the export runs once to start those checks, then again once they let the files go.
-    await exportOnce(content);
+    await exportOnce(content, type);
     await m.untraced.untracedChecksIdle();
     m.held.resetAdultHeldRegisterCache();
-    return exportOnce(content);
+    return exportOnce(content, type);
   }
 
-  async function exportOnce(content: Record<string, string>): Promise<Buffer> {
+  async function exportOnce(
+    content: Record<string, string>,
+    type: 'input' | 'output'
+  ): Promise<Buffer> {
     const source = Object.fromEntries(
       Object.entries(content).map(([name, body]) => [name, text(body)])
     );
@@ -509,7 +515,7 @@ describe('the Pictures backup restore', () => {
       owner: 'exporter',
       reader: { kind: 'operator' },
       comfyUrl: 'http://old:8188',
-      comfyFiles: Object.keys(content).map(name => ({ filename: name, subfolder: '', type: 'input' as const })),
+      comfyFiles: Object.keys(content).map(name => ({ filename: name, subfolder: '', type })),
       fetchImpl: async (url: string) => {
         const name = new URL(url).searchParams.get('filename') ?? '';
         return source[name]
@@ -552,11 +558,357 @@ describe('the Pictures backup restore', () => {
     assert.equal(Buffer.from(files['plate.png']!).toString(), 'ALICE');
   });
 
+  /** Making the backup reads the file here too, which puts it down as untraced: undone. */
+  const backupFromElsewhere = async (name: string, type: 'input' | 'output') => {
+    const tar = await backupOf({ [name]: 'RESTORED' }, type);
+    const db = m.db.getStudioDb();
+    db.exec('DELETE FROM comfy_owned_files');
+    db.exec('DELETE FROM comfy_file_checks');
+    m.access.resetComfyFileAccessMemo();
+    assert.deepEqual(m.owners.comfyFileOwners(file(name, type)), []);
+    return tar;
+  };
+  const kept = async (name: string, type: 'input' | 'output') => {
+    const { readComfyInputCopy } = await import('./input-store-server');
+    const copy = readComfyInputCopy({ filename: name, subfolder: '', type });
+    return copy ? Buffer.from(copy).toString() : null;
+  };
+  const seen = async (name: string, cookie: string | undefined) => {
+    const { GET } = await import('../../app/api/comfyui/view/route');
+    const answer = await GET(at(`/api/comfyui/view?filename=${name}&type=output`, { cookie }));
+    return { status: answer.status, body: Buffer.from(await answer.arrayBuffer()).toString() };
+  };
+
+  for (const type of ['input', 'output'] as const) {
+    for (const writer of ['bob', 'admin'] as const) {
+      it(`a file ComfyUI has and no one is on record for (${type}, restored by ${writer}): left alone, counted, no copy kept`, async () => {
+        signIn('admin', 'alice', 'bob');
+        const tar = await backupFromElsewhere('here.png', type);
+        files['here.png'] = text('HERE');
+        const job = await restoreAs(writer, tar);
+        assert.equal(job.state, 'done', job.message);
+        assert.equal(await kept('here.png', type), null);
+        assert.equal(job.notOwned, 1);
+        assert.equal(job.skipped, 0);
+        assert.equal(Buffer.from(files['here.png']!).toString(), 'HERE');
+        assert.deepEqual(m.owners.comfyFileOwners(file('here.png', type)), []);
+      });
+    }
+
+    it(`the app's own copy, no one on record, gone from ComfyUI (${type}): left alone`, async () => {
+      signIn('admin', 'bob');
+      const tar = await backupFromElsewhere('copy.png', type);
+      const { keepComfyInputCopy } = await import('./input-store-server');
+      keepComfyInputCopy({ filename: 'copy.png', subfolder: '', type }, text('COPY'));
+      const job = await restoreAs('bob', tar);
+      assert.equal(await kept('copy.png', type), 'COPY');
+      assert.equal(job.notOwned, 1);
+    });
+  }
+
+  it('restored before the file is on record as its owner’s: left alone', async () => {
+    const cookie = signIn('admin', 'alice', 'bob');
+    const tar = await backupFromElsewhere('late.png', 'output');
+    files['late.png'] = text('HERS');
+    await restoreAs('bob', tar);
+    made('alice', 'p-late', 'late.png', text('HERS'));
+    delete files['late.png'];
+    const answer = await seen('late.png', cookie.alice);
+    assert.equal(answer.body.includes('RESTORED'), false);
+    assert.notEqual(answer.status, 200);
+  });
+
+  it('no one on record, and the administrator opens it later: left alone', async () => {
+    const cookie = signIn('admin', 'bob');
+    const tar = await backupFromElsewhere('lost.png', 'output');
+    files['lost.png'] = text('HERE');
+    await restoreAs('bob', tar);
+    delete files['lost.png'];
+    await seen('lost.png', cookie.admin);
+    await m.untraced.untracedChecksIdle();
+    const answer = await seen('lost.png', cookie.admin);
+    assert.equal(answer.body.includes('RESTORED'), false);
+  });
+
+  it('nothing under that name anywhere: put back, and the restorer’s', async () => {
+    signIn('admin', 'bob');
+    for (const writer of ['bob', 'admin']) {
+      const name = `gone_${writer}.png`;
+      const job = await restoreAs(writer, await backupFromElsewhere(name, 'input'));
+      assert.equal(job.notOwned ?? 0, 0);
+      assert.equal(job.comfyUploaded, 1);
+      assert.equal(await kept(name, 'input'), 'RESTORED');
+      assert.deepEqual(m.owners.comfyFileOwners(file(name, 'input')).map(r => r.owner), [writer]);
+    }
+  });
+
+  for (const [who, owners] of [
+    ['shared', ['']],
+    ['on record for two accounts', ['alice', 'bob']],
+    ['on record for the restorer and shared', ['bob', '']],
+  ] as const) {
+    it(`${who}: here already, so left alone and counted; the app's own copy stays`, async () => {
+      signIn('admin', 'alice', 'bob');
+      const { keepComfyInputCopy } = await import('./input-store-server');
+      const tar = await backupFromElsewhere('ours.png', 'input');
+      const record = () => {
+        for (const owner of owners) {
+          m.owners.recordComfyFileOwner(file('ours.png', 'input'), owner, 'upload');
+        }
+      };
+      record();
+      files['ours.png'] = text('HERE');
+      let job = await restoreAs('bob', tar);
+      assert.equal(await kept('ours.png', 'input'), null);
+      assert.equal(job.notOwned, 1);
+      // Gone from ComfyUI, with the app's own copy still here.
+      delete files['ours.png'];
+      keepComfyInputCopy({ filename: 'ours.png', subfolder: '', type: 'input' }, text('COPY'));
+      job = await restoreAs('bob', tar);
+      assert.equal(await kept('ours.png', 'input'), 'COPY');
+      assert.equal(files['ours.png'], undefined);
+      assert.equal(job.notOwned, 1);
+    });
+
+    it(`${who}: nothing under that name anywhere, so put back`, async () => {
+      signIn('admin', 'alice', 'bob');
+      const tar = await backupFromElsewhere('ours.png', 'input');
+      for (const owner of owners) {
+        m.owners.recordComfyFileOwner(file('ours.png', 'input'), owner, 'upload');
+      }
+      const job = await restoreAs('bob', tar);
+      assert.equal(job.notOwned ?? 0, 0);
+      assert.equal(job.comfyUploaded, 1);
+      assert.equal(await kept('ours.png', 'input'), 'RESTORED');
+    });
+  }
+
+  it('the administrator, after opening a file no one is on record for: left alone and counted', async () => {
+    const cookie = signIn('admin', 'bob');
+    const tar = await backupFromElsewhere('opened.png', 'output');
+    files['opened.png'] = text('HERE');
+    await seen('opened.png', cookie.admin);
+    await m.untraced.untracedChecksIdle();
+    assert.deepEqual(m.owners.comfyFileOwners(file('opened.png')).map(row => row.origin), [
+      'untraced',
+    ]);
+    const job = await restoreAs('admin', tar);
+    assert.equal(await kept('opened.png', 'output'), null);
+    assert.equal(job.notOwned, 1);
+  });
+
+  const LOOK_UPS: Record<string, () => Promise<Response>> = {
+    'error 500': async () => new Response(null, { status: 500 }),
+    'error 403': async () => new Response(null, { status: 403 }),
+    'a redirect': async () => new Response(null, { status: 302, headers: { location: '/login' } }),
+    'no answer': async () => {
+      throw new TypeError('fetch failed');
+    },
+  };
+  for (const [answer, look] of Object.entries(LOOK_UPS)) {
+    for (const [who, signedIn] of [
+      ['sign-in off', false],
+      ['sign-in on, the restorer’s own file', true],
+    ] as const) {
+      it(`ComfyUI can't say whether it has the file (${answer}; ${who}): nothing is written, and it is counted`, async () => {
+        if (signedIn) signIn('admin', 'bob');
+        const tar = await backupFromElsewhere('own.png', 'input');
+        m.owners.recordComfyFileOwner(file('own.png', 'input'), signedIn ? 'bob' : '', 'upload');
+        files['own.png'] = text('HERE');
+        const comfy = globalThis.fetch;
+        globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+          init?.method === 'HEAD' ? look() : comfy(input, init)) as typeof fetch;
+        const job = await restoreAs(signedIn ? 'bob' : '_global', tar);
+        assert.equal(job.state, 'done', job.message);
+        assert.equal(Buffer.from(files['own.png']!).toString(), 'HERE');
+        assert.equal(await kept('own.png', 'input'), null);
+        assert.equal(job.notChecked, 1);
+        assert.equal(job.comfyUploaded, 0);
+        assert.equal(job.skipped, 0);
+        assert.equal(job.notOwned ?? 0, 0);
+      });
+    }
+  }
+
+  it('the records can’t be read: no one may write, sign-in off too', async t => {
+    signIn('admin', 'bob');
+    const { comfyFileWriteAccess } = await import('./file-read-server');
+    const db = m.db.getStudioDb();
+    m.owners.comfyFileOwners(file('any.png', 'input'));
+    t.mock.method(db, 'prepare', () => {
+      throw new Error('disk I/O error');
+    });
+    for (const writer of [{ kind: 'user', id: 'bob' }, { kind: 'local' }, null] as const) {
+      assert.equal(comfyFileWriteAccess(writer, file('any.png', 'input')), 'taken');
+    }
+  });
+
+  it('who may write under a name: by its records', async () => {
+    signIn('admin', 'alice', 'bob');
+    const { comfyFileWriteAccess } = await import('./file-read-server');
+    const bob = { kind: 'user', id: 'bob' } as const;
+    const admin = { kind: 'user', id: 'admin' } as const;
+    const local = { kind: 'local' } as const;
+    type Row = readonly [string, 'upload' | 'untraced'];
+    const cases: readonly (readonly [readonly Row[], string, string, string, string])[] = [
+      // records, then: bob, the administrator, no one, sign-in off
+      [[], 'untraced', 'untraced', 'untraced', 'free'],
+      [[['bob', 'upload']], 'free', 'taken', 'taken', 'free'],
+      [[['alice', 'upload']], 'taken', 'taken', 'taken', 'free'],
+      [[['', 'upload']], 'untraced', 'untraced', 'untraced', 'free'],
+      [[['@admin', 'untraced']], 'untraced', 'untraced', 'untraced', 'free'],
+      [[['@admin', 'upload']], 'taken', 'untraced', 'taken', 'free'],
+      [[['alice', 'upload'], ['bob', 'upload']], 'untraced', 'taken', 'taken', 'free'],
+      [[['alice', 'upload'], ['', 'upload']], 'taken', 'taken', 'taken', 'free'],
+      [[['bob', 'upload'], ['', 'upload']], 'untraced', 'taken', 'taken', 'free'],
+    ];
+    cases.forEach(([rows, ...expected], index) => {
+      const named = file(`case_${index}.png`, 'input');
+      for (const [owner, origin] of rows) m.owners.recordComfyFileOwner(named, owner, origin);
+      assert.deepEqual(
+        [bob, admin, null, local].map(writer => comfyFileWriteAccess(writer, named)),
+        expected,
+        JSON.stringify(rows)
+      );
+    });
+  });
+
+  it('sign-in off, a file ComfyUI has and no one is on record for: a copy is kept, as before', async () => {
+    const tar = await backupFromElsewhere('here.png', 'input');
+    files['here.png'] = text('LOCAL');
+    const job = await restoreAs('_global', tar);
+    assert.equal(job.notOwned ?? 0, 0);
+    assert.equal(job.skipped, 1);
+    assert.equal(await kept('here.png', 'input'), 'RESTORED');
+  });
+
   it('sign-in off: unchanged, every file is put back', async () => {
     m.owners.recordComfyFileOwner(file('plate.png', 'input'), 'alice', 'upload');
     const job = await restoreAs('_global', await backupOf({ 'plate.png': 'LOCAL' }));
     assert.equal(job.notOwned ?? 0, 0);
     assert.equal(Buffer.from(files['plate.png']!).toString(), 'LOCAL');
+  });
+});
+
+describe('a picture sent to ComfyUI is named by the app', () => {
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  const picture = (mark: string) => new Uint8Array(Buffer.concat([PNG, Buffer.from(mark)]));
+  const copyOf = async (name: string) => {
+    const { readComfyInputCopy } = await import('./input-store-server');
+    const copy = readComfyInputCopy({ filename: name, subfolder: '', type: 'input' });
+    return copy ? Buffer.from(copy).toString('latin1') : null;
+  };
+  const send = async (
+    as: 'form' | 'json',
+    name: string,
+    bytes: Uint8Array,
+    cookie: string | undefined,
+    who = 'bob'
+  ) => {
+    const { POST } = await import('../../app/api/comfyui/upload/route');
+    let body: FormData | string;
+    if (as === 'form') {
+      body = new FormData();
+      body.append('image', new File([new Uint8Array(bytes)], name, { type: 'image/png' }));
+      body.append('comfyUrl', COMFY);
+      body.append('keepName', 'true');
+    } else {
+      body = JSON.stringify({
+        image: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`,
+        filename: name,
+        comfyUrl: COMFY,
+        keepName: true,
+      });
+    }
+    const request = new Request('http://castcut.test/api/comfyui/upload', {
+      method: 'POST',
+      body,
+      headers: {
+        ...(as === 'json' ? { 'content-type': 'application/json' } : {}),
+        ...(cookie ? { cookie } : {}),
+      },
+    });
+    const answer = await m.ownerCtx.runAsComfyOwner(cookie ? who : '', () => POST(request));
+    assert.equal(answer.status, 200, await answer.clone().text());
+    return ((await answer.json()) as { name: string }).name;
+  };
+  const hers = async () => {
+    const { keepComfyInputCopy } = await import('./input-store-server');
+    files['plate.png'] = picture('HERS');
+    keepComfyInputCopy({ filename: 'plate.png', subfolder: '', type: 'input' }, picture('HERS'));
+    m.owners.recordComfyFileOwner(file('plate.png', 'input'), 'alice', 'upload');
+  };
+  const owners = (name: string) =>
+    m.owners.comfyFileOwners(file(name, 'input')).map(row => row.owner);
+
+  for (const as of ['form', 'json'] as const) {
+    it(`two accounts, one file name (${as}): each has its own picture`, async () => {
+      const cookie = signIn('admin', 'alice', 'bob');
+      await hers();
+      const name = await send(as, 'plate.png', picture(`SENT BY BOB, ${as}`), cookie.bob);
+      const now = {
+        file: Buffer.from(files['plate.png']!).toString('latin1').endsWith('HERS'),
+        copy: (await copyOf('plate.png'))?.endsWith('HERS'),
+        owners: owners('plate.png'),
+      };
+      assert.deepEqual(now, { file: true, copy: true, owners: ['alice'] });
+      assert.notEqual(name, 'plate.png');
+      assert.equal(Buffer.from(files[name]!).toString('latin1').endsWith(`SENT BY BOB, ${as}`), true);
+      assert.deepEqual(owners(name), ['bob']);
+    });
+  }
+
+  it('two accounts, one file name and size: each has its own picture', async () => {
+    const cookie = signIn('admin', 'alice', 'bob');
+    await hers();
+    await send('form', 'plate.png', picture('HIS.'), cookie.bob);
+    delete files['plate.png'];
+    const { GET } = await import('../../app/api/comfyui/view/route');
+    const answer = await GET(
+      at('/api/comfyui/view?filename=plate.png&type=input', { cookie: cookie.bob })
+    );
+    const body = Buffer.from(await answer.arrayBuffer()).toString('latin1');
+    assert.equal(body.includes('HERS'), false);
+  });
+
+  it('two accounts, one name the app gave: each has its own picture', async () => {
+    const cookie = signIn('admin', 'alice', 'bob');
+    // ComfyUI says how long a file is when it is asked whether it has it.
+    const comfy = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const answer = await comfy(input, init);
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      if (init?.method !== 'HEAD' || url.pathname !== '/view' || !answer.ok) return answer;
+      const size = files[url.searchParams.get('filename') ?? '']!.byteLength;
+      return new Response(null, { status: 200, headers: { 'content-length': String(size) } });
+    }) as typeof fetch;
+    const { forgetKnownComfyInputs } = await import('./comfy-input-upload-server');
+    const mine = picture('ALICE SENT THIS');
+    const name = await send('form', 'plate.png', mine, cookie.alice, 'alice');
+    await send('form', name, picture('BOB SENT THIS, LONGER THAN HERS'), cookie.bob);
+    // The app starts again, or the name is no longer remembered.
+    forgetKnownComfyInputs(COMFY);
+    assert.equal(await send('form', 'plate.png', mine, cookie.alice, 'alice'), name);
+    assert.equal(Buffer.from(files[name]!).toString('latin1').endsWith('ALICE SENT THIS'), true);
+    const { GET } = await import('../../app/api/comfyui/view/route');
+    const view = `/api/comfyui/view?filename=${name}&type=input`;
+    const asBob = await GET(at(view, { cookie: cookie.bob }));
+    const shown = Buffer.from(await asBob.arrayBuffer()).toString('latin1');
+    assert.deepEqual(
+      { status: asBob.status, hers: shown.includes('ALICE SENT THIS') },
+      { status: 404, hers: false }
+    );
+    assert.equal((await GET(at(view, { cookie: cookie.alice }))).status, 200);
+  });
+
+  it('sign-in off: named by its content too', async () => {
+    files['plate.png'] = picture('HERS');
+    const name = await send('form', 'plate.png', picture('SENT, SIGN-IN OFF'), undefined);
+    assert.notEqual(name, 'plate.png');
+    assert.equal(Buffer.from(files['plate.png']!).toString('latin1').endsWith('HERS'), true);
   });
 });
 

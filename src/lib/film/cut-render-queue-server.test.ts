@@ -56,6 +56,7 @@ describe('cut render queue on the server', () => {
     forget: id => void jobs.delete(id),
     pollMs: 5,
     now: () => clock(),
+    refusal: () => null,
     notify: notice => void notices.push(notice),
   });
 

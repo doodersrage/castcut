@@ -1,0 +1,1 @@
+- Cut: each render and each line read runs for the account that lined it up.

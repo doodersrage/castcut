@@ -1695,24 +1695,20 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       const first = await generate(who, graph, name);
       await allExits(first, who);
       await pictureCheckReads(() => false);
-      // The same name sent again as it is (keepName), with other bytes.
-      const { POST } = await import('../../app/api/comfyui/upload/route');
-      const form = new FormData();
+      // The same name sent again as it is (keepName, the server's own), with other bytes.
+      const { uploadComfyInputContent } = await import('../comfyui/comfy-input-upload-server');
       const other = withText(png, 'gen-swap', 'flagged');
-      form.append('image', new File([new Uint8Array(other)], name, { type: 'image/png' }));
-      form.append('comfyUrl', COMFY);
-      form.append('keepName', 'true');
-      const answer = await runAs(who, () =>
-        POST(
-          new Request('http://castcut.test/api/comfyui/upload', {
-            method: 'POST',
-            body: form,
-            ...(who.cookie ? { headers: { cookie: who.cookie } } : {}),
-          })
-        )
+      const sent = await runAs(who, () =>
+        uploadComfyInputContent({
+          baseUrl: COMFY,
+          bytes: new Uint8Array(other),
+          filename: name,
+          mimeType: 'image/png',
+          keepName: true,
+          keepCopy: true,
+        })
       );
-      assert.equal(answer.status, 200, await answer.clone().text());
-      assert.equal(((await answer.json()) as { name?: string }).name, name);
+      assert.equal(sent.name, name);
       assert.equal(notedAtUpload.get(name), false, 'its old hash was dropped before the new bytes went');
       checkAnswer = null;
       const readsBefore = viewReads.get(name) ?? 0;

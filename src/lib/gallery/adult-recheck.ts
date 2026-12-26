@@ -39,7 +39,7 @@ export function adultRecheckOutcome(
   // Nobody in the picture (an imported landscape): nothing to judge.
   if (replyShowsNobody(decision.reply)) return { state: 'passed', reason: 'no people shown' };
   // "Unsure" about a picture with nobody in it: could not check, held for another look.
-  if (replyCouldNotCheck(decision.reply)) return null;
+  if (replyCouldNotCheck(decision.reply, decision.cause)) return null;
   if (decision.verdict === 'pass') return { state: 'passed', reason: decision.reason };
   return { state: 'withheld', reason: decision.reason, cause: decision.cause ?? 'age' };
 }

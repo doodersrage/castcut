@@ -51,7 +51,6 @@ import {
   gateVerdictCovers,
   judgeGateResult,
   jobGraphRating,
-  jobsMustStayClothed,
   readFileJobIds,
   readGateVerdict,
   refusedContents,
@@ -86,7 +85,7 @@ export function gateNeededFor(fileKey: string, engine?: string | null): boolean 
  * adult rating or must stay clothed. Throws when its graph or rating can't be read.
  */
 const jobNeedsGate = (id: string): boolean =>
-  jobGraphRating(id) === 'adult' || jobsMustStayClothed([id]) || anyAdultRating([id]);
+  jobGraphRating(id) === 'adult' || sceneMustStayClothed([id]) || anyAdultRating([id]);
 
 /**
  * Does the full check's "yes" cover all this file needs: a clip's frames, or the age question and,

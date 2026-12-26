@@ -33,7 +33,12 @@ const listUsersWithCampaigns = mock.fn(() => campaignUsers as never[]);
 const listUsers = mock.fn(() => exportUsers as never[]);
 const updateUserProfile = mock.fn((_id: string, _patch: unknown) => undefined);
 mock.module('../auth/store', {
-  namedExports: { listUsersWithCampaigns, listUsers, updateUserProfile },
+  namedExports: {
+    listUsersWithCampaigns,
+    listUsers,
+    updateUserProfile,
+    userCanAccessFeature: () => true,
+  },
 });
 
 let campaignResult = { prompts: ['p1', 'p2'], queued: 2, ranked: 2, visionRanked: 0, visionKept: 0, visionCulled: 0 };

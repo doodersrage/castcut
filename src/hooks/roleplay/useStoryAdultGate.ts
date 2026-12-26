@@ -108,7 +108,7 @@ export function useStoryAdultGate(
           state: 'withheld',
           reason: decision.reason,
           // No answer at all: the Gallery's re-check looks again when a model answers.
-          ...(decision.cause !== 'backdrop' && replyCouldNotCheck(decision.reply)
+          ...(decision.cause !== 'backdrop' && replyCouldNotCheck(decision.reply, decision.cause)
             ? { cause: 'unchecked' as const }
             : {}),
           ...(strongTake ? { strong: true } : {}),

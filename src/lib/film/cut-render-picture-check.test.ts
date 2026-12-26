@@ -85,6 +85,7 @@ describe('a queued Cut render and the picture check', () => {
       forget: startUp.jobs.forgetFilmAssembleJob,
       pollMs: 5,
       now: () => Date.now(),
+      refusal: () => null,
       notify: () => {},
     });
     const { id } = await queue.add({

@@ -1,0 +1,1 @@
+- Settings → Users: a new user needs a username of its own. Castcut says when a name exists (#987).

@@ -30,6 +30,7 @@ import {
   readAdultHeldRegister,
   type AdultProvenRead,
 } from '../sqlite/adult-held';
+import { furtherComfyFileJobs } from '../sqlite/comfy-file-owners';
 import { getStudioDb } from '../sqlite/studio-db';
 
 /** One of a hold's files as the server read it, whole, from the file itself (never a copy). */
@@ -60,7 +61,10 @@ function recordedForJob(owner: string, fileKey: string, promptId: string): boole
     .all(fileKey) as { owner: string; origin: string; prompt_id: string | null }[];
   const own = rows.find(row => row.owner === owner);
   if (own?.origin !== 'output' || own.prompt_id !== promptId) return false;
-  return !rows.some(row => row.prompt_id && row.prompt_id !== promptId);
+  return (
+    !rows.some(row => row.prompt_id && row.prompt_id !== promptId) &&
+    furtherComfyFileJobs(fileKey).length === 0
+  );
 }
 
 const sameAddress = (left: string | undefined, right: string) =>

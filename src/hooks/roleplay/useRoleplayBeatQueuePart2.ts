@@ -91,6 +91,7 @@ export function useRoleplayBeatQueuePart2(
     referenceImageUrl,
     beatOutput,
     autoQueue,
+    content,
     setError,
   } = options;
   const { roleplayCharacterQueueFields, castRef } = core;
@@ -131,6 +132,9 @@ export function useRoleplayBeatQueuePart2(
               : null
           : motionOptions.source;
       const hasInit = Boolean(source?.imageUrl);
+      /** It starts from a still, not from a clip, the Story's own picture or its text. */
+      const fromStill =
+        hasInit && !source?.fromClip && Boolean(stillUrl || motionOptions?.source?.imageUrl);
       if (!hasInit && !latest.prompt?.trim() && !latest.blurb?.trim()) {
         setError('Write a scene prompt, or add a still, before queueing a clip.');
         return;
@@ -433,6 +437,8 @@ export function useRoleplayBeatQueuePart2(
           inputImage: hasInit ? inputImage : undefined,
           inputImageUrl: hasInit ? inputImageUrl : undefined,
           parentGalleryEntryId: parentEntry?.id,
+          // It goes by the Story's rating. A first clip from a still of the Gallery goes by that still.
+          ...(parentEntry && fromStill && !retry ? {} : { rating: content }),
           derivedKind: retry
             ? 'variation'
             : source?.fromClip
@@ -503,6 +509,7 @@ export function useRoleplayBeatQueuePart2(
     },
     [
       actions,
+      content,
       playAs,
       referenceImageUrl,
       roleplayCharacterQueueFields,

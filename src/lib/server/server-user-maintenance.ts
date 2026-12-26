@@ -1,9 +1,15 @@
 import 'server-only';
 
-import { listUsers, listUsersWithCampaigns, updateUserProfile } from '../auth/store';
+import {
+  listUsers,
+  listUsersWithCampaigns,
+  updateUserProfile,
+  userCanAccessFeature,
+} from '../auth/store';
 import { runUserCampaignWithBestOfN } from '../best-of-n/server';
 import { readUserServerStorage, writeUserExportSnapshot } from '../storage/user-server-storage';
-import type { UserScheduledCampaign } from '../auth/types';
+import type { AuthUser, UserScheduledCampaign } from '../auth/types';
+import { addServerNotice } from '../sqlite/server-notices';
 
 function shouldRunCampaign(campaign: UserScheduledCampaign, now = Date.now()): boolean {
   if (!campaign.enabled) {
@@ -11,6 +17,35 @@ function shouldRunCampaign(campaign: UserScheduledCampaign, now = Date.now()): b
   }
   const intervalMs = Math.max(5, campaign.intervalMin) * 60_000;
   return now - (campaign.lastRunAt ?? 0) >= intervalMs;
+}
+
+const CAMPAIGN_TARGETS: readonly unknown[] = ['random-scene', 'topics'];
+
+/** Why this account's campaign is not run, or null: by what is saved now. */
+function campaignSkipReason(
+  user: AuthUser,
+  campaign: UserScheduledCampaign
+): 'type' | 'feature' | null {
+  // Looked at here, before the batch starts.
+  if (!CAMPAIGN_TARGETS.includes(campaign.target)) return 'type';
+  const allowed =
+    userCanAccessFeature(user, 'llm-api') &&
+    (!campaign.autoQueueComfyUi || userCanAccessFeature(user, 'comfyui-api'));
+  return allowed ? null : 'feature';
+}
+
+/** A skipped campaign, per account and reason: once per start in the log, one notice to the administrator. */
+function sayCampaignSkipped(user: AuthUser, reason: 'type' | 'feature'): void {
+  const scope = globalThis as { __castcutCampaignSkipsSaid?: Set<string> };
+  const said = (scope.__castcutCampaignSkipsSaid ??= new Set());
+  const key = `campaign-skipped:${reason}:${user.id}`;
+  if (said.has(key)) return;
+  said.add(key);
+  const why = reason === 'type' ? 'its type isn’t allowed' : 'its user may not use this feature';
+  const title = `A scheduled campaign was skipped: ${why}`;
+  console.warn(`[maintenance] ${title} (account ${user.id})`);
+  const body = `Nothing was deleted. Account: ${user.username}.`;
+  addServerNotice({ key, title, body, tone: 'danger' });
 }
 
 export async function runServerUserMaintenance(): Promise<{
@@ -26,6 +61,11 @@ export async function runServerUserMaintenance(): Promise<{
   for (const user of listUsersWithCampaigns()) {
     const campaign = user.scheduledCampaign;
     if (!campaign || !shouldRunCampaign(campaign)) {
+      continue;
+    }
+    const skipped = campaignSkipReason(user, campaign);
+    if (skipped) {
+      sayCampaignSkipped(user, skipped);
       continue;
     }
 

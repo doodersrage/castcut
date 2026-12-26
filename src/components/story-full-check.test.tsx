@@ -13,6 +13,11 @@ import type { RoleplayStoryBeat } from '../lib/story/roleplay';
 mock.module('../lib/gallery/comfyui-gallery-poller', {
   namedExports: { scheduleComfyGalleryPoll: async () => undefined },
 });
+mock.module('../lib/video/last-frame', {
+  namedExports: {
+    extractVideoLastFrame: async () => new Blob(['a made-up frame'], { type: 'image/jpeg' }),
+  },
+});
 
 const PROMPT = 'A woman stands by the window.';
 const COMFY = 'http://127.0.0.1:8188';
@@ -31,6 +36,8 @@ let readerOff = false;
 let asked = 0;
 let clips = 0;
 let busy = false;
+/** Can a picture be fetched and uploaded here? Else no clip is made from one. */
+let pictures = false;
 let posted = 0;
 /** What the last still was sent with. */
 let sent: { rating?: string; repeatOf?: string } = {};
@@ -78,6 +85,8 @@ before(async () => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  const createImageBitmap = async () => ({ width: 832, height: 1216, close() {} });
+  Object.assign(globalThis, { createImageBitmap });
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const post = init?.method === 'POST';
@@ -110,6 +119,12 @@ before(async () => {
         comfyUrl: COMFY,
         results: [{ promptId, comfyUrl: COMFY }],
       });
+    }
+    if (pictures && post && url.includes('upload')) {
+      return Response.json({ ok: true, name: 'input.png' });
+    }
+    if (pictures && url.includes('/view?')) {
+      return new Response('a made-up picture', { headers: { 'content-type': 'image/png' } });
     }
     if (url.includes('preview')) return Response.json({ ok: true, workflowSource: 'minimal' });
     return Response.json({});
@@ -160,6 +175,7 @@ beforeEach(async () => {
   asked = 0;
   clips = 0;
   busy = false;
+  pictures = false;
   gallery.saveComfyGallery([]);
   cache.saveSharedSettings({
     ...cache.DEFAULT_SHARED_SETTINGS,
@@ -189,11 +205,27 @@ type Send = (
   beat: RoleplayStoryBeat,
   options?: { retry?: boolean; strongAgeLine?: boolean }
 ) => Promise<void>;
-type Shown = { send: Send; beat: RoleplayStoryBeat };
-type Kind = { playAs?: string; output?: 'still' | 'clip'; beat?: RoleplayStoryBeat };
+type Clip = (
+  beat: RoleplayStoryBeat,
+  options?: {
+    retry?: boolean;
+    source?: { imageUrl: string; parentPromptId?: string; fromClip: boolean };
+  }
+) => Promise<void>;
+type Shown = { send: Send; clip: Clip; beat: RoleplayStoryBeat };
+type Kind = {
+  playAs?: string;
+  output?: 'still' | 'clip';
+  beat?: RoleplayStoryBeat;
+  /** The Story's own picture. */
+  own?: string;
+};
 
 /** The desk's Story page, with the Gallery check that runs on every page. */
-async function desk(content: string, { playAs = 'text', output = 'still', beat = BEAT }: Kind = {}) {
+async function desk(
+  content: string,
+  { playAs = 'text', output = 'still', beat = BEAT, own = '' }: Kind = {}
+) {
   const { usePromptResultActions } = await import('../hooks/usePromptResultActions');
   const { useRoleplayBeatQueue } = await import('../hooks/useRoleplayBeatQueue');
   const { useRoleplayStorySync } = await import('../hooks/useRoleplayStorySync');
@@ -209,21 +241,23 @@ async function desk(content: string, { playAs = 'text', output = 'still', beat =
       setStory(patch.story);
     }).current;
     const actions = usePromptResultActions({ model: 'qwen-image-2512', tool: 'roleplay' } as never);
-    shown.send = useRoleplayBeatQueue({
+    const queue = useRoleplayBeatQueue({
       storyRef,
       toolSettings: { ...DEFAULT_ROLEPLAY_TOOL_CACHE, story, content, playAs },
       updateToolSettings: update,
       shared: cache.loadSettingsCache().shared,
       actions,
       playAs,
-      referenceImageUrl: '',
+      referenceImageUrl: own,
       isolateSubject: false,
       referenceImageFilename: '',
       autoQueue: true,
       beatOutput: output,
       content,
       setError: () => undefined,
-    } as never).queueBeat;
+    } as never);
+    shown.send = queue.queueBeat;
+    shown.clip = queue.queueBeatMotion;
     useRoleplayStorySync(storyRef, update);
     Check();
     shown.beat = story[0]!;
@@ -258,6 +292,7 @@ async function phone(content: string, { playAs = 'text', beat = BEAT }: Kind = {
     const page = useMobilePlayToolOrchestrationCore();
     Check();
     shown.send = page.beatQueue.queueBeat;
+    shown.clip = page.beatQueue.queueBeatMotion;
     shown.beat = page.story[0]!;
     shown.content = page.content;
   });
@@ -562,4 +597,164 @@ describe('a picture made from another one gets its own full check', () => {
       else process.env.NEXT_PUBLIC_PLAYWRIGHT = was;
     }
   });
+});
+
+describe('a Story clip, as it is sent', () => {
+  beforeEach(() => void (pictures = true));
+  const OWN = '/api/comfyui/view?filename=own.png&type=output';
+  /** What came of it: the rating it was sent with, and the clip's mark. */
+  const told = () => {
+    const clip = made().find(entry => entry.promptId === `job-${posted}`);
+    return {
+      rating: sent.rating,
+      full: fullCheck(clip),
+      read: clip?.adultCheck?.classify === true,
+    };
+  };
+  const FAILED = { ...BEAT, clipPromptId: 'job-before', clipStatus: 'error' } as RoleplayStoryBeat;
+  const picture = (filename: string) => ({ filename, subfolder: '', type: 'output' });
+  const LAST = {
+    ...BEAT,
+    clipPromptId: 'job-before',
+    clipStatus: 'completed',
+    clipUrl: '/api/comfyui/view?filename=old.mp4&type=output',
+  } as RoleplayStoryBeat;
+  const FROM_STILL = {
+    promptId: 'still-before',
+    imageUrl: '/api/comfyui/view?filename=still.png&type=output',
+    stillStatus: 'completed',
+  } as const;
+  /** An entry of the Gallery. */
+  const inGallery = (entry: object) =>
+    gallery.saveComfyGallery([
+      { id: 'g1', prompt: PROMPT, comfyUrl: COMFY, status: 'completed', queuedAt: 1, ...entry },
+    ] as never);
+  const WAYS: Record<string, (content: string) => Promise<void>> = {
+    'desk, from its text, by itself': async content => {
+      await desk(content, { output: 'clip' });
+      await wait(() => made().length > 0);
+    },
+    'desk, from its text': async content => {
+      const page = await desk(content);
+      await act(async () => void (await page.clip(BEAT)));
+    },
+    'phone, from its text': async content => {
+      const page = await phone(content);
+      await act(async () => void (await page.clip(BEAT)));
+    },
+    'desk, Retry': async content => {
+      const page = await desk(content, { beat: FAILED });
+      await act(async () => void (await page.clip(FAILED, { retry: true })));
+    },
+    'phone, Retry': async content => {
+      const page = await phone(content, { beat: FAILED });
+      await act(async () => void (await page.clip(FAILED, { retry: true })));
+    },
+    'desk, Retry, the last clip just made': async content => {
+      const page = await desk(content);
+      await act(async () => void (await page.clip(BEAT)));
+      await act(async () => void (await page.clip(page.beat, { retry: true })));
+      assert.equal(made().length, 2);
+    },
+    'desk, Retry, the last clip in the Gallery': async content => {
+      const page = await desk(content, { beat: LAST });
+      inGallery({ promptId: 'job-before', tool: 'video', images: [picture('old.mp4')] });
+      await act(async () => void (await page.clip(LAST, { retry: true })));
+      assert.equal(made().length, 2);
+    },
+    'phone, Retry, the last clip in the Gallery': async content => {
+      const page = await phone(content, { beat: LAST });
+      inGallery({ promptId: 'job-before', tool: 'video', images: [picture('old.mp4')] });
+      await act(async () => void (await page.clip(LAST, { retry: true })));
+      assert.equal(made().length, 2);
+    },
+    'desk, Retry of a clip from the Story’s own picture, the last clip in the Gallery':
+      async content => {
+        const page = await desk(content, { playAs: 'photo', own: OWN, beat: LAST });
+        inGallery({ promptId: 'job-before', tool: 'video', images: [picture('old.mp4')] });
+        await act(async () => void (await page.clip(LAST, { retry: true })));
+        assert.equal(made().length, 2);
+      },
+    'desk, from the Story’s own picture, its still failed and in the Gallery': async content => {
+      const beat = { ...BEAT, promptId: 'still-before', stillStatus: 'error' } as RoleplayStoryBeat;
+      const page = await desk(content, { playAs: 'photo', own: OWN, beat });
+      inGallery({ promptId: 'still-before', tool: 'roleplay', status: 'error', images: [] });
+      await act(async () => void (await page.clip(beat)));
+      assert.equal(made().length, 2);
+    },
+    'desk, Retry of a clip from a still, the last clip in the Gallery': async content => {
+      const beat = { ...LAST, ...FROM_STILL };
+      const page = await desk(content, { beat });
+      inGallery({ promptId: 'job-before', tool: 'video', images: [picture('old.mp4')] });
+      await act(async () => void (await page.clip(beat, { retry: true })));
+      assert.equal(made().length, 2);
+    },
+    'desk, Continue from a clip': async content => {
+      const page = await desk(content, { beat: LAST });
+      inGallery({ promptId: 'job-before', tool: 'video', images: [picture('old.mp4')] });
+      const source = { imageUrl: LAST.clipUrl!, parentPromptId: 'job-before', fromClip: true };
+      await act(async () => void (await page.clip(BEAT, { source })));
+      const [clip] = made().filter(entry => entry.promptId === `job-${posted}`);
+      assert.deepEqual([made().length, clip?.derivedKind], [2, 'extend']);
+    },
+    'desk, from its text, its still failed and in the Gallery': async content => {
+      const beat = { ...BEAT, promptId: 'still-before', stillStatus: 'error' } as RoleplayStoryBeat;
+      const page = await desk(content, { beat });
+      inGallery({ promptId: 'still-before', tool: 'roleplay', status: 'error', images: [] });
+      await act(async () => void (await page.clip(beat)));
+      assert.equal(made().length, 2);
+    },
+    'desk, from the Story’s own picture': async content => {
+      const page = await desk(content, { playAs: 'photo', own: OWN });
+      await act(async () => void (await page.clip(BEAT)));
+    },
+  };
+  for (const [way, make] of Object.entries(WAYS)) {
+    for (const content of ADULT) {
+      it(`${way}, ${content}: with the Story’s rating, and held for the full check`, async () => {
+        await make(content);
+        assert.deepEqual(told(), { rating: content, full: true, read: false });
+      });
+    }
+    // The last clip's own mark is taken along (inheritedAdultCheck).
+    if (way.endsWith('just made')) continue;
+    for (const content of ['clean', 'pg13']) {
+      it(`${way}, ${content}: only its frames are read`, async () => {
+        await make(content);
+        assert.deepEqual(told(), { rating: content, full: false, read: true });
+      });
+    }
+  }
+  for (const content of [...ADULT, 'pg13']) {
+    it(`from a still, ${content}: it goes by its still`, async () => {
+      const page = await desk(content, { beat: WRITTEN });
+      await act(async () => void (await page.send(WRITTEN)));
+      await lands();
+      answer = YES;
+      await later();
+      const [still] = made();
+      assert.equal(still!.adultCheck?.state === 'pending', false);
+      await act(async () => void (await page.clip(page.beat)));
+      const clip = made().find(entry => entry.promptId === `job-${posted}`)!;
+      assert.deepEqual([made().length, clip.parentGalleryEntryId === still!.id], [2, true]);
+      assert.deepEqual(told(), { rating: undefined, full: false, read: true });
+    });
+  }
+  // The Story has another rating than when the last clip was made.
+  for (const state of ['pending', 'withheld'] as const) {
+    for (const content of ['clean', 'pg13']) {
+      it(`Retry, the last clip ${state}, the rating now ${content}: it follows the last clip`, async () => {
+        const page = await desk(content, { beat: LAST });
+        const adultCheck = { state, at: 1, ...(state === 'pending' ? { sweep: true } : {}) };
+        const images = [picture('old.mp4')];
+        inGallery({ promptId: 'job-before', tool: 'video', images, adultCheck });
+        await act(async () => void (await page.clip(LAST, { retry: true })));
+        const clip = made().find(entry => entry.promptId === `job-${posted}`);
+        assert.deepEqual(
+          [clip?.adultCheck?.state, clip?.adultCheck?.classify === true],
+          [state, false]
+        );
+      });
+    }
+  }
 });

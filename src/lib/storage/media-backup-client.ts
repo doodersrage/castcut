@@ -22,8 +22,10 @@ export type MediaRestoreStatus = {
   castData?: string;
   /** Files the exporting install already lacked. */
   missingAtExport?: string[];
-  /** ComfyUI files left alone: a file of that name belongs to another account. */
+  /** ComfyUI files left alone: a file of that name is not this account's alone. */
   notOwned?: number;
+  /** ComfyUI files not written: it couldn't be told whether ComfyUI has one of that name. */
+  notChecked?: number;
   /** What the backup was made without, and why. */
   leftOutAtExport?: string;
 };
@@ -31,6 +33,25 @@ export type MediaRestoreStatus = {
 export type MediaRestoreProgress =
   | { phase: 'upload'; sent: number; total: number }
   | { phase: 'unpack'; status: MediaRestoreStatus };
+
+/** The ComfyUI pictures a restore did not write, how many and why; '' when it wrote them all. */
+export function restoreNotWrittenMessage(
+  status: Pick<MediaRestoreStatus, 'notOwned' | 'notChecked'>
+): string {
+  const { notOwned = 0, notChecked = 0 } = status;
+  const pictures = (count: number) => `${count} ComfyUI picture${count === 1 ? '' : 's'}`;
+  const one = notChecked === 1;
+  return [
+    notOwned
+      ? `${pictures(notOwned)} ${notOwned === 1 ? 'was' : 'were'} left alone: a picture of that name isn’t only yours.`
+      : '',
+    notChecked
+      ? `${pictures(notChecked)} could not be checked, so ${one ? 'it was' : 'they were'} not restored: ComfyUI didn’t say whether it already has ${one ? 'it' : 'them'}. Restore this file again once ComfyUI answers.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 async function errorText(response: Response): Promise<string> {
   try {

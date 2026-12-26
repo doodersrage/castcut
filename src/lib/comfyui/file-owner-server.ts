@@ -94,7 +94,12 @@ export async function noteQueuedComfyJob(
   if (!promptId?.trim()) return;
   try {
     const who = owner !== undefined ? owner : await currentComfyOwner();
-    if (who === null) return;
+    if (who === null) {
+      console.warn(
+        `[file-owner] no one can be told for job ${promptId}: its owner is not recorded`
+      );
+      return;
+    }
     recordComfyJobOwner(promptId, normalizeOwner(who), { comfyUrl: comfyUrl ?? null });
   } catch (error) {
     console.warn('[file-owner] job owner not recorded:', error);

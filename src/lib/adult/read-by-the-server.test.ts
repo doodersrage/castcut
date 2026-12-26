@@ -206,6 +206,20 @@ for (const mode of MODES) {
       assert.equal(await proven(who), false);
     });
 
+    it('a later job of the same account wrote the same name: not kept', async () => {
+      const who = await start();
+      withholdTake(who, WRONG);
+      // Control: the file is this job's alone.
+      assert.equal(await proven(who), true);
+      letGo(who);
+      withholdTake(who, WRONG);
+      const { recordComfyJobOwner, recordComfyJobOutputs } =
+        await import('../sqlite/comfy-file-owners');
+      recordComfyJobOwner('a-later-job', who.userId ?? '', { comfyUrl: COMFY });
+      recordComfyJobOutputs('a-later-job', [fileOf(TAKE)]);
+      assert.equal(await proven(who), false);
+    });
+
     it('another account’s record names another job for the file: not kept', async () => {
       const who = await start();
       withholdTake(who, WRONG);

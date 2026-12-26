@@ -19,6 +19,7 @@ import sharp from 'sharp';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
+import { runAsComfyOwner } from './file-owner-server';
 import { RequestAbandonedError, PAGE_GONE_STATUS } from '../server/request-abort';
 
 type Module = typeof import('./comfy-utility-graph-server');
@@ -503,7 +504,8 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
         '9': { class_type: 'SaveImage', inputs: { images: ['4', 0], filename_prefix: 'day' } },
       });
       const controller = new AbortController();
-      const reply = loraCheckPost(
+      // As its request's user: here no request is being answered that could say whose it is.
+      const reply = runAsComfyOwner('', () => loraCheckPost(
         new Request('http://127.0.0.1/api/comfyui/lora-check', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -515,7 +517,7 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
           }),
           signal: controller.signal,
         })
-      );
+      ));
       await comfy.waitFor(() => comfy.historyPolls() >= 1);
       assert.deepEqual(comfy.pending, ['app-1', 'owner-waiting']);
       controller.abort();

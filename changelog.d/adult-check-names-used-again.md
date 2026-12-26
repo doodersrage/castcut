@@ -1,0 +1,1 @@
+- The adult check keeps a fuller record of where a picture file came from.

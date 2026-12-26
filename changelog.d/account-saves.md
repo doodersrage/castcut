@@ -1,0 +1,4 @@
+- Settings → Users: emptying a user's email address or quota and saving now removes it.
+- Saving accounts and groups is more reliable.
+- Profile: switching off two-factor authentication asks for your current password and says when something is wrong.
+- Profile: changing your email address asks for your current password.

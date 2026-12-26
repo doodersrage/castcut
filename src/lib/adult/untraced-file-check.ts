@@ -127,9 +127,9 @@ export async function checkUntracedFile(steps: UntracedFileSteps): Promise<Untra
   if (read.flag === 'adult' && replyShowsNobody(result.reply)) {
     return { state: 'pending', reason: because(flagged, SAW_NOBODY), read };
   }
+  const waits = steps.waits?.(result.reply);
+  if (waits) return { state: 'pending', reason: waits, read, waits: true };
   if (steps.passes(result.reply)) {
-    const waits = steps.waits?.(result.reply);
-    if (waits) return { state: 'pending', reason: waits, read, waits: true };
     steps.hold(null);
     return { state: 'clear', reason: GATE_PASSED_REASON, read, gated: true };
   }

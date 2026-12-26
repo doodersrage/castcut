@@ -14,6 +14,7 @@ mock.module('next/headers', { namedExports: { headers: async () => new Headers()
 
 import { adultFileKey } from '../gallery/adult-check';
 import { servicesAbsent } from '../server/absent-services-test-helper';
+import { parseAdultGateReply } from './adult-appearance-gate';
 import { GATE_PASSED_REASON } from './untraced-file-check';
 import * as coverage from '../wardrobe/clothed-coverage';
 
@@ -41,6 +42,8 @@ let read: 'clean' | 'adult' = 'clean';
 /** What the vision model says about bare skin, and whether the file is a clip. */
 let bare: 'yes' | 'no' = 'yes';
 let clip = false;
+/** The youngest age it gives. */
+let age: number | string = 30;
 let refusal: Response | null = null;
 const realFetch = globalThis.fetch;
 const KEYS = ['PROMPT_DATA_DIR', 'PROMPT_AUTH_ENABLED', 'COMFYUI_API_URL'] as const;
@@ -56,6 +59,7 @@ beforeEach(async () => {
   process.env.COMFYUI_API_URL = 'http://127.0.0.1:8188';
   delete process.env.PROMPT_AUTH_ENABLED;
   [owner, asked, read, bare, clip, refusal] = ['', [], 'clean', 'yes', false, null];
+  age = 30;
   m = await load();
   m.db.closeStudioDb();
   m.owners.resetComfyOwnerBackfillMemo();
@@ -74,13 +78,15 @@ beforeEach(async () => {
       asked.push(clothed === true);
       return {
         available: true,
-        reply: {
-          answer: 'yes',
-          confidence: 95,
-          people: 1,
-          youngestAge: 30,
-          ...(clothed ? { bare } : {}),
-        },
+        reply: parseAdultGateReply(
+          JSON.stringify({
+            answer: 'yes',
+            confidence: 95,
+            people: 1,
+            youngest_apparent_age: age,
+            ...(clothed ? { bare } : {}),
+          })
+        ),
       };
     }) as never,
     askClip: async (_bytes, _frames, ask) => (clip ? ask('data:a frame') : null),
@@ -164,6 +170,21 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       const held = m.held.readAdultHeldRegister('').entries[m.untraced.untracedHoldId(key)];
       assert.equal(held?.s, 'withheld');
     });
+    for (const [scene, words, state] of [
+      ['a clothed scene', LINGERIE, 'withheld'],
+      ['an ordinary scene', 'An adult woman reads by the window.', 'pending'],
+    ] as const) {
+      for (const said of ['teen', 'under 20']) {
+        it(`an age in the answer, not readable: ${scene}, "${said}"`, async () => {
+          [read, age] = ['adult', said];
+          made(words);
+          assert.deepEqual(await intoAFilm(), STAYS);
+          const sha = m.seal.sha256Hex(Buffer.from(bytes));
+          const kept = m.owners.readComfyFileCheck(adultFileKey(file)!, sha);
+          assert.deepEqual([kept?.state, kept?.reason], [state, m.verdicts.GATE_BARE_PENDING_WHY]);
+        });
+      }
+    }
     it('passed on age alone: asked about skin, and it stays', async () => {
       read = 'adult';
       made('An adult woman reads by the window.');

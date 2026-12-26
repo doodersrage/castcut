@@ -2499,7 +2499,7 @@ describe('a covered moment cut from its wide on a server run (Cover this moment)
         },
       } as never);
       assert.equal(run?.state, 'done');
-      assert.deepEqual(asked, [{ masterUrl: '/wide.png', cut: { who: 'lead', shot: 'head' }, shot: 'Window' }]);
+      assert.deepEqual(asked, [{ masterUrl: '/wide.png', masterEntryId: 'wide-t', cut: { who: 'lead', shot: 'head' }, shot: 'Window' }]);
       assert.equal(queued.length, 0, 'no still rendered');
       const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       const kept = s2.takes.find(take => take.id === s2.keptTakeId);

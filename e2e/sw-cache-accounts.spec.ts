@@ -160,7 +160,6 @@ test.describe('the gallery worker’s picture copy', () => {
         filename: control,
         mimeType: 'image/png',
         comfyUrl: standIn.url,
-        keepName: true,
       },
     });
     expect(sent.ok(), await sent.text()).toBe(true);

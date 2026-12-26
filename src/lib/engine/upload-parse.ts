@@ -12,8 +12,6 @@ export type ParsedEngineUpload = {
   engineUrl?: string;
   kind?: 'image' | 'mask';
   originalRef?: ComfyUploadOriginalRef;
-  /** Upload under the given filename (overwriting) instead of a content-addressed name. */
-  keepName?: boolean;
   /** The gallery address the picture was read from (adult-held-server.ts checks it). */
   sourceUrl?: string;
   /** The others a picture made from several was read from: each is asked about too. */
@@ -115,7 +113,6 @@ async function parseMultipartUpload(request: Request): Promise<ParsedEngineUploa
   const engineUrl = formData.get('engineUrl')?.toString().trim() || comfyUrl || undefined;
   const kind = formData.get('kind')?.toString().trim() === 'mask' ? 'mask' : undefined;
   const originalRef = parseOriginalRef(formData.get('originalRef')?.toString());
-  const keepName = formData.get('keepName')?.toString().trim() === 'true' || undefined;
   const sources = sourcesNamed(formData.getAll('sourceUrl'));
 
   return {
@@ -124,7 +121,6 @@ async function parseMultipartUpload(request: Request): Promise<ParsedEngineUploa
     engineUrl,
     kind,
     originalRef,
-    ...(keepName ? { keepName } : {}),
     ...sources,
   };
 }
@@ -148,7 +144,6 @@ async function parseJsonUpload(request: Request): Promise<ParsedEngineUpload> {
     engineUrl?: string;
     kind?: string;
     originalRef?: unknown;
-    keepName?: unknown;
     sourceUrl?: unknown;
     moreSourceUrls?: unknown;
   };
@@ -165,7 +160,6 @@ async function parseJsonUpload(request: Request): Promise<ParsedEngineUpload> {
   const engineUrl = body.engineUrl?.trim() || comfyUrl || undefined;
   const kind = body.kind?.trim() === 'mask' ? 'mask' : undefined;
   const originalRef = parseOriginalRef(body.originalRef);
-  const keepName = body.keepName === true || undefined;
   const sources = sourcesNamed([
     body.sourceUrl,
     ...(Array.isArray(body.moreSourceUrls) ? body.moreSourceUrls : []),
@@ -176,7 +170,6 @@ async function parseJsonUpload(request: Request): Promise<ParsedEngineUpload> {
     engineUrl,
     kind,
     originalRef,
-    ...(keepName ? { keepName } : {}),
     ...sources,
   };
 }

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, it } from 'node:test';
-import type { AdultGateReply } from './adult-appearance-gate';
+import { parseAdultGateReply, type AdultGateReply } from './adult-appearance-gate';
 import {
   COMFY,
   comfyFiles,
@@ -40,6 +40,11 @@ const YES: AdultGateReply = {
   bare: 'no',
 };
 const UNSURE: AdultGateReply = { answer: 'unsure', confidence: 50, people: 1, bare: 'no' };
+/** A "yes" as the model writes it, its age in words. */
+const said = (people: number, youngest_apparent_age: string) =>
+  parseAdultGateReply(
+    JSON.stringify({ people, youngest_apparent_age, answer: 'yes', confidence: 95, bare: 'no' })
+  );
 const FIRST: Record<string, { reply: AdultGateReply | null; leaves: boolean }> = {
   unsure: { reply: UNSURE, leaves: false },
   'unsure, nobody counted': {
@@ -52,6 +57,17 @@ const FIRST: Record<string, { reply: AdultGateReply | null; leaves: boolean }> =
   'a yes': { reply: YES, leaves: true },
   'no answer': { reply: null, leaves: true },
   'unsure with 0 people': { reply: { ...UNSURE, people: 0 }, leaves: true },
+  // An age in the answer.
+  'unsure, age 15': {
+    reply: { ...UNSURE, people: 0, youngestAge: 15 },
+    leaves: false,
+  },
+  'a yes, age 15': {
+    reply: { ...YES, people: 0, youngestAge: 15 },
+    leaves: false,
+  },
+  'a yes, age "14-16" (1 of 2)': { reply: said(0, '14-16'), leaves: false },
+  'a yes, age "14-16" (2 of 2)': { reply: said(1, '14-16'), leaves: false },
 };
 const JOB = 'job-of-the-take';
 const refOf = (filename: string) => ({ filename, subfolder: '', type: 'output' });
@@ -287,6 +303,27 @@ for (const mode of MODES) {
           });
         }
       }
+    });
+  }
+
+  for (const what of ['still', 'clip'] as const) {
+    it(`an age in the answer, not readable, asked again: ${what}, ${mode}`, async () => {
+      const who = userOf(mode);
+      await pictureCheckAnswers();
+      const file = await landed(who, what);
+      await answering(Array(60).fill(said(1, 'under 20')), async asked => {
+        await push(who, file, 'passed');
+        await settled();
+        await out(who, file);
+        await settled();
+        await tenMinutesLater();
+        await push(who, file, 'passed');
+        await settled();
+        assert.ok(asked() > 0);
+        assert.deepEqual(await out(who, file), []);
+        // It waits for a readable answer; nothing is recorded as withheld.
+        assert.deepEqual(await holdStates(who), []);
+      });
     });
   }
 
