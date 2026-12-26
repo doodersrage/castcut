@@ -1,5 +1,0 @@
-- Gallery: an older copy of a picture, from another browser or a restored backup, no longer replaces the check result the server has for it. New pictures are still saved while the picture check records can't be read, and the save is tried again.
-- Backups and Cast bundles: a picture whose id is a name the app keeps for its own records stays in this browser, and the import says how many there are.
-- Queue: a job waiting for ComfyUI to be idle keeps its scene's rating and the take it was made from. Jobs already waiting when you update are checked in full once, when they are sent.
-- Story: the card of a still on an adult rating says "Checking…" until the adult check has passed it, and an automatic clip waits for that. Some stills on an adult rating can stay held after the check.
-- Never run two versions of Castcut on one data folder.
