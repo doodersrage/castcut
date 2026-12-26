@@ -142,6 +142,7 @@ export async function fitLineToClip(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ out)),
       filename: 'castcut-line-fit.wav',
       mimeType: 'audio/wav',
+      madeFrom: 'sound only',
       keepCopy: true,
     });
     const params = new URLSearchParams({

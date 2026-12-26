@@ -27,6 +27,7 @@ import {
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { readyFilmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
+import type { ToolOutputSource } from '@/lib/adult/tool-output-server';
 
 const RATE = 16000;
 
@@ -122,7 +123,7 @@ type HeardPauseResult =
  */
 async function pauseAfterLine(input: {
   ffmpeg: string;
-  bytes: Uint8Array;
+  source: ToolOutputSource;
   pauses: readonly number[];
   line: string;
 }): Promise<HeardPauseResult> {
@@ -131,7 +132,7 @@ async function pauseAfterLine(input: {
   const dir = await readyFilmTempOsDir();
   const source = path.join(dir, `castcut-line-${randomUUID()}.mp4`);
   try {
-    await fs.writeFile(/* turbopackIgnore: true */ source, input.bytes);
+    await fs.writeFile(/* turbopackIgnore: true */ source, input.source.bytes);
     // The clip's last sound last: when that's the first heard whole, it ends there.
     for (const pause of input.pauses) {
       const part = path.join(dir, `castcut-line-${randomUUID()}.mp4`);
@@ -142,6 +143,7 @@ async function pauseAfterLine(input: {
           bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ part)),
           filename: 'castcut-line-part.mp4',
           mimeType: 'video/mp4',
+          madeFrom: { sources: input.source },
         }).catch(() => null);
         if (!uploaded) return { kind: 'unheard' };
         const transcript = await transcribeInComfy(baseUrl, uploaded.name);
@@ -201,7 +203,7 @@ export async function speechSpans(
     if (shot.spoken?.trim() && pauses.length > 1) {
       const heard = await pauseAfterLine({
         ffmpeg,
-        bytes: new Uint8Array(fetched!.buffer),
+        source: { url: shot.url, entryId: shot.entryId, bytes: new Uint8Array(fetched.buffer) },
         pauses: pauses.slice(0, MAX_PAUSES_HEARD - 1).concat(lastSec),
         line: shot.spoken,
       }).catch((): HeardPauseResult => ({ kind: 'unheard' }));

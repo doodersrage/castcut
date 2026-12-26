@@ -125,6 +125,26 @@ const MEDIA_ADDRESS =
 /** A node that by its name fetches from an address. */
 const ADDRESS_NODE_CLASS = /(url|http|web|download|fetch)/i;
 
+/** The sounds a graph loads from ComfyUI by name (graphJobSources leaves them out). Pure. */
+export function graphSoundFiles(graph: Record<string, unknown> | null | undefined): ComfyFileRef[] {
+  const files = new Map<string, ComfyFileRef>();
+  for (const node of Object.values(graph ?? {})) {
+    if (!node || typeof node !== 'object') continue;
+    const { class_type: classType, inputs } = node as {
+      class_type?: unknown;
+      inputs?: Record<string, unknown>;
+    };
+    if (typeof classType !== 'string' || !SOUND_LOADERS.has(classType)) continue;
+    const value = inputs?.[KNOWN_LOADER_FIELDS[classType] ?? ''];
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (!raw || PLACEHOLDER.test(raw)) continue;
+    const address = viewAddressRef(raw);
+    const ref = address !== undefined ? address : annotatedNameRef(raw);
+    if (ref) files.set(`${ref.type}/${ref.subfolder}/${ref.filename}`, ref);
+  }
+  return [...files.values()];
+}
+
 /** What a queued graph is made from (a job's sources: graph-job-sources-server.ts). */
 export type GraphJobSources = {
   /** The pictures and clips it loads from ComfyUI by name: its output follows each one's holds. */

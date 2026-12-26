@@ -58,7 +58,8 @@ export async function gatherH3References(
     /** 'missing': not installed; throws when ComfyUI couldn't be asked. */
     modelState: () => Promise<'ready' | 'missing'>;
     fetchBytes: (url: string) => Promise<{ buffer: Uint8Array | Buffer; contentType?: string }>;
-    upload: (bytes: Uint8Array, mimeType: string) => Promise<{ name: string }>;
+    /** `url`: the picture's own address, which what is sent is made from. */
+    upload: (bytes: Uint8Array, mimeType: string, url: string) => Promise<{ name: string }>;
   }
 ): Promise<H3ReferenceGathered> {
   const references = (input.references ?? []).slice(0, H3_REFERENCE_MAX);
@@ -93,7 +94,7 @@ export async function gatherH3References(
     }
     try {
       const bytes = new Uint8Array(fetched.buffer);
-      const uploaded = await deps.upload(bytes, fetched.contentType || 'image/png');
+      const uploaded = await deps.upload(bytes, fetched.contentType || 'image/png', reference.url);
       sources.push({ url: reference.url, bytes });
       pictures.push({ image: uploaded.name, shows: reference.shows });
       kept.push(index);

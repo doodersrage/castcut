@@ -7,7 +7,12 @@
  * 5 s sample in its place.
  */
 import type { CastVoice, CharacterRecord } from '../character/os';
-import { VOICE_CLIP_NOT_CUT, VOICE_WORDS_UNREADABLE, voiceWordsUnknown } from '../cast/voice-words';
+import {
+  VOICE_CLIP_NOT_CUT,
+  VOICE_CLIP_NOT_RECORDED,
+  VOICE_WORDS_UNREADABLE,
+  voiceWordsUnknown,
+} from '../cast/voice-words';
 
 /** A voice clip ready for this run, or why it isn't. */
 export type RunVoiceClipOutcome = { clip: string; words: string } | { notReady: string };
@@ -53,8 +58,12 @@ export function runVoiceClips(run: object, steps: RunVoiceClipSteps) {
       if (!kept && !from) return Promise.resolve(null);
       let pending = outcomes.get(id);
       if (!pending) {
-        pending = prepare(kept, from, steps).catch((): RunVoiceClipOutcome => ({
-          notReady: kept ? VOICE_WORDS_UNREADABLE : VOICE_CLIP_NOT_CUT,
+        pending = prepare(kept, from, steps).catch((error: unknown): RunVoiceClipOutcome => ({
+          notReady: kept
+            ? VOICE_WORDS_UNREADABLE
+            : error instanceof Error && error.message === VOICE_CLIP_NOT_RECORDED
+              ? VOICE_CLIP_NOT_RECORDED
+              : VOICE_CLIP_NOT_CUT,
         }));
         outcomes.set(id, pending);
       }
