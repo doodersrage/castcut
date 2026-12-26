@@ -80,9 +80,9 @@ export async function namedSourceOf(
 }
 
 /**
- * Tie the uploaded file to its sources (one, or each picture it was drawn from: held while any one
- * is). False: that could not be written; the file then gets the full check, and the caller doesn't
- * hand it out.
+ * Tie the file about to be uploaded to its sources (one, or each picture it was drawn from: held
+ * while any one is). False: that could not be written, and the caller doesn't send it (a file that
+ * has the name already then gets the full check).
  */
 export function linkNamedSources(
   sources: readonly Exclude<NamedSource, { kind: 'refused' }>[],

@@ -24,6 +24,7 @@ import {
   adultRefKeys,
   adultServerClipRecordId,
   emptyAdultHeldRegister,
+  heldJobs,
   isGalleryEntryHidden,
   nextAdultHeldRegisterWithAsks,
   normalizeAdultDerivedLinks,
@@ -45,17 +46,22 @@ import {
   type AdultMediaRef,
   type AdultReleaseAsk,
   ADULT_HELD_REGISTER_MAX,
+  isStricterAdultCheck,
   adultParentLookup,
 } from '@/lib/gallery/adult-check';
+import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { deleteKv, kvKeyExists, kvScopeForUser, writeKv } from './kv';
 import { addServerNotice } from './server-notices';
+import { engineOfViewPath } from '@/lib/engine/engine-view-type';
+import { loadUsers } from './tables';
 import {
   comfyFileOwnersByKey,
   comfyJobFromSavedData,
+  comfyJobRecords,
   readComfyInputSha,
 } from './comfy-file-owners';
 import { readSubmittedGraph } from './submitted-graphs';
-import { graphJobSources } from '@/lib/comfyui/graph-file-names';
+import { graphFileNames, graphJobSources } from '@/lib/comfyui/graph-file-names';
 import { adultCheckSignals } from '@/lib/adult/adult-check-needed';
 import {
   decodeJson,
@@ -140,9 +146,13 @@ export function reportAdultRegisterUnreadable(error: unknown, where: string): vo
   unreadableReads += 1;
   const reason =
     error instanceof Error ? error.message : `${ADULT_REGISTER_UNREADABLE}: ${String(error)}`;
-  if (unreadableReads === 1 || unreadableReads % 100 === 0 || reason !== lastLoggedReason) {
-    lastLoggedReason = reason;
-    console.error(`[adult-held] ${reason} — ${unreadableReads} failed reads so far (${where})`);
+  const scope = isAdultRegisterUnreadable(error) ? error.scope : 'not known';
+  const said = `${scope} ${reason}`;
+  if (unreadableReads === 1 || unreadableReads % 100 === 0 || said !== lastLoggedReason) {
+    lastLoggedReason = said;
+    console.error(
+      `[adult-held] ${reason} — ${unreadableReads} failed reads so far (${where}; list: ${scope})`
+    );
   }
   const key = `adult-register-unreadable:${new Date().toISOString().slice(0, 10)}`;
   if (noticedKeys.has(key)) return;
@@ -159,6 +169,38 @@ export function reportAdultRegisterUnreadable(error: unknown, where: string): vo
     });
   } catch {
     // addServerNotice logs its own failure.
+  }
+}
+
+/**
+ * A list that is stored but won't decode stays so until someone repairs it, and every account's
+ * films, backups and exports wait for it: said once a day to administrators (without sign-in, to
+ * the one user), with whose it is. Everyone's notice names nobody (server-notices.ts tells what no
+ * one owns to administrators only). Never throws.
+ */
+function noticeBrokenList(error: unknown): void {
+  if (!isAdultRegisterUnreadable(error) || error.reason !== 'undecodable') return;
+  const key = `adult-list-broken:${error.scope}:${new Date().toISOString().slice(0, 10)}`;
+  if (noticedKeys.has(key)) return;
+  noticedKeys.add(key);
+  try {
+    const owner = ownerOfScope(error.scope);
+    const user = owner ? loadUsers().find(each => each.id === owner) : null;
+    const whose = !owner
+      ? 'The adult check record this install shares'
+      : user
+        ? `The adult check record of the account “${user.username}”`
+        : `A deleted account's adult check record (account id ${owner})`;
+    addServerNotice({
+      key,
+      title: 'An adult check record is damaged',
+      body:
+        `${whose} can't be read. Until it is repaired, films, backups and exports wait for ` +
+        'everyone. Copy the whole data folder before anything is repaired.',
+      tone: 'danger',
+    });
+  } catch (failed) {
+    console.error('[adult-held] whose list is damaged could not be said:', failed);
   }
 }
 
@@ -270,6 +312,7 @@ export function resetAdultHeldRegisterCache(): void {
   rowLinksCache.clear();
   graphFileKeys.clear();
   tiedCache.clear();
+  jobFilesCache.clear();
   indexes.clear();
   legacyJobSources.clear();
   allOwners = null;
@@ -747,12 +790,25 @@ let allOwners: {
   /** The stored lists it was worked out from. */
   rows: StoredList[];
   links: StoredList[];
+  /** The files worked out for each list (adultJobFilesFor). */
+  jobFiles: AdultHeldRegister[];
   index: AdultHeldIndex;
 } | null = null;
 type StoredList = { scope: string; json?: unknown };
 const sameRows = (a: readonly StoredList[], b: readonly StoredList[]) =>
   a.length === b.length &&
   a.every((row, at) => row.scope === b[at]!.scope && row.json === b[at]!.json);
+
+/** Are the files worked out for these lists the same? One that can't be read: no. */
+function sameJobFiles(known: { rows: StoredList[]; jobFiles: AdultHeldRegister[] }): boolean {
+  try {
+    return known.rows.every(
+      (row, at) => adultJobFilesFor(ownerOfScope(row.scope)) === known.jobFiles[at]
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function adultHeldIndexAllOwners(): AdultHeldIndex {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
@@ -783,7 +839,8 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
       known &&
       unsettled.length === 0 &&
       sameRows(known.rows, rows) &&
-      sameRows(known.links, links)
+      sameRows(known.links, links) &&
+      sameJobFiles(known)
     ) {
       if (!studioDbInTransaction()) known.stamp = stamp;
       return known.index;
@@ -793,14 +850,19 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   }
   const owned: Array<{ owner: string; register: AdultHeldRegister }> = [];
   const unreadable: string[] = [...unsettled];
+  const jobFiles: AdultHeldRegister[] = [];
   for (const row of rows) {
     try {
       owned.push({ owner: row.scope, register: decodeAdultHeldRow(row.scope, row.json) });
+      const wrote = adultJobFilesFor(ownerOfScope(row.scope));
+      jobFiles.push(wrote);
+      owned.push({ owner: row.scope, register: wrote });
     } catch (error) {
       // That owner's list can't be read: everything is held for them ('pending': theirs to use
       // in the app, nobody else's).
       unreadable.push(row.scope);
       reportAdultRegisterUnreadable(error, "every owner's register");
+      noticeBrokenList(error);
     }
   }
   // Each owner's films the server can't check from their clips, with whose they are. An owner
@@ -837,12 +899,13 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
     } catch (error) {
       unreadable.push(scope);
       reportAdultRegisterUnreadable(error, "every owner's links");
+      noticeBrokenList(error);
     }
   }
   const base = adultHeldIndex(...owned);
   if (unreadable.length > 0) return adultHoldAllIndex([...new Set(unreadable)], base);
   if (!studioDbInTransaction()) {
-    allOwners = { dir, generation, verdicts, stamp, rows, links, index: base };
+    allOwners = { dir, generation, verdicts, stamp, rows, links, jobFiles, index: base };
   }
   return base;
 }
@@ -853,6 +916,15 @@ export type AdultHeldElsewhere = {
   entry: boolean;
   /** The files it names by key only: their bytes say whether they are meant. */
   files: Set<string>;
+  /** Per such file, the content hashes each record on it has for it (none: it knows the name). */
+  hashes: Map<string, (readonly string[])[]>;
+  /** Per file something was made from, the content hashes this account's links have for it. */
+  madeFrom: Map<string, Set<string>>;
+  /**
+   * `entry` comes only from records `files` has too, reached through what this account's own links
+   * say a take was made from: reading those files settles them.
+   */
+  byName: boolean;
   /** Addresses the links passed on the way name, to read those files at. */
   addresses: string[];
   /** Whose list each is on (a user id, '' the shared one), and its record. */
@@ -882,9 +954,15 @@ export function adultHeldElsewhere(
     const found: AdultHeldElsewhere = {
       entry: false,
       files: new Set(),
+      hashes: new Map(),
+      madeFrom: new Map(),
+      byName: false,
       addresses: [],
       records: [],
     };
+    const ofFiles = new Set<string>();
+    const ofTakes = new Set<string>();
+    let exact = false;
     const seen = new Set<string>();
     let keys = adultRefKeys(ref);
     // Each key is asked once, so a loop ends.
@@ -896,18 +974,38 @@ export function adultHeldElsewhere(
         for (const mark of marksOf(key)) {
           if (mark.owner === undefined || mark.owner === mine || mark.owner === 'global') continue;
           if (mark.state === 'passed') continue;
-          if (key.startsWith('f:')) found.files.add(key);
-          else found.entry = true;
           const owner = mark.owner.replace(/^user:/, '');
+          if (key.startsWith('f:')) {
+            found.files.add(key);
+            found.hashes.set(key, [
+              ...(found.hashes.get(key) ?? []),
+              everyone.hashesOf?.(mark, key) ?? [],
+            ]);
+            ofFiles.add(`${owner} ${mark.id}`);
+          } else {
+            found.entry = true;
+            if (key.startsWith('h:') || !sources.has(key)) exact = true;
+            else ofTakes.add(`${owner} ${mark.id}`);
+          }
           found.records.push({ owner, id: mark.id, state: mark.state });
         }
         for (const link of sources.get(key) ?? []) {
           next.push(...link.src);
           for (const source of link.from ?? []) if (source.a) found.addresses.push(source.a);
+          const files = link.src.filter(each => each.startsWith('f:'));
+          const contents = link.src.filter(each => each.startsWith('h:'));
+          // (With fewer hashes than files, which file one is of can't be told.)
+          if (contents.length < files.length) continue;
+          for (const file of files) {
+            const known = found.madeFrom.get(file) ?? new Set<string>();
+            for (const each of contents) known.add(each.slice(2));
+            found.madeFrom.set(file, known);
+          }
         }
       }
       keys = next;
     }
+    found.byName = found.entry && !exact && [...ofTakes].every(record => ofFiles.has(record));
     return found.records.length > 0 ? found : null;
   };
 }
@@ -1037,6 +1135,9 @@ function writeAdultHeldRegister(
   return linked;
 }
 
+/** The files the server's own rows named just before a save, by entry (AdultReleaseAsk.before). */
+export type RowFilesBefore = ReadonlyMap<string, readonly AdultFileName[]>;
+
 /**
  * After a gallery push by `owner`: record what may not leave, take off what now may. A kept film
  * pushed is linked to its shots (adultFilmLink): held whenever one of them is — a shot held after
@@ -1045,7 +1146,8 @@ function writeAdultHeldRegister(
  */
 function recordAdultHeldPushUnreported(
   owner: string | null | undefined,
-  pushed: readonly AdultMarked[]
+  pushed: readonly AdultMarked[],
+  before?: RowFilesBefore
 ): AdultReleaseAsk[] {
   if (pushed.length === 0) return [];
   const previous = readAdultHeldRegister(owner);
@@ -1079,7 +1181,10 @@ function recordAdultHeldPushUnreported(
   }
   if (linksChanged) writeAdultDerivedLinks(owner, links);
   writeAdultHeldRegister(owner, previous, next, links);
-  return asks;
+  return asks.map(ask => {
+    const files = before?.get(ask.entryId);
+    return files?.length ? { ...ask, before: [...files] } : ask;
+  });
 }
 
 /* ---- rows whose holds are still to be recorded ---- */
@@ -1153,8 +1258,55 @@ function settleHoldsOwed(owner: string | null | undefined): AdultReleaseAsk[] {
 /** Owners with nothing noted, and the database's stamp when that was read. */
 const nothingOwed = new Map<string, string>();
 
+/**
+ * Marked takes of a save that could not be written at all, by owner, each once with its strictest
+ * mark. `store` writes their rows and note, and says whether it could. Until it can, everything of
+ * that owner is held, as when a note can't be settled. In memory only. On globalThis: Next.js loads
+ * this module more than once (start-up, route bundles).
+ */
+type OwedInMemory = {
+  scope: string;
+  takes: Map<string, ComfyGalleryEntry>;
+  store: (takes: ComfyGalleryEntry[]) => boolean;
+};
+const owedScope = globalThis as { __castcutHoldsOwed?: Map<string, OwedInMemory> };
+const owedInMemory = (owedScope.__castcutHoldsOwed ??= new Map<string, OwedInMemory>());
+export function oweInMemory(
+  owner: string | null | undefined,
+  takes: readonly ComfyGalleryEntry[],
+  store: OwedInMemory['store']
+): void {
+  const key = cacheKey(owner);
+  const known = owedInMemory.get(key)?.takes ?? new Map<string, ComfyGalleryEntry>();
+  for (const take of takes) {
+    const had = known.get(take.id);
+    if (!had || isStricterAdultCheck(take.adultCheck, had.adultCheck)) known.set(take.id, take);
+  }
+  owedInMemory.set(key, { scope: ownerScope(owner), takes: known, store });
+}
+
+/** Write what is owed in memory, without waiting for a busy database. Throws while it can't be. */
+function writeOwedInMemory(owner: string | null | undefined): void {
+  const owed = owedInMemory.get(cacheKey(owner));
+  if (!owed) return;
+  const db = getStudioDb();
+  let stored = false;
+  // In a transaction, what is written may still be undone.
+  if (!db.isTransaction) {
+    db.exec('PRAGMA busy_timeout = 0;');
+    try {
+      stored = owed.store([...owed.takes.values()]);
+    } finally {
+      db.exec('PRAGMA busy_timeout = 5000;');
+    }
+  }
+  if (!stored) throw new AdultRegisterUnreadable(ownerScope(owner), 'query-failed');
+  owedInMemory.delete(cacheKey(owner));
+}
+
 /** The noted rows' holds are recorded before this owner's holds are read. */
 function settleHoldsOwedFirst(owner: string | null | undefined): void {
+  writeOwedInMemory(owner);
   const key = cacheKey(owner);
   const stamp = stampOf(ownerScope(owner));
   if (nothingOwed.get(key) === stamp) return;
@@ -1164,6 +1316,20 @@ function settleHoldsOwedFirst(owner: string | null | undefined): void {
 
 /** The same for every owner; the scopes whose note can't be read or settled (all is held there). */
 function settleEveryHoldsOwed(): string[] {
+  const dir = cacheKey('').slice(0, cacheKey('').indexOf('\u0000') + 1);
+  const waiting = [...owedInMemory].flatMap(([key, { scope }]) => {
+    if (!key.startsWith(dir)) return [];
+    try {
+      writeOwedInMemory(ownerOfScope(scope));
+      return [];
+    } catch (error) {
+      reportAdultRegisterUnreadable(error, "every owner's holds not written yet");
+      return [scope];
+    }
+  });
+  return [...new Set([...waiting, ...settleEveryNotedHold()])];
+}
+function settleEveryNotedHold(): string[] {
   let scopes: string[];
   const key = `${cacheKey('')}\u0000*`;
   const stamp = stampOf('*');
@@ -1184,6 +1350,7 @@ function settleEveryHoldsOwed(): string[] {
       return false;
     } catch (error) {
       reportAdultRegisterUnreadable(error, "every owner's rows without holds");
+      noticeBrokenList(error);
       return true;
     }
   });
@@ -1220,12 +1387,14 @@ export function recordAdultHeldPush(
  */
 export function withAdultHeldPush<T>(
   owner: string | null | undefined,
-  write: (record: (pushed: readonly AdultMarked[]) => void) => T
+  write: (record: (pushed: readonly AdultMarked[], before?: RowFilesBefore) => void) => T
 ): T {
   const asks: AdultReleaseAsk[] = [];
   const result = reported('a gallery push', () => {
     asks.push(...settleHoldsOwed(owner));
-    return write(pushed => void asks.push(...recordAdultHeldPushUnreported(owner, pushed)));
+    return write(
+      (pushed, before) => void asks.push(...recordAdultHeldPushUnreported(owner, pushed, before))
+    );
   })();
   askAbout(owner, asks);
   return result;
@@ -1326,6 +1495,37 @@ export function liftAdultHolds(
 }
 
 /**
+ * The contents a hold is known to have: its own hash, what the server read of its files (`read`:
+ * by file key, linkAdultFileReads), and every hash linked to it (`all`, those included:
+ * sealAdultHold). Throws when the record can't be read.
+ */
+export function adultHoldContents(
+  owner: string | null | undefined,
+  id: string,
+  hold: Pick<AdultHeldRecord, 'h'>
+): { all: string[]; read: { fileKey: string; sha256: string }[] } {
+  const linked = Object.keys(readAdultDerivedLinks(owner).links);
+  const after = (prefix: string) =>
+    linked.flatMap(link => (link.startsWith(prefix) ? [link.slice(prefix.length)] : []));
+  const read = after(`read:${id}:`).flatMap(rest => {
+    const [, fileKey, sha256] = /^(f:[0-9a-f]{16}):([0-9a-f]{64})$/.exec(rest) ?? [];
+    return fileKey && sha256 ? [{ fileKey, sha256 }] : [];
+  });
+  const pictures = after(`picture:${id}:`).filter(rest => normalizeAdultSha256(rest) === rest);
+  const all = [...(hold.h ? [hold.h] : []), ...read.map(each => each.sha256), ...pictures];
+  return { all: [...new Set(all)].sort(), read };
+}
+
+/** The holds the server read a file of (linkAdultFileReads). Throws when the record can't be read. */
+export function adultHoldsRead(owner: string | null | undefined): ReadonlySet<string> {
+  return new Set(
+    Object.keys(readAdultDerivedLinks(owner).links).flatMap(
+      link => /^read:(.*):f:[0-9a-f]{16}:[0-9a-f]{64}$/.exec(link)?.[1] ?? []
+    )
+  );
+}
+
+/**
  * What these were made from was let go (adult-release-server.ts, in the same write): a hold that
  * said "withheld" only for that waits for its own check now, so it is asked about until there is
  * an answer. It stays held meanwhile.
@@ -1360,9 +1560,8 @@ export function raiseAdultHold(
         ...previous.entries,
         [id]: {
           ...(old ?? {}),
-          ...(record.p ? { p: record.p } : {}),
+          ...heldJobs(old, record.p, record.k),
           ...(record.h && !old?.h ? { h: record.h } : {}),
-          k: [...new Set([...(old?.k ?? []), ...record.k])],
           s: 'withheld',
           t: Date.now(),
         },
@@ -1520,9 +1719,140 @@ function registersFor(userId: string | null | undefined) {
     sharedOnly,
     own: readAdultHeldRegister(userId),
     shared: sharedOnly ? NOTHING_HELD : readAdultHeldRegister(''),
+    jobFiles: adultJobFilesFor(userId),
+    jobFilesShared: sharedOnly ? NOTHING_HELD : adultJobFilesFor(''),
     worked: adultComputedRegisterFor(userId),
     workedShared: sharedOnly ? NOTHING_HELD : adultComputedRegisterFor(''),
   };
+}
+
+/**
+ * The jobs a take's hold names besides its own (heldJobs). Not those of a picture check's record.
+ */
+export const adultHoldFurtherJobs = (holdId: string, hold: AdultHeldRecord): string[] =>
+  holdId.startsWith(adultPictureCheckRecordId(''))
+    ? []
+    : hold.k.flatMap(key =>
+        key.startsWith('p:') && key.slice(2) !== hold.p ? [key.slice(2)] : []
+      );
+
+/** A hold's jobs, the first one first. */
+export const adultHoldJobs = (holdId: string, hold: AdultHeldRecord): string[] => [
+  ...new Set([...(hold.p ? [hold.p] : []), ...adultHoldFurtherJobs(holdId, hold)]),
+];
+
+/** A job, and the files on record that are its outputs. */
+type AdultJobWrote = { job: string; files: string[] };
+
+/**
+ * Which outputs go with a hold, by the records of its jobs and their kept graphs: the one place
+ * that says so, for the lists, for what has to pass before a hold comes off, and for the count of
+ * takes that wait. A file a job loads from the input folder isn't one of its outputs; with no kept
+ * graph every file on record counts. Each graph is read once at most, and nothing is kept after the
+ * call's own work. Throws when the records can't be read.
+ */
+export function adultHoldOutputs() {
+  const records = comfyJobRecords();
+  const loads = new Map<string, ReadonlySet<string>>();
+  /** The files this job's kept graph loads from the input folder: pictures, clips and sounds. */
+  const loadedBy = (job: string): ReadonlySet<string> => {
+    let keys = loads.get(job);
+    if (!keys) {
+      const names = graphFileNames(readSubmittedGraph(job)?.graph);
+      keys = new Set(
+        names.flatMap(({ ref }) => (ref?.type === 'input' ? (adultFileKey(ref) ?? []) : []))
+      );
+      loads.set(job, keys);
+    }
+    return keys;
+  };
+  return {
+    loadedBy,
+    ownedBy: records.ownedBy,
+    /**
+     * The jobs and outputs that go with each hold. `furtherOnly`: only those with a file on record
+     * that the hold doesn't name (no other job's graph is read).
+     */
+    of(
+      holds: readonly (readonly [id: string, hold: AdultHeldRecord])[],
+      furtherOnly = false
+    ): AdultJobWrote[][] {
+      const filesOf = (hold: AdultHeldRecord) => hold.k.filter(key => key.startsWith('f:'));
+      const each = holds.map(([id, hold]) => ({
+        jobs: adultHoldJobs(id, hold),
+        files: filesOf(hold),
+      }));
+      const outputs = records.outputsOf(each.flatMap(({ jobs }) => jobs));
+      const jobsOf = records.jobsOf(each.flatMap(({ files }) => files));
+      return each.map(({ jobs, files }) =>
+        jobs.flatMap(job => {
+          const listed = outputs.get(job) ?? [];
+          if (furtherOnly && listed.every(key => files.includes(key))) return [];
+          const names = files.some(file => {
+            const its = jobsOf.get(file) ?? [];
+            // With one job, a file on record for none is that job's, as far as is known.
+            const ofJob = its.includes(job) || (its.length === 0 && jobs.length === 1);
+            return ofJob && !loadedBy(job).has(file);
+          });
+          if (names) return [];
+          return [{ job, files: listed.filter(key => !loadedBy(job).has(key)) }];
+        })
+      );
+    },
+  };
+}
+
+/** The id prefix, in memory only, of these files' entries. */
+const JOB_FILES = 'tied-job:';
+const jobFilesCache = new Map<
+  string,
+  { stamp: string; held: AdultHeldRegister; said: string; register: AdultHeldRegister }
+>();
+
+/**
+ * The outputs on record that go with this owner's holds (adultHoldOutputs), each as its hold is.
+ * Never stored: worked out again after any write, and the same object while it says the same.
+ * Throws AdultRegisterUnreadable when the list or the records can't be read.
+ */
+function adultJobFilesFor(owner: string | null | undefined): AdultHeldRegister {
+  const key = cacheKey(owner);
+  const stamp = stampOf(ownerScope(owner));
+  const held = readAdultHeldRegister(owner);
+  const known = jobFilesCache.get(key);
+  if (known?.stamp === stamp && known.held === held) return known.register;
+  const entries: AdultHeldRegister['entries'] = {};
+  try {
+    const holds = Object.entries(held.entries).filter(
+      ([id, hold]) => hold.s !== 'passed' && adultHoldJobs(id, hold).length > 0
+    );
+    if (holds.length > 0) {
+      const outputs = adultHoldOutputs();
+      const jobs = holds.flatMap(([id, hold]) => adultHoldJobs(id, hold));
+      const owned = outputs.ownedBy(galleryOwner(owner), jobs);
+      const wrote = outputs.of(holds, true);
+      for (const [at, [id, hold]] of holds.entries()) {
+        const k = wrote[at]!.flatMap(({ job, files }) => (owned.has(job) ? files : []));
+        if (k.length === 0) continue;
+        entries[`${JOB_FILES}${id}`] = {
+          k: [...new Set(k)].sort(),
+          s: hold.s,
+          t: hold.t,
+          from: hold.from ?? id,
+        };
+      }
+    }
+  } catch (error) {
+    throw new AdultRegisterUnreadable(ownerScope(owner), 'query-failed', error);
+  }
+  const said = JSON.stringify(entries);
+  const register =
+    said === '{}'
+      ? NOTHING_HELD
+      : known?.said === said
+        ? known.register
+        : { v: 1 as const, entries };
+  if (!studioDbInTransaction()) jobFilesCache.set(key, { stamp, held, said, register });
+  return register;
 }
 
 const sameParts = (a: readonly unknown[], b: readonly unknown[]) =>
@@ -1542,12 +1872,15 @@ function adultTiedRegisterFor(
   userId: string | null | undefined,
   from = registersFor(userId)
 ): AdultHeldRegister {
-  const { sharedOnly, own, shared, worked, workedShared } = from;
+  const { sharedOnly, own, shared, worked, workedShared, jobFiles, jobFilesShared } = from;
   // The links are read in any case.
   const ownLinks = adultDerivedLinksFor(userId).links;
   const sharedLinks = sharedOnly ? {} : adultDerivedLinksFor('').links;
   const takes = [adultRowTakesFor(userId), ...(sharedOnly ? [] : [adultRowTakesFor('')])];
-  const lists = [own, shared, worked, workedShared, ...takes.map(each => each.starts)];
+  const lists = [
+    ...[own, shared, worked, workedShared, jobFiles, jobFilesShared],
+    ...takes.map(each => each.starts),
+  ];
   if (lists.every(list => Object.keys(list.entries).length === 0)) return NOTHING_HELD;
   const linkSets = [
     ...takes.map(each => ({ known: null, prefix: '', links: each.names })),
@@ -1618,7 +1951,10 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
   settleHoldsOwedFirst('');
   const from = registersFor(userId);
   const tied = adultTiedRegisterFor(userId, from);
-  const parts = [from.own, from.shared, from.worked, from.workedShared, tied];
+  const parts = [
+    ...[from.own, from.shared, from.worked, from.workedShared],
+    ...[from.jobFiles, from.jobFilesShared, tied],
+  ];
   const known = indexes.get(cacheKey(userId));
   if (known && sameParts(parts, known.parts)) return known.index;
   const index = adultHeldIndex(...parts);
@@ -1666,9 +2002,11 @@ function recordAdultHeldDerivedUnreported(
   if (src.length === 0 || keys.length === 0) return heldBy?.state ?? null;
   let links = readAdultDerivedLinks(owner);
   const now = Date.now();
-  const addresses = [...new Set(typeof address === 'string' ? [address] : (address ?? []))].filter(
-    each => each && !each.startsWith('data:')
-  );
+  const given = typeof address === 'string' ? [address] : address;
+  // None given: those the sources come with, so that they can be asked about too.
+  const addresses = [
+    ...new Set(given ?? sources.flatMap(each => (each.url?.trim() ? [each.url.trim()] : []))),
+  ].filter(each => each && !each.startsWith('data:'));
   for (const [at, key] of keys.entries()) {
     // A name taken from the content keeps the sources it has. Any other name follows the new ones.
     const before = contentNamed[at] ? links.links[`file:${key}`] : undefined;
@@ -2028,6 +2366,94 @@ export function adultEntryLinks(
  */
 export function adultKeptCopySources(owner: string | null | undefined, entryId: string): string[] {
   return [...new Set(linksFor(owner).flatMap(links => links[`kept:${entryId}`]?.src ?? []))];
+}
+
+/** What a file's link names (recordAdultHeldDerived), for asking about each. */
+export type AdultFileSources = {
+  /** Whose link it is ('' the shared one): what it names is that account's. */
+  owner: string;
+  /** The addresses kept with it. */
+  addresses: string[];
+  /** Entries it names that none of those addresses shows. */
+  entries: string[];
+  /** Files it names by their key alone, with where a row of the link's owner lists each now. */
+  files: { key: string; address?: string }[];
+  /** The content of what it was made from, where that was known. */
+  hashes: ReadonlySet<string>;
+};
+
+/**
+ * What the links of this owner's list and the shared one say the file at this address was made
+ * from, each by itself. Throws AdultRegisterUnreadable, or when the Gallery can't be read.
+ */
+export function adultFileSources(
+  owner: string | null | undefined,
+  url: string
+): AdultFileSources[] {
+  const own = adultRefKeys({ url }).filter(key => key.startsWith('f:'));
+  if (own.length === 0) return [];
+  return [...new Set([galleryOwner(owner), ''])].flatMap(of => {
+    const links = adultDerivedLinksFor(of).links;
+    return own.flatMap(key => links[`file:${key}`] ?? []).map(link => sourcesOfLink(of, own, link));
+  });
+}
+
+function sourcesOfLink(
+  owner: string,
+  own: readonly string[],
+  link: AdultDerivedLinks['links'][string]
+): AdultFileSources {
+  const addresses = [...new Set((link.from ?? []).flatMap(item => item.a ?? []))];
+  const covered = new Set([
+    ...own,
+    ...addresses.flatMap(address => adultRefKeys({ url: address })),
+  ]);
+  const named = link.src.filter(key => !covered.has(key));
+  return {
+    owner,
+    addresses,
+    entries: named.flatMap(key => {
+      if (!key.startsWith('e:')) return [];
+      const id = key.slice(2);
+      // An address above shows one of its pictures: that is the one it was made from.
+      const row = galleryRowById(owner, id);
+      return row && adultMediaKeys(row).some(each => covered.has(each)) ? [] : [id];
+    }),
+    files: named
+      .filter(key => key.startsWith('f:'))
+      .map(key => {
+        for (const { id } of rowsNamingFile(owner, key).filter(row => row.listed)) {
+          const row = galleryRowById(owner, id);
+          const image = row?.images?.find(each => adultFileKey(each) === key);
+          if (!row || !image?.filename) continue;
+          const file = new URLSearchParams({
+            filename: image.filename.trim(),
+            subfolder: image.subfolder?.trim() ?? '',
+            type: image.type?.trim() || 'output',
+          });
+          const engine = `/api/${row.engineId?.trim()}/view`;
+          const at = engineOfViewPath(engine) ? engine : '/api/comfyui/view';
+          return { key, address: `${at}?${file}` };
+        }
+        return { key };
+      }),
+    hashes: new Set(link.src.flatMap(key => (key.startsWith('h:') ? [key.slice(2)] : []))),
+  };
+}
+
+/** One row as stored; null: none, or it can't be read. */
+function galleryRowById(
+  owner: string,
+  id: string
+): (AdultLegacyFilmRow & { engineId?: string }) | null {
+  const row = getStudioDb()
+    .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
+    .get(owner, id) as { json?: string } | undefined;
+  try {
+    return typeof row?.json === 'string' ? decodeJson(row.json) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The addresses a tool made the file at this address from. Throws AdultRegisterUnreadable. */

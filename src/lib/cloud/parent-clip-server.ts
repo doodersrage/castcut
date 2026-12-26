@@ -84,11 +84,16 @@ export function parentClipWaitingError(error: unknown, server = false): Error | 
  * for one that names the engine's own clip (Luma's extend). Throws with the reason.
  */
 export async function assertParentClipNotHeld(url: string, userId?: string | null): Promise<void> {
-  const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
-  const heldIndex = adultHeldIndexFor(userId);
+  const { adultHeldIndexForSource } = await import('@/lib/gallery/adult-held-server');
+  // Every account's list: what the clip was made from can be on another's.
+  const heldIndex = await adultHeldIndexForSource(userId, [{ url }]);
   if (heldIndex.unreadable) {
     const { adultRegisterUnreadableMessage } = await import('@/lib/gallery/adult-check');
     throw new Error(adultRegisterUnreadableMessage('clip'));
+  }
+  if (heldIndex.unread) {
+    const { adultUnreadShotMessage } = await import('@/lib/gallery/adult-check');
+    throw new Error(adultUnreadShotMessage('clip', 'picture'));
   }
   if (heldIndex.held({ url })) {
     throw new Error(

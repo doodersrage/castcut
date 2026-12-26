@@ -128,6 +128,7 @@ export async function requeueLostJob(
     const prepared = await prepareGraphJobSources(graph.graph, {
       comfyUrl,
       reader: comfyReaderForOwner(first),
+      sounds: true,
     });
     await recordGraphJobSources(sentId, prepared, first);
     recorded = prepared.sources.length > 0 || prepared.ownCheck;

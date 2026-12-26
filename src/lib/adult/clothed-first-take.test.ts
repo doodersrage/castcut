@@ -215,14 +215,14 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       jobOnPage = 'job-other';
       assert.deepEqual(await letGo('t'), { askedBare: [true], leaves: false });
     });
-    it('the file’s own job counts before the one the page names: not asked, it goes', async () => {
+    it('the questions asked, by every job on record', async () => {
       sent('t', RATED);
       m.graphs.recordSubmittedGraph({
         promptId: 'job-other',
         graph: graph('An adult woman in a lace lingerie set.'),
       });
       jobOnPage = 'job-other';
-      assert.deepEqual(await letGo('t'), { askedBare: [false], leaves: true });
+      assert.deepEqual(await letGo('t'), { askedBare: [true], leaves: false });
     });
     it('a film refusal names the shot and says why', async () => {
       sent('t', `An adult woman in lingerie. ${coverage.SUGGESTIVE_COVERAGE_LINE}`);

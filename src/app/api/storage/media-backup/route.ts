@@ -5,9 +5,10 @@ import {
   type ComfyFileRef,
 } from '@/lib/storage/media-backup-refs';
 import { mediaBackupComfyUrl, mediaBackupRequestOwner } from '@/lib/storage/media-backup-route';
-import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultHeldIndexForShots } from '@/lib/gallery/adult-held-server';
 import {
   adultHeldLeftOutMessage,
+  couldNotCheckLeftOutMessage,
   adultLegacyFilmCount,
   adultLegacyFilmNote,
   adultRegisterUnreadableMessage,
@@ -68,8 +69,8 @@ export async function POST(request: Request) {
     return apiError('Invalid JSON body.', 400);
   }
   // Pictures of takes the adult check hasn't passed are left out, and said (adult-check.ts); the
-  // archive checks again as it is written.
-  const heldIndex = adultHeldIndexFor(owner);
+  // archive checks again as it is written. Every account's list is asked.
+  const heldIndex = await adultHeldIndexForShots(owner, []);
   // The list can't be read: no backup until it can — said, not sent without its pictures.
   if (heldIndex.unreadable) return unreadableBackup();
   const askedFiles = cleanRefs(body.comfyFiles);
@@ -122,12 +123,14 @@ export async function POST(request: Request) {
     comfyFiles: askedFiles.length - leftOut.comfyFiles,
     serverStorage: isServerStorageEnabled(),
     ...(leftOut.held > 0 ? { adultHeldLeftOut: leftOut.held } : {}),
+    ...(leftOut.notChecked > 0 ? { couldNotCheckLeftOut: leftOut.notChecked } : {}),
     ...(leftOut.waiting > 0 ? { untracedWaitingLeftOut: leftOut.waiting } : {}),
     ...(leftOut.withoutEntry > 0 ? { withoutGalleryEntry: leftOut.withoutEntry } : {}),
-    ...(leftOut.held + leftOut.waiting + leftOut.withoutEntry > 0
+    ...(leftOut.held + leftOut.notChecked + leftOut.waiting + leftOut.withoutEntry > 0
       ? {
           message: [
             leftOut.held > 0 ? adultHeldLeftOutMessage(leftOut.held, 'item') : '',
+            couldNotCheckLeftOutMessage(leftOut.notChecked, leftOut.again),
             adultLegacyFilmNote(heldIndex, leftOutRefs),
             withPictureCheckState(
               untracedLeftOutMessage(
@@ -153,7 +156,7 @@ export async function GET(request: Request) {
   const owner = mediaBackupRequestOwner(request);
   if (!owner) return apiError('Sign in required.', 401);
   // Asked again as it is downloaded (the ticket is kept for a try once it can be read).
-  const heldIndex = adultHeldIndexFor(owner);
+  const heldIndex = await adultHeldIndexForShots(owner, []);
   if (heldIndex.unreadable) return unreadableBackup();
   const ticket = takeMediaBackupTicket(
     new URL(request.url).searchParams.get('ticket') ?? '',

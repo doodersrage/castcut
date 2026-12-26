@@ -225,12 +225,17 @@ for (const mode of MODES) {
 
     describe(`…whose second picture ComfyUI no longer has (${by}, ${mode})`, () => {
       it('the app’s own copy of it passes: the take goes', async () => {
-        for (const small of [false, true]) {
-          const take = await start(mode, ['there', 'gone']);
-          take.keep(1, take.names[1]!, small);
-          await take.ask(by);
-          assert.deepEqual(take.state(), ['goes', 'goes'], small ? 'its small copy' : 'the original');
-        }
+        const take = await start(mode, ['there', 'gone']);
+        take.keep(1, take.names[1]!);
+        await take.ask(by);
+        assert.deepEqual(take.state(), ['goes', 'goes']);
+      });
+
+      it('a picture and its small copy', async () => {
+        const take = await start(mode, ['there', 'gone']);
+        take.keep(1, take.names[1]!, true);
+        await take.ask(by);
+        assert.deepEqual(take.state(), all(2, 'pending'));
       });
 
       it('the app’s own copy of it is refused: withheld', async () => {

@@ -1700,6 +1700,7 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       const other = withText(png, 'gen-swap', 'flagged');
       const sent = await runAs(who, () =>
         uploadComfyInputContent({
+          madeFrom: "the user's own upload",
           baseUrl: COMFY,
           bytes: new Uint8Array(other),
           filename: name,
@@ -2584,7 +2585,7 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       }
     });
 
-    it(`${mode}: the link can't be written: refused, and the file gets the full check`, async () => {
+    it(`${mode}: the link can't be written`, async () => {
       const who = user();
       m.db.getStudioDb().exec(
         `CREATE TRIGGER no_links BEFORE INSERT ON kv WHEN NEW.key = '${m.held.ADULT_LINKS_KEY}'
@@ -2595,8 +2596,7 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       assert.equal(answer.status, 503, JSON.stringify(answer.body));
       assert.equal(answer.body.sourceRefused, 'unchecked');
       assert.equal(answer.body.name, undefined);
-      const left = [...comfyFiles.keys()].find(name => name.startsWith('x-'))!;
-      assert.deepEqual(await exitsWhenItReadsClean(view(left, 'input'), who), EVERY_STAY);
+      assert.equal(answer.written, 0);
     });
 
     it(`${mode}: this user's take whose file is gone: taken, linked by its address, and a clean picture read alone doesn't let the copy or its still go`, async () => {

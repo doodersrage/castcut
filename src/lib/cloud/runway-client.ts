@@ -4,7 +4,11 @@ import { randomUUID } from 'node:crypto';
 
 import { recordEngineJobOwner } from '@/lib/engine/engine-file-owner-server';
 import { downloadPublicUrl } from '../server/url-safety-server';
-import { PARENT_CLIP_DATA_REFUSAL, readParentClip } from './parent-clip-server';
+import {
+  assertParentClipNotHeld,
+  PARENT_CLIP_DATA_REFUSAL,
+  readParentClip,
+} from './parent-clip-server';
 
 import {
   DEFAULT_RUNWAY_EXTEND_MODEL,
@@ -235,12 +239,10 @@ async function resolveRunwayVideoUri(
     })();
   if (absolute && !appRoute && isAllowedRunwayMediaUrl(trimmed)) {
     // Runway's own clip goes by its address, after the same held check as any parent clip.
-    const { adultHeldIndexFor } = await import('@/lib/gallery/adult-held-server');
-    if (adultHeldIndexFor(userId).held({ url: trimmed })) {
-      return {
-        error:
-          "This clip can't go to a cloud engine: the adult check hasn't passed it, or the picture it was made from.",
-      };
+    try {
+      await assertParentClipNotHeld(trimmed, userId);
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : 'This clip can’t go to Runway.' };
     }
     return { uri: trimmed };
   }

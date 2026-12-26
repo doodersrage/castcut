@@ -145,13 +145,19 @@ export async function POST(request: Request) {
   const waiting = await refuseUntracedWaitingShots(
     [...input.shots, { url: input.logo?.url }],
     { userId: input.userId, requestOrigin: new URL(request.url).origin },
-    'film'
+    'film',
+    true
   );
   if (waiting) return waiting;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
-  const held = await refuseHeldShotsFor(input.userId, input.shots, 'film', [
-    { url: input.logo?.url },
-  ]);
+  const held = await refuseHeldShotsFor(
+    input.userId,
+    input.shots,
+    'film',
+    [{ url: input.logo?.url }],
+    undefined,
+    true
+  );
   if (held) return held;
 
   try {

@@ -141,12 +141,13 @@ export default function CutRenderQueue({
                         : entry.progress || 'Waiting'}
                 </span>
                 {cutRenderSoundNote(entry) ? (
-                  // The sound-only raise's counts, as an in-page render says them in Cut's status.
+                  // What the render has to say (the sound-only raise's counts, clips Smooth motion left as
+                  // made), as an in-page render says it in Cut's status.
                   <span
                     className="block text-[var(--text-muted)]"
                     data-testid="cut-queue-sound-note"
                   >
-                    Sound: {cutRenderSoundNote(entry)}
+                    Note: {cutRenderSoundNote(entry)}
                   </span>
                 ) : null}
               </span>

@@ -38,6 +38,7 @@ mock.module('../auth/store', {
     listUsers,
     updateUserProfile,
     userCanAccessFeature: () => true,
+    isAuthEnabled: () => true,
   },
 });
 

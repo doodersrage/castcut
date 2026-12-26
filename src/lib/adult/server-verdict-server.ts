@@ -142,10 +142,13 @@ export function readGateVerdict(key: string | null, sha256: string | null): Gate
 }
 
 /**
- * The contents (sha256) any stored check said "no" about: under any name, the picture check's or
- * the gate's. Read each time. Throws when they can't be read.
+ * The contents (sha256) a check refused, the picture check or the gate. Kept in memory until
+ * anything is written to the database. Throws when they can't be read.
  */
 export function refusedContents(): ReadonlySet<string> {
+  // Taken before reading: a write meanwhile makes the next ask read again.
+  const stamp = studioDbStamp();
+  if (refusedKnown?.stamp === stamp) return refusedKnown.contents;
   const rows = getStudioDb()
     .prepare(
       `SELECT file_key AS key, sha256, state, reason, at FROM comfy_file_checks
@@ -155,8 +158,12 @@ export function refusedContents(): ReadonlySet<string> {
   const refused = rows.filter(row =>
     row.key.startsWith(GATE) ? gateVerdictOf(row).state === 'withheld' : row.state === 'withheld'
   );
-  return new Set(refused.map(row => row.sha256));
+  const contents = new Set(refused.map(row => row.sha256));
+  // What a transaction reads may still be undone.
+  if (!studioDbInTransaction()) refusedKnown = { stamp, contents };
+  return contents;
 }
+let refusedKnown: { stamp: string; contents: ReadonlySet<string> } | null = null;
 
 /** Does the gate have a "no" under this file's own name, whatever its bytes were? May throw. */
 export function gateWithheldFile(fileKey: string): boolean {
@@ -167,6 +174,33 @@ export function gateWithheldFile(fileKey: string): boolean {
     )
     .all(gateKeyOf(fileKey)) as unknown as ComfyFileCheck[];
   return rows.some(row => gateVerdictOf(row).state === 'withheld');
+}
+
+/** Was this file's own name refused, by the picture check or the gate? May throw. */
+export function refusedFile(fileKey: string, checkKey = fileKey): boolean {
+  if (gateWithheldFile(fileKey)) return true;
+  const row = getStudioDb()
+    .prepare(
+      "SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state = 'withheld' LIMIT 1"
+    )
+    .get(checkKey) as { found?: number } | undefined;
+  return row?.found === 1;
+}
+
+/** Did the gate pass this file's name on these questions? May throw. */
+export function gatePassedFile(fileKey: string, bare: boolean): boolean {
+  const rows = getStudioDb()
+    .prepare('SELECT sha256, state, reason, at FROM comfy_file_checks WHERE file_key = ?')
+    .all(gateKeyOf(fileKey)) as unknown as ComfyFileCheck[];
+  const answers = rows.map(gateVerdictOf);
+  return (
+    answers.length > 0 &&
+    answers.every(
+      each =>
+        gateVerdictCovers(each, { clip: true, bare: false }) ||
+        gateVerdictCovers(each, { clip: false, bare })
+    )
+  );
 }
 
 /**

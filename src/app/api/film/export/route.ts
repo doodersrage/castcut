@@ -62,7 +62,8 @@ async function handlePost(request: Request) {
   const waiting = await refuseUntracedWaitingShots(
     [...body.recipe.shots, { url: body.recipe.logo?.url }],
     { userId: isAuthEnabled() ? who : null, requestOrigin: new URL(request.url).origin },
-    'editor package'
+    'editor package',
+    true
   );
   if (waiting) return waiting;
   // An editor package never carries a shot the adult check hasn't passed (adult-held-server.ts).
@@ -70,7 +71,9 @@ async function handlePost(request: Request) {
     isAuthEnabled() ? who : null,
     body.recipe.shots,
     'editor package',
-    [{ url: body.recipe.logo?.url }]
+    [{ url: body.recipe.logo?.url }],
+    undefined,
+    true
   );
   if (held) return held;
   const name =
@@ -120,7 +123,12 @@ export async function GET(request: Request) {
   const entry = ready.get(id);
   if (!entry || entry.owner !== who) return apiError('This export link has expired.', 410);
   // Checked again as it leaves: a shot withheld since the package was made holds it.
-  const held = await refuseHeldFilmDownload(entry.adultOwner, entry.adultRefs, 'editor package');
+  const held = await refuseHeldFilmDownload(
+    entry.adultOwner,
+    entry.adultRefs,
+    'editor package',
+    true
+  );
   if (held) {
     // An unreadable list may read again: the link is kept for another try. Held: it is spent.
     if (held.status !== 503) drop(id);

@@ -11,6 +11,7 @@
 
 import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
+import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import {
   adultFileKeyNeedsFullCheck,
   galleryRowsOnFullCheck,
@@ -34,6 +35,7 @@ import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 import {
   checkUntracedFile,
   GATE_PASSED_REASON,
+  FILE_CHANGED,
   hadNoUsableAnswer,
   NEVER_READ,
   reasonToKeep,
@@ -478,9 +480,7 @@ export function ensureUntracedFileCheck(input: {
   queue.push(item);
   // Said with what waits (picture-check-ready-server.ts).
   if (!testDeps) void refreshPictureCheckReady();
-  draining ??= drain().finally(() => {
-    draining = null;
-  });
+  draining ??= drain();
   return 'pending';
 }
 
@@ -511,16 +511,21 @@ export async function untracedChecksIdle(): Promise<void> {
 }
 
 async function drain(): Promise<void> {
-  const deps = await resolveDeps();
-  for (let item = takeNext(); item; item = takeNext()) {
-    try {
-      await runOne(item, deps);
-    } catch (error) {
-      deps.log(`[file-owner] untraced file check failed: ${String(error)}`);
-    } finally {
-      waiting.delete(item.id);
-      item.onDone?.();
+  try {
+    const deps = await resolveDeps();
+    for (let item = takeNext(); item; item = takeNext()) {
+      try {
+        await runOne(item, deps);
+      } catch (error) {
+        deps.log(`[file-owner] untraced file check failed: ${String(error)}`);
+      } finally {
+        waiting.delete(item.id);
+        item.onDone?.();
+      }
     }
+  } finally {
+    // In the same step as the last look: one queued from here on starts it again.
+    draining = null;
   }
 }
 
@@ -558,7 +563,14 @@ function noticeKeptWithheld(owner: string): void {
 
 async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedFileVerdict> {
   let bytes: Promise<Uint8Array> | null = null;
-  const fileBytes = () => (bytes ??= item.load());
+  // An answer goes with the content it was asked about.
+  let changed = false;
+  const fileBytes = () =>
+    (bytes ??= item.load().then(read => {
+      if (sha256Hex(read) === item.sha256) return read;
+      changed = true;
+      throw new Error(FILE_CHANGED);
+    }));
   // Only the hold this check was about is taken off (recordAdultHeldFile).
   let stays = false;
   let asked = false;
@@ -566,6 +578,7 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
   let questions: GateAsked[] = item.bare ? ['age', 'bare'] : ['age'];
   let checked = await checkUntracedFile({
     hold: (state, sha256) => {
+      if (changed) return;
       if (!hold(item, state, sha256 ?? item.sha256)) stays = true;
     },
     classify: async () => item.read ?? deps.classify(await fileBytes()),
@@ -588,6 +601,20 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
     },
     ...(item.needsGate ? { needsGate: true } : {}),
   });
+  if (changed) {
+    try {
+      // A check's own answer about it, kept earlier, stands with its reason.
+      const reason = reasonToKeep(
+        readComfyFileCheck(item.checkKey, item.sha256)?.reason,
+        FILE_CHANGED
+      );
+      writeFileCheckUnlessWithheld(item.checkKey, item.sha256, 'pending', reason);
+    } catch {
+      // the hold stands
+    }
+    deps.log(`[file-owner] an untraced file is pending: ${FILE_CHANGED}`);
+    return { state: 'pending', reason: FILE_CHANGED, read: checked.read };
+  }
   // Bare skin on a scene the server knows must stay clothed is a "no", as in every other check.
   if (checked.waits && sceneMustStayClothed(fileJobIdsByKey(item.fileKey))) {
     hold(item, 'withheld', item.sha256);

@@ -52,6 +52,7 @@ async function load() {
     session: await import('../auth/session'),
     held: await import('../sqlite/adult-held'),
     release: await import('./server-release-test-helper'),
+    verdicts: await import('./server-verdict-server'),
     heldServer: await import('../gallery/adult-held-server'),
     check: await import('../gallery/adult-check'),
     seal: await import('../gallery/adult-seal-server'),
@@ -80,8 +81,10 @@ let tempDir = '';
 export let comfyFiles = new Map<string, Buffer>();
 /** When ComfyUI wrote a file, where a row says (else long ago). */
 export const fileTimes = new Map<string, number>();
+/** A file ComfyUI lists for a job: one it saved, or any by its folder. */
+export type Listed = string | { filename: string; subfolder: string; type: string };
 /** What ComfyUI's history says of a job, for one a test names: its files, and when it ended. */
-export const histories = new Map<string, { files: string[]; endedAt: number }>();
+export const histories = new Map<string, { files: Listed[]; endedAt: number }>();
 /** More ComfyUIs that answer as the stand-in does, by host. */
 export const otherComfys = new Set<string>();
 /** Files the stand-in can't be asked for, the next time. */
@@ -159,7 +162,9 @@ async function comfy(input: string | URL | Request, init?: RequestInit): Promise
     const id = decodeURIComponent(url.pathname.split('/').pop()!);
     const told = histories.get(id);
     if (told) {
-      const images = told.files.map(filename => ({ filename, subfolder: '', type: 'output' }));
+      const images = told.files.map(file =>
+        typeof file === 'string' ? { filename: file, subfolder: '', type: 'output' } : file
+      );
       const messages = [['execution_success', { prompt_id: id, timestamp: told.endedAt }]];
       return Response.json({
         [id]: {
@@ -193,6 +198,11 @@ function reset() {
   m.access.resetComfyFileAccessMemo();
   m.auth.invalidateAuthStoreCache();
   forgetMemos();
+}
+
+/** For a test file with its own stand-in ComfyUI, that only asks the ways out (leavesBy). */
+export async function loadExits(): Promise<void> {
+  m ??= await load();
 }
 
 /** Call once at the top of a test file. */
@@ -265,7 +275,7 @@ export function setUpExits(): void {
   });
 }
 
-function signIn(id: string): string {
+export function signIn(id: string): string {
   m.auth.upsertUser({
     id,
     username: id,
@@ -408,6 +418,21 @@ export function letGo(who: Who): void {
     db.prepare(`UPDATE gallery_entries SET json = ? ${where}`).run(passed, owner);
     m.held.noteGalleryRowsChanged();
     m.release.serverConfirmed(owner, 'the-take');
+    // The server's own check keeps its answer about each of the take's pictures too.
+    const keys = (row.adultMediaKeys ?? []) as string[];
+    for (const [filename, bytes] of comfyFiles) {
+      const file = { filename, subfolder: '', type: 'output' };
+      if (!keys.includes(m.check.adultFileKey(file) ?? '')) continue;
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const why = 'the adult check passed it';
+      m.verdicts.writeGateVerdict(
+        m.verdicts.gateFileKey(file)!,
+        sha256,
+        'clear',
+        ['age', 'bare'],
+        why
+      );
+    }
   }
   m.held.liftAdultHolds(who.userId, ['the-take'], m.held.readAdultHeldRegister(who.userId));
   forgetMemos();
@@ -572,7 +597,7 @@ export const loadedBy = (made: Made): unknown =>
   )?.inputs?.image;
 
 /** The Pictures backup, or a Cast bundle, made and downloaded by its own route: the archive. */
-async function archive(who: Who, body: Record<string, unknown>): Promise<string> {
+export async function archive(who: Who, body: Record<string, unknown>): Promise<string> {
   const asked = await m.backup.POST(
     new Request('http://castcut.test/api/storage/media-backup', {
       method: 'POST',
@@ -608,7 +633,7 @@ export async function leavesBy(who: Who, url: string, kept?: string): Promise<st
   const shots = [{ url }];
   const film =
     (await m.egress.refuseUntracedWaitingShots(shots, { userId: who.userId }, 'film')) ??
-    m.heldServer.refuseAdultHeldShots(m.heldServer.adultHeldIndexFor(who.userId), shots, 'film');
+    (await m.heldServer.refuseHeldShotsFor(who.userId, shots, 'film'));
   if (!film) out.push('film');
   // The server's ZIP: read as it is built, asked again as it is downloaded.
   let read = true;

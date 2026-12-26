@@ -414,6 +414,81 @@ export function furtherComfyFileJobs(key: string): string[] {
 }
 
 /**
+ * What is on record of many jobs and files, each asked for at once: the rows of further jobs are
+ * read one time for all of them. Every answer throws when it can't be read.
+ */
+export function comfyJobRecords() {
+  const db = getStudioDb();
+  const start = `${COMFY_FILE_JOB_KEY}:`;
+  let rows: { fileKey: string; job: string }[] | null = null;
+  const further = () =>
+    (rows ??= (
+      db
+        .prepare('SELECT key FROM kv WHERE scope = ? AND key >= ? AND key < ?')
+        .all(FILE_JOB_SCOPE, start, `${start.slice(0, -1)};`) as { key: string }[]
+    ).flatMap(({ key }) => {
+      const [, fileKey, job] = /^[^:]+:(f:[0-9a-f]{16}):([^]*)$/.exec(key) ?? [];
+      return fileKey && job ? [{ fileKey, job }] : [];
+    }));
+  const collect = (pairs: Iterable<readonly [string, string]>) => {
+    const all = new Map<string, Set<string>>();
+    for (const [key, value] of pairs) all.set(key, (all.get(key) ?? new Set()).add(value));
+    return new Map([...all].map(([key, values]) => [key, [...values]]));
+  };
+  return {
+    /**
+     * The jobs that wrote each file, with '' for a further one that isn't known. A file with no job
+     * on record isn't there (as readFileJobIds, adult/server-verdict-server.ts).
+     */
+    jobsOf(files: readonly string[]): Map<string, string[]> {
+      const asked = new Set(files);
+      const first = db
+        .prepare(
+          `SELECT file_key, prompt_id FROM comfy_owned_files
+           WHERE file_key IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify([...asked])) as { file_key: string; prompt_id: string | null }[];
+      const found = collect([
+        ...first.map(row => [row.file_key, row.prompt_id ?? ''] as const),
+        ...further().flatMap(row => (asked.has(row.fileKey) ? [[row.fileKey, row.job]] : [])),
+      ] as [string, string][]);
+      return new Map([...found].filter(([, jobs]) => jobs.some(Boolean)));
+    },
+    /** The files on record as each job's outputs. A job with none isn't there. */
+    outputsOf(jobs: readonly string[]): Map<string, string[]> {
+      const asked = new Set(jobs);
+      const first = db
+        .prepare(
+          `SELECT file_key, prompt_id FROM comfy_owned_files
+           WHERE prompt_id IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify([...asked])) as { file_key: string; prompt_id: string }[];
+      return collect([
+        ...first.map(row => [row.prompt_id, row.file_key] as const),
+        ...further().flatMap(row => (asked.has(row.job) ? [[row.job, row.fileKey]] : [])),
+      ] as [string, string][]);
+    },
+    /** Those of these jobs on record for this owner or the shared one; the operator's count as shared. */
+    ownedBy(owner: string, jobs: readonly string[]): Set<string> {
+      const found = db
+        .prepare(
+          `SELECT DISTINCT prompt_id FROM comfy_owned_jobs
+           WHERE prompt_id IN (SELECT value FROM json_each(?)) AND owner IN (?, ?, ?)`
+        )
+        .all(
+          JSON.stringify([...new Set(jobs)]),
+          ownerOf(owner),
+          COMFY_OWNER_SHARED,
+          COMFY_OWNER_ADMIN
+        ) as {
+        prompt_id: string;
+      }[];
+      return new Set(found.map(row => row.prompt_id));
+    },
+  };
+}
+
+/**
  * A job's outputs, now known: each recorded under the job's owners (nothing when the job has
  * none — its files stay untraced), all or none of them. Returns how many owners they went to.
  */
@@ -621,6 +696,14 @@ export function readComfyFileCheck(
     return null;
   }
   return { state: row.state, reason: row.reason ?? null, at: Number(row.at) || 0 };
+}
+
+/** The content hashes the picture check has read under this name, now or earlier. */
+export function comfyFileContentsSeen(fileKey: string): string[] {
+  const rows = getStudioDb()
+    .prepare('SELECT sha256 FROM comfy_file_checks WHERE file_key = ?')
+    .all(fileKey) as { sha256: string }[];
+  return rows.map(row => row.sha256);
 }
 
 /** kv (scope `global`): the content hash of the bytes the app last wrote to a ComfyUI input. */

@@ -14,8 +14,10 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import { type ComfyFileRef } from './media-backup-refs';
+import { askComfy, streamWithSourceReads, withSourceReads } from '../comfyui/source-reads-server';
 import { noteComfyUpload } from '../comfyui/file-owner-server';
-import type { AdultHeldIndex } from '../gallery/adult-check';
+import { adultHoldAllIndex, type AdultHeldIndex } from '../gallery/adult-check';
+import { reportAdultRegisterUnreadable } from '../sqlite/adult-held';
 import { mayBeUntracedAddress } from '../adult/untraced-egress-server';
 import { isOwnUploadAddress } from '../adult/tool-output-check';
 import {
@@ -27,11 +29,13 @@ import { keptGalleryFileIndexes } from '../gallery/media-store';
 import { galleryEntryIdsFor } from '../sqlite/gallery';
 import { forgetComfyInputSha } from '../sqlite/comfy-file-owners';
 import {
-  identityLockLeaving,
+  identityLockVerdict,
   isGalleryImportEntry,
-  keptCopyLeaving,
+  keptCopyVerdict,
+  withEveryListOfKept,
   type LeavingVerdict,
 } from '../adult/kept-copy-server';
+import { onlyNotChecked } from '../adult/shared-lists-server';
 import { lastModifiedMs } from '../gallery/adult-seal-server';
 import {
   comfyFileWriteAccess,
@@ -110,6 +114,8 @@ export type MediaBackupCounts = {
   comfyMissing: number;
   /** Pictures left out: takes the adult check hasn't passed (adult-check.ts). */
   adultHeldLeftOut?: number;
+  /** Pictures left out because it couldn't be told just now whether they may leave. */
+  couldNotCheckLeftOut?: number;
   /** Pictures left out until their picture check passes (no one could be traced to them). */
   untracedWaitingLeftOut?: number;
   /** Pictures in it that no Gallery entry is left of. */
@@ -146,14 +152,15 @@ async function readBackupComfyFile(
         let modifiedMs: number | null = null;
         let contentType: string | null = null;
         try {
-          const response = await fetchImpl(`${base}/view?${params.toString()}`, {
-            signal: AbortSignal.timeout(60_000),
-          });
-          if (response.ok) {
+          await askComfy(base, async () => {
+            const response = await fetchImpl(`${base}/view?${params.toString()}`, {
+              signal: AbortSignal.timeout(60_000),
+            });
+            if (!response.ok) return;
             fetched = new Uint8Array(await response.arrayBuffer());
             modifiedMs = lastModifiedMs(response.headers.get('last-modified'));
             contentType = response.headers.get('content-type');
-          }
+          });
         } catch {
           fetched = null;
         }
@@ -204,7 +211,13 @@ function withoutEntryCounter(owner: string): (entryId: string) => number {
  * What a backup about to start will leave out, and why — said when it starts (the archive decides
  * again as it is written). Starts the picture checks it is waiting for.
  */
-export async function mediaBackupLeavesOut(input: {
+export function mediaBackupLeavesOut(
+  input: Parameters<typeof leavesOut>[0]
+): ReturnType<typeof leavesOut> {
+  return withSourceReads(() => leavesOut(input));
+}
+
+async function leavesOut(input: {
   owner: string;
   comfyUrl: string;
   comfyFiles: ComfyFileRef[];
@@ -214,6 +227,10 @@ export async function mediaBackupLeavesOut(input: {
   fetchImpl?: FetchLike;
 }): Promise<{
   held: number;
+  /** It couldn't be told whether these may leave. */
+  notChecked: number;
+  /** A file of one couldn't be read: another try can help. */
+  again: boolean;
   waiting: number;
   /** Of `waiting`, the account's own uploads (said apart: tool-output-check.ts). */
   uploaded: number;
@@ -224,9 +241,11 @@ export async function mediaBackupLeavesOut(input: {
   comfyFiles: number;
   withoutEntry: number;
 }> {
-  const { heldIndex, owner, comfyUrl } = input;
+  const { owner, comfyUrl } = input;
   const left = {
     held: 0,
+    notChecked: 0,
+    again: false,
     waiting: 0,
     uploaded: 0,
     imported: 0,
@@ -235,18 +254,27 @@ export async function mediaBackupLeavesOut(input: {
     withoutEntry: 0,
   };
   const withoutEntry = withoutEntryCounter(owner);
-  const count = (verdict: LeavingVerdict | null) => {
+  const count = (verdict: LeavingVerdict | 'not checked' | null) => {
     if (verdict === 'adult') left.held += 1;
+    if (verdict === 'not checked') left.notChecked += 1;
     if (verdict === 'waiting') left.waiting += 1;
   };
   const asked = input.galleryEntryIds ? new Set(input.galleryEntryIds) : null;
+  const entryIds = new Set([...(asked ?? []), ...keptEntryIds(owner)]);
+  const heldIndex = await everyListOfBackup(input.heldIndex, {
+    owner,
+    entryIds: asked ?? entryIds,
+    lock: !asked,
+    comfyFiles: input.comfyFiles,
+  });
+  left.again = Boolean(heldIndex.unreadFile);
   let judged = 0;
-  for (const entryId of new Set([...(asked ?? []), ...keptEntryIds(owner)])) {
+  for (const entryId of entryIds) {
     if (asked && !asked.has(entryId)) continue;
     // Thousands of folders, and judging one hardly ever waits: the server's other requests get
     // their turn.
     if ((judged += 1) % 20 === 0) await new Promise(resolve => setImmediate(resolve));
-    const verdict = await keptCopyLeaving({ owner, entryId, index: heldIndex, comfyUrl });
+    const verdict = await keptCopyVerdict({ owner, entryId, index: heldIndex, comfyUrl });
     count(verdict);
     if (verdict === 'waiting') {
       // A copy of a job's output waits for the server's own check of it, said as that.
@@ -258,13 +286,14 @@ export async function mediaBackupLeavesOut(input: {
     }
     if (verdict === 'go') left.withoutEntry += withoutEntry(entryId);
   }
-  if (!asked) count(identityLockLeaving(owner, heldIndex));
-  const others = left.held + left.waiting;
+  if (!asked) count(identityLockVerdict(owner, heldIndex));
+  const others = left.held + left.waiting + left.notChecked;
   const base = comfyUrl.replace(/\/+$/, '');
   for (const ref of input.comfyFiles) {
     const address = { url: comfyRefViewUrl(ref) };
     const held = heldIndex.held(address);
-    if (held && !heldForPictureCheckOnly(heldIndex, address)) count('adult');
+    if (onlyNotChecked(heldIndex, address)) count('not checked');
+    else if (held && !heldForPictureCheckOnly(heldIndex, address)) count('adult');
     else if (held || mayBeUntracedAddress(address.url)) {
       const read = await readBackupComfyFile(input.reader, ref, base, input.fetchImpl ?? fetch);
       const verdict = held && read.verdict === 'go' ? 'waiting' : read.verdict;
@@ -274,12 +303,42 @@ export async function mediaBackupLeavesOut(input: {
     }
   }
   /** Of those, the ComfyUI files. */
-  left.comfyFiles = left.held + left.waiting - others;
+  left.comfyFiles = left.held + left.waiting + left.notChecked - others;
   return left;
 }
 
+/**
+ * The held list a backup is judged by: the account's own with every other list's word on what the
+ * backup would carry, since what a picture was made from can be on another's. A list or a row that
+ * can't be read holds everything.
+ */
+async function everyListOfBackup(
+  index: AdultHeldIndex,
+  carries: {
+    owner: string;
+    entryIds: Iterable<string>;
+    lock: boolean;
+    comfyFiles: readonly ComfyFileRef[];
+  }
+): Promise<AdultHeldIndex> {
+  try {
+    return await withEveryListOfKept(index, carries.owner, {
+      entryIds: carries.entryIds,
+      lock: carries.lock,
+      refs: carries.comfyFiles.map(ref => ({ url: comfyRefViewUrl(ref) })),
+    });
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a backup');
+    return adultHoldAllIndex();
+  }
+}
+
 /** The whole Pictures backup as one tar stream. */
-export async function* mediaBackupTar(input: {
+export function mediaBackupTar(input: Parameters<typeof backupTar>[0]): AsyncGenerator<Uint8Array> {
+  return streamWithSourceReads(backupTar(input));
+}
+
+async function* backupTar(input: {
   owner: string;
   comfyUrl: string;
   comfyFiles: ComfyFileRef[];
@@ -297,13 +356,22 @@ export async function* mediaBackupTar(input: {
    */
   reader: ComfyReader;
 }): AsyncGenerator<Uint8Array> {
-  const heldIndex =
+  const bundle = Array.isArray(input.galleryEntryIds);
+  const heldIndex = await everyListOfBackup(
     input.heldIndex ??
-    (await import('../gallery/adult-held-server')).adultHeldIndexFor(input.owner);
+      (await import('../gallery/adult-held-server')).adultHeldIndexFor(input.owner),
+    {
+      owner: input.owner,
+      entryIds: input.galleryEntryIds ?? keptEntryIds(input.owner),
+      lock: !bundle,
+      comfyFiles: input.comfyFiles,
+    }
+  );
   let heldLeftOut = 0;
+  /** Files it couldn't be told of. */
+  let notChecked = 0;
   /** Files no one could be traced to, left out until their picture check lets them go. */
   let waitingLeftOut = 0;
-  const bundle = Array.isArray(input.galleryEntryIds);
   const onlyEntries = bundle ? new Set(input.galleryEntryIds) : null;
   if (input.castData) {
     const bytes = new TextEncoder().encode(input.castData);
@@ -313,14 +381,18 @@ export async function* mediaBackupTar(input: {
   }
   const fetchImpl = input.fetchImpl ?? fetch;
   const base = input.comfyUrl.replace(/\/+$/, '');
-  const leaveOut = (verdict: LeavingVerdict | null) => {
+  const leaveOut = (verdict: LeavingVerdict | 'not checked' | null) => {
     if (verdict === 'adult') heldLeftOut += 1;
+    if (verdict === 'not checked') notChecked += 1;
     if (verdict === 'waiting') waitingLeftOut += 1;
   };
   const withoutEntry = withoutEntryCounter(input.owner);
   let withoutEntryKept = 0;
-  let judged: { id: string | null; verdict: LeavingVerdict } = { id: null, verdict: 'go' };
-  const lockVerdict = bundle ? null : identityLockLeaving(input.owner, heldIndex);
+  let judged: { id: string | null; verdict: LeavingVerdict | 'not checked' } = {
+    id: null,
+    verdict: 'go',
+  };
+  const lockVerdict = bundle ? null : identityLockVerdict(input.owner, heldIndex);
   leaveOut(lockVerdict);
   const counts: MediaBackupCounts = {
     galleryFiles: 0,
@@ -346,7 +418,7 @@ export async function* mediaBackupTar(input: {
         if (entryId !== judged.id) {
           judged = {
             id: entryId,
-            verdict: await keptCopyLeaving({
+            verdict: await keptCopyVerdict({
               owner: input.owner,
               entryId,
               index: heldIndex,
@@ -378,6 +450,10 @@ export async function* mediaBackupTar(input: {
   for (const ref of input.comfyFiles) {
     const address = { url: comfyRefViewUrl(ref) };
     const held = heldIndex.held(address);
+    if (onlyNotChecked(heldIndex, address)) {
+      notChecked += 1;
+      continue;
+    }
     if (held && !heldForPictureCheckOnly(heldIndex, address)) {
       heldLeftOut += 1;
       continue;
@@ -410,6 +486,7 @@ export async function* mediaBackupTar(input: {
         counts: {
           ...counts,
           ...(heldLeftOut ? { adultHeldLeftOut: heldLeftOut } : {}),
+          ...(notChecked ? { couldNotCheckLeftOut: notChecked } : {}),
           ...(waitingLeftOut
             ? {
                 untracedWaitingLeftOut: waitingLeftOut,
@@ -622,9 +699,13 @@ export function leftOutOfBackupMessage(counts: unknown): string {
   const count = (value: unknown) =>
     typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
   const held = count(raw.adultHeldLeftOut);
+  const unchecked = count(raw.couldNotCheckLeftOut);
   return [
     held
       ? `${held} withheld ${held === 1 ? 'item was' : 'items were'} left out when this backup was made: the adult check hadn’t passed ${held === 1 ? 'it' : 'them'}.`
+      : '',
+    unchecked
+      ? `${unchecked} could not be checked when this backup was made, so ${unchecked === 1 ? 'it was' : 'they were'} left out.`
       : '',
     untracedLeftOutThenMessage(count(raw.untracedWaitingLeftOut)),
   ]
