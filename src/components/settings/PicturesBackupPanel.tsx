@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
   downloadPicturesBackup,
+  restoreNotWrittenMessage,
   restorePicturesBackup,
   type MediaRestoreProgress,
 } from '@/lib/storage/media-backup-client';
@@ -56,8 +57,9 @@ export default function PicturesBackupPanel() {
       if (status.state === 'failed') {
         setLine(`Restore failed: ${status.message ?? 'unknown error'}`);
       } else {
+        const notWritten = restoreNotWrittenMessage(status);
         setLine(
-          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here).${status.notOwned ? ` ${status.notOwned} ComfyUI ${status.notOwned === 1 ? 'picture was' : 'pictures were'} left alone: another account has a picture of that name.` : ''}${status.leftOutAtExport ? ` ${status.leftOutAtExport}` : ''} Reload the page.`
+          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here).${notWritten ? ` ${notWritten}` : ''}${status.leftOutAtExport ? ` ${status.leftOutAtExport}` : ''} Reload the page.`
         );
       }
       setErrors(status.errors);

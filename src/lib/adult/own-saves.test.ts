@@ -338,6 +338,7 @@ describe('the one pass over saved data and the adult check’s records', () => {
         m.ratings.JOB_RATING_KEY,
         m.ratings.JOB_RATING_SINCE_KEY,
         m.owners.COMFY_INPUT_SHA_KEY,
+        m.owners.COMFY_FILE_JOB_KEY,
         m.seal.SEALS_KEY,
         m.seal.ROLLOUT_KEY,
       ].sort()

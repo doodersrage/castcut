@@ -41,6 +41,7 @@ import {
   type ComfyReader,
 } from '../comfyui/file-read-server';
 import {
+  comfyHasFile,
   hasComfyInputCopy,
   keepComfyInputCopy,
   readComfyInputCopy,
@@ -529,8 +530,10 @@ export type MediaRestoreJob = {
   castData?: string;
   /** Files the exporting install already lacked (from the archive's manifest). */
   missingAtExport?: string[];
-  /** ComfyUI files left alone: a file of that name belongs to another account. */
+  /** ComfyUI files left alone: a file of that name is not this account's alone (comfyFileWriteAccess). */
   notOwned?: number;
+  /** ComfyUI files not written: it couldn't be told whether ComfyUI has one of that name. */
+  notChecked?: number;
   /** What the exporting install left out of the backup, how many and why (its manifest). */
   leftOutAtExport?: string;
 };
@@ -587,23 +590,6 @@ async function copyRange(
   fs.renameSync(temp, target);
 }
 
-async function comfyHas(fetchImpl: FetchLike, base: string, ref: ComfyFileRef): Promise<boolean> {
-  const params = new URLSearchParams({
-    filename: ref.filename,
-    subfolder: ref.subfolder,
-    type: ref.type,
-  });
-  try {
-    const response = await fetchImpl(`${base}/view?${params.toString()}`, {
-      method: 'HEAD',
-      signal: AbortSignal.timeout(15_000),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
 async function comfyUpload(
   fetchImpl: FetchLike,
   base: string,
@@ -617,7 +603,7 @@ async function comfyUpload(
   form.set('image', new Blob([bytes as BlobPart]), ref.filename);
   form.set('type', ref.type);
   form.set('subfolder', ref.subfolder);
-  // Same name the Cast and plates point at; the HEAD check above already skipped files present.
+  // Same name the Cast and plates point at; only sent once ComfyUI said it has none (comfyHasFile).
   form.set('overwrite', 'true');
   const response = await fetchImpl(`${base}/upload/image`, {
     method: 'POST',
@@ -745,13 +731,18 @@ export async function runMediaRestore(input: {
           const filename = parts.pop();
           if ((type !== 'input' && type !== 'output') || !filename) throw new Error('unsafe path');
           const ref: ComfyFileRef = { type, subfolder: parts.join('/'), filename };
-          const has = await comfyHas(fetchImpl, base, ref);
+          const has = await comfyHasFile(fetchImpl, base, ref);
           // A file of this name another account owns is never written over (not in ComfyUI,
-          // not the app's kept copy): left as it is, and counted. One no one could be traced to
-          // is written only when there is nothing under that name to overwrite.
+          // not the app's kept copy): left as it is, and counted. One that isn't known to be this
+          // account's alone is written only when there is nothing under that name to overwrite.
           const access = comfyFileWriteAccess(comfyReaderForOwner(input.owner), ref);
           if (access === 'taken' || (access === 'untraced' && (has || hasComfyInputCopy(ref)))) {
             job.notOwned = (job.notOwned ?? 0) + 1;
+            continue;
+          }
+          // Written only once ComfyUI has said that it has none.
+          if (has === null) {
+            job.notChecked = (job.notChecked ?? 0) + 1;
             continue;
           }
           if (has && hasComfyInputCopy(ref)) {

@@ -36,9 +36,13 @@ import {
   UntracedHoldFailed,
 } from '@/lib/adult/untraced-file-check-server';
 import { refusedContents } from '@/lib/adult/server-verdict-server';
-import { comfyFileOwners, type ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
 import {
-  comfyFileAllowed,
+  COMFY_OWNER_ADMIN,
+  COMFY_OWNER_SHARED,
+  comfyFileOwners,
+  type ComfyFileRef,
+} from '@/lib/sqlite/comfy-file-owners';
+import {
   comfyFileReadableBy,
   comfyReaderForOwner,
   comfyReaderOf,
@@ -411,11 +415,13 @@ export async function refuseUnreadableComfyUrls(
 }
 
 /**
- * May this writer put a file under this name (a restore)? 'free': no record, or one the owner rule
- * gives this writer. 'taken': another account's: never written over (a restore would replace
- * their picture under the name their saved data points at). 'untraced': only the untraced
- * record a read of the name leaves (no one could be traced to it): the caller writes it only when
- * nothing is there to overwrite. The record can't be read: 'taken'. Never throws; records nothing.
+ * May this writer put a file under this name (a restore)? A restore has its own rule, next
+ * to the one on who may see it (comfyFileAllowed).
+ *  - 'free': sign-in is off (or the operator), or every record is this account's own.
+ *  - 'taken': another account's and not theirs: never written.
+ *  - 'untraced': anything else (no record, no one could be traced to it, shared, theirs and someone
+ *    else's): the caller writes it only when nothing is there to overwrite.
+ * The records can't be read: 'taken'. Never throws; records nothing.
  */
 export function comfyFileWriteAccess(
   writer: ComfyReader,
@@ -423,10 +429,18 @@ export function comfyFileWriteAccess(
 ): 'free' | 'taken' | 'untraced' {
   try {
     const rows = comfyFileOwners(file);
-    if (rows.length === 0) return 'free';
-    const adminId = writer?.kind === 'user' ? installAdministratorId() : null;
-    if (comfyFileAllowed(writer, rows, adminId)) return 'free';
-    return rows.every(row => row.origin === 'untraced') ? 'untraced' : 'taken';
+    if (writer && writer.kind !== 'user') return 'free';
+    // Null: signed in as no one the app knows.
+    const own = rows.filter(row => writer !== null && row.owner === writer.id).length;
+    if (rows.length > 0 && own === rows.length) return 'free';
+    if (own > 0) return 'untraced';
+    const isAdmin = writer !== null && writer.id === installAdministratorId();
+    const others = rows.some(row =>
+      row.owner === COMFY_OWNER_ADMIN
+        ? !isAdmin && row.origin !== 'untraced'
+        : row.owner !== COMFY_OWNER_SHARED
+    );
+    return others ? 'taken' : 'untraced';
   } catch {
     return 'taken';
   }

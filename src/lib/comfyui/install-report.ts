@@ -1,6 +1,6 @@
 /**
- * The Switching ComfyUI assistant's report and job shapes (types only), shared by the server
- * (install-server.ts) and the Settings panel.
+ * The Switching ComfyUI assistant's report and job shapes, and how a finished job is told: shared
+ * by the server (install-server.ts) and the Settings panel.
  */
 
 import type { ComfyInstallInfo } from './install-info';
@@ -56,6 +56,25 @@ export type ComfyInstallJob = {
   copied: number;
   skipped: number;
   failed: number;
+  /** Pictures not put back: it couldn't be told whether ComfyUI has one of that name. */
+  notChecked?: number;
   bytes: number;
   error?: string;
 };
+
+/** A finished job, in words (`size`: its bytes, as shown). */
+export function comfyInstallJobDoneLine(
+  job: Pick<ComfyInstallJob, 'copied' | 'skipped' | 'failed' | 'notChecked'>,
+  size: string
+): string {
+  const { notChecked = 0 } = job;
+  const one = notChecked === 1;
+  return [
+    `Done — ${job.copied.toLocaleString()} copied (${size}), ${job.skipped.toLocaleString()} already there${job.failed ? `, ${job.failed} failed` : ''}.`,
+    notChecked
+      ? `${notChecked.toLocaleString()} picture${one ? '' : 's'} could not be checked, so ${one ? 'it was' : 'they were'} not put back: ComfyUI didn’t say whether it already has ${one ? 'it' : 'them'}. Try again once ComfyUI answers.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}

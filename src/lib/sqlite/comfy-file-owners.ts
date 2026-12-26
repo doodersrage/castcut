@@ -22,7 +22,7 @@
 
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
-import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
+import { encodeJson, getSchemaMeta, getStudioDb, inStudioWrite, setSchemaMeta } from './studio-db';
 import { deleteKv, readKv, writeKv } from './kv';
 
 export const COMFY_OWNER_SHARED = '';
@@ -72,6 +72,7 @@ export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-seals',
   'adult-hash-rollout',
   'comfy-input-sha',
+  'comfy-file-job',
 ]);
 
 /** One of those keys, or a row of one kept per job or file (`adult-job-sources:<prompt id>`). */
@@ -378,8 +379,43 @@ export function comfyJobFromSavedData(promptId: string, owner: string): boolean 
 }
 
 /**
+ * ComfyUI can use a file's name again, and `comfy_owned_files` keeps one job per file and owner:
+ * the first. Each further job has a row of its own here, `comfy-file-job:<file key>:<prompt id>`
+ * (scope 'global'; no storage namespace). One row per job, never pruned.
+ */
+export const COMFY_FILE_JOB_KEY = 'comfy-file-job';
+const FILE_JOB_SCOPE = 'global';
+
+/** The file is on record for this owner by now; when not for this job, the job gets its own row. */
+function recordFurtherFileJob(key: string, owner: string, promptId: string, now: number): void {
+  const db = getStudioDb();
+  const row = db
+    .prepare('SELECT prompt_id FROM comfy_owned_files WHERE file_key = ? AND owner = ?')
+    .get(key, owner) as { prompt_id: string | null } | undefined;
+  if (row?.prompt_id === promptId) return;
+  // A job and a file both named by the data saved before this table: one from the other, as far as
+  // is known, not a name used again.
+  if (!row?.prompt_id && comfyJobFromSavedData(promptId, owner)) return;
+  db.prepare('INSERT OR IGNORE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)').run(
+    FILE_JOB_SCOPE,
+    `${COMFY_FILE_JOB_KEY}:${key}:${promptId}`,
+    encodeJson({ at: now }),
+    now
+  );
+}
+
+/** The further jobs that wrote a file under this name. Throws when they can't be read. */
+export function furtherComfyFileJobs(key: string): string[] {
+  const start = `${COMFY_FILE_JOB_KEY}:${key}:`;
+  const rows = getStudioDb()
+    .prepare('SELECT key FROM kv WHERE scope = ? AND key >= ? AND key < ?')
+    .all(FILE_JOB_SCOPE, start, `${start.slice(0, -1)};`) as { key: string }[];
+  return rows.map(row => row.key.slice(start.length));
+}
+
+/**
  * A job's outputs, now known: each recorded under the job's owners (nothing when the job has
- * none — its files stay untraced). Returns how many owners they went to.
+ * none — its files stay untraced), all or none of them. Returns how many owners they went to.
  */
 export function recordComfyJobOutputs(
   promptId: string | null | undefined,
@@ -395,22 +431,28 @@ export function recordComfyJobOutputs(
   ];
   if (keys.length === 0) return 0;
   const db = getStudioDb();
-  const insert = db.prepare(
-    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+  return inStudioWrite(() => {
+    const insert = db.prepare(
+      `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
      VALUES (?, ?, 'output', ?, ?)`
-  );
-  // Traced now: an earlier "no one's" record of the same file goes.
-  const untraced = db.prepare(
-    `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
-  );
-  for (const key of keys) {
-    for (const owner of owners) insert.run(key, owner, id, now);
-    untraced.run(key, COMFY_OWNER_ADMIN);
-  }
-  db.prepare(
-    'UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL'
-  ).run(now, id);
-  return owners.length;
+    );
+    // Traced now: an earlier "no one's" record of the same file goes first, then the owner's row
+    // is written (the administrator's own too).
+    const untraced = db.prepare(
+      `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
+    );
+    for (const key of keys) {
+      untraced.run(key, COMFY_OWNER_ADMIN);
+      for (const owner of owners) {
+        insert.run(key, owner, id, now);
+        recordFurtherFileJob(key, owner, id, now);
+      }
+    }
+    db.prepare(
+      'UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL'
+    ).run(now, id);
+    return owners.length;
+  });
 }
 
 /** A file recorded for an owner directly (an upload, an untraced file's administrator). */
@@ -424,15 +466,21 @@ export function recordComfyFileOwner(
   if (!key) return;
   ensureComfyOwnerBackfill();
   const db = getStudioDb();
-  db.prepare(
-    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(key, ownerOf(owner), origin, options.promptId?.trim() || null, options.now ?? Date.now());
-  if (origin !== 'untraced') {
+  const promptId = options.promptId?.trim() || null;
+  const now = options.now ?? Date.now();
+  inStudioWrite(() => {
+    // First, as in recordComfyJobOutputs.
+    if (origin !== 'untraced') {
+      db.prepare(
+        `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
+      ).run(key, COMFY_OWNER_ADMIN);
+    }
     db.prepare(
-      `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
-    ).run(key, COMFY_OWNER_ADMIN);
-  }
+      `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+     VALUES (?, ?, ?, ?, ?)`
+    ).run(key, ownerOf(owner), origin, promptId, now);
+    if (promptId) recordFurtherFileJob(key, ownerOf(owner), promptId, now);
+  });
 }
 
 export type ComfyFileOwnerRow = { owner: string; origin: ComfyOwnerOrigin };

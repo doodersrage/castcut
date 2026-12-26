@@ -25,6 +25,7 @@ import type { DayDressPlateEntry } from '../day/dress-plate-cache';
 import { loadDressPlates, replaceDressPlates } from '../day/dress-plate-store';
 import { collectComfyFileRefs } from '../storage/media-backup-refs';
 import {
+  restoreNotWrittenMessage,
   restorePicturesBackup,
   type MediaRestoreProgress,
   type MediaRestoreStatus,
@@ -287,7 +288,7 @@ export type CastBundleImportResult = {
   renamed: boolean;
   entries: number;
   dressPlates: number;
-  /** Said when some of its pictures can only stay in this browser ('' none). */
+  /** Said when some of its pictures can only stay in this browser, or were not written ('' none). */
   note: string;
   status: MediaRestoreStatus;
   /** Pictures that did not arrive: already missing when exported, or failed here. */
@@ -387,8 +388,10 @@ export async function importCastBundle(
   const data = parseCastBundleData(status.castData);
   if (!data) throw new Error('That file is not a Castcut Cast bundle.');
   const added = addCastFromBundle(data);
+  const notWritten = restoreNotWrittenMessage(status);
   return {
     ...added,
+    note: `${added.note}${notWritten ? ` ${notWritten}` : ''}`,
     status,
     missing: [
       ...(status.missingAtExport ?? []),

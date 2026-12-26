@@ -140,7 +140,7 @@ export async function comfyInputExists(
 /**
  * Upload `bytes` to ComfyUI's input folder under a content-addressed name, or reuse the copy
  * ComfyUI already has. `keepName` sends the file under `filename` exactly (overwrite on), for a
- * caller that needs a fixed name.
+ * server caller that needs a fixed name: never set from a request.
  */
 export async function uploadComfyInputContent(input: {
   baseUrl: string;

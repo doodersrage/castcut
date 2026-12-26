@@ -42,7 +42,6 @@ async function uploadJson(
   extra?: {
     kind?: 'image' | 'mask';
     originalRef?: ComfyUploadedImage;
-    keepName?: boolean;
     sourceUrl?: string;
     moreSourceUrls?: string[];
   }
@@ -64,7 +63,6 @@ async function uploadJson(
       filename: file.name || 'prompt-studio-upload.png',
       ...(comfyUrl ? { comfyUrl } : {}),
       ...(extra?.kind ? { kind: extra.kind } : {}),
-      ...(extra?.keepName ? { keepName: true } : {}),
       ...(extra?.sourceUrl ? { sourceUrl: extra.sourceUrl } : {}),
       ...(extra?.moreSourceUrls ? { moreSourceUrls: extra.moreSourceUrls } : {}),
       ...(extra?.originalRef?.name
@@ -128,7 +126,6 @@ async function uploadMultipart(
   extra?: {
     kind?: 'image' | 'mask';
     originalRef?: ComfyUploadedImage;
-    keepName?: boolean;
     sourceUrl?: string;
     moreSourceUrls?: string[];
   }
@@ -140,9 +137,6 @@ async function uploadMultipart(
   }
   if (extra?.kind) {
     formData.append('kind', extra.kind);
-  }
-  if (extra?.keepName) {
-    formData.append('keepName', 'true');
   }
   appendUploadSources(formData, extra);
   if (extra?.originalRef?.name) {
@@ -174,18 +168,16 @@ async function uploadMultipart(
   };
 }
 
+/**
+ * ComfyUI gets a name made from the picture's bytes (`<prefix>-<sha256[:16]>.<ext>`), and a picture
+ * it already has is not sent again: use the returned `name`, never `file.name`.
+ */
 export async function uploadComfyInputImage(input: {
   file: File;
   model?: ComfyImageModel | string;
   comfyUrl?: string;
   kind?: 'image' | 'mask';
   originalRef?: ComfyUploadedImage;
-  /**
-   * Store under `file.name` exactly, overwriting. Off by default: ComfyUI gets a name made from
-   * the picture's bytes (`<prefix>-<sha256[:16]>.<ext>`) and a picture it already has is not
-   * sent again — so use the returned `name`, never `file.name`.
-   */
-  keepName?: boolean;
   /**
    * The address the picture was read from, when it isn't noted on `file` (media/file-source.ts):
    * a cloud engine never gets a held take's.
@@ -200,7 +192,6 @@ export async function uploadComfyInputImage(input: {
   const extra = {
     kind: input.kind,
     originalRef: input.originalRef,
-    keepName: input.keepName,
     // What a page-made picture was made from: the server links it (it can only add a hold).
     ...(input.kind === 'mask' ? {} : named),
   };

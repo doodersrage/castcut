@@ -8,7 +8,11 @@ import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { formatBytes } from '@/lib/model/files';
 import { COMFY_NODE_PACKS } from '@/lib/comfyui/node-pack-catalog';
 import { requestComfyManagerInstall } from '@/lib/comfyui/manager-install-client';
-import type { ComfyInstallJob, ComfyInstallReport } from '@/lib/comfyui/install-report';
+import {
+  comfyInstallJobDoneLine,
+  type ComfyInstallJob,
+  type ComfyInstallReport,
+} from '@/lib/comfyui/install-report';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 
@@ -328,7 +332,7 @@ export default function SettingsComfySetupPanel({
                   {job.status === 'running'
                     ? `${job.kind === 'copy-folders' ? 'Copying' : 'Putting pictures back'}… ${job.done.toLocaleString()} of ${job.total.toLocaleString()}`
                     : job.status === 'completed'
-                      ? `Done — ${job.copied.toLocaleString()} copied (${formatBytes(job.bytes)}), ${job.skipped.toLocaleString()} already there${job.failed ? `, ${job.failed} failed` : ''}.`
+                      ? comfyInstallJobDoneLine(job, formatBytes(job.bytes))
                       : `Stopped: ${job.error ?? 'error'}`}
                 </p>
               ) : null}

@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import {
   comfyFileCheckCleared,
+  furtherComfyFileJobs,
   readComfyFileCheck,
   writeComfyFileCheck,
   type ComfyFileCheck,
@@ -317,14 +318,33 @@ export function fileJobIdsByKey(key: string): string[] {
   }
 }
 
-/** fileJobIdsByKey, for a caller that catches. */
+/** Stands for a job that isn't on record: like one with no graph, it speaks for nothing. */
+const JOB_NOT_KNOWN = 'not-on-record';
+
+/**
+ * fileJobIdsByKey, for a caller that catches. Every job that wrote a file under this name
+ * (furtherComfyFileJobs), so each is asked what it says. A name with a known job that is also on
+ * record for no job, for any account: that one is among them, as JOB_NOT_KNOWN.
+ */
 export function readFileJobIds(key: string): string[] {
   const rows = getStudioDb()
     .prepare(
       'SELECT DISTINCT prompt_id FROM comfy_owned_files WHERE file_key = ? AND prompt_id IS NOT NULL'
     )
     .all(key) as Array<{ prompt_id?: string | null }>;
-  return rows.map(row => row.prompt_id ?? '').filter(Boolean);
+  const further = furtherComfyFileJobs(key);
+  const unknownToo =
+    (rows.length > 0 || further.length > 0) &&
+    getStudioDb()
+      .prepare('SELECT 1 FROM comfy_owned_files WHERE file_key = ? AND prompt_id IS NULL')
+      .get(key) !== undefined;
+  return [
+    ...new Set([
+      ...rows.map(row => row.prompt_id ?? '').filter(Boolean),
+      ...further,
+      ...(unknownToo ? [JOB_NOT_KNOWN] : []),
+    ]),
+  ];
 }
 
 /**

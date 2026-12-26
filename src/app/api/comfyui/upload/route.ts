@@ -58,7 +58,6 @@ export async function POST(request: Request) {
         mimeType: image.type,
         kind: incoming.kind,
         originalRef: incoming.originalRef,
-        keepName: incoming.keepName,
         // Saved data points at these (clothing, Cast plates): the app keeps its own copy.
         keepCopy: true,
         // A mask's original is copied by ComfyUI: judged for this reader first.

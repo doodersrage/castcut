@@ -1,0 +1,35 @@
+/** Importing a Cast bundle says which of its ComfyUI pictures were not written here, and why. */
+import assert from 'node:assert/strict';
+import { afterEach, it } from 'node:test';
+import { importCastBundle } from './bundle-client';
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+const importWith = async (counts: { notOwned?: number; notChecked?: number }) => {
+  const castData = JSON.stringify({
+    kind: 'castcut-cast-bundle',
+    version: 1,
+    character: { id: 'c1', name: 'Made Up', version: 1, updatedAt: 1 },
+  });
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    if (init?.method === 'PUT') return Response.json({ received: 3 });
+    const { action } = JSON.parse(String(init?.body ?? '{}')) as { action?: string };
+    return Response.json(
+      action === 'start' ? { id: 'r1' } : { state: 'done', errors: [], castData, ...counts }
+    );
+  }) as typeof fetch;
+  return importCastBundle(new File(['tar'], 'cast.tar'), () => undefined);
+};
+
+it('every picture written: nothing is said', async () => {
+  assert.equal((await importWith({})).note, '');
+});
+
+it('left alone or not checked: both are said', async () => {
+  const { note } = await importWith({ notOwned: 1, notChecked: 2 });
+  assert.match(note, /^ 1 ComfyUI picture was left alone: /);
+  assert.match(note, / 2 ComfyUI pictures could not be checked, so they were not restored: /);
+});

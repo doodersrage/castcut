@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { castBundleDoneNote } from '../cast/bundle-client';
-import { downloadPicturesBackup } from './media-backup-client';
+import { downloadPicturesBackup, restoreNotWrittenMessage } from './media-backup-client';
 
 const realFetch = globalThis.fetch;
 const realDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -54,5 +54,23 @@ describe('what a backup left out reaches the page', () => {
       serverMessage: '2 pictures left out — still waiting.',
     });
     assert.match(note, /3 pictures and 1 Gallery entry\. .* 2 pictures left out — still waiting\.$/);
+  });
+});
+
+describe('what a restore did not write', () => {
+  it('nothing left out: nothing said', () => {
+    assert.equal(restoreNotWrittenMessage({}), '');
+    assert.equal(restoreNotWrittenMessage({ notOwned: 0, notChecked: 0 }), '');
+  });
+  it('left alone, and could not be checked: each with its count and why', () => {
+    assert.equal(
+      restoreNotWrittenMessage({ notOwned: 1 }),
+      '1 ComfyUI picture was left alone: a picture of that name isn’t only yours.'
+    );
+    assert.equal(
+      restoreNotWrittenMessage({ notOwned: 2, notChecked: 3 }),
+      '2 ComfyUI pictures were left alone: a picture of that name isn’t only yours. 3 ComfyUI pictures could not be checked, so they were not restored: ComfyUI didn’t say whether it already has them. Restore this file again once ComfyUI answers.'
+    );
+    assert.match(restoreNotWrittenMessage({ notChecked: 1 }), /^1 ComfyUI picture could not be checked, so it was not restored: /);
   });
 });
