@@ -72,7 +72,17 @@ export async function PATCH(request: Request) {
   }
 
   try {
-    const user = updateUserProfile(resolved.user.id, body);
+    // Field by field: what the Profile form sends.
+    const user = updateUserProfile(resolved.user.id, {
+      currentPassword: body.currentPassword,
+      password: body.password,
+      comfyUiUrl: body.comfyUiUrl,
+      scheduledCampaign: body.scheduledCampaign,
+      exportEnabled: body.exportEnabled,
+      email: body.email,
+      emailNotifyBatch: body.emailNotifyBatch,
+      emailNotifySecurity: body.emailNotifySecurity,
+    });
     if (body.password?.trim()) {
       appendAuditLog({
         actorUserId: resolved.user.id,

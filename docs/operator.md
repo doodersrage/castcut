@@ -301,6 +301,15 @@ Forgot password on `/login` uses the same mailer and token store.
 
 Users can opt out of batch or security mail on their profile. Invites always send when SMTP is configured.
 
+### A user lost their authenticator
+
+An administrator can help a user who has 2FA on and no longer has the phone:
+
+1. Settings → Users: select the user, type a new password, **Save user**.
+2. Select the user again and choose **Impersonate**.
+3. On Profile, under **Two-factor authentication**, type that new password and choose **Disable TOTP**.
+4. Choose **Exit impersonation** in the menu, and give the user the new password. They change it on Profile, and can set up a new authenticator there.
+
 ---
 
 ## Cluster behavior {#cluster-behavior}

@@ -3,7 +3,16 @@ import { apiError, apiJson } from '@/lib/api/response';
 import { readSessionFromRequest } from '@/lib/auth/session';
 import { appendAuditLog } from '@/lib/auth/audit-log';
 import type { AppFeatureId } from '@/lib/auth/features';
-import { deleteUser, findUserById, isAuthEnabled, listUsers, upsertUser } from '@/lib/auth/store';
+import {
+  deleteUser,
+  findUserById,
+  freshAuthStore,
+  isAuthEnabled,
+  listUsers,
+  NameTakenError,
+  sentRole,
+  upsertUser,
+} from '@/lib/auth/store';
 import type { UserScheduledCampaign } from '@/lib/auth/types';
 import { notifyPasswordChanged } from '@/lib/email/notifications';
 
@@ -47,7 +56,7 @@ export async function POST(request: Request) {
     blockedFeatures?: AppFeatureId[];
     enabled?: boolean;
     comfyUiUrl?: string;
-    quotaMaxPerMinute?: number;
+    quotaMaxPerMinute?: number | null;
     scheduledCampaign?: UserScheduledCampaign;
     exportEnabled?: boolean;
     email?: string;
@@ -65,6 +74,11 @@ export async function POST(request: Request) {
     return apiError('Username is required.', 400);
   }
 
+  // An id is an account that is saved again, not one to make.
+  if (body.id && !freshAuthStore().users.users.some(user => user.id === body.id)) {
+    return apiError('This user no longer exists. Reload the page.', 404);
+  }
+
   const comfyRefusal = perUserComfyUiUrlRefusal(body.comfyUiUrl);
   if (comfyRefusal) {
     return apiError(comfyRefusal, 400, { code: 'address_not_configured' });
@@ -75,10 +89,11 @@ export async function POST(request: Request) {
       id: body.id,
       username: body.username,
       password: body.password,
-      role: body.role === 'admin' ? 'admin' : body.role === 'viewer' ? 'viewer' : 'user',
-      groupIds: body.groupIds ?? [],
-      blockedFeatures: body.blockedFeatures ?? [],
-      enabled: body.enabled ?? true,
+      // (What the request leaves out stays as it is stored.)
+      role: sentRole(body.role),
+      groupIds: body.groupIds,
+      blockedFeatures: body.blockedFeatures,
+      enabled: body.enabled,
       comfyUiUrl: body.comfyUiUrl,
       quotaMaxPerMinute: body.quotaMaxPerMinute,
       scheduledCampaign: body.scheduledCampaign,
@@ -114,6 +129,9 @@ export async function POST(request: Request) {
     }
     return apiJson({ user });
   } catch (error) {
+    if (error instanceof NameTakenError) {
+      return apiError(error.message, 409, { code: 'name_taken' });
+    }
     return apiError(error instanceof Error ? error.message : 'Failed to save user.', 400);
   }
 }

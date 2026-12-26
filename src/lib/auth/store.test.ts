@@ -605,21 +605,22 @@ describe('auth/store', async () => {
       assert.equal(usersTable[0]!.passwordHash, 'hashed:orig');
     });
 
-    it('matches an existing user by case-insensitive trimmed username when no id is given, replacing it in place', () => {
+    it('refuses a new account whose username exists (any capitals, trimmed) and changes nothing', () => {
       usersTable = [makeUser({ id: 'u1', username: 'Alice' })];
-      const updated = upsertUser({
-        username: '  alice  ',
-        role: 'admin',
-        groupIds: [],
-        blockedFeatures: [],
-        enabled: true,
-        password: 'x',
-      });
-      // Real behavior: a username-only match still generates a NEW id (only an explicit
-      // `id` input is reused), but the match is replaced in place rather than appended.
-      assert.notEqual(updated.id, 'u1');
-      assert.equal(usersTable.length, 1);
-      assert.equal(usersTable[0]!.id, updated.id);
+      assert.throws(
+        () =>
+          upsertUser({
+            username: '  alice  ',
+            role: 'admin',
+            groupIds: [],
+            blockedFeatures: [],
+            enabled: true,
+            password: 'x',
+          }),
+        /The username “Alice” already exists\./
+      );
+      assert.equal(saveUsers.mock.calls.length, 0);
+      assert.deepEqual([usersTable.length, usersTable[0]!.id], [1, 'u1']);
     });
 
     it('overwrites passwordHash when a new password is given for an existing user', () => {
@@ -777,12 +778,15 @@ describe('auth/store', async () => {
       assert.equal(groupsTable[0]!.name, 'Renamed');
     });
 
-    it('matches an existing group by case-insensitive trimmed name when no id is given', () => {
+    it('refuses a new group whose name exists (any capitals, trimmed) and changes nothing', () => {
       groupsTable = [makeGroup({ id: 'g1', name: 'Editors', createdAt: 50 })];
       usersTable = [makeUser()];
-      const updated = upsertGroup({ name: '  editors  ', blockedFeatures: [] });
-      assert.equal(updated.createdAt, 50);
-      assert.equal(groupsTable.length, 1);
+      assert.throws(
+        () => upsertGroup({ name: '  editors  ', blockedFeatures: [] }),
+        /The group “Editors” already exists\./
+      );
+      assert.equal(saveGroups.mock.calls.length, 0);
+      assert.deepEqual([groupsTable.length, groupsTable[0]!.id], [1, 'g1']);
     });
 
     it('drops a blank description and floors a positive quota', () => {
@@ -892,10 +896,13 @@ describe('auth/store', async () => {
       );
     });
 
-    it('updates the password without verification when currentPassword is omitted', () => {
+    it('a new password goes with the current one', () => {
       usersTable = [makeUser({ id: 'u1', passwordHash: 'hashed:oldpw' })];
-      updateUserProfile('u1', { password: 'newpw' });
-      assert.equal(usersTable[0]!.passwordHash, 'hashed:newpw');
+      assert.throws(
+        () => updateUserProfile('u1', { password: 'newpw' }),
+        /Current password is required to set a new one\./
+      );
+      assert.equal(usersTable[0]!.passwordHash, 'hashed:oldpw');
     });
 
     it('updates comfyUiUrl, blanking it to undefined when given whitespace', () => {
@@ -917,6 +924,7 @@ describe('auth/store', async () => {
         totpSecret: 'SECRET',
         totpEnabled: true,
         email: '  new@example.com  ',
+        currentPassword: 'alicepw',
         emailNotifyBatch: true,
         emailNotifySecurity: false,
       });

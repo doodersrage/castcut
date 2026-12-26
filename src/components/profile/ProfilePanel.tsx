@@ -23,6 +23,8 @@ export default function ProfilePanel() {
   const [comfyUiUrl, setComfyUiUrl] = useState('');
   const [exportEnabled, setExportEnabled] = useState(false);
   const [email, setEmail] = useState('');
+  /** The address the form was filled with. */
+  const [storedEmail, setStoredEmail] = useState('');
   const [emailNotifyBatch, setEmailNotifyBatch] = useState(true);
   const [emailNotifySecurity, setEmailNotifySecurity] = useState(true);
   const [sharedPresets, setSharedPresets] = useState<SharedPresetEntry[]>([]);
@@ -47,6 +49,7 @@ export default function ProfilePanel() {
       setComfyUiUrl(data.user.comfyUiUrl ?? '');
       setExportEnabled(Boolean(data.user.exportEnabled));
       setEmail(data.user.email ?? '');
+      setStoredEmail(data.user.email ?? '');
       setEmailNotifyBatch(data.user.emailNotifyBatch !== false);
       setEmailNotifySecurity(data.user.emailNotifySecurity !== false);
     }
@@ -78,7 +81,8 @@ export default function ProfilePanel() {
           password: password || undefined,
           comfyUiUrl,
           exportEnabled,
-          email,
+          // (Only when edited: an address changed elsewhere since stays.)
+          email: email.trim() === storedEmail.trim() ? undefined : email,
           emailNotifyBatch,
           emailNotifySecurity,
         }),
@@ -181,8 +185,15 @@ export default function ProfilePanel() {
               onChange={event => setEmail(event.target.value)}
               placeholder="you@example.com"
               autoComplete="email"
+              aria-describedby="profile-email-hint"
             />
           </label>
+          <p
+            id="profile-email-hint"
+            className="type-caption text-[var(--text-muted)] sm:col-span-2"
+          >
+            To change or remove the address, also type your current password under Account above.
+          </p>
           <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
             <input
               type="checkbox"
