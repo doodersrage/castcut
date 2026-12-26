@@ -73,6 +73,17 @@ describe('buildIntimateClipPrompt', () => {
     assert.doesNotMatch(prompt, /corset|garter/i);
     assert.match(prompt, /Both stay completely nude as in the first frame\./);
   });
+
+  it('avoids doubled or broken trailing punctuation in Scene line', () => {
+    assert.match(
+      buildIntimateClipPrompt('candlelight catching the oil on her inner thighs.'),
+      /Scene: candlelight catching the oil on her inner thighs\. /
+    );
+    assert.match(
+      buildIntimateClipPrompt('breath caught, ‘You’re not supposed to be here.’'),
+      /Scene: breath caught, ‘You’re not supposed to be here\.’ /
+    );
+  });
 });
 
 describe('clipFromNudeStill', () => {
