@@ -1,5 +1,5 @@
 - Story: left open on the desktop, it no longer saves the settings about once a second, which could put old settings over newer ones from another browser (#734).
 - Story: opening a Cast's story before its saved one has arrived no longer saves an empty one in its place.
-- Cast: Clear bible keeps the scenes in Story. Its Undo brings only the bible back.
+- Cast: Clear bible keeps the scenes in Story. Its Undo brings only the bible back. If you open Story between Clear bible and its Undo, the old bible may not come back everywhere (#912). Press Undo before you open Story.
 - Story: words typed just before leaving Story reach the Cast too, and a Cast removed while its story is open stays removed.
 - Story: in a story that has no scene yet, extra hints, a described outfit, rejected scenes and a picked photo are not kept when another Cast's story is opened. The mood and the place are.
