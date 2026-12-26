@@ -1,1 +1,0 @@
-- Story: opening a Story link no longer changes another Cast (#643). Casts that were already overwritten aren't repaired. After typing or asking for a new bible in Story, wait until it is shown, and a second more, before you leave Story. Otherwise it can be lost.

@@ -9,6 +9,44 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.72.0] - 2026-12-26
+
+- Story: opening a Story link no longer changes another Cast (#643). Casts that were already overwritten aren't repaired. After typing or asking for a new bible in Story, wait until it is shown, and a second more, before you leave Story. Otherwise it can be lost.
+- Story: updating or clearing a Cast's bible no longer replaces Story scenes you added in another browser (#671). Known limit: if you clear a bible while another browser has newer Story scenes, "Continue in Story" can bring the bible back. Clear it once more.
+- Story: restarting a story or clearing a Cast's bible now clears the saved story summary (`storyFacts`), and stale summaries from an earlier story are ignored when writing stills.
+- Cut: adding renders at the same moment or while another render finishes no longer drops a queued render or resets a finished render to rendering.
+- Scene runs: ComfyUI addresses added or removed in Settings now take effect immediately for background run watching as well.
+- Queue: when all 40 waiting-for-idle slots are full, new jobs are refused instead of silently dropping the oldest waiting job. Synced lists with more than 40 jobs are kept whole.
+- Picture checks stay up to date after a restart. Never run two versions of Castcut on one data folder.
+
+### Commits
+
+- Picture checks stay up to date after a restart
+- Take best of two on server runs (#483) out again until its comparison is done
+- test(day): drop removed activeSessionId option from StoryPage stub (#643)
+- Take the new Story recipes (#917, #930) out again until they are finished
+- test(queue): narrow nullable holdMax results in held-max-queue.test.ts (#959)
+- fix(queue): refuse 41st waiting-for-idle job instead of dropping oldest (#959)
+- fix(cut): keep latest render queue list in add() and sweep() (#969)
+- fix(server): read engine addresses fresh from store and note unconfigured run watcher jobs (#970)
+- fix(story): clear stale storyFacts on restart and cast bible clear
+- fix(story): round-2 recipe, clothes, dialogue, waiting, partner, and clip fixes
+- fix(story): address second-review text, clothes, partner, room and clip checks
+- feat(story): add Batch-3 classic poses and narrow recipeRoom detail cues
+- feat(story): add Batch-2 duo and solo intimate pose variants
+- feat(story): add 6 duo and 2 solo intimate pose variants
+- fix(recipe): narrow recipeRoom detail cues to preserve office parity
+- fix(story): strip dialogue and normalize 2nd-person on adult fallback blurbs
+- feat(story): polish duo recipes, dialogue stripping, off-bed rooms, and partner consistency
+- fix(story): the linked Cast's picture stays in the stored story
+- fix(story): a Cast with no bible still takes the one its own story holds
+- Update bible keeps the Story's newer scenes from another browser (#671)
+- fix(story): a link does not bring the active Cast's picture into the linked Cast's story
+- e2e: the Story link spec waits for the page's own push, with the startup sync on
+- Story: a link to one Cast no longer writes the active Cast onto it (#643)
+- Best of two on runs: say when the card changed; DWPose off once per run (#483 review)
+- Best of two for hard poses runs on server runs (settings-parity B4)
+
 ## [v4.71.6] - 2026-12-25
 
 - Without sign-in, a script change that didn't reach the server is sent again with the next save after the page is opened anew, also when only Short is used (#925). With sign-in, open Script or Shot once, as before.

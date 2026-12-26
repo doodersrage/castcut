@@ -1,1 +1,0 @@
-- Scene runs: ComfyUI addresses added or removed in Settings now take effect immediately for background run watching as well.

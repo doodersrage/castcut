@@ -1,1 +1,0 @@
-- Queue: when all 40 waiting-for-idle slots are full, new jobs are refused instead of silently dropping the oldest waiting job. Synced lists with more than 40 jobs are kept whole.

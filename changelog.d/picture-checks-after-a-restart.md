@@ -1,1 +1,0 @@
-- Picture checks stay up to date after a restart. Never run two versions of Castcut on one data folder.
