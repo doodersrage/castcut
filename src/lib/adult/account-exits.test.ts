@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -343,11 +344,16 @@ function saysNotChecked(
 }
 
 /** The finished ZIP's job; null: refused before it was made. */
-async function zipOf(who: Who, entry: Record<string, unknown>) {
+async function zipOf(who: Who, ...entries: Record<string, unknown>[]) {
   refresh();
   const started = await m.archive.POST(
     req('/api/gallery/archive', who.headers, {
-      entries: [{ promptId: `job-${String(entry.id)}`, status: 'completed', comfyUrl: COMFY, ...entry }],
+      entries: entries.map(entry => ({
+        promptId: `job-${String(entry.id)}`,
+        status: 'completed',
+        comfyUrl: COMFY,
+        ...entry,
+      })),
     })
   );
   const body = await bodyOf(started);
@@ -389,7 +395,7 @@ const passedCheck = (filename: string, buffer: Buffer) =>
     m.check.adultFileKey(output(filename))!,
     m.seal.sha256Hex(buffer),
     'clear',
-    'passed'
+    'the picture read as clean'
   );
 type Mark = 'pending' | 'withheld';
 function mark(owner: string, state: Mark | null, sha256?: string, filename = SHARED) {
@@ -561,6 +567,21 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
   // A render started and refused or left alone: none outlives its data folder.
   afterEach(async () => {
     await filmJobsDone();
+  });
+
+  it('editor package: a shot is listed as a shot', async () => {
+    const bob = people.bob!;
+    const shots = [{ ...film().shots[0]!, title: 'Mine', sound: true }];
+    const made = await m.filmExport.POST(
+      req('/api/film/export', bob.headers, { recipe: { version: 1, shots }, name: 'x' })
+    );
+    assert.equal(made.status, 200, await made.clone().text());
+    const { url } = await bodyOf(made);
+    mark('alice', 'withheld');
+    const held = await m.filmExport.GET(req(String(url), bob.headers));
+    assert.equal(held.status, 409);
+    const says = String((await bodyOf(held)).error);
+    assert.ok(says.includes('1 shot (Mine)'), says);
   });
 
   for (const { name, make } of DOWNLOADS) {
@@ -922,6 +943,8 @@ function keep(
     // Saved before the owner record began: its job and its file are known from then.
     m.owners.recordComfyJobOwner(`upload-${entryId}`, who.userId, { origin: 'before' });
     m.owners.recordComfyFileOwner(output(filename), who.userId, 'before');
+    // The server confirmed the entry then: its row speaks for the file.
+    m.verdicts.markEntryConfirmed(who.userId, entryId, m.seal.sha256Hex(buffer));
   }
 }
 const leaving = (who: Who, entryId: string) => {
@@ -937,6 +960,93 @@ const upload = (who: Who, bytes: Buffer = PICTURE) =>
   m.cloud.cloudUploadBytesLeaving({ userId: who.userId, bytes, mime: 'image/png' });
 const sha = () => m.seal.sha256Hex(PICTURE);
 const OTHER = 'held-elsewhere.png';
+
+describe('what is laid over a film, at its download', { skip: !ffmpeg && 'no ffmpeg' }, () => {
+  afterEach(async () => {
+    await filmJobsDone();
+  });
+  /** Makes this film both ways it can be made; each one's download, and what is said of it. */
+  const MAKES: Record<
+    string,
+    (who: Who, request: object) => Promise<{ get: () => Promise<Response>; said: string }>
+  > = {
+    'in the page': async (who, request) => {
+      const made = await m.assemble.POST(req('/api/film/assemble', who.headers, request));
+      assert.ok(made.ok, await made.clone().text());
+      const id = String(((await bodyOf(made)).job as { id: string }).id);
+      await filmJobsDone();
+      const ask = (more = '') =>
+        m.assemble.GET(req(`/api/film/assemble?jobId=${id}${more}`, who.headers));
+      const job = (await bodyOf(await ask())).job as { leftOutNote?: string };
+      return { get: () => ask('&download=1'), said: job.leftOutNote ?? '' };
+    },
+    'in the render queue': async (who, request) => {
+      const made = await m.renders.POST(
+        req('/api/cut/renders', who.headers, { request, filename: 'x' })
+      );
+      assert.equal(made.status, 202, await made.clone().text());
+      const id = String(((await bodyOf(made)).render as { id: string }).id);
+      let entry: { id: string; status: string; progress: string } | undefined;
+      for (let tries = 0; tries < 1500 && entry?.status !== 'done'; tries += 1) {
+        const list = (await bodyOf(await m.renders.GET(req('/api/cut/renders', who.headers))))
+          .renders as Array<{ id: string; status: string; progress: string }>;
+        entry = list.find(item => item.id === id);
+        assert.notEqual(entry?.status, 'error');
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return {
+        get: () => m.renders.GET(req(`/api/cut/renders?id=${id}&download=film`, who.headers)),
+        said: entry?.progress ?? '',
+      };
+    },
+  };
+  for (const who of ['bob', 'off'] as const)
+    for (const [how, make] of Object.entries(MAKES)) {
+      const begin = () => {
+        if (who === 'bob') signIn();
+        const by: Who = who === 'bob' ? people.bob! : { headers: {}, userId: '' };
+        comfyFiles['shown.png'] = PICTURE;
+        m.owners.recordComfyFileOwner(output('shown.png'), by.userId, 'output');
+        passedCheck('shown.png', PICTURE);
+        return by;
+      };
+      it(`a film made ${how} without a gone overlay and logo goes, and says so (${who})`, async () => {
+        const by = begin();
+        for (const name of ['pip-gone.png', 'logo-gone.png']) {
+          m.owners.recordComfyFileOwner(output(name), by.userId, 'before');
+        }
+        const request = {
+          ...film('shown.png'),
+          shots: [{ ...shot(viewOf('shown.png')), pipUrl: viewOf('pip-gone.png') }],
+          logo: { url: viewOf('logo-gone.png') },
+        };
+        const { get, said } = await make(by, request);
+        assert.equal(said, 'left out an overlay and the logo (couldn’t be read)');
+        const got = await get();
+        assert.equal(got.status, 200);
+        assert.equal(got.headers.get('content-type'), 'video/mp4');
+      });
+      it(`a film made ${how} with a picked logo goes (${who})`, async () => {
+        const by = begin();
+        const sharp = (await import('sharp')).default;
+        const noise = await sharp(randomBytes(64 * 64 * 3), {
+          raw: { width: 64, height: 64, channels: 3 },
+        })
+          .png()
+          .toBuffer();
+        const url = `data:image/png;base64,${noise.toString('base64')}`;
+        const request = { ...film('shown.png'), logo: { url } };
+        await checkPasses();
+        const { get, said } = await make(by, request);
+        assert.doesNotMatch(said, /left out/);
+        // Nothing not read by now could be: only the logo's own answer lets it go.
+        await checkAnswers({ flag: 'unknown' });
+        const got = await get();
+        assert.equal(got.status, 200);
+        assert.equal(got.headers.get('content-type'), 'video/mp4');
+      });
+    }
+});
 
 describe('kept pictures with several accounts', () => {
   beforeEach(() => signIn());
@@ -967,6 +1077,92 @@ describe('kept pictures with several accounts', () => {
       saysNotChecked(body, counts, record === 'name');
     });
   }
+
+  describe('a ZIP of kept pictures whose names are on two records', () => {
+    const NAMES = { 'kept-1': 'one.png', 'kept-2': 'two.png' } as const;
+    type Id = keyof typeof NAMES;
+    const ids = Object.keys(NAMES) as Id[];
+    /** Both kept and passed; the record is of other content, so only ComfyUI's file tells. */
+    async function kept(onRecord: readonly Id[]) {
+      const bob = people.bob!;
+      for (const id of ids) {
+        keep(bob, id, { entry: true, filename: NAMES[id] });
+        sharedFile(NAMES[id]);
+      }
+      await startBackup(bob);
+      await checkPasses();
+      for (const id of onRecord) {
+        m.held.recordAdultHeldFile(
+          'alice',
+          `take-of-${id}`,
+          { file: output(NAMES[id]), sha256: OLDER() },
+          'withheld'
+        );
+        const [fileKey] = m.held.readAdultHeldRegister('alice').entries[`take-of-${id}`]!.k;
+        m.held.linkAdultFileReads('alice', `take-of-${id}`, [
+          { fileKey: fileKey!, sha256: OLDER() },
+        ]);
+      }
+      refresh();
+      return bob;
+    }
+    const zip = (who: Who) =>
+      zipOf(who, ...ids.map(id => ({ id, promptId: `upload-${id}`, images: [output(NAMES[id])] })));
+    const download = async (who: Who, id: string) => {
+      refresh();
+      const response = await m.archiveDownload.GET(
+        req(`/api/gallery/archive/${id}/download`, who.headers),
+        { params: Promise.resolve({ jobId: id }) }
+      );
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return { status: response.status, has: ids.map(each => bytes.includes(NAMES[each])) };
+    };
+    const zipFiles = (id: string) =>
+      fs.existsSync(path.join(process.env.PROMPT_DATA_DIR!, 'gallery-archive-jobs', id, 'archive.zip'));
+
+    it('ComfyUI’s file is there, and is another picture: both are in it', async () => {
+      const bob = await kept(ids);
+      const job = await zip(bob);
+      assert.equal(job?.status, 'ready', job?.error);
+      assert.equal(job?.leftOut === undefined, true);
+      assert.deepEqual(await download(bob, job!.id), { status: 200, has: [true, true] });
+    });
+
+    it('one file is gone: that take is left out, said and not purged, and the ZIP downloads', async () => {
+      const bob = await kept(['kept-1']);
+      delete comfyFiles['one.png'];
+      const job = await zip(bob);
+      assert.equal(job?.status, 'ready', job?.error);
+      assert.deepEqual(job?.leftOut?.ids, ['kept-1']);
+      assert.match(job!.leftOut!.message, /^1 take could not be checked, so it was left out\. /);
+      assert.deepEqual(job?.purgeEntryIds, ['kept-2']);
+      assert.equal(job?.imageCount, 1);
+      assert.match(job!.message, /^Ready — 1 entries \(1 image\)/);
+      assert.deepEqual(await download(bob, job!.id), { status: 200, has: [false, true] });
+    });
+
+    it('every file is gone: no ZIP is made, and it says why', async () => {
+      const bob = await kept(ids);
+      for (const id of ids) delete comfyFiles[NAMES[id]];
+      const job = await zip(bob);
+      assert.equal(job?.status, 'error');
+      assert.match(job!.error!, /^2 takes could not be checked, so they were left out\. /);
+      assert.match(job!.error!, /Nothing was archived or deleted\.$/);
+      assert.deepEqual(job?.purgeEntryIds, []);
+      assert.equal(zipFiles(job!.id), false);
+    });
+
+    it('a file goes after the ZIP is made: it isn’t downloaded until the file is back', async () => {
+      const bob = await kept(ids);
+      const job = await zip(bob);
+      assert.equal(job?.status, 'ready', job?.error);
+      const bytes = comfyFiles['two.png']!;
+      delete comfyFiles['two.png'];
+      assert.equal((await download(bob, job!.id)).status, 503);
+      comfyFiles['two.png'] = bytes;
+      assert.equal((await download(bob, job!.id)).status, 200);
+    });
+  });
 
   it('Pictures backup, a ComfyUI file that can’t be read', async () => {
     const bob = people.bob!;
@@ -1174,7 +1370,8 @@ describe('a kept take whose content is on a list its own account asks', () => {
     keep(who, 'take-1', { filename: file.filename });
     row(who, 'take-1', { images: [file] });
     if (origin === 'before') {
-      // Its row and its job were in the saved data too.
+      // Its row and its job were in the saved data too, and the server confirmed it.
+      m.verdicts.markEntryConfirmed(who.userId, 'take-1', m.seal.sha256Hex(PICTURE));
       m.owners.recordComfyJobOwner('job-take-1', who.userId, { origin: 'before' });
       m.owners.recordComfyFileOwner(file, who.userId, 'before');
       assert.deepEqual(

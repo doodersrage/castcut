@@ -102,6 +102,13 @@ beforeEach(() => {
   m.clip.resetClipJobsForTest();
 });
 
+/** ComfyUI is away in these tests: this file's check passed before it went. */
+async function checkedBefore(filename: string): Promise<void> {
+  const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
+  const { adultFileKey } = await import('../gallery/adult-check');
+  writeComfyFileCheck(adultFileKey({ filename, subfolder: '', type: 'output' })!, 'a-hash', 'clear', 'the picture read as clean');
+}
+
 /**
  * Let a film encode a test started finish: it writes its film and its record into the data
  * folder as it ends, so the folder is removed only after that.
@@ -315,6 +322,8 @@ describe('film encodes: each person sees and downloads their own', () => {
   const VIEW = '/api/comfyui/view?filename=a_00001_.mp4&subfolder=&type=output';
   const shots = [{ url: VIEW, kind: 'clip' as const, title: 'A' }];
 
+  beforeEach(() => checkedBefore('a_00001_.mp4'));
+
   async function finished(id: string) {
     releaseFilm();
     for (let i = 0; i < 400 && m.film.getFilmAssembleJob(id)?.status !== 'completed'; i += 1) {
@@ -492,6 +501,8 @@ describe('clip tools while another clip job runs', () => {
 describe('Cut renders: the download is checked again', () => {
   const VIEW = '/api/comfyui/view?filename=r_00001_.mp4&subfolder=&type=output';
 
+  beforeEach(() => checkedBefore('r_00001_.mp4'));
+
   /** A queue of its own in this test's data folder, polling quickly. */
   function freshQueue() {
     const queue = m.renderQueue.createCutRenderQueue({
@@ -499,6 +510,7 @@ describe('Cut renders: the download is checked again', () => {
       start: m.film.startFilmAssembleJob,
       job: m.film.getFilmAssembleJob,
       stems: () => null,
+      refs: () => null,
       busy: () => false,
       forget: () => {},
       dataDir: () => tempDir,

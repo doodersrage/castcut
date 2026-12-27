@@ -24,8 +24,8 @@ import {
   waitsForServerCheck,
 } from '../adult/untraced-waiting';
 import { isOwnUploadAddress } from '../adult/tool-output-check';
-import { adultHeldIndexFor } from './adult-held-server';
-import { adultHeldLeftOutMessage } from './adult-check';
+import { adultHeldIndexFor, zipTakesThatStay } from './adult-held-server';
+import { adultHeldLeftOutMessage, couldNotCheckLeftOutMessage } from './adult-check';
 import { archivePictureUrls, type GalleryArchiveEntryDescriptor } from './archive-job-client';
 import { keptGalleryFileIndexes, readGalleryOriginalFile } from './media-store';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from './zip-stream';
@@ -444,7 +444,8 @@ async function buildArchive(
       message: `Fetching 0/${total}…`,
     });
 
-    const allDiskEntries: ZipDiskEntry[] = [];
+    /** What each take put in it. */
+    let packed: { id: string; diskEntries: ZipDiskEntry[]; imageCount: number }[] = [];
     let imageCount = 0;
     let expectsImages = false;
     const left = {
@@ -456,8 +457,25 @@ async function buildArchive(
       /** Of `waiting`, takes waiting once for the server's own picture check (said apart). */
       server: 0,
       adult: new Set<string>(),
+      /** Couldn't be told just now. */
+      unread: new Set<string>(),
       /** In the ZIP, but not with every picture. */
       partly: new Set<string>(),
+    };
+
+    const leaveOut = (
+      entry: GalleryArchiveEntryDescriptor,
+      why: 'waiting' | 'adult' | 'unread'
+    ) => {
+      left[why].add(entry.id);
+      if (why !== 'waiting') return;
+      if (archivePictureUrls(entry.images ?? []).some(url => isOwnUploadAddress(url))) {
+        left.uploaded += 1;
+      } else if (isGalleryImportEntry(job.ownerId, entry.id)) {
+        left.imported += 1;
+      } else if (waitsForServerCheckOnly(job.ownerId, entry)) {
+        left.server += 1;
+      }
     };
 
     for (let index = 0; index < entries.length; index += 1) {
@@ -472,19 +490,9 @@ async function buildArchive(
         entryIndex: index,
       });
       if (typeof staged === 'string') {
-        left[staged].add(entry.id);
-        if (
-          staged === 'waiting' &&
-          archivePictureUrls(entry.images ?? []).some(url => isOwnUploadAddress(url))
-        ) {
-          left.uploaded += 1;
-        } else if (staged === 'waiting' && isGalleryImportEntry(job.ownerId, entry.id)) {
-          left.imported += 1;
-        } else if (staged === 'waiting' && waitsForServerCheckOnly(job.ownerId, entry)) {
-          left.server += 1;
-        }
+        leaveOut(entry, staged);
       } else {
-        allDiskEntries.push(...staged.diskEntries);
+        packed.push({ id: entry.id, ...staged });
         imageCount += staged.imageCount;
         if (staged.partly) left.partly.add(entry.id);
       }
@@ -501,8 +509,25 @@ async function buildArchive(
       });
     }
 
+    // Asked once more as the download will ask, so the ZIP isn't refused for a take it could have
+    // been made without.
+    const packedIds = new Set(packed.map(its => its.id));
+    const { stay: held, gone: fileGone } = await zipTakesThatStay(
+      job.ownerId,
+      (job.adultRefs?.entries ?? []).filter(refs => packedIds.has(refs.entryId))
+    );
+    for (const entry of entries) {
+      const why = held.get(entry.id);
+      if (!why) continue;
+      packed = packed.filter(its => its.id !== entry.id);
+      left.partly.delete(entry.id);
+      leaveOut(entry, why);
+    }
+    imageCount = packed.reduce((sum, its) => sum + its.imageCount, 0);
+    const allDiskEntries = packed.flatMap(its => its.diskEntries);
+
     // Said, and not purged. One that isn't in it at all isn't asked about again at the download.
-    const leftIds = [...left.waiting, ...left.adult];
+    const leftIds = [...left.waiting, ...left.adult, ...left.unread];
     if (left.waiting.size > 0) await refreshPictureCheckReady();
     const leftMessage = [
       job.leftOut?.message,
@@ -510,6 +535,10 @@ async function buildArchive(
       withPictureCheckState(
         untracedLeftOutMessage(left.waiting.size, 'take', left.uploaded, left.imported, left.server)
       ),
+      couldNotCheckLeftOutMessage(left.unread.size, true, 'take'),
+      left.unread.size > 0 && fileGone
+        ? 'If this keeps happening, a file may be gone from ComfyUI.'
+        : '',
       partlyInZipMessage(left.partly.size),
     ]
       .filter(Boolean)

@@ -17,11 +17,12 @@ import { apiError } from '@/lib/api/response';
 import {
   adultFileKey,
   adultHeldBlockedMessage,
+  adultUnreadShotMessage,
   type AdultMediaRef,
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
 import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
-import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
+import { comfyFileCheckCleared, comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 import { adultFileLinkedInAny } from '@/lib/sqlite/adult-held';
 import {
   isOwnUploadAddress,
@@ -44,7 +45,7 @@ import { isComfyFileRefused, type ComfyReader } from '@/lib/comfyui/file-read-se
 import { SourceMayGo } from '@/lib/comfyui/source-reads-server';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
-import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultHeldFilmRefusal, adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultFileChecksActive } from '@/lib/gallery/adult-seal-server';
 import { fetchFilmShotBytes, fetchShotBytesAsStored, ShotGone } from '@/lib/video/shot-fetch';
 import { keptMediaOf } from './kept-media-address';
@@ -60,7 +61,8 @@ import {
   waitsForServerCheck,
 } from './untraced-waiting';
 import { refusedContents } from './server-verdict-server';
-import { untracedCheckKey } from './untraced-file-check-server';
+import { storedFilePassStands, untracedCheckKey } from './untraced-file-check-server';
+import { isAuthEnabled } from '../auth/store';
 import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
 
 /**
@@ -277,6 +279,46 @@ async function leavingVerdict(
   return read === 'unread' && !pageAsk ? 'go' : read;
 }
 
+/**
+ * Must this file have its own check before it leaves, and can't it be read for it? (Its entry has
+ * no kept original to go in its place.) `made`: the film with it is made already, so no read of the
+ * route answers for a file on no record, or on another account's: both count, and alike; and one
+ * that can't be read counts as checked by the server's own pass under its name
+ * (storedFilePassStands). Never throws (no: the route's own read then answers it; `made`: yes).
+ */
+async function cannotBeChecked(
+  url: string,
+  entryId: string,
+  who: Asker,
+  made: boolean
+): Promise<boolean> {
+  try {
+    const file = comfyRefFromViewUrl(url);
+    const key = file && adultFileKey(file);
+    if (!file || !key) return false;
+    const userId = who.userId ?? null;
+    const kept = () =>
+      Boolean(entryId) && keptGalleryFileIndexes({ userId, entryId }).originals.length > 0;
+    const known = comfyFileOwners(file);
+    const theirs = known.some(({ owner }) => !owner || owner === scopeOfUser(userId));
+    // (An untraced row is no record of whose it is.)
+    const another = !theirs && known.some(({ origin }) => origin !== 'untraced');
+    if (made && another && isAuthEnabled()) {
+      // Another account's: what was stored about it is never told.
+      return !kept() && (await untracedAddressLeaving(url, who)) === 'unread';
+    }
+    if (kept() || (made ? storedFilePassStands(key) : comfyFileCheckCleared(key))) return false;
+    // Someone else's: said as any other file they can't have.
+    if (!made && !theirs) return false;
+    // (With an owner row, or the untraced one: the app's own rule for what is read first.)
+    if (!mayBeUntracedAddress(url)) return false;
+    return (await untracedAddressLeaving(url, who)) === 'unread';
+  } catch (error) {
+    console.error('[file-owner] a shot could not be asked about:', error);
+    return made;
+  }
+}
+
 /** An inline picture: no address names it, so its bytes are checked themselves, as an upload's are. */
 async function inlineLeaving(
   url: string,
@@ -374,7 +416,9 @@ export async function readToLeave(
  */
 async function judgeShots(
   refs: readonly (AdultShotLike | AdultMediaRef)[],
-  who: Asker
+  who: Asker,
+  /** Count the shots that can't be read for the check they need (`made`: cannotBeChecked). */
+  countUnread: boolean | 'made' = false
 ): Promise<{
   waiting: number;
   uploaded: number;
@@ -385,9 +429,16 @@ async function judgeShots(
   another: boolean;
   /** One waits because what it was made from couldn't be read just now. */
   sourceUnread: boolean;
+  /** They need a check of their own, and their file can't be read for it. */
+  unread: number;
+  /** One of those is laid over a shot or the film. */
+  unreadOver: boolean;
   stays: string[];
 }> {
-  const asked = new Map<string, { url: string; entryId: string; title: string }>();
+  const asked = new Map<
+    string,
+    { url: string; entryId: string; title: string; own?: boolean; over?: boolean }
+  >();
   for (const ref of refs) {
     const shot = ref as AdultShotLike;
     const own = shot.url?.trim() ?? '';
@@ -399,7 +450,17 @@ async function judgeShots(
       [shot.pipUrl?.trim() ?? '', ''],
     ] as const) {
       if (url || entryId) {
-        asked.set(`${entryId}\u0000${url}`, { url, entryId, title: shot.title ?? '' });
+        const key = `${entryId}\u0000${url}`;
+        // Its own file, not one laid over it: a film is made without that when it is gone.
+        const isOwn = url === own || asked.get(key)?.own;
+        const isOver = url === shot.pipUrl?.trim() || asked.get(key)?.over;
+        asked.set(key, {
+          url,
+          entryId,
+          title: shot.title ?? '',
+          ...(isOwn ? { own: true } : {}),
+          ...(isOver ? { over: true } : {}),
+        });
       }
     }
   }
@@ -411,10 +472,12 @@ async function judgeShots(
     inline: 0,
     another: false,
     sourceUnread: false,
+    unread: 0,
+    unreadOver: false,
     stays: [] as string[],
   };
   const { isGalleryImportEntry } = await import('./kept-copy-server');
-  for (const { url, entryId, title } of asked.values()) {
+  for (const { url, entryId, title, own, over } of asked.values()) {
     const verdict = await leavingVerdict(url, entryId, who, false, found);
     if (verdict === 'waiting') {
       found.waiting += 1;
@@ -423,6 +486,15 @@ async function judgeShots(
       else if (!entryId && isOwnUploadAddress(url)) found.uploaded += 1;
       else if (entryId && isGalleryImportEntry(who.userId ?? null, entryId)) found.imported += 1;
       else if (waitsForServerCheckNow(url, entryId, who)) found.server += 1;
+    }
+    if (
+      countUnread &&
+      own &&
+      verdict === 'go' &&
+      (await cannotBeChecked(url, entryId, who, countUnread === 'made'))
+    ) {
+      found.unread += 1;
+      found.unreadOver ||= over === true;
     }
     if (verdict !== 'adult') continue;
     const held = adultHeldIndexFor(who.userId ?? null).held({ url, entryId });
@@ -456,18 +528,44 @@ export async function countUntracedWaiting(
 }
 
 /**
+ * What a film that is made already is asked about by: what was laid over its shots and over the
+ * film is in it, so each counts as a shot does.
+ */
+export function filmMadeRefs(
+  shots: readonly AdultShotLike[],
+  logo?: string | null
+): (AdultShotLike | AdultMediaRef)[] {
+  const over = [...shots.map(shot => shot.pipUrl), logo].filter(Boolean);
+  return [...shots, ...over.map(url => ({ url, pipUrl: url }))];
+}
+
+/**
  * A 409 when any of these shots waits for the picture check (with how many and why), or is a kept
- * copy that may not go; null when none is. `what`: "film", "editor package", "editor project".
+ * copy that may not go; with `everyShot`, a 503 when a shot can't be read for the check it needs
+ * (how many is said in each of them); null when none is. `what`: "film", "editor package", "editor project".
  */
 export async function refuseUntracedWaitingShots(
   refs: readonly (AdultShotLike | AdultMediaRef)[],
   who: Asker,
   what = 'film',
-  /** The one asking is `who.userId`: told when the only reason is where a shot's voice came from. */
-  forOwner = false
+  {
+    forOwner = false,
+    everyShot = false,
+  }: {
+    /** The one asking is `who.userId`: told when the only reason is where a shot's voice came from. */
+    forOwner?: boolean;
+    /**
+     * Each shot counts: it can't be made with one gone (not an editor package). 'made': the film is
+     * made already, with each of them in it (filmMadeRefs).
+     */
+    everyShot?: boolean | 'made';
+  } = {}
 ): Promise<Response | null> {
-  const { waiting, uploaded, imported, server, inline, another, sourceUnread, stays } =
-    await judgeShots(refs, who);
+  const found = await judgeShots(refs, who, everyShot);
+  const { waiting, uploaded, imported, server, inline, another, sourceUnread, stays } = found;
+  const { unread, unreadOver } = found;
+  const cannot =
+    unread > 0 ? adultUnreadShotMessage(what, unreadOver ? 'file' : 'shot', unread) : '';
   if (waiting > 0) {
     if (forOwner && stays.length === 0) {
       const { voiceWaitingMessage } = await import('@/lib/gallery/adult-held-server');
@@ -477,7 +575,9 @@ export async function refuseUntracedWaitingShots(
         waiting,
         what
       );
-      if (byVoice) return apiError(byVoice, 409, { untracedWaiting: waiting });
+      if (byVoice) {
+        return apiError(byVoice + (cannot && ` ${cannot}`), 409, { untracedWaiting: waiting });
+      }
     }
     await refreshPictureCheckReady();
     return apiError(
@@ -489,7 +589,7 @@ export async function refuseUntracedWaitingShots(
           ),
           sourceUnread
         )
-      ),
+      ) + (cannot && ` ${cannot}`),
       409,
       {
         untracedWaiting: waiting,
@@ -498,7 +598,10 @@ export async function refuseUntracedWaitingShots(
       }
     );
   }
-  return stays.length > 0 ? apiError(adultHeldBlockedMessage(stays, what), 409) : null;
+  if (stays.length > 0) {
+    return apiError(adultHeldBlockedMessage(stays, what) + (cannot && ` ${cannot}`), 409);
+  }
+  return cannot ? apiError(cannot, 503) : null;
 }
 
 /**
@@ -514,11 +617,13 @@ export async function untracedFilmShareRefusal(
   readEntry: typeof readGalleryEntryById = readGalleryEntryById,
   forOwner = false
 ): Promise<Response | null> {
+  let logo = '';
   let shots: readonly AdultShotLike[] = [];
   try {
     const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
     const film = readEntry(owner, entryId) ?? (owner ? readEntry('', entryId) : null);
     shots = film?.cutRecipe?.shots ?? [];
+    logo = film?.cutRecipe?.logo?.url?.trim() ?? '';
   } catch (error) {
     // The film can't be read: what it holds can't be told, so it isn't shared (fail closed).
     console.error('[file-owner] a film to share could not be read:', error);
@@ -529,7 +634,10 @@ export async function untracedFilmShareRefusal(
   }
   // What goes is the film's own kept copy: judged by its shots, or by itself when it has none.
   if (shots.length === 0) shots = [{ entryId }];
-  return refuseUntracedWaitingShots(shots, { userId: userId ?? null }, what, forOwner);
+  return refuseUntracedWaitingShots(filmMadeRefs(shots, logo), { userId: userId ?? null }, what, {
+    forOwner,
+    everyShot: 'made',
+  });
 }
 
 /** How long a review link's answer is kept (its film's shots are read to give it). */
@@ -555,6 +663,11 @@ export async function untracedReviewRefusal(
   if (refused?.status === 409) {
     const said = (await refused.clone().json()) as { untracedWaiting?: number };
     if (!said.untracedWaiting) refused = apiError(REVIEW_WITHHELD_MESSAGE, 410);
+  }
+  // A shot of it can't be read, and one is held: said as withheld, which trying again won't change.
+  if (refused?.status === 503) {
+    const held = await adultHeldFilmRefusal(ownerId, entryId, 'review link');
+    if (held?.status === 409) return apiError(REVIEW_WITHHELD_MESSAGE, 410);
   }
   // A film that couldn't be read is asked about again next time (not kept).
   if (refused?.status !== 503) {

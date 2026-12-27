@@ -40,6 +40,7 @@ import {
   ADULT_UNCONFIRMED_RECORD,
   adultHeldIndexForUser,
   adultPictureCheckHeld,
+  adultUnconfirmedPassRegisterFor,
   adultUnconfirmedRootsOf,
   awaitOwnCheck,
   liftAdultHolds,
@@ -83,6 +84,7 @@ import {
   gateKeyOf,
   gateVerdictCovers,
   jobGraphRating,
+  noUnderKey,
   judgeGateResult,
   markEntryConfirmed,
   GATE_BARE_PENDING_WHY,
@@ -96,6 +98,7 @@ import {
   writeGateVerdict,
   writePictureClear,
   type GateAsked,
+  type GateVerdict,
 } from './server-verdict-server';
 
 const FETCH_TIMEOUT_MS = 60_000;
@@ -270,10 +273,15 @@ type Source = {
   small?: true;
 };
 
-/** A ComfyUI file's bytes, read by the server itself (the background picture check too). */
-export async function readServerComfyFileBytes(file: ComfyFileRef): Promise<Uint8Array | null> {
+/**
+ * A ComfyUI file's bytes, read by the server itself (the background picture check). 'gone': ComfyUI
+ * has no such file. 'unread': not just now, or too large.
+ */
+export async function readServerComfyFileBytes(
+  file: ComfyFileRef
+): Promise<Uint8Array | 'gone' | 'unread'> {
   const read = await readComfyFile(file, getComfyUiBaseUrl());
-  return typeof read === 'object' ? read.bytes : null;
+  return typeof read === 'object' ? read.bytes : read;
 }
 
 type FileRead = { bytes: Uint8Array; modifiedMs: number | null };
@@ -431,28 +439,21 @@ function ownCheckSawNobody(file: ComfyFileRef, sha256: string): string | null {
   }
 }
 
+/** The gate's answers on one source, under every name of the take's pictures (`keys`). */
+const answersOn = (source: Source, keys: readonly string[]) =>
+  [...new Set([source.gateKey, ...keys])].flatMap(key => readGateVerdict(key, source.sha256) ?? []);
+
 /**
- * The server's own verdict on one source, asking its checks when it has none yet. `keys`: every
- * name the take's pictures have an answer under (the same bytes are asked about once).
+ * What the answers on record say of one source, nothing asked; null: a question is still open.
+ * Throws when what was refused can't be read.
  */
-async function judgeSource(source: Source, need: Need, keys: readonly string[]): Promise<Found> {
-  const known = [...new Set([source.gateKey, ...keys])].flatMap(
-    key => readGateVerdict(key, source.sha256) ?? []
-  );
+function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[]): Found | null {
   const withheld = known.find(gate => gate.state === 'withheld');
   if (withheld) return { state: 'withheld', why: withheld.why };
   if (refusedContents().has(source.sha256))
     return { state: 'withheld', why: 'the same picture was withheld under another name' };
   const bare = need.bare ? known.find(bareAnswerStands) : undefined;
-  if (bare && !need.mustStayClothed) return { state: 'pending', why: bare.why };
-  if (bare) {
-    try {
-      writeGateVerdict(source.gateKey, source.sha256, 'withheld', [...bare.asked], bare.why);
-    } catch {
-      // Read again next time.
-    }
-    return { state: 'withheld', why: bare.why };
-  }
+  if (bare) return { state: need.mustStayClothed ? 'withheld' : 'pending', why: bare.why };
   // It read as adult and nobody was seen in it, under any of its names: that answer stands, it
   // isn't asked again.
   const nobody = known.find(gate => gate.state === 'pending' && sawNobodyIn(gate.why));
@@ -471,6 +472,27 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
     if (need.picture && picture === 'clear')
       return { state: 'clear', why: 'the picture check cleared it' };
   }
+  return null;
+}
+
+/**
+ * The server's own verdict on one source, asking its checks when it has none yet. `keys`: every
+ * name the take's pictures have an answer under (the same bytes are asked about once).
+ */
+async function judgeSource(source: Source, need: Need, keys: readonly string[]): Promise<Found> {
+  const known = answersOn(source, keys);
+  const stored = storedAnswer(source, need, known);
+  const bare = known.some(gate => gate.state === 'withheld')
+    ? undefined
+    : known.find(bareAnswerStands);
+  if (stored?.state === 'withheld' && bare && stored.why === bare.why) {
+    try {
+      writeGateVerdict(source.gateKey, source.sha256, 'withheld', [...bare.asked], bare.why);
+    } catch {
+      // Read again next time.
+    }
+  }
+  if (stored) return stored;
   const lately = known.find(gate => gateAskedLately(gate));
   if (lately && !need.picture) return { state: 'pending', why: lately.why };
   // No verdict of the strength needed: the server's own checks, now.
@@ -578,6 +600,160 @@ const rowSays = (row: ComfyGalleryEntry | null) =>
     ]
   );
 
+/**
+ * What the server asks itself of a take's pictures, and how strong an answer must be: by the jobs
+ * on record for all of these files and the hold's own, the strictest first.
+ */
+function questionsFor(
+  named: readonly ComfyFileRef[],
+  rowPictures: readonly ComfyFileRef[],
+  row: ComfyGalleryEntry | null,
+  record: { p?: string; n?: 'p' } | undefined,
+  needs: HoldNeeds | null
+): Need {
+  const fileKeys = new Set([...named.map(file => adultFileKey(file)!), ...(needs?.keys ?? [])]);
+  const own = [...fileKeys].flatMap(readFileJobIds);
+  const page = [row?.promptId, record?.p];
+  if (needs) {
+    own.push(...needs.jobs);
+    // The row's job speaks for a file of it that has none on record.
+    const unknown = rowPictures.some(file => !readFileJobIds(adultFileKey(file) ?? '').length);
+    if (unknown && row?.promptId) own.push(row.promptId);
+  }
+  const jobs = { own, page };
+  const all = [...page, ...own].filter(id => id?.trim());
+  const mustStayClothed = sceneMustStayClothed(all);
+  return {
+    picture: record?.n === 'p' && all.length > 0 && all.every(id => jobGraphRating(id) === 'plain'),
+    // A scene that must stay clothed is always asked about skin, whatever else its words say.
+    bare: mustStayClothed || stillQuestionsFor(jobs).bare,
+    mustStayClothed,
+  };
+}
+
+/** Every name a take's pictures have an answer under. */
+const answeredUnder = (named: readonly ComfyFileRef[], sources: readonly Source[]) => [
+  ...named.flatMap(file => gateFileKey(file) ?? []),
+  ...sources.map(source => source.gateKey),
+];
+
+/** After this many reads ComfyUI didn't answer, a run's end asks it for no more. */
+const SILENT_READS = 2;
+
+/**
+ * A take's pictures and the app's copies of them, read for onlyConfirmationLeft. `unread`: one of
+ * them wasn't, and no kept original of it stands for it.
+ */
+async function readForList(
+  at: { owner: string; entryId: string },
+  pictures: readonly ComfyFileRef[],
+  needs: HoldNeeds | null,
+  comfyUrl: string,
+  silent: { count: number }
+): Promise<{ sources: Source[]; unread: boolean }> {
+  const own = needs?.own ?? [];
+  const kept = keptSources(at.owner, at.entryId, needs?.contents ?? []);
+  const sources: Source[] = [...(kept ?? [])];
+  let unread = !kept;
+  for (const [index, file] of pictures.entries()) {
+    const gateKey = gateFileKey(file);
+    const ask = gateKey && silent.count < SILENT_READS;
+    const read = ask ? await readComfyFile(file, comfyUrl) : 'unread';
+    if (ask && read === 'unread') silent.count += 1;
+    if (gateKey && typeof read === 'object') {
+      sources.push({ gateKey, file, ...read, sha256: sha256Hex(read.bytes), comfyUrl, index });
+    } else if (
+      !kept?.some(
+        copy =>
+          copy.index === index && !copy.small && (own.length === 0 || own.includes(copy.sha256))
+      )
+    ) {
+      unread = true;
+    }
+  }
+  return { sources, unread };
+}
+
+/**
+ * Is the release step's confirmation all a take still waits for: every question that step would
+ * ask of every picture of it already has the server's own stored yes, for the bytes there now? For
+ * a run's list to check only (run-loop-server.ts): nothing is asked, written or let go. No to
+ * anything else it waits for, and to anything that can't be read. Never throws.
+ */
+export async function onlyConfirmationLeft(
+  owner: string | null,
+  take: { promptId: string; urls: readonly string[] },
+  /** The ComfyUI the run is on, as the server set it: with several, only that one has its files. */
+  comfyUrl?: string,
+  /** One for all takes of a run's end: how many reads ComfyUI didn't answer. */
+  silent = { count: 0 }
+): Promise<boolean> {
+  const refs = [{ promptId: take.promptId }, ...take.urls.map(url => ({ url }))];
+  /** The takes whose confirmation holds this one; null: something else does. */
+  const waitsOn = () => {
+    const index = adultHeldIndexForUser(owner);
+    if (index.unreadable || !index.marks) return null;
+    const found = new Map<string, { owner: string; entryId: string }>();
+    for (const mark of refs.flatMap(ref => index.marks!(ref))) {
+      const roots = adultUnconfirmedRootsOf(mark.id);
+      const entryId = roots?.roots.length === 1 ? roots.roots[0]! : null;
+      // Its own pass, not that of what it was made from.
+      if (!roots || !entryId) return null;
+      if (mark.id !== `${ADULT_UNCONFIRMED_RECORD}${roots.owner}\u0000${entryId}`) return null;
+      found.set(mark.id, { owner: roots.owner, entryId });
+    }
+    return found.size > 0 ? found : null;
+  };
+  try {
+    const before = waitsOn();
+    if (!before) return false;
+    const read = await Promise.all(
+      [...before].map(async ([id, at]) => {
+        const row = readGalleryEntryById(at.owner, at.entryId);
+        const record = adultUnconfirmedPassRegisterFor(at.owner).entries[id];
+        const needs = record ? holdNeeds(at.owner, id, record) : null;
+        const pictures = (row?.images as ComfyFileRef[] | undefined) ?? [];
+        const from = await readForList(
+          at,
+          pictures,
+          needs,
+          comfyUrl ?? getComfyUiBaseUrl(),
+          silent
+        );
+        return { id, ...at, row, needs, pictures, ...from };
+      })
+    );
+    // From here on nothing is waited for: all of it is as it is now.
+    const now = waitsOn();
+    if (!now || now.size !== before.size) return false;
+    return read.every(({ id, owner: whose, entryId, row, needs, pictures, sources, unread }) => {
+      const record = adultUnconfirmedPassRegisterFor(whose).entries[id];
+      if (!now.has(id) || !record || !row || !needs || unread || sources.length === 0) return false;
+      // What the hold is about is as it was read.
+      if (JSON.stringify(holdNeeds(whose, id, record)) !== JSON.stringify(needs)) return false;
+      if (rowSays(readGalleryEntryById(whose, entryId)) !== rowSays(row)) return false;
+      if (adultPictureCheckHeld(readAdultHeldRegister(whose || null), entryId)) return false;
+      if (sourcesHeld(whose, row, new Set([id]))) return false;
+      // Every file and content its hold is about.
+      const named = pictures.filter(file => adultFileKey(file));
+      const files = named.map(file => adultFileKey(file)!);
+      if (needs.untold || needs.keys.some(key => !files.includes(key))) return false;
+      if (needs.own.length > 0 && !sources.some(({ sha256 }) => needs.own.includes(sha256)))
+        return false;
+      if (record.h && !sources.some(({ sha256 }) => sha256 === record.h)) return false;
+      const names = answeredUnder(named, sources);
+      if ([...files, ...names].some(noUnderKey)) return false;
+      const need = questionsFor(named, pictures, row, record, needs);
+      return sources.every(
+        source => storedAnswer(source, need, answersOn(source, names))?.state === 'clear'
+      );
+    });
+  } catch (error) {
+    console.error('[adult-release] what a take waits for could not be read:', error);
+    return false;
+  }
+}
+
 async function releaseOne(item: Item): Promise<'changed' | void> {
   const owner = item.owner;
   const register = readAdultHeldRegister(owner || null);
@@ -640,26 +816,8 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
   ];
   const named = pictures.filter(file => adultFileKey(file));
 
-  // 2. The strength needed, and the questions the server asks itself: by the jobs on record for all
-  // of these files and the hold's own, the strictest first.
-  const fileKeys = new Set([...named.map(file => adultFileKey(file)!), ...(needs?.keys ?? [])]);
-  const own = [...fileKeys].flatMap(readFileJobIds);
-  const page = [row?.promptId, record?.p];
-  if (needs) {
-    own.push(...needs.jobs);
-    // The row's job speaks for a file of it that has none on record.
-    const unknown = rowPictures.some(file => !readFileJobIds(adultFileKey(file) ?? '').length);
-    if (unknown && row?.promptId) own.push(row.promptId);
-  }
-  const jobs = { own, page };
-  const all = [...page, ...own].filter(id => id?.trim());
-  const mustStayClothed = sceneMustStayClothed(all);
-  const need: Need = {
-    picture: record?.n === 'p' && all.length > 0 && all.every(id => jobGraphRating(id) === 'plain'),
-    // A scene that must stay clothed is always asked about skin, whatever else its words say.
-    bare: mustStayClothed || stillQuestionsFor(jobs).bare,
-    mustStayClothed,
-  };
+  // 2. The strength needed, and the questions the server asks itself.
+  const need = questionsFor(named, rowPictures, row, record, needs);
 
   const contents = needs?.contents ?? [];
   const sources: Source[] = [];
@@ -783,10 +941,7 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
     if (lost) noticeHeldUnread(owner, entryId, nameless);
     return;
   }
-  const answeredAs = [
-    ...named.flatMap(file => gateFileKey(file) ?? []),
-    ...sources.map(source => source.gateKey),
-  ];
+  const answeredAs = answeredUnder(named, sources);
 
   // 3. Each source's verdict (the server's own).
   const results: Found[] = [];

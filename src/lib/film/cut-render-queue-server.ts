@@ -21,7 +21,9 @@ import { resolvePromptDataDir } from '../prompt/data-paths';
 import { jobOwnerRefusal } from '../auth/run-owner-server';
 import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
-import { adultFilmRefsOf } from '../gallery/adult-check';
+import { titledShots } from '../adult/film-sounds';
+import { filmAsAsked } from '../adult/inline-sounds-server';
+import { adultFilmRefsOf, type AdultFilmRefs } from '../gallery/adult-check';
 import {
   filmAssembleBusy,
   forgetFilmAssembleJob,
@@ -30,6 +32,7 @@ import {
   startFilmAssembleJob,
   type FilmAssembleJob,
   type StartFilmAssembleInput,
+  filmAssembleJobAdultRefs,
 } from '../video/assemble-jobs';
 import {
   CUT_RENDER_KEEP_MS,
@@ -49,6 +52,8 @@ export type CutRenderQueueDeps = {
   start: (input: StartFilmAssembleInput) => Promise<{ id: string }>;
   job: (id: string) => FilmAssembleJob | null;
   stems: (id: string) => Buffer | null;
+  /** What the finished film is made of (without what its encode left out). */
+  refs: (id: string) => AdultFilmRefs | null;
   busy: () => boolean;
   forget: (id: string) => void;
   /** The data folder a job's outputRelativePath is under. */
@@ -69,8 +74,9 @@ export type CutRenderQueueDeps = {
 async function startQueuedRender(input: StartFilmAssembleInput): Promise<{ id: string }> {
   const { refuseUntracedWaitingShots } = await import('../adult/untraced-egress-server');
   const waiting = await refuseUntracedWaitingShots(
-    [...input.shots, { url: input.logo?.url }],
+    [...input.shots, { pipUrl: input.logo?.url }],
     { userId: input.userId ?? null, requestOrigin: input.requestOrigin },
+    // (A shot that can't be read just now doesn't fail the render: the finished film's download asks.)
     'film'
   );
   if (waiting) {
@@ -85,6 +91,7 @@ const defaultDeps: CutRenderQueueDeps = {
   start: startQueuedRender,
   job: getFilmAssembleJob,
   stems: readFilmAssembleStems,
+  refs: filmAssembleJobAdultRefs,
   busy: filmAssembleBusy,
   forget: forgetFilmAssembleJob,
   dataDir: () => resolvePromptDataDir(),
@@ -199,11 +206,14 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     const stems = deps.stems(job.id);
     if (stems) await fs.writeFile(file(`${entry.id}-stems.zip`), stems);
     const { size } = await fs.stat(target);
+    const adultRefs = deps.refs(job.id);
     patch(entry.id, {
       status: 'done',
       ratio: 1,
-      // What the sound-only raise did, as an in-page render says it (kept in progress: no new field).
-      progress: cutRenderDoneProgress(job.soundLineNote),
+      // What the sound-only raise did and what was left out, as an in-page render says them (kept
+      // in progress: no new field).
+      progress: cutRenderDoneProgress(job.soundLineNote, job.leftOutNote),
+      ...(adultRefs ? { adultRefs } : {}),
       finishedAt: deps.now(),
       extension,
       byteLength: size,
@@ -260,7 +270,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
             key: `render:${entry.id}`,
             owner: entry.userId,
             title: `${entry.label} is rendered`,
-            body: 'Download it from the render queue in Cut.',
+            body: `Download it from the render queue in Cut.${job.leftOutNote ? ` The film ${job.leftOutNote}.` : ''}`,
             href: '/cut',
             tone: 'success',
           });
@@ -342,6 +352,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       origin?: string;
     }): Promise<CutRender> {
       const current = await load();
+      const asked = await filmAsAsked(input.request, input.userId);
       const id = newCutRenderId(deps.now());
       await fs.mkdir(deps.dir(), { recursive: true });
       await fs.writeFile(requestFile(id), JSON.stringify(input.request));
@@ -355,7 +366,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         createdAt: deps.now(),
         userId: input.userId,
         ...(input.origin ? { origin: input.origin } : {}),
-        adultRefs: adultFilmRefsOf(input.request.shots, input.request.logo?.url),
+        adultRefs: adultFilmRefsOf(titledShots(asked.shots), input.request.logo?.url, asked.sounds),
       };
       list = [...(list ?? current), entry];
       await save();

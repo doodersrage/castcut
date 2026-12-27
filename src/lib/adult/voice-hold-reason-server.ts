@@ -16,8 +16,9 @@ import { ADULT_LINKS_KEY, readAdultHeldRegister } from '../sqlite/adult-held';
 import { kvScopeForUser, readKv } from '../sqlite/kv';
 import type { VoiceHold } from './voice-hold-reason';
 
-/** A voice clip as cast/voice-anchor-server.ts names one, by its content. */
-const VOICE_CLIP = /^castcut-voice-anchor-([0-9a-f]{16})\.mp4$/;
+/** A voice clip, a voice sample or a read line, as the app names each by its content. */
+const VOICE_CLIP =
+  /^castcut-(?:voice-anchor-([0-9a-f]{16})\.mp4|(?:voice|line|line-fit)-([0-9a-f]{16})\.wav)$/;
 
 /** The keys a link names its voice clips by: their files, and their content. */
 function voiceKeysOf(link: AdultDerivedLink): Set<string> {
@@ -29,7 +30,8 @@ function voiceKeysOf(link: AdultDerivedLink): Set<string> {
     } catch {
       continue;
     }
-    const content = VOICE_CLIP.exec(params.get('filename') ?? '')?.[1];
+    const named = VOICE_CLIP.exec(params.get('filename') ?? '');
+    const content = named?.[1] ?? named?.[2];
     if (!content || params.get('type') !== 'input') continue;
     for (const key of adultRefKeys({ url: a })) keys.add(key);
     for (const key of link.src) if (key.startsWith(`h:${content}`)) keys.add(key);

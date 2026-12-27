@@ -4,6 +4,33 @@
  * (video-server-encode.ts) and the monitor (useCutPreview.ts) place them from the same numbers.
  */
 
+/** What an encode laid nothing down for though the cut asked for it (server-encode.ts). */
+export type FilmLeftOut = {
+  /** The shots (by index) made without the picture or clip over them: it couldn't be had. */
+  overlays: number[];
+  /** The film has no logo: it couldn't be had, or the film is made in pieces (which draw none). */
+  logo?: 'unread' | 'long film';
+};
+
+const LEFT_OUT = 'left out ';
+
+/** What the encode left out, for the film's notes; undefined when nothing was. */
+export function filmLeftOutNote(left: FilmLeftOut | null | undefined): string | undefined {
+  const count = left?.overlays.length ?? 0;
+  const unread = [
+    ...(count > 0 ? [count === 1 ? 'an overlay' : `${count} overlays`] : []),
+    ...(left?.logo === 'unread' ? ['the logo'] : []),
+  ];
+  const parts = [
+    ...(unread.length > 0 ? [`${unread.join(' and ')} (couldn’t be read)`] : []),
+    ...(left?.logo === 'long film' ? ['the logo (a film this long is made without it)'] : []),
+  ];
+  return parts.length > 0 ? `${LEFT_OUT}${parts.join(' and ')}` : undefined;
+}
+
+/** Is this note filmLeftOutNote's? (A finished render keeps it with the sound's, in one text.) */
+export const isFilmLeftOutNote = (note: string): boolean => note.startsWith(LEFT_OUT);
+
 export type OverlayCorner = 'tl' | 'tr' | 'bl' | 'br';
 
 export const OVERLAY_CORNERS: ReadonlyArray<{ id: OverlayCorner; label: string }> = [

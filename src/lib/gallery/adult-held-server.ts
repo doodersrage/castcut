@@ -23,6 +23,12 @@ import {
   untracedWaitingMessage,
   waitsForServerCheck,
 } from '@/lib/adult/untraced-waiting';
+import { filmPartsOf, type FilmSoundRef } from '@/lib/adult/film-sounds';
+import {
+  filmAsAsked,
+  InlineSoundNotCheckedError,
+  soundContentHeld,
+} from '@/lib/adult/inline-sounds-server';
 import { voiceHeldShotsMessage, voiceHeldTakesMessage } from '@/lib/adult/voice-hold-reason';
 import { voiceHoldReader } from '@/lib/adult/voice-hold-reason-server';
 import { isOwnUploadAddress } from '@/lib/adult/tool-output-check';
@@ -45,6 +51,7 @@ import {
   adultParentLookup,
   adultRegisterUnreadableMessage,
   adultUnreadShotMessage,
+  isAdultRefCutShort,
   type AdultFilmRefs,
   type AdultHeldIndex,
   type AdultMediaRef,
@@ -104,7 +111,7 @@ export function refuseAdultHeldShots(
   index: AdultHeldIndex,
   shots: readonly AdultShotLike[],
   what = 'film',
-  extra: readonly AdultMediaRef[] = [],
+  extra: readonly (AdultMediaRef | FilmSoundRef)[] = [],
   ending?: string,
   /** Whose shots they are: a shot named by its take only is found by it. */
   userId?: string | null,
@@ -126,8 +133,13 @@ export function refuseAdultHeldShots(
   );
   // Every one of them only waits for its picture check: said as that, not as withheld.
   const waits = (ref: AdultMediaRef) => !index.held(ref) || heldForPictureCheckOnly(index, ref);
+  // A line or the film's own sound is no shot that waits: named below, not counted here.
+  const bySound =
+    held.some(({ shot }) => onlyLineHeld(index, shot)) ||
+    extra.some(ref => 'sound' in ref && index.size > 0 && index.held(ref));
   if (
     bareShots.length === 0 &&
+    !bySound &&
     extra.every(waits) &&
     held.every(({ shot }) => adultShotRefs(shot).every(waits))
   ) {
@@ -163,7 +175,9 @@ export function refuseAdultHeldShots(
     if (byVoice) return apiError(byVoice, 409, { adultHeld: held.map(each => each.position) });
   }
   const titles = [
-    ...adultHeldShotTitles(held),
+    ...adultHeldShotTitles(held).map((title, at) =>
+      onlyLineHeld(index, held[at]!.shot) ? `the line of ${title}` : title
+    ),
     ...Array.from({ length: extraHeld }, () => 'its sound or overlay'),
   ];
   // A shot that is a film the server can't check from its clips: why, with how many.
@@ -195,6 +209,11 @@ export async function adultHeldIndexForShots(
   ]);
 }
 
+/** Only the line laid over this held shot is held, not the shot. */
+const onlyLineHeld = (index: AdultHeldIndex, shot: AdultShotLike): boolean =>
+  Boolean(shot.narrationUrl) &&
+  !adultShotRefs({ ...shot, narrationUrl: null }).some(ref => index.held(ref));
+
 /** What to say of these held shots when each is held only through its voice clip; else null. */
 function voiceHeldMessageOf(
   index: AdultHeldIndex,
@@ -206,7 +225,8 @@ function voiceHeldMessageOf(
   const titles = adultHeldShotTitles(held);
   const shots = held.flatMap(({ shot }, at) => {
     const hold = holdOf(adultShotRefs(shot));
-    return hold ? [{ title: titles[at]!, hold }] : [];
+    if (!hold) return [];
+    return [{ title: titles[at]!, hold, ...(onlyLineHeld(index, shot) ? { line: true } : {}) }];
   });
   return held.length > 0 && shots.length === held.length
     ? voiceHeldShotsMessage(shots, what)
@@ -256,7 +276,7 @@ export async function refuseHeldShotsFor(
   userId: string | null | undefined,
   shots: readonly AdultShotLike[],
   what = 'film',
-  extra: readonly AdultMediaRef[] = [],
+  extra: readonly (AdultMediaRef | FilmSoundRef)[] = [],
   ending?: string,
   forOwner = false
 ): Promise<Response | null> {
@@ -265,10 +285,65 @@ export async function refuseHeldShotsFor(
 }
 
 /**
+ * refuseHeldShotsFor for a whole film: its shots with their lines, its logo and its sounds, an
+ * inline sound by its content (inline-sounds-server.ts). One that can't be checked: a 503.
+ */
+export async function refuseHeldFilmFor(
+  userId: string | null | undefined,
+  film: Parameters<typeof filmAsAsked>[0] & { logo?: { url?: string | null } | null },
+  what = 'film',
+  forOwner = false
+): Promise<Response | null> {
+  try {
+    const { shots, sounds, clips } = await filmAsAsked(film, userId);
+    const extra = [{ url: film.logo?.url ?? undefined }, ...sounds];
+    return (
+      (await refuseHeldShotsFor(userId, shots, what, extra, undefined, forOwner)) ??
+      ((await soundContentHeld(userId, { shots, sounds, clips })) ? heldSoundRefusal(what) : null)
+    );
+  } catch (error) {
+    return inlineSoundRefusal(error, what);
+  }
+}
+
+const heldSoundRefusal = (what: string, ending?: string): Response =>
+  apiError(adultHeldBlockedMessage(['its sound or overlay'], what, ending), 409);
+
+/** The 503 for InlineSoundNotCheckedError; any other error is thrown on. */
+function inlineSoundRefusal(error: unknown, what: string): Response {
+  if (!(error instanceof InlineSoundNotCheckedError)) throw error;
+  console.error('[adult-check] a sound sent inline could not be checked:', error.cause);
+  return apiError(`This ${what} can't be made: ${error.message}`, 503);
+}
+
+/**
+ * Is one of these sounds a kept Gallery file (a clip or music that was picked) whose content is
+ * held, waits or was refused by now? By its bytes, and no check is asked for: only what is known
+ * counts. One that is there and can't be read is yes.
+ */
+async function keptSoundHeld(
+  owner: string | null | undefined,
+  sounds: readonly AdultMediaRef[]
+): Promise<boolean> {
+  const picked = sounds.flatMap(sound => keptMediaOf(sound.url ?? '') ?? []);
+  if (picked.length === 0) return false;
+  const { keptContentLeaving } = await import('@/lib/adult/kept-copy-server');
+  const index = adultHeldIndexFor(owner);
+  const mine = owner && owner !== '_global' ? owner : '';
+  return picked.some(
+    kept =>
+      !kept.identity &&
+      [...new Set([mine, ''])].some(of => keptContentLeaving(of, kept.entryId, index) !== 'go')
+  );
+}
+
+/**
  * A finished film (a film job's, a Cut render's) about to be downloaded: checked again as it
  * leaves, for its owner, whoever asks. A film kept without its shot list (made by an earlier
- * version) can't be checked, so it doesn't leave (409); an unreadable list gives 503. Null when
- * it may go.
+ * version) can't be checked, so it doesn't leave (409); an unreadable list gives 503. A film's
+ * shots are asked about as when it is made: one that waits for its check keeps it (409), and so
+ * does one whose file can't be read for a check it never had (503, with how many). Null when it
+ * may go.
  */
 export async function refuseHeldFilmDownload(
   owner: string | null | undefined,
@@ -285,13 +360,39 @@ export async function refuseHeldFilmDownload(
       409
     );
   }
-  return refuseHeldShotsFor(
-    owner,
-    refs.shots,
-    kind,
-    [{ url: refs.logo }],
-    kind === 'film' ? undefined : 'Take them out of the cut and make the package again.',
-    forOwner
+  const { shots, sounds } = filmPartsOf(refs);
+  const ending =
+    kind === 'film' ? undefined : 'Take them out of the cut and make the package again.';
+  const held =
+    (await refuseHeldShotsFor(
+      owner,
+      shots,
+      kind,
+      [{ url: refs.logo }, ...sounds],
+      ending,
+      forOwner
+    )) ??
+    ((await soundContentHeld(owner, { shots, sounds })) ||
+    (await keptSoundHeld(owner, [...sounds, ...shots.map(shot => ({ url: shot.narrationUrl }))]))
+      ? heldSoundRefusal(kind, ending)
+      : null);
+  // (Every shot in a package was let go by its own check as the package was made.)
+  if (held || kind !== 'film') return held;
+  const { filmMadeRefs, refuseUntracedWaitingShots } =
+    await import('@/lib/adult/untraced-egress-server');
+  const userId = owner && owner !== '_global' ? owner : null;
+  // Made already, with its overlays and logo in it (the encode's refs list only those it laid
+  // down): each is counted as a shot is.
+  // A picture sent inside the request was asked about before the film was made.
+  const whole = (url: string | null | undefined) => (isAdultRefCutShort(url) ? undefined : url);
+  return refuseUntracedWaitingShots(
+    filmMadeRefs(
+      shots.map(shot => ({ ...shot, url: whole(shot.url), pipUrl: whole(shot.pipUrl) })),
+      whole(refs.logo)
+    ),
+    { userId },
+    'film',
+    { forOwner, everyShot: 'made' }
   );
 }
 
@@ -321,6 +422,35 @@ export function normalizeAdultZipRefs(value: unknown): AdultZipRefs | null {
   return { entries };
 }
 
+/** What a ZIP's take is asked about by. */
+const zipTakeRefs = (entry: AdultZipRefs['entries'][number]): AdultMediaRef[] => [
+  { entryId: entry.entryId, ...(entry.promptId ? { promptId: entry.promptId } : {}) },
+  ...entry.urls.map(url => ({ url })),
+];
+
+/**
+ * The takes a ZIP is about to be made of, asked as its download asks (refuseHeldZipDownload): those
+ * it would be refused for, and why. `gone`: a file couldn't be read just now.
+ */
+export async function zipTakesThatStay(
+  owner: string | null | undefined,
+  entries: AdultZipRefs['entries']
+): Promise<{ stay: Map<string, 'unread' | 'waiting' | 'adult'>; gone: boolean }> {
+  const { onlyNotChecked } = await import('@/lib/adult/shared-lists-server');
+  const index = await adultHeldIndexForShots(owner, [], entries.flatMap(zipTakeRefs));
+  const stay = new Map<string, 'unread' | 'waiting' | 'adult'>();
+  for (const entry of entries) {
+    const held = zipTakeRefs(entry).filter(ref => index.held(ref));
+    if (index.unreadable || (held.length > 0 && held.every(ref => onlyNotChecked(index, ref)))) {
+      stay.set(entry.entryId, 'unread');
+    } else if (held.length > 0) {
+      const waits = held.every(ref => heldForPictureCheckOnly(index, ref));
+      stay.set(entry.entryId, waits ? 'waiting' : 'adult');
+    }
+  }
+  return { stay, gone: index.unreadFile === true };
+}
+
 /**
  * A Gallery ZIP about to be downloaded: its takes checked again, so a held one holds it (409,
  * make it again). A ZIP kept without its list (an
@@ -337,10 +467,7 @@ export async function refuseHeldZipDownload(
       409
     );
   }
-  const refsOf = (entry: AdultZipRefs['entries'][number]): AdultMediaRef[] => [
-    { entryId: entry.entryId, ...(entry.promptId ? { promptId: entry.promptId } : {}) },
-    ...entry.urls.map(url => ({ url })),
-  ];
+  const refsOf = zipTakeRefs;
   const index = await adultHeldIndexForShots(owner, [], kept.entries.flatMap(refsOf));
   if (index.unreadable) return unreadableRefusal('ZIP');
   if (index.unread) return apiError(adultUnreadShotMessage('ZIP', 'picture'), 503);
@@ -436,6 +563,9 @@ export async function adultHeldFilmRefusal(
     own && deps.forOwner ? voiceHoldReader(userId, index)([{ entryId }]) !== null : false;
   if (own && !byVoice) return own;
   let shots: readonly AdultShotLike[] = [];
+  let logo: string | undefined;
+  let sounds: FilmSoundRef[] = [];
+  let clips: string[] = [];
   try {
     const read = deps.readEntries
       ? (owner: string) => deps.readEntries!(owner).find(entry => entry.id === entryId)
@@ -443,16 +573,25 @@ export async function adultHeldFilmRefusal(
     const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
     const film = read(owner) ?? (owner ? read('') : undefined);
     shots = film?.cutRecipe?.shots ?? [];
+    logo = film?.cutRecipe?.logo?.url?.trim() || undefined;
+    if (film?.cutRecipe) ({ shots, sounds, clips } = await filmAsAsked(film.cutRecipe, userId));
   } catch (error) {
+    if (error instanceof InlineSoundNotCheckedError) return inlineSoundRefusal(error, what);
     // The film can't be read: its shots can't be checked, so it isn't shared (fail closed).
     reportAdultRegisterUnreadable(error, 'a film about to be shared');
     return unreadableRefusal(what);
   }
-  if (!deps.index) index = await adultHeldIndexForShots(userId, shots, [{ entryId }]);
+  const extra = [...(logo ? [{ url: logo }] : []), ...sounds];
+  if (!deps.index) index = await adultHeldIndexForShots(userId, shots, [{ entryId }, ...extra]);
   if (index.unreadable || index.unread) return refuseAdultHeldShots(index, shots, what);
   const byShots = () =>
-    refuseAdultHeldShots(index, shots, what, [], undefined, userId, deps.forOwner);
-  return (byVoice ? byShots() : null) ?? filmHeld() ?? byShots();
+    refuseAdultHeldShots(index, shots, what, extra, undefined, userId, deps.forOwner);
+  return (
+    (byVoice ? byShots() : null) ??
+    filmHeld() ??
+    byShots() ??
+    ((await soundContentHeld(userId, { shots, sounds, clips })) ? heldSoundRefusal(what) : null)
+  );
 }
 
 /**

@@ -63,6 +63,7 @@ import {
   normalizeCutaway,
   normalizeOverlayCorner,
   overlayFfmpegXY,
+  type FilmLeftOut,
   type OverlayCorner,
 } from './cut-overlay';
 import {
@@ -266,6 +267,8 @@ export type FilmServerEncodeResult = {
   soundLineNote?: string;
   /** Clips that could not be smoothed and play as made (a long film adds its pieces' up). */
   smoothKept?: number;
+  /** The overlays and logo the film was made without, when any were asked for and left out. */
+  leftOut?: FilmLeftOut;
 };
 
 /** What is said of clips Smooth motion could not be used on; none: nothing. */
@@ -1659,6 +1662,13 @@ export async function encodeFilmPlaylistServer(
     const logoFile = options.logo?.url?.trim()
       ? await fetchOverlay(options.logo.url.trim(), 'logo.png')
       : null;
+    // What isn't in the film after all: said to the user, and not on the film's list of parts.
+    const leftOut: FilmLeftOut = {
+      overlays: shots.flatMap((shot, index) =>
+        shot.pipUrl?.trim() && !pipFiles[index] ? [index] : []
+      ),
+      ...(options.logo?.url?.trim() && !logoFile ? { logo: 'unread' as const } : {}),
+    };
 
     // Ambience: a room tone looped under the whole film (cut-sound.ts).
     let ambiencePath: string | null = null;
@@ -2430,6 +2440,7 @@ export async function encodeFilmPlaylistServer(
       ...(finished.chapters.length ? { chapters: finished.chapters } : {}),
       ...(offsetSec > 0 ? { leadOffsetSec: offsetSec } : {}),
       ...(stemsZip ? { stemsZip } : {}),
+      ...(leftOut.overlays.length > 0 || leftOut.logo ? { leftOut } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
       ...filmNotes(soundLine.note, smoothKept),
       ...(smoothKept > 0 ? { smoothKept } : {}),
@@ -2717,6 +2728,11 @@ export async function encodeFilmLongFormServer(
     const pieces: Array<{ file: string; seconds: number; srt?: string }> = [];
     let leadOffsetSec = 0;
     let smoothKept = 0;
+    // The pieces are made without the logo, and the last pass draws none.
+    const leftOut: FilmLeftOut = {
+      overlays: [],
+      ...(options.logo?.url?.trim() ? { logo: 'long film' as const } : {}),
+    };
     for (const [index, [start, end]] of chunks.entries()) {
       const first = index === 0;
       const last = index === chunks.length - 1;
@@ -2769,6 +2785,7 @@ export async function encodeFilmLongFormServer(
       );
       if (first) leadOffsetSec = piece.leadOffsetSec ?? 0;
       smoothKept += piece.smoothKept ?? 0;
+      leftOut.overlays.push(...(piece.leftOut?.overlays ?? []).map(shot => start + shot));
       const file = path.join(
         /* turbopackIgnore: true */ workDir,
         `piece-${index}.${codec.extension}`
@@ -3057,6 +3074,7 @@ export async function encodeFilmLongFormServer(
       width: even(width),
       height: even(height),
       ...(srtForFile ? { subtitlesSrt: srtForFile } : {}),
+      ...(leftOut.overlays.length > 0 || leftOut.logo ? { leftOut } : {}),
       ...(finished.chapters.length ? { chapters: finished.chapters } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
       ...filmNotes(soundLine.note, smoothKept),

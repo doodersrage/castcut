@@ -6,6 +6,7 @@
  * The format is versioned: a newer major version is refused, never half-read. Pure.
  */
 import type { CutToolCache, CutVersion } from './cut-room';
+import { isInlineAddress } from '../adult/film-sounds';
 import { parseCastFile } from '../cast/transfer';
 import { parseShortPackage, type ShortPackage } from './short-package';
 
@@ -60,6 +61,28 @@ export function cutMediaUrls(cut: unknown): string[] {
     }
   };
   walk(cut, '');
+  return [...found];
+}
+
+/**
+ * What a package would carry inside itself: every `data:` picture, clip or sound in its cut and its
+ * short. A sentence that happens to start with "data:" is none.
+ */
+export function cutInlineMedia(value: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (item: unknown, key: string) => {
+    if (typeof item === 'string') {
+      const media = MEDIA_KEY.test(key)
+        ? isInlineAddress(item)
+        : /^\s*data:[\w.+-]+\/[\w.+-]+[;,]/i.test(item);
+      if (media) found.add(item);
+    } else if (Array.isArray(item)) {
+      for (const entry of item) walk(entry, key);
+    } else if (item && typeof item === 'object') {
+      for (const [field, entry] of Object.entries(item)) walk(entry, field);
+    }
+  };
+  walk(value, '');
   return [...found];
 }
 

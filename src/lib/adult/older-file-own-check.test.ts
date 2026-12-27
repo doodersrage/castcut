@@ -72,6 +72,11 @@ function olderWithRow(m: Loaded, who: Who, extra: Row = {}) {
   m.owners.recordComfyJobOwner('job-of-the-row', who.userId ?? '', { origin: 'before' });
   older(m, who);
 }
+/** The server confirmed that row then: it speaks for its files. */
+async function confirmed(who: Who) {
+  const { markEntryConfirmed } = await import('./server-verdict-server');
+  markEntryConfirmed(who.userId, 'a-take', 'a'.repeat(64));
+}
 const graphOf = (m: Loaded, promptId: string, text: string) =>
   assert.ok(
     m.submitted.recordSubmittedGraph({
@@ -200,6 +205,7 @@ for (const mode of MODES) {
     it('a row from then gains it as a second file: it waits, the first goes as before', async () => {
       const { m, who } = await start(mode);
       olderWithRow(m, who);
+      await confirmed(who);
       older(m, who, OTHER);
       save(m, who, { files: [OLD, OTHER] });
       assert.equal(await ways(who, OTHER), 0);
@@ -213,9 +219,10 @@ for (const mode of MODES) {
       assert.equal(await ways(who), 0);
     });
 
-    it('its row from then saved again: it goes as before, nothing asked', async () => {
+    it('its confirmed row from then saved again: it goes as before, nothing asked', async () => {
       const { m, who } = await start(mode);
       olderWithRow(m, who);
+      await confirmed(who);
       save(m, who, { favorite: true });
       assert.equal(await ways(who), ALL);
     });

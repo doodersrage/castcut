@@ -298,8 +298,11 @@ async function leavesOut(input: {
       const read = await readBackupComfyFile(input.reader, ref, base, input.fetchImpl ?? fetch);
       const verdict = held && read.verdict === 'go' ? 'waiting' : read.verdict;
       count(verdict);
-      if (verdict === 'waiting' && isOwnUploadAddress(address.url)) left.uploaded += 1;
-      else if (verdict === 'waiting' && waitsForServerCheck(heldIndex, address)) left.server += 1;
+      if (verdict !== 'waiting') continue;
+      // The list as it is now: reading it has said what it waits for.
+      const { adultHeldIndexFor } = await import('../gallery/adult-held-server');
+      if (isOwnUploadAddress(address.url)) left.uploaded += 1;
+      else if (waitsForServerCheck(adultHeldIndexFor(owner || null), address)) left.server += 1;
     }
   }
   /** Of those, the ComfyUI files. */

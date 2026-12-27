@@ -353,6 +353,67 @@ describe("video-assemble-jobs", async () => {
     });
   });
 
+  describe("what the encode left out (server-encode.ts leftOut)", () => {
+    it("is said on the job's live answer, and is not on the film's list of parts", async () => {
+      encodeImpl = async () => ({
+        buffer: Buffer.from("film-without-them"),
+        mimeType: "video/mp4",
+        extension: "mp4",
+        width: 640,
+        height: 360,
+        leftOut: { overlays: [1], logo: "unread" },
+      });
+      const job = await startFilmAssembleJob({
+        shots: [
+          { url: "/one.png", pipUrl: "/over.png" },
+          { url: "/two.png", pipUrl: "/over.png" },
+        ],
+        logo: { url: "/logo.png" },
+      } as never);
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      assert.match(getFilmAssembleJob(job.id)?.leftOutNote ?? "", /^left out an overlay and the logo/);
+      const { readJournaledServerJob } = await import("../sqlite/server-jobs");
+      const journaled = readJournaledServerJob<{ status: string; adultRefs?: unknown }>("film", job.id);
+      assert.equal("leftOutNote" in (journaled ?? {}), false);
+      assert.deepEqual(journaled?.adultRefs, {
+        shots: [
+          { url: "/one.png", title: "Shot 1", pipUrl: "/over.png" },
+          { url: "/two.png", title: "Shot 2" },
+        ],
+      });
+    });
+
+    it("a line before it doesn't move it to another shot", async () => {
+      encodeImpl = async () => ({
+        buffer: Buffer.from("film-without-it"),
+        mimeType: "video/mp4",
+        extension: "mp4",
+        width: 640,
+        height: 360,
+        leftOut: { overlays: [1] },
+      });
+      const job = await startFilmAssembleJob({
+        shots: [
+          { url: "/one.png", title: "One", pipUrl: "/over.png", narrationUrl: "/line.wav" },
+          // (Only the server marks a sound.)
+          { url: "/two.png", title: "Two", pipUrl: "/over.png", sound: true },
+          { url: "/three.png", title: "Three", pipUrl: "/over.png" },
+        ],
+      } as never);
+      await waitUntil(() => getFilmAssembleJob(job.id)?.status === "completed");
+      const { readJournaledServerJob } = await import("../sqlite/server-jobs");
+      const journaled = readJournaledServerJob<{ status: string; adultRefs?: unknown }>("film", job.id);
+      assert.deepEqual(journaled?.adultRefs, {
+        shots: [
+          { url: "/one.png", title: "One", pipUrl: "/over.png" },
+          { url: "/line.wav", title: "One", sound: true },
+          { url: "/two.png", title: "Two" },
+          { url: "/three.png", title: "Three", pipUrl: "/over.png" },
+        ],
+      });
+    });
+  });
+
   // #177: the folder was read when the film was written, after the encode, so a folder change
   // mid-encode sent the film (and its "can't write" reason) to the new folder.
   describe("the data folder is the one the job started with (#177)", () => {

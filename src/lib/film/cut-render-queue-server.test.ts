@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FilmAssembleJob, StartFilmAssembleInput } from '../video/assemble-jobs';
 import { createCutRenderQueue, type CutRenderQueueDeps } from './cut-render-queue-server';
-import { CUT_RENDER_READY, cutRenderSoundNote } from './cut-render-queue';
+import { CUT_RENDER_READY, cutRenderLeftOutNote, cutRenderSoundNote } from './cut-render-queue';
 
 const shots = [{ url: '/a.png', title: 'A', kind: 'still' as const }];
 
@@ -16,7 +16,9 @@ describe('cut render queue on the server', () => {
   let busy = false;
   let fail = '';
   let soundLineNote: string | undefined;
-  let notices: Array<{ key: string; title: string; tone: string; owner?: string | null }> = [];
+  let leftOutNote: string | undefined;
+  let refs: ReturnType<CutRenderQueueDeps['refs']>;
+  let notices: Array<{ key: string; title: string; body?: string; tone: string; owner?: string | null }> = [];
   let clock = () => Date.now();
   const deps = (): CutRenderQueueDeps => ({
     dir: () => path.join(dataDir, 'cut-renders'),
@@ -46,12 +48,14 @@ describe('cut render queue on the server', () => {
           extension: 'mp4',
           outputRelativePath: path.join('film-output', `${id}.mp4`),
           ...(soundLineNote ? { soundLineNote } : {}),
+          ...(leftOutNote ? { leftOutNote } : {}),
         });
       }, 1);
       return { id };
     },
     job: id => jobs.get(id) ?? null,
     stems: () => null,
+    refs: () => refs,
     busy: () => busy,
     forget: id => void jobs.delete(id),
     pollMs: 5,
@@ -67,10 +71,32 @@ describe('cut render queue on the server', () => {
     busy = false;
     fail = '';
     soundLineNote = undefined;
+    leftOutNote = undefined;
+    refs = null;
     notices = [];
     clock = () => Date.now();
   });
   afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+  it('lists a finished film by what its encode laid down, and says what it left out', async () => {
+    leftOutNote = 'left out an overlay (couldn’t be read)';
+    soundLineNote = 'raised 1 sound-only line';
+    refs = { shots: [{ url: '/shot.png' }] };
+    const queue = createCutRenderQueue(deps());
+    await queue.add({
+      label: 'Film',
+      filename: 'rae-film',
+      request: { shots: [{ ...shots[0]!, pipUrl: '/gone.png' }] },
+      userId: null,
+    });
+    await queue.idle();
+    // Read back from disk: it is kept so.
+    const [done] = await createCutRenderQueue(deps()).list();
+    assert.deepEqual(done!.adultRefs, refs);
+    assert.equal(cutRenderLeftOutNote(done!), leftOutNote);
+    assert.equal(cutRenderSoundNote(done!), soundLineNote);
+    assert.match(String(notices[0]?.body), /The film left out an overlay/);
+  });
 
   it('renders what was lined up, from its snapshot, and keeps the film to download', async () => {
     const queue = createCutRenderQueue(deps());

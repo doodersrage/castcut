@@ -80,7 +80,7 @@ async function begin(mode: (typeof MODES)[number]): Promise<Who> {
   assert.deepEqual(await leaves(who), EVERYWHERE);
   return who;
 }
-/** Its files' owner and job were taken from saved data, and its row was there then: it speaks. */
+/** Its files' owner and job were taken from saved data, and the server confirmed its row: it speaks. */
 async function fromSavedData(who: Who): Promise<Who> {
   const { recordComfyJobOwner } = await import('../sqlite/comfy-file-owners');
   const db = await dbOf();
@@ -91,6 +91,9 @@ async function fromSavedData(who: Who): Promise<Who> {
   const { queuedOutputNeedsLeaveCheck } = await import('./tool-output-check');
   const { comfyFileOwners } = await import('../sqlite/comfy-file-owners');
   const file = fileOf(TAKE);
+  assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file)), true);
+  const { markEntryConfirmed } = await verdictsOf();
+  markEntryConfirmed(who.userId, 'the-result', sha(comfyFiles.get(TAKE)!));
   assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file)), false);
   assert.deepEqual(await leaves(who), EVERYWHERE);
   return who;
