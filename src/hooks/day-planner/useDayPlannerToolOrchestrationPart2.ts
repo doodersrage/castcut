@@ -61,6 +61,7 @@ import { filmDownloadFilename } from '@/lib/film/character-film';
 import { applyCharacterRecord, getCharacter, upsertCharacter } from '@/lib/character/os';
 import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/lib/play/onboarding';
 import { isGuideMeOn } from '@/lib/play/guide-me';
+import { adultWaitingIds } from '@/lib/adult/adult-appearance-gate';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import {
   dayStillShownImage,
@@ -204,7 +205,12 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       // Park this Day under the Cast it belongs to; the active Cast's parked Day comes back.
       // Scene: the open scene is saved and the Cast's newest scene opens (day/scenes.ts).
       const swapped = sceneMode
-        ? swapSceneForCast(toolSettings as SceneToolCache, nextId)
+        ? swapSceneForCast(
+            toolSettings as SceneToolCache,
+            nextId,
+            Date.now(),
+            adultWaitingIds(loadComfyGallery())
+          )
         : // A Short parked as its short has it, with its link (cast-park.ts, 2026-11-13).
           swapDayForCast(shortBoardOf(toolSettings), owner, nextId);
       stillsRef.current = swapped.stills ?? [];

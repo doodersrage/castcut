@@ -40,7 +40,11 @@ import {
 import { applyCastLookPlateFromSource } from '@/lib/look/outfit-plate';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { flaggedRetryPlan } from '@/lib/play/slot-quality';
-import { loadComfyGallery, recordGalleryPlayerVerdict } from '@/lib/gallery/comfyui-gallery';
+import {
+  galleryEntryPrimaryViewUrl,
+  loadComfyGallery,
+  recordGalleryPlayerVerdict,
+} from '@/lib/gallery/comfyui-gallery';
 import { mergeDeliveryProblems } from '@/lib/film/delivery-check';
 import { checkCutDelivery } from '@/lib/film/delivery-check-client';
 import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
@@ -57,6 +61,7 @@ import {
   dayWatchPlaylist,
   normalizeDayMood,
   restorePreviousDayTake,
+  waitedTakePatch,
   upsertDaySlotStill,
   type DaySlotId,
 } from '@/lib/day/planner';
@@ -417,6 +422,25 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     },
     [activeCharacterId, keepOnShort, stillsRef, updateToolSettings]
   );
+  // A take that waited for its adult check and has passed since: on the card once you say so.
+  const showWaitedTake = useCallback(
+    (slotId: DaySlotId) => {
+      const waited = stillsRef.current.find(entry => entry.slotId === slotId);
+      const entry = loadComfyGallery().find(item => item.promptId === waited?.promptId);
+      const patch = waitedTakePatch(
+        waited,
+        entry && {
+          adultCheck: entry.adultCheck?.state,
+          imageUrl: galleryEntryPrimaryViewUrl(entry),
+        }
+      );
+      if (!patch) return;
+      const next = upsertDaySlotStill(stillsRef.current, patch);
+      stillsRef.current = next;
+      updateToolSettings(dayStillsCachePatch(next, activeCharacterId));
+    },
+    [activeCharacterId, stillsRef, updateToolSettings]
+  );
   const twoTakesMarks: Record<string, string> = {};
   for (const still of core.stills) {
     const mark = dayTwoTakesMark(still);
@@ -527,6 +551,7 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     keepPreviousTake,
     dropPreviousTake,
     pickTwoTake,
+    showWaitedTake,
     looksWrongSlot,
   };
 }

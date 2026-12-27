@@ -1,0 +1,1 @@
+- Cut: a package with a picture or clip that hasn't been checked yet waits for its check and says so. Try again once the check has run.

@@ -6,7 +6,7 @@ import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/re
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
-import { refuseHeldFilmDownload, refuseHeldShotsFor } from '@/lib/gallery/adult-held-server';
+import { refuseHeldFilmDownload, refuseHeldFilmFor } from '@/lib/gallery/adult-held-server';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { cutRenderQueue } from '@/lib/film/cut-render-queue-server';
 import {
@@ -109,21 +109,14 @@ export async function POST(request: Request) {
   // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
   // asked before the held list, so the refusal says why.
   const waiting = await refuseUntracedWaitingShots(
-    [...film.shots, { url: film.logo?.url }],
+    [...film.shots, { pipUrl: film.logo?.url }],
     { userId: who.userId, requestOrigin: new URL(request.url).origin },
     'film',
-    true
+    { forOwner: true, everyShot: true }
   );
   if (waiting) return waiting;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
-  const held = await refuseHeldShotsFor(
-    who.userId,
-    film.shots,
-    'film',
-    [{ url: film.logo?.url }],
-    undefined,
-    true
-  );
+  const held = await refuseHeldFilmFor(who.userId, film, 'film', true);
   if (held) return held;
   if (!(await isServerFilmEncodeAvailable())) {
     return apiError(

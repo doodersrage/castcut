@@ -913,7 +913,7 @@ export async function keptTakeWaitsOnAnother(input: {
  * the held lists (the account's own and the shared one, `index`, then the install's others).
  * Nothing is read when there is no such answer and no list has a content hash. Never throws.
  */
-function keptContentLeaving(
+export function keptContentLeaving(
   owner: string,
   entryId: string,
   index: AdultHeldIndex,

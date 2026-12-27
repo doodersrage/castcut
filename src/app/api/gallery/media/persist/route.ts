@@ -1,3 +1,4 @@
+import { PICKED_SOUND_NOT_RECORDED, recordPickedSound } from '@/lib/audio/sound-source-server';
 import { isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { mayBeUntracedAddress } from '@/lib/adult/untraced-egress-server';
 import { judgeMadeFrom, linkIdentityLock } from '@/lib/adult/kept-copy-server';
@@ -185,6 +186,15 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
     return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
       adultRegisterUnreadable: true,
     });
+  }
+  // A sound picked for a film that is one of the app's own, or a clip it knows, follows that.
+  if (!isImage) {
+    try {
+      await recordPickedSound(userId, entryId, buffer);
+    } catch (error) {
+      console.error('[gallery] a picked sound was not linked to its source:', error);
+      return apiError(PICKED_SOUND_NOT_RECORDED, 503, { soundNotRecorded: true });
+    }
   }
   // Held for the adult check (an upload with adult words or none — adult-check-needed.ts): marked
   // here before its copy is written, so the copy is never served before the check passes it.

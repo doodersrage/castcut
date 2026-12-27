@@ -34,6 +34,7 @@ import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
 import { adultCheckSignals, adultGraphPositiveText, adultGraphText } from './adult-check-needed';
 import { asksForNudity, mustStayClothed } from './clothed-words';
+import { isCleanReadReason } from './nudity-classifier';
 import {
   getStudioDb,
   inStudioWrite,
@@ -167,13 +168,18 @@ let refusedKnown: { stamp: string; contents: ReadonlySet<string> } | null = null
 
 /** Does the gate have a "no" under this file's own name, whatever its bytes were? May throw. */
 export function gateWithheldFile(fileKey: string): boolean {
+  return noUnderKey(gateKeyOf(fileKey));
+}
+
+/** Is there a stored "no" under this very key (a file's or the gate's), whatever its bytes? May throw. */
+export function noUnderKey(key: string): boolean {
   const rows = getStudioDb()
     .prepare(
       `SELECT sha256, state, reason, at FROM comfy_file_checks
        WHERE file_key = ? AND state <> 'clear'`
     )
-    .all(gateKeyOf(fileKey)) as unknown as ComfyFileCheck[];
-  return rows.some(row => gateVerdictOf(row).state === 'withheld');
+    .all(key) as unknown as ComfyFileCheck[];
+  return rows.some(row => (key.startsWith(GATE) ? gateVerdictOf(row) : row).state === 'withheld');
 }
 
 /** Was this file's own name refused, by the picture check or the gate? May throw. */
@@ -187,12 +193,37 @@ export function refusedFile(fileKey: string, checkKey = fileKey): boolean {
   return row?.found === 1;
 }
 
-/** Did the gate pass this file's name on these questions? May throw. */
-export function gatePassedFile(fileKey: string, bare: boolean): boolean {
+/** The gate's answers under this file's name, for each content it had. May throw. */
+export function gateAnswersOnFile(fileKey: string): GateVerdict[] {
   const rows = getStudioDb()
     .prepare('SELECT sha256, state, reason, at FROM comfy_file_checks WHERE file_key = ?')
     .all(gateKeyOf(fileKey)) as unknown as ComfyFileCheck[];
-  const answers = rows.map(gateVerdictOf);
+  return rows.map(gateVerdictOf);
+}
+
+/** Was a content that passed under this file's name refused since, under any name? May throw. */
+export function passedFileRefusedSince(fileKey: string): boolean {
+  const refused = refusedContents();
+  const rows = getStudioDb()
+    .prepare("SELECT sha256 FROM comfy_file_checks WHERE file_key IN (?, ?) AND state = 'clear'")
+    .all(fileKey, gateKeyOf(fileKey)) as Array<{ sha256: string }>;
+  return rows.some(row => refused.has(row.sha256));
+}
+
+/**
+ * Did the picture check itself read this file as clean, for each content that passed under its
+ * plain key (a full check's pass is repeated there too)? May throw.
+ */
+export function readAsCleanFile(fileKey: string): boolean {
+  const rows = getStudioDb()
+    .prepare("SELECT reason FROM comfy_file_checks WHERE file_key = ? AND state = 'clear'")
+    .all(fileKey) as Array<{ reason: string | null }>;
+  return rows.length > 0 && rows.every(row => isCleanReadReason(row.reason));
+}
+
+/** Did the gate pass this file's name on these questions? May throw. */
+export function gatePassedFile(fileKey: string, bare: boolean): boolean {
+  const answers = gateAnswersOnFile(fileKey);
   return (
     answers.length > 0 &&
     answers.every(

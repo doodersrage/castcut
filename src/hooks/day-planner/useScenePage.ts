@@ -30,7 +30,9 @@ import {
   sceneCheckGallery,
   sceneContinuing,
   restoreSceneTake,
+  checkingTakeIdsOf,
   sceneCardBusy,
+  withWaitingTakes,
   sceneCutNote,
   sceneCutUse,
   sceneKeptBy,
@@ -73,7 +75,9 @@ import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-sc
 import { newShotMood, shortMoodOfScript } from '@/lib/day/new-shot-mood';
 import { type PlannedShot, type ShotSceneDraft } from '@/lib/day/script-shots';
 import { keptCopyRenderJob } from '@/lib/clip/render-job';
+import { adultWaitingIds } from '@/lib/adult/adult-appearance-gate';
 import { galleryEntryPrimaryViewUrl, loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
+import { galleryReadState } from '@/lib/gallery/db-store';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { daySlotsForScene } from '@/lib/day/scenes';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
@@ -170,7 +174,15 @@ export function useScenePage(
     if (!mounted || !castId || storedWrites !== storedWritesRef.current) return;
     const open = scenes.find(scene => scene.id === cache.activeSceneId);
     const mismatch = cache.activeSceneId ? !open || open.castId !== castId : castScenes.length > 0;
-    if (mismatch) write(swapSceneForCast({ ...cache, scenes }, castId));
+    if (mismatch)
+      write(
+        swapSceneForCast(
+          { ...cache, scenes },
+          castId,
+          Date.now(),
+          adultWaitingIds(loadComfyGallery())
+        )
+      );
   }, [cache, castId, castScenes.length, mounted, scenes, storedWrites, write]);
 
   // Keep the open scene in step with the engine: the shot as edited, the mood, takes that land —
@@ -220,23 +232,41 @@ export function useScenePage(
     [cache, scenes, write]
   );
 
-  // Takes left at the adult check, or still rendering (Queue all), on other scenes: settled from
+  // Takes left at the adult check, or still rendering (Queue all), on other scenes — and, on the
+  // open one, those whose check gave no answer: settled from
   // the gallery as they land.
   const settleChecks = useCallback(
     (list: SavedScene[]): SavedScene[] => {
-      if (!list.some(scene => scene.checkingTakeIds?.length || scene.renderingTakeIds?.length))
+      const entries = loadComfyGallery();
+      const waiting = adultWaitingIds(entries);
+      if (
+        !waiting.size &&
+        !list.some(scene => scene.checkingTakeIds?.length || scene.renderingTakeIds?.length)
+      )
         return list;
-      const gallery = sceneCheckGallery(loadComfyGallery(), galleryEntryPrimaryViewUrl);
+      const gallery = sceneCheckGallery(entries, galleryEntryPrimaryViewUrl);
+      const openIds = [
+        ...checkingTakeIdsOf(still),
+        ...(cache.jobLog ?? []).flatMap(job =>
+          job.kind === 'still' && job.sceneId === cache.activeSceneId ? [job.promptId] : []
+        ),
+      ].filter(id => waiting.has(id));
       let changed = false;
+      const inGallery = new Set(entries.map(entry => entry.promptId));
+      const allRead = galleryReadState() === 'all';
       const next = list.map(scene => {
-        if (scene.id === cache.activeSceneId) return scene;
-        const settled = resolveSceneChecks(scene, gallery);
+        // Its row may be in the part of the Gallery not read yet: not gone.
+        if (!allRead && scene.checkingTakeIds?.some(id => !inGallery.has(id))) return scene;
+        const settled =
+          scene.id === cache.activeSceneId
+            ? withWaitingTakes(scene, openIds, gallery)
+            : resolveSceneChecks(scene, gallery);
         if (settled !== scene) changed = true;
         return settled;
       });
       return changed ? next : list;
     },
-    [cache.activeSceneId]
+    [cache.activeSceneId, cache.jobLog, still]
   );
   useEffect(() => {
     if (!mounted) return;
@@ -516,7 +546,12 @@ export function useScenePage(
         return;
       }
       // Verdicts that landed are settled first: a take still waiting goes back on the card.
-      const patch = openScenePatch({ ...cache, scenes: settleChecks(scenes) }, sceneId);
+      const patch = openScenePatch(
+        { ...cache, scenes: settleChecks(scenes) },
+        sceneId,
+        Date.now(),
+        adultWaitingIds(loadComfyGallery())
+      );
       if (patch) write(patch);
       setNote(checking ? 'The last take is still being checked — it lands in its own shot.' : null);
     },

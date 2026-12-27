@@ -24,6 +24,7 @@ import {
   withholdTake,
 } from '../adult/copies-of-held-harness';
 import { H3_GUIDE_NODE, H3_REF_FILES, H3_REF_NODE } from '../engine/h3-renderer';
+import { forgetVoiceEngineHealth } from '../audio/voice-engine-server';
 import type { CharacterRecord } from '../character/os';
 import type { RunBundle } from './run-bundle';
 import type { RunTakeState, ServerTakeDeps } from './run-take-server';
@@ -49,12 +50,19 @@ const H3_NODES = [
 ];
 
 /** The stand-in ComfyUI has H3's reference model, which speaks in a voice clip. */
+let engineUp = false;
 beforeEach(() => {
+  engineUp = false;
+  forgetVoiceEngineHealth();
   const standIn = globalThis.fetch;
   const has = (name: string, field: string, value: string) =>
     Response.json({ [name]: { input: { required: { [field]: [[value]] } } } });
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const { pathname } = new URL(input instanceof Request ? input.url : input.toString());
+    if (engineUp && pathname === '/health') return Response.json({ ok: true });
+    if (engineUp && pathname === '/speak') {
+      return new Response(Buffer.from('made up: a line'), { headers: { 'x-voice-seconds': '2' } });
+    }
     if (pathname.endsWith('/object_info')) {
       const known = Object.fromEntries(
         H3_NODES.map(name => [name, { input: { required: {} } } as object])
@@ -159,7 +167,7 @@ async function runClip(who: Who, voice: string): Promise<Clip> {
   const promptId = result.promptId?.trim() ?? '';
   assert.ok(promptId && !sent.has(promptId), `queued: ${result.error}`);
   const graph = JSON.stringify(graphs.get(promptId));
-  assert.ok(graph.includes(voice), `its job loads the voice: ${graph}`);
+  assert.ok(graph.includes(engineUp ? 'castcut-line-' : voice), `its job loads the voice: ${graph}`);
   const filename = `made_${promptId}.png`;
   return {
     file: { filename, subfolder: '', type: 'output' },
@@ -231,6 +239,17 @@ async function pageClip(
   return { file: { filename, subfolder: '', type: 'output' }, promptId: queued.promptId, url: view(filename) };
 }
 
+/** The line read in that voice first, as the page and a run have it read when the engine is up. */
+async function readIn(who: Who, voice: string): Promise<string> {
+  engineUp = true;
+  const { readLineWithVoiceEngine } = await import('../audio/voice-engine-server');
+  const { runAsComfyOwner } = await import('../comfyui/file-owner-server');
+  const { url } = await runAsComfyOwner(who.userId ?? '', () =>
+    readLineWithVoiceEngine({ line: 'You came back.', voiceSample: voice, baseUrl: COMFY })
+  );
+  return new URL(url, COMFY).searchParams.get('filename')!;
+}
+
 const MADE: Record<string, (who: Who, sample: string, whenSent?: () => void) => Promise<Clip>> = {
   'from the page': (who, sample, whenSent) =>
     pageClip(who, { videoVoiceSample: sample }, whenSent),
@@ -245,6 +264,15 @@ const MADE: Record<string, (who: Who, sample: string, whenSent?: () => void) => 
     whenSent?.();
     const { getComfyUiPromptStatus } = await import('../comfyui/status');
     await getComfyUiPromptStatus(clip.promptId, { apiUrl: COMFY });
+    return clip;
+  },
+  'from the page, in a read line': async (who, sample, whenSent) =>
+    pageClip(who, { videoVoiceRead: await readIn(who, sample) }, whenSent),
+  'by a run, in a read line': async (who, sample, whenSent) => {
+    engineUp = true;
+    const clip = await runClip(who, sample);
+    whenSent?.();
+    await lands(who, clip);
     return clip;
   },
 };
@@ -316,7 +344,7 @@ for (const mode of MODES) {
         withholdTake(who, true, [TAKE], 'withheld');
         assert.equal(await waysOf(who, clip), EVERY_WAY);
         const { adultJobSources } = await import('../sqlite/adult-held');
-        assert.equal(JSON.stringify(adultJobSources(clip.promptId)).includes(sample), false);
+        assert.equal(JSON.stringify(adultJobSources(clip.promptId)).includes('.wav'), false);
         assert.equal(
           checked.some(bytes => bytes.equals(comfyFiles.get(sample)!)),
           false

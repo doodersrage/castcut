@@ -8,10 +8,17 @@ export type VoiceHold = 'waiting' | 'withheld';
 /** Where the media would go, and what takes it out: a cut's shots, or a ZIP's takes. */
 type Place = 'cut' | 'zip';
 
-function sentence(hold: VoiceHold, said: string, count: number, place: Place): string {
+function sentence(
+  hold: VoiceHold,
+  said: string,
+  count: number,
+  place: Place,
+  /** The lines read over them, not the shots themselves. */
+  line = false
+): string {
   const one = count === 1;
-  const again = `choose another clip under Cast → Voice and make ${one ? 'this shot' : 'these shots'} again.`;
-  const out = `Or ${place === 'zip' ? 'leave' : 'take'} ${one ? 'it' : 'them'} out of the ${place === 'zip' ? 'ZIP' : 'cut'}.`;
+  const again = `choose another clip under Cast → Voice and ${line ? 'read' : 'make'} ${line ? (one ? 'the line' : 'the lines') : one ? 'this shot' : 'these shots'} again.`;
+  const out = `Or ${place === 'zip' ? 'leave' : 'take'} ${line ? (one ? 'the shot' : 'the shots') : one ? 'it' : 'them'} out of the ${place === 'zip' ? 'ZIP' : 'cut'}.`;
   const voice = one ? 'its voice comes from a clip' : 'their voices come from clips';
   if (hold === 'withheld') {
     return `${said} can't leave: ${voice} the adult check withheld. ${again[0]!.toUpperCase()}${again.slice(1)} ${out}`;
@@ -25,15 +32,30 @@ function sentence(hold: VoiceHold, said: string, count: number, place: Place): s
 
 /** "This film can't leave the app. 1 shot (Talk) is waiting: its voice comes from a clip …" */
 export function voiceHeldShotsMessage(
-  shots: readonly { title: string; hold: VoiceHold }[],
+  shots: readonly { title: string; hold: VoiceHold; line?: boolean }[],
   what = 'film'
 ): string {
-  const said = (['withheld', 'waiting'] as const).flatMap(hold => {
-    const titles = shots.filter(shot => shot.hold === hold).map(shot => shot.title);
+  const kinds = (['withheld', 'waiting'] as const).flatMap(hold => [
+    { hold, line: false },
+    { hold, line: true },
+  ]);
+  const said = kinds.flatMap(({ hold, line }) => {
+    const titles = shots
+      .filter(shot => shot.hold === hold && Boolean(shot.line) === line)
+      .map(shot => shot.title);
     if (titles.length === 0) return [];
     const more = titles.length > 6 ? ` and ${titles.length - 6} more` : '';
     const named = `${titles.length} shot${titles.length === 1 ? '' : 's'} (${titles.slice(0, 6).join(', ')}${more})`;
-    return [sentence(hold, named, titles.length, 'cut')];
+    if (!line) return [sentence(hold, named, titles.length, 'cut')];
+    return [
+      sentence(
+        hold,
+        `The ${titles.length === 1 ? 'line' : 'lines'} of ${named}`,
+        titles.length,
+        'cut',
+        true
+      ),
+    ];
   });
   return [`This ${what} can't leave the app.`, ...said].join(' ');
 }

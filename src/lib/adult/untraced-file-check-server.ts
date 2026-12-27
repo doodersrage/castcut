@@ -23,6 +23,7 @@ import { SERVER_CHECK_HOLD_WHY } from './untraced-waiting';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import {
+  comfyFileCheckOpen,
   readComfyFileCheck,
   writeComfyFileCheck,
   type ComfyFileCheckState,
@@ -58,6 +59,10 @@ import {
   refusedContents,
   sceneMustStayClothed,
   stillQuestionsFor,
+  gateAnswersOnFile,
+  gateWithheldFile,
+  passedFileRefusedSince,
+  readAsCleanFile,
   writeFileCheckUnlessWithheld,
   writeGateVerdict,
   type GateAsked,
@@ -102,6 +107,22 @@ function gateCoversFile(gate: GateVerdict, fileKey: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * A file that can't be read now, in a film that is made already: did the server's own check pass it
+ * under this very name, as strong as it needs, with no other answer waiting or refused there? Only
+ * what the server stored about the file itself counts. May throw.
+ */
+export function storedFilePassStands(fileKey: string): boolean {
+  if (comfyFileCheckOpen(fileKey) || gateWithheldFile(fileKey)) return false;
+  if (passedFileRefusedSince(fileKey)) return false;
+  const full = gateAnswersOnFile(fileKey);
+  const passes = full.filter(answer => gateCoversFile(answer, fileKey));
+  if (full.some(answer => answer.state !== 'clear' && !passes.includes(answer))) return false;
+  if (full.length > 0 && passes.length === full.length) return true;
+  // A clean read is enough only for a file that doesn't need the full check.
+  return readAsCleanFile(fileKey) && !gateNeededFor(fileKey);
 }
 
 /** Files waiting for their read; more are held and read on a later open. */
@@ -510,7 +531,21 @@ export async function untracedChecksIdle(): Promise<void> {
   while (draining) await draining;
 }
 
+/**
+ * Checks someone asked for that are going now. On globalThis: Next.js can load this module more than
+ * once, and the background picture check has to see every copy's.
+ */
+const askedFor = ((
+  globalThis as { __castcutAskedPictureChecks?: { going: number } }
+).__castcutAskedPictureChecks ??= { going: 0 });
+
+/** Is a picture being checked now because someone asked for it? The background check gives way. */
+export function askedPictureCheckGoing(): boolean {
+  return askedFor.going > 0;
+}
+
 async function drain(): Promise<void> {
+  askedFor.going += 1;
   try {
     const deps = await resolveDeps();
     for (let item = takeNext(); item; item = takeNext()) {
@@ -526,6 +561,7 @@ async function drain(): Promise<void> {
   } finally {
     // In the same step as the last look: one queued from here on starts it again.
     draining = null;
+    askedFor.going -= 1;
   }
 }
 

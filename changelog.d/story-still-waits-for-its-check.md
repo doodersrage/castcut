@@ -1,0 +1,1 @@
+- Story: a still the adult check could not look at (no answer, or no vision model) stays hidden and is looked at again while Castcut is open. The scene isn't made again for it, and the card says "Not shown yet" and why.

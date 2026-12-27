@@ -250,5 +250,11 @@ export function nudityReadReason(read: Pick<NudityRead, 'flag' | 'score' | 'why'
   const score = typeof read.score === 'number' ? ` (nudity score ${read.score.toFixed(2)})` : '';
   return read.flag === 'adult'
     ? `held for the adult check: the picture read as adult${score}`
-    : `the picture read as clean${score}`;
+    : `${READ_AS_CLEAN}${score}`;
+}
+const READ_AS_CLEAN = 'the picture read as clean';
+
+/** Is this stored reason a clean read's own (nudityReadReason), not another check's? */
+export function isCleanReadReason(reason: string | null | undefined): boolean {
+  return Boolean(reason?.startsWith(READ_AS_CLEAN));
 }

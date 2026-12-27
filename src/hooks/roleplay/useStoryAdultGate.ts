@@ -7,8 +7,9 @@ import type {
 } from '@/hooks/roleplay/useRoleplayBeatQueueCore';
 import {
   ADULT_GATE_REQUEUE_MESSAGE,
-  ADULT_GATE_WITHHELD_MESSAGE,
-  replyCouldNotCheck,
+  adultGateWaitingLine,
+  adultGateWaitingMark,
+  adultGateWithheldMessage,
 } from '@/lib/adult/adult-appearance-gate';
 import {
   galleryEntryPrimaryViewUrl,
@@ -29,7 +30,8 @@ import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
  * Sultry / Explicit / Raunchy story is held until the vision model says all people shown clearly
  * look like adults over 21. A take that does not is withheld for good and the scene is redone
  * once with the stronger age sentence; a second withheld take stops with a message on the card.
- * Always on, one check at a time.
+ * A still the check gave no answer for is neither: it stays held, isn't redone, and the Gallery's
+ * re-check asks again. Always on, one check at a time.
  */
 export function useStoryAdultGate(
   options: UseRoleplayBeatQueueOptions,
@@ -93,7 +95,7 @@ export function useStoryAdultGate(
           await import('@/lib/adult/adult-appearance-gate-client');
         const decision = await checkStillAdultAppearance({ imageUrl, strongTake, shared });
         decidedRef.current.add(promptId);
-        // Only a pass is shown: a still the check couldn't look at is withheld (2026-12-06).
+        // Only a pass is shown.
         if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
             state: 'passed',
@@ -104,13 +106,20 @@ export function useStoryAdultGate(
           setAdultGateStatus(null);
           return;
         }
+        const waits = adultGateWaitingMark(decision);
+        if (waits) {
+          setGalleryAdultCheck(promptId, { ...waits, ...(strongTake ? { strong: true } : {}) });
+          pushSystemTrayMessage({
+            text: `${label}: ${adultGateWaitingLine(waits.reason)}`,
+            tone: 'warning',
+            ttlMs: 20_000,
+          });
+          setAdultGateStatus(null);
+          return;
+        }
         setGalleryAdultCheck(promptId, {
           state: 'withheld',
           reason: decision.reason,
-          // No answer at all: the Gallery's re-check looks again when a model answers.
-          ...(decision.cause !== 'backdrop' && replyCouldNotCheck(decision.reply, decision.cause)
-            ? { cause: 'unchecked' as const }
-            : {}),
           ...(strongTake ? { strong: true } : {}),
         });
         console.warn('Adult check withheld a Story still:', label, decision.reason);
@@ -122,7 +131,7 @@ export function useStoryAdultGate(
           await queueBeat(beat, { retry: true, strongAgeLine: true });
         } else {
           pushSystemTrayMessage({
-            text: `${label}: ${ADULT_GATE_WITHHELD_MESSAGE}.`,
+            text: `${label}: ${adultGateWithheldMessage(undefined)}.`,
             tone: 'warning',
             ttlMs: 20_000,
           });

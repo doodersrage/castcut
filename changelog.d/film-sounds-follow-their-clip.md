@@ -1,0 +1,1 @@
+- Cut: a line read in a kept voice, and other sounds the app made, wait with the clip they were made from. The film says which line it is. Your own music and recordings leave as before.

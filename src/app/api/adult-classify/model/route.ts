@@ -6,9 +6,9 @@ import { adultPendingCountForUser } from '@/lib/sqlite/adult-held';
 import { backgroundPictureCheckStatus } from '@/lib/adult/background-picture-check-server';
 
 /** The background picture check since the update (P3), for Heal & ready. */
-function checkedSinceUpdate(): { checked: number; total: number } | null {
-  const { checked, total } = backgroundPictureCheckStatus();
-  return total > 0 ? { checked, total } : null;
+function checkedSinceUpdate(): { checked: number; total: number; unread?: number } | null {
+  const { checked, total, unread } = backgroundPictureCheckStatus();
+  return total > 0 ? { checked, total, ...(unread ? { unread } : {}) } : null;
 }
 
 export const runtime = 'nodejs';
@@ -29,7 +29,7 @@ function pendingCount(userId: string | null): number | null {
  * `{ state, files?, lastError?, replaced?, loaded, backend, loadedFrom, downloadMb, pending }` —
  * state is off / bundled / downloaded / fetching / missing / mismatch; `pending` the takes held
  * waiting for the adult check (null when it can't be counted); `checkedSinceUpdate` the background
- * picture check's `{ checked, total }` since the update (null before it found anything).
+ * picture check's `{ checked, total, unread? }` since the update (null before it found anything).
  */
 export async function GET(request: Request) {
   let userId: string | null = null;

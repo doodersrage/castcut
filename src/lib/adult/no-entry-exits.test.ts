@@ -278,6 +278,11 @@ function fromSavedDataWithEntry(who: Who, id: string, filename = STILL) {
   m.owners.recordComfyJobOwner(`job-${id}`, who.userId, { origin: 'before' });
   fromSavedData(who, filename);
 }
+/** The server confirmed that entry then: it speaks for its file. */
+async function confirmed(who: Who, id: string) {
+  const { markEntryConfirmed } = await import('./server-verdict-server');
+  markEntryConfirmed(who.userId, id, 'a'.repeat(64));
+}
 /** Kept on the server under an id no Gallery row has. */
 function keepWithoutEntry(who: Who, id = KEPT, index = 0, buffer: Buffer = PICTURE) {
   m.media.persistGalleryOriginalFile({
@@ -927,9 +932,18 @@ describe('a ComfyUI output whose owner was taken from saved data', () => {
     );
   };
   for (const mode of MODES) {
-    it(`${mode}: one a Gallery entry from then lists goes as before, with a mark or none`, async () => {
+    it(`${mode}: one an entry from then lists waits for its own check, with a mark or none`, async () => {
       const who = as(mode);
       fromSavedDataWithEntry(who, 'take-1');
+      await waits(await asks(who));
+      await checkPasses();
+      assert.equal((await asks(who)).status, 200);
+    });
+
+    it(`${mode}: one an entry from then lists, confirmed by the server, goes as before`, async () => {
+      const who = as(mode);
+      fromSavedDataWithEntry(who, 'take-1');
+      await confirmed(who, 'take-1');
       assert.equal((await asks(who)).status, 200);
       assert.equal(reads, 0);
     });
@@ -937,6 +951,7 @@ describe('a ComfyUI output whose owner was taken from saved data', () => {
     it(`${mode}: its entry removed since, it waits`, async () => {
       const who = as(mode);
       fromSavedDataWithEntry(who, 'take-1');
+      await confirmed(who, 'take-1');
       assert.equal((await asks(who)).status, 200);
       m.gallery.removeGalleryEntriesByPromptIds(who.userId ?? '', ['job-take-1']);
       await waits(await asks(who));

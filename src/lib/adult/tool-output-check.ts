@@ -160,11 +160,12 @@ export function isOwnUploadAddress(raw: string | null | undefined): boolean {
  * waits once; a clean read the page already asked for by reference (/api/adult-classify) or the
  * gate's own pass counts. Read in the app as before.
  *
- * So does an output whose owner was taken from saved data ('before') and that no Gallery row from
- * then lists: no mark can speak for it, and a row added since doesn't. One such a row lists is
- * judged by that row, as before — unless its check was asked for already, which is then seen
- * through (else it would wait with nothing to clear it), or the full check said "no" under its name:
- * then it is read, and other bytes there now get a check of their own.
+ * So does an output whose owner was taken from saved data ('before'), unless a Gallery row from then
+ * that the server itself confirmed lists it (galleryRowSpeaksForFile): a row with no mark, or with
+ * only a page's "passed", speaks for nothing, nor does a row added since. One such a row speaks for
+ * goes by it — unless its check was asked for already, which is then seen through (else it would
+ * wait with nothing to clear it), or the full check said "no" under its name: then it is read, and
+ * other bytes there now get a check of their own. The background picture check asks here too.
  * Never throws: an answer that can't be had is yes.
  */
 export function queuedOutputNeedsLeaveCheck(

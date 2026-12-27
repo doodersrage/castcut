@@ -5,7 +5,7 @@ import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { packCutProject, type ProjectExportShot } from '@/lib/video/cut-project-export-server';
-import { refuseHeldShotsFor } from '@/lib/gallery/adult-held-server';
+import { refuseHeldFilmFor } from '@/lib/gallery/adult-held-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -67,21 +67,9 @@ async function handlePost(request: Request) {
     shots,
     { userId: user?.id ?? null, requestOrigin: new URL(request.url).origin },
     'editor project',
-    true
+    { forOwner: true, everyShot: true }
   );
   if (waiting) return waiting;
-  // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
-  const held = await refuseHeldShotsFor(
-    user?.id ?? null,
-    shots,
-    'editor project',
-    [],
-    undefined,
-    true
-  );
-  if (held) return held;
-  const name =
-    (typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '') || 'Castcut film';
   const music =
     body.music && typeof (body.music as { url?: unknown }).url === 'string'
       ? {
@@ -89,6 +77,16 @@ async function handlePost(request: Request) {
           fromSec: num((body.music as { fromSec?: unknown }).fromSec, 0, 36_000, 0),
         }
       : null;
+  // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
+  const held = await refuseHeldFilmFor(
+    user?.id ?? null,
+    { shots, audioBedUrl: music?.url },
+    'editor project',
+    true
+  );
+  if (held) return held;
+  const name =
+    (typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '') || 'Castcut film';
   try {
     const packed = await packCutProject({
       name,

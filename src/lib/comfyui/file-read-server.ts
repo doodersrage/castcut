@@ -35,7 +35,10 @@ import {
   keepableBytes,
   UntracedHoldFailed,
 } from '@/lib/adult/untraced-file-check-server';
+import { isSoundFile } from '@/lib/adult/film-sounds';
+import { fromRefusedContent } from '@/lib/adult/known-content-server';
 import { refusedContents } from '@/lib/adult/server-verdict-server';
+import { comfyFileAddress } from '@/lib/audio/sound-source-server';
 import {
   COMFY_OWNER_ADMIN,
   COMFY_OWNER_SHARED,
@@ -290,6 +293,14 @@ function comfyFileContentVerdict(
     const adultActive = adultFileChecksActive();
     // The stored answers about these bytes come first.
     if (context.leaving && refusedContents().has(sha256)) return 'adult';
+    // A sound gets no check of its own: one made from such content goes by that answer.
+    if (
+      context.leaving &&
+      isSoundFile(file.filename, contentType) &&
+      fromRefusedContent([{ url: comfyFileAddress(file) }], [sha256])
+    ) {
+      return 'adult';
+    }
     if (adultActive) {
       try {
         resolveMissingSealOnRead(file, sha256, modifiedMs);

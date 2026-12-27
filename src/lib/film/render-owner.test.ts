@@ -621,6 +621,29 @@ describe('a clip smoothed for a render is recorded with the clip it was made fro
     assert.deepEqual([fullCheck(job.from, 'input'), fullCheck(job.out, 'output')], [true, true]);
   });
 
+  it('its clip can’t be read at the start: made, and it goes once the clip is back and passed', async () => {
+    const url = clipOf(carol, 'src.mp4', 'red');
+    hold();
+    const id = await lineUp(carol, url, false);
+    m.db.getStudioDb().exec('DELETE FROM comfy_file_checks');
+    // ComfyUI answers for the film's own read only.
+    let reads = 0;
+    readFails = name => name === 'src.mp4' && (reads += 1) !== 2;
+    await restart();
+    assert.equal((await renderOf(id)).status, 'done');
+    await m.untraced.untracedChecksIdle();
+    m.db.getStudioDb().exec('DELETE FROM comfy_file_checks');
+    readFails = null;
+    const bytes = comfyFiles.get('src.mp4')!;
+    comfyFiles.delete('src.mp4');
+    assert.equal(await film(carol, id), 503);
+    comfyFiles.set('src.mp4', bytes);
+    // It waits for the clip's check, which this ask starts.
+    assert.equal(await film(carol, id), 409);
+    await m.untraced.untracedChecksIdle();
+    assert.equal(await film(carol, id), 200);
+  });
+
   it('what it is made from can’t be recorded: played as made, and said', async () => {
     const url = clipOf(carol, 'src.mp4', 'red');
     hold();

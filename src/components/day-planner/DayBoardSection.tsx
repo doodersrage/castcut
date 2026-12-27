@@ -131,6 +131,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
     partnerTwoWomen,
     people,
     pickTwoTake,
+    showWaitedTake,
     poseMissRedo,
     posePriority,
     poseRedoMarks,
@@ -476,6 +477,7 @@ export function DayBoardSection({ s }: { s: DayPlannerSectionsState }) {
             poseRedoMarks={poseRedoMarks}
             clipChecks={clipChecks}
             onPickTwoTake={pickTwoTake}
+            onShowWaitedTake={showWaitedTake}
             onLooksWrong={slot => void looksWrongSlot(slot.id)}
             onFixArea={slot => setFixAreaTarget(fixAreaTargetForSlot(slot.id))}
             mediaTools={{

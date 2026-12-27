@@ -15,7 +15,8 @@ import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { requeueLostJob, watchedPromptStatus } from '@/lib/server/run-watcher-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
-import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
+import { onlyConfirmationLeft } from '@/lib/adult/adult-release-server';
+import { galleryTakePassed, readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
@@ -72,7 +73,11 @@ import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
-import { decideAdultGate, decideBackdropGate } from '@/lib/adult/adult-appearance-gate';
+import {
+  adultGateOrWaits,
+  decideAdultGate,
+  decideBackdropGate,
+} from '@/lib/adult/adult-appearance-gate';
 import {
   classifyPictureBytes,
   nudityClassifierEnabled,
@@ -516,7 +521,7 @@ async function renderOnServer(
           asked: ['age', 'bare'],
           why: judged.why,
         });
-        return decideAdultGate({
+        const decision = decideAdultGate({
           visionAvailable: vision.available,
           ...(vision.why ? { unavailableWhy: vision.why } : {}),
           reply: vision.reply,
@@ -526,6 +531,8 @@ async function renderOnServer(
           anatomy: Boolean(anatomy) && !clothed,
           anatomyTake: anatomyTake === true,
         });
+        // No usable answer: the take waits for another look, as on the page.
+        return adultGateOrWaits(decision, vision.reply);
       },
       // The picture check on a take its words didn't send to the gate (nudity-classifier.ts).
       ...(nudityClassifierEnabled()
@@ -551,6 +558,8 @@ async function renderOnServer(
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
       stillHeld: still => serverStillHold(userId, still),
+      passedInGallery: promptId => galleryTakePassed(userId ?? '', promptId),
+      onlyConfirmationLeft: (take, silent) => onlyConfirmationLeft(userId, take, comfyUrl, silent),
       // Two takes: a pair's take held in the register until its own adult check's verdict.
       holdTake: (take, hold) => serverTakeHold(userId, take, hold),
       takePassed: take =>

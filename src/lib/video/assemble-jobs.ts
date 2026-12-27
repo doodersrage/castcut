@@ -21,6 +21,14 @@ import {
   normalizeAdultFilmRefs,
   type AdultFilmRefs,
 } from '../gallery/adult-check';
+import { titledShots } from '../adult/film-sounds';
+import {
+  filmAsAsked,
+  inlinePictureContents,
+  InlineSoundNotCheckedError,
+  linkFilmToContents,
+  soundContentHeld,
+} from '../adult/inline-sounds-server';
 import type { FilmOutputProbe } from './output-probe';
 import { probeFilmOutput } from './output-probe-server';
 import { filmKeptGalleryEntry, type FilmKeepRequest, type FilmKept } from './film-keep';
@@ -30,6 +38,7 @@ import {
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
 import { addServerNotice } from '../sqlite/server-notices';
+import { filmLeftOutNote, type FilmLeftOut } from './cut-overlay';
 import { jobVisibleTo, type JobViewer } from '../auth/job-owner-server';
 import {
   encodeFilmLongFormServer,
@@ -78,6 +87,8 @@ export type FilmAssembleJob = {
    * Live answer only: never journaled.
    */
   soundLineNote?: string;
+  /** What the film was made without (cut-overlay.ts filmLeftOutNote). Live answer only, as above. */
+  leftOutNote?: string;
 };
 
 /** What a film was made of, for the adult check when it is downloaded (never in the job's answer). */
@@ -88,6 +99,11 @@ type InternalJob = FilmAssembleJob & {
   owner?: string;
   /** Its shots' media (adult-held-server.ts checks them again at each download). */
   adultRefs?: FilmAssembleAdultRefs;
+  /**
+   * sha256 of what it holds that no address names, for its Gallery copy. In memory only: never in
+   * the job's answer or its record.
+   */
+  contents?: string[];
   buffer?: Buffer;
   /** The stems .zip (in memory only, like a fresh film's buffer). */
   stemsZip?: Buffer;
@@ -206,6 +222,7 @@ function publicJob(job: InternalJob): FilmAssembleJob {
     stemsZip,
     owner: _owner,
     adultRefs: _adultRefs,
+    contents: _contents,
     dataDir: _dataDir,
     ...rest
   } = job;
@@ -214,7 +231,12 @@ function publicJob(job: InternalJob): FilmAssembleJob {
 
 /** Record a job as it is now, with whose it is; its stems stay in memory, so a recorded one has none. */
 function record(job: InternalJob): void {
-  const { hasStems: _hasStems, soundLineNote: _soundLineNote, ...rest } = publicJob(job);
+  const {
+    hasStems: _hasStems,
+    soundLineNote: _soundLineNote,
+    leftOutNote: _leftOutNote,
+    ...rest
+  } = publicJob(job);
   journalServerJob('film', {
     ...rest,
     ...(job.owner ? { owner: job.owner } : {}),
@@ -356,6 +378,28 @@ export type StartFilmAssembleInput = {
   userId?: string | null;
 };
 
+/** The film's shots and sounds as they are asked about (inline-sounds-server.ts). */
+type AskedFilm = Awaited<ReturnType<typeof filmAsAsked>>;
+
+/**
+ * What is asked about as the film is downloaded. `left`: what the encode really left out isn't in
+ * the film and doesn't hold it (a picture that is in it at another place is still listed there).
+ */
+function filmRefsOf(
+  asked: AskedFilm,
+  logo: string | null | undefined,
+  left?: FilmLeftOut
+): AdultFilmRefs {
+  const gone = new Set(left?.overlays);
+  return adultFilmRefsOf(
+    titledShots(
+      asked.shots.map((shot, at) => (gone.has(at) ? { ...shot, pipUrl: undefined } : shot))
+    ),
+    left?.logo ? undefined : logo,
+    asked.sounds
+  );
+}
+
 export async function startFilmAssembleJob(
   input: StartFilmAssembleInput
 ): Promise<FilmAssembleJob> {
@@ -367,7 +411,11 @@ export async function startFilmAssembleJob(
   // Checked again as it starts: a queued render's shot may have been withheld since it was lined
   // up (adult-held-server.ts).
   const { adultHeldIndexForShots, adultHeldShots } = await import('../gallery/adult-held-server');
-  const heldIndex = await adultHeldIndexForShots(input.userId, input.shots);
+  const asked = await filmAsAsked(input, input.userId).catch((error: unknown) => {
+    if (!(error instanceof InlineSoundNotCheckedError)) throw error;
+    throw new Error(`This film can't be made: ${error.message}`, { cause: error });
+  });
+  const heldIndex = await adultHeldIndexForShots(input.userId, asked.shots, asked.sounds);
   if (heldIndex.unreadable) {
     const { adultRegisterUnreadableMessage } = await import('../gallery/adult-check');
     throw new Error(adultRegisterUnreadableMessage());
@@ -376,8 +424,10 @@ export async function startFilmAssembleJob(
     const { adultUnreadShotMessage } = await import('../gallery/adult-check');
     throw new Error(adultUnreadShotMessage());
   }
-  const held = adultHeldShots(input.shots, heldIndex);
-  if (held.length > 0) {
+  const held = adultHeldShots(asked.shots, heldIndex);
+  const soundsHeld = asked.sounds.filter(ref => heldIndex.held(ref));
+  const heldSounds = soundsHeld.length + ((await soundContentHeld(input.userId, asked)) ? 1 : 0);
+  if (held.length > 0 || heldSounds > 0) {
     const { adultHeldBlockedMessage, adultHeldShotTitles, adultLegacyFilmNote } =
       await import('../gallery/adult-check');
     // Why, when the server worked it out (a film it can't check, an unreadable record).
@@ -385,14 +435,17 @@ export async function startFilmAssembleJob(
       heldIndex,
       held.map(({ shot }) => ({ url: shot.url, entryId: shot.entryId }))
     );
-    throw new Error(
-      `${adultHeldBlockedMessage(adultHeldShotTitles(held))}${note ? ` ${note}` : ''}`
-    );
+    const titles = [
+      ...adultHeldShotTitles(held),
+      ...Array.from({ length: heldSounds }, () => 'its sound or overlay'),
+    ];
+    throw new Error(`${adultHeldBlockedMessage(titles)}${note ? ` ${note}` : ''}`);
   }
   if (!(await isServerFilmEncodeAvailable())) {
     throw new Error('ffmpeg is not available. Install ffmpeg or use browser Cut.');
   }
 
+  const contents = [...(await inlinePictureContents(input)), ...asked.clips];
   const id = randomUUID();
   const now = Date.now();
   const job: InternalJob = {
@@ -403,17 +456,18 @@ export async function startFilmAssembleJob(
     createdAt: now,
     updatedAt: now,
     ...(input.userId?.trim() ? { owner: input.userId.trim() } : {}),
-    adultRefs: adultFilmRefsOf(input.shots, input.logo?.url),
+    adultRefs: filmRefsOf(asked, input.logo?.url),
+    ...(contents.length > 0 ? { contents } : {}),
     dataDir: resolvePromptDataDir(),
   };
   jobs.set(id, job);
   record(job);
 
-  void runJob(id, input);
+  void runJob(id, input, asked);
   return getFilmAssembleJob(id)!;
 }
 
-async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> {
+async function runJob(id: string, input: StartFilmAssembleInput, asked: AskedFilm): Promise<void> {
   const job = jobs.get(id);
   if (!job) return;
   const dataDir = jobDataDir(job);
@@ -483,6 +537,13 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
       input.requestOrigin
     );
 
+    // Listed by what is in it: an overlay or logo the encode left out can't hold the film.
+    const leftOutNote = filmLeftOutNote(result.leftOut);
+    const encoded = jobs.get(id);
+    if (encoded?.adultRefs) {
+      encoded.adultRefs = filmRefsOf(asked, input.logo?.url, result.leftOut);
+    }
+
     const relative = path.join('film-output', `${id}.${result.extension}`);
     const written = path.join(/* turbopackIgnore: true */ dataDir, relative);
     try {
@@ -521,7 +582,7 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
         key: `film:${id}`,
         owner: input.userId,
         title: 'Your film is ready',
-        body: 'It is on the Cast and in the Gallery.',
+        body: `It is on the Cast and in the Gallery.${leftOutNote ? ` The film ${leftOutNote}.` : ''}`,
         href: `/gallery?focus=${encodeURIComponent(kept.entryId)}`,
         tone: 'success',
       });
@@ -538,6 +599,7 @@ async function runJob(id: string, input: StartFilmAssembleInput): Promise<void> 
     if (result.subtitlesSrt) current.subtitlesSrt = result.subtitlesSrt;
     if (result.chapters?.length) current.chapters = result.chapters;
     if (result.soundLineNote) current.soundLineNote = result.soundLineNote;
+    if (leftOutNote) current.leftOutNote = leftOutNote;
     if (outputProbe) current.outputProbe = outputProbe;
     current.buffer = result.buffer;
     if (result.stemsZip) current.stemsZip = result.stemsZip;
@@ -588,6 +650,7 @@ async function keepOnCast(
     if (!refs) return { error: 'The film can’t be checked before it is kept.' };
     const { recordAdultKeptFilm } = await import('../sqlite/adult-held');
     recordAdultKeptFilm([job.owner, userId, ''], keep.entryId, refs);
+    await linkFilmToContents([job.owner, userId, ''], keep.entryId, job.contents ?? []);
     job.ratio = 0.995;
     job.label = 'Keeping the film on the Cast…';
     job.updatedAt = Date.now();
@@ -656,6 +719,8 @@ export async function keepFinishedFilm(input: {
   const { recordAdultKeptFilm, isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
   try {
     recordAdultKeptFilm([owner, input.userId, ''], input.entryId, refs);
+    const contents = jobs.get(input.jobId.trim())?.contents ?? [];
+    await linkFilmToContents([owner, input.userId, ''], input.entryId, contents);
   } catch (error) {
     if (!isAdultRegisterUnreadable(error)) throw error;
     const { adultRegisterUnreadableSaveMessage } = await import('../gallery/adult-check');

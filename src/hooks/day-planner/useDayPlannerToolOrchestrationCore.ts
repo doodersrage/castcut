@@ -234,6 +234,7 @@ import {
   withMoodByHand,
 } from '@/lib/day/scenes';
 import { followShortMood } from '@/lib/day/scene-links';
+import { adultCheckWaits } from '@/lib/adult/adult-appearance-gate';
 
 const TOOL_ID = 'day' as const;
 
@@ -1008,6 +1009,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           isClip: isGalleryClipEntry(entry) || clipWanted.has(entry.promptId),
           adultCheck: entry.adultCheck?.state,
           adultCheckCause: entry.adultCheck?.cause,
+          adultCheckWaits: adultCheckWaits(entry.adultCheck),
         }));
       const merged = mergeDaySlotStills(baseStills, gallery);
       if (promoted.changed || merged.changed) {

@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { knownSoundSources } from './sound-source-server';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
 import { requireComfyModels, runHeavyComfyGraph } from '../server/heavy-graph-server';
@@ -100,6 +101,8 @@ export async function danceToMusic(input: {
       { folder: 'clip_vision', file: MUSIC_DANCE_MODELS.clipVision },
       { folder: 'vae', file: MUSIC_DANCE_MODELS.vae },
     ]);
+    // One of the app's own sounds is known by its content (sound-source-server.ts).
+    const heard = await knownSoundSources(input.music);
     const [audio, image] = await Promise.all([
       uploadComfyInputContent({
         baseUrl,
@@ -107,7 +110,7 @@ export async function danceToMusic(input: {
         filename: 'castcut-dance-music.wav',
         mimeType: 'audio/wav',
         // It may have come out of a clip.
-        madeFrom: { sources: { bytes: input.music } },
+        madeFrom: { sources: heard },
       }),
       uploadComfyInputContent({
         baseUrl,
@@ -151,7 +154,7 @@ export async function danceToMusic(input: {
     linkToolJobOutput(
       input.userId,
       promptId,
-      [{ url: input.stillUrl, bytes: still.buffer }, { bytes: input.music }],
+      [{ url: input.stillUrl, bytes: still.buffer }, ...heard],
       [clip]
     );
     return `/api/comfyui/view?${new URLSearchParams({

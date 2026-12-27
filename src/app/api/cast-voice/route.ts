@@ -21,6 +21,8 @@ import {
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
+import type { ToolOutputSource } from '@/lib/adult/tool-output-server';
+import { recordingSources } from '@/lib/audio/sound-source-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -136,11 +138,12 @@ async function handlePost(request: Request) {
     }
   }
 
-  // The player's own recording is made from nothing the app holds.
-  let voice: { bytes: Uint8Array; madeFrom: VoiceSample['madeFrom'] | null };
+  // The player's own recording is made from nothing the app holds, unless it is one of the app's
+  // own sounds or a clip it knows (sound-source-server.ts).
+  let voice: { bytes: Uint8Array; madeFrom: VoiceSample['madeFrom'] | ToolOutputSource[] | null };
   try {
     voice = upload
-      ? { bytes: await voiceSampleFromUpload(upload), madeFrom: null }
+      ? { bytes: await voiceSampleFromUpload(upload), madeFrom: await recordingSources(upload) }
       : shift
         ? await shiftVoiceSample({ baseUrl: comfyUrl, sample, direction: shift })
         : await extractVoiceSample({

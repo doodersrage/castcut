@@ -102,16 +102,20 @@ export default function GalleryAdultRecheck() {
             runGoing: runGoingNow,
             entries: () => gallery.loadComfyGallery(),
             imageUrl: entry => gallery.galleryEntryPrimaryViewUrl(entry),
-            check: (imageUrl, clip, clothed) =>
+            check: (imageUrl, clip, clothed, anatomy) =>
               gate.checkStillAdultAppearance({
                 imageUrl,
                 // One look, no redo: anything but a clear adult read withholds it.
                 strongTake: true,
                 skipBackdrop: true,
                 ...(clip ? { clip } : { byScene: true, clothed }),
+                // Its body is only flagged, never a redo.
+                ...(anatomy ? { anatomy, anatomyTake: true } : {}),
                 shared: settings.loadSettingsCache().shared,
               }),
             setMark: (promptId, check) => void gallery.setGalleryAdultCheck(promptId, check),
+            noteAnatomy: promptId =>
+              void gallery.recordGalleryPlayChecks(promptId, { anatomyMiss: true }),
             persist: entry => void client.persistCompletedGalleryMedia(entry),
           },
           tried

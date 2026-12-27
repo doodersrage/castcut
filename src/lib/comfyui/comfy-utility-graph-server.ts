@@ -424,6 +424,7 @@ export async function runComfyUtilityGraph<T>(input: {
   const jobSources = await prepareGraphJobSources(input.prompt, {
     comfyUrl: baseUrl,
     reader: await currentComfyReader(),
+    sounds: true,
   });
   const sentId = randomUUID();
   try {

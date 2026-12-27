@@ -81,6 +81,7 @@ describe('a queued Cut render and the picture check', () => {
       start: startUp.jobs.startFilmAssembleJob,
       job: startUp.jobs.getFilmAssembleJob,
       stems: () => null,
+      refs: () => null,
       busy: () => false,
       forget: startUp.jobs.forgetFilmAssembleJob,
       pollMs: 5,

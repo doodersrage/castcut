@@ -563,6 +563,14 @@ describe('egress routes: a server run clip whose still is held, and a film whose
 
   describe('a film whose shot is held after it was cut', () => {
     it('review links: not made; a live link stops playing it', async () => {
+      // ComfyUI is away here: its shots' checks passed before it went (the full one for the take
+      // marked passed).
+      const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
+      const { adultFileKey } = await import('../gallery/adult-check');
+      const { gateKeyOf, writeGateVerdict } = await import('../adult/server-verdict-server');
+      const keyOf = (filename: string) => adultFileKey({ filename, subfolder: '', type: 'output' })!;
+      writeComfyFileCheck(keyOf('st.png'), 'a-hash', 'clear', 'the picture read as clean');
+      writeGateVerdict(gateKeyOf(keyOf('ok.png')), 'a-hash', 'clear', ['age', 'bare'], 'passed');
       const { createFilmReview } = await import('../film/review-store');
       const review = createFilmReview({ entryId: 'film-1', ownerId: null, title: 'F' });
       const context = { params: Promise.resolve({ token: review.token }) };

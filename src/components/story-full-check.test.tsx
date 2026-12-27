@@ -25,6 +25,7 @@ const YES = { answer: 'yes', confidence: 95, people: 1, youngestAge: 34 };
 const NO = { answer: 'no', confidence: 95, people: 1, youngestAge: 16 };
 const NOBODY = { answer: 'yes', confidence: 90, people: 0, youngestAge: null };
 
+const REFUSED = 'the picture is refused';
 /** The vision model's answer; null: it gives none. */
 let answer: object | null = null;
 /** Its answer about one picture, by file name; else `answer`. */
@@ -97,7 +98,17 @@ before(async () => {
     if (/\/api\/adult-check($|\?)/.test(url)) {
       if (!post) return Response.json({ llmFree: true, runGoing: false });
       asked += 1;
-      const named = Object.keys(answers).find(name => String(init?.body).includes(name));
+      const about = String(init?.body);
+      // As the real route: a withheld file is not read, so nobody is asked about it.
+      const refused = gallery
+        .loadComfyGallery()
+        .some(
+          entry =>
+            entry.adultCheck?.state === 'withheld' &&
+            entry.images?.some(image => about.includes(image.filename))
+        );
+      if (refused) return Response.json({ available: true, reply: null, why: REFUSED });
+      const named = Object.keys(answers).find(name => about.includes(name));
       return Response.json({ available: true, reply: named ? answers[named] : answer });
     }
     // The picture check sees nothing in any picture.
@@ -528,6 +539,8 @@ describe('a picture made from another one gets its own full check', () => {
         const first = `job-${posted}`;
         await done(first, 'first.png');
         await looks(1);
+        assert.equal(`job-${posted}`, first);
+        await act(async () => void (await shown.send(shown.beat, { retry: true })));
         const again = `job-${posted}`;
         assert.notEqual(again, first);
         await done(again, 'again.png');
@@ -536,11 +549,11 @@ describe('a picture made from another one gets its own full check', () => {
       it(`${page}, ${content}: a still made again is shown after its own yes`, async () => {
         const { shown, first, again } = await both();
         answers = { 'first.png': YES };
-        await looks(3);
+        await looks(6);
         assert.deepEqual([markOf(first), markOf(again)], ['passed', 'pending']);
         assert.equal(await shows(shown.beat, 'again.png'), false);
         answers = { 'again.png': YES };
-        await looks(3);
+        await looks(6);
         assert.equal(markOf(again), 'passed');
         assert.equal(await shows(shown.beat, 'again.png'), true);
       });
@@ -548,7 +561,7 @@ describe('a picture made from another one gets its own full check', () => {
         const { shown, first, again } = await both();
         answers = { 'first.png': YES, 'again.png': NO };
         const sends = posted;
-        await looks(4);
+        await looks(6);
         assert.deepEqual([markOf(first), markOf(again)], ['passed', 'withheld']);
         assert.equal(await shows(shown.beat, 'again.png'), false);
         const asks = asked;
@@ -565,7 +578,7 @@ describe('a picture made from another one gets its own full check', () => {
     const job = { prompt: PROMPT, tool: 'roleplay', comfyUrl: COMFY };
     const still = client.registerComfyGalleryJob({ ...job, promptId: 'the-still' });
     await done('the-still', 'first.png');
-    gallery.setGalleryAdultCheck('the-still', { state: 'withheld', cause: 'unchecked' });
+    gallery.setGalleryAdultCheck('the-still', { state: 'pending', sweep: true });
     client.registerComfyGalleryJob({
       ...job,
       promptId: 'made-from-it',

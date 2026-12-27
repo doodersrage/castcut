@@ -117,12 +117,12 @@ function addressHeld(reader: ComfyReader, url: string): boolean {
  * cast-voice/route.ts)? Your own recording or music has no such record. A record that can't be read
  * is yes: following a sound that was made from nothing holds nothing.
  */
-function soundHasSource(reader: ComfyReader, ref: ComfyFileRef, url: string): boolean {
+export function soundHasSource(reader: ComfyReader, ref: ComfyFileRef, url: string): boolean {
   const owner = reader?.kind === 'user' ? reader.id : null;
   try {
-    // Throws when the record can't be read; the other one only says no.
-    adultFileMadeFrom(owner, url);
-    return adultFileLinkedInAny([owner], ref);
+    // Throws when the record can't be read; the other one only says no. It also reads the
+    // operator's earlier list.
+    return adultFileMadeFrom(owner, url).length > 0 || adultFileLinkedInAny([owner], ref);
   } catch {
     return true;
   }

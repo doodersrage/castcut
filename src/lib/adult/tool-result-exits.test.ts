@@ -2133,7 +2133,8 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         ...(await pass.serverPictureCheckPassDeps(await pass.listPictureCheckWaiting())),
         classify: async () => ({ flag: 'unknown' as const, why: 'no model' }),
       };
-      assert.equal(await pass.runPictureCheckPass(deps), 'done');
+      assert.equal(await pass.runPictureCheckPass(deps), 'unread', 'tried again later');
+      assert.equal(pass.backgroundPictureCheckStatus().checked, 0, 'not counted as checked');
       m.held.resetAdultHeldRegisterCache();
       m.seal.resetAdultSealCaches();
       const first = await exits(url, who);

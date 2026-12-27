@@ -3,6 +3,7 @@ import {
   untracedWaitingAddresses,
   waitsOnAnotherOfItsTake,
 } from '@/lib/adult/untraced-egress-server';
+import { startWaitingChecksAgain } from '@/lib/adult/waiting-check-again-server';
 import {
   heldForPictureCheckOnly,
   NOT_CHECKED_WHY,
@@ -18,6 +19,7 @@ import {
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
+import { inlineMediaLeaving } from '@/lib/adult/inline-sounds-server';
 import { heldElsewhere } from '@/lib/adult/shared-lists-server';
 import { adultHeldIndexFor, adultHeldIndexForSource } from '@/lib/gallery/adult-held-server';
 import {
@@ -35,7 +37,8 @@ const unreadable = () =>
 const MAX_URLS = ADULT_HELD_ASK_MAX;
 
 /**
- * POST `{ urls }` → `{ held: [{ url, why? }], pictureCheckNotReady? }`: which of these addresses
+ * POST `{ urls, inline? }` → `{ held: [{ url, why? }], pictureCheckNotReady? }` (`inline`: `data:`
+ * addresses, judged by their bytes; `inlineAsked` says how many were): which of these addresses
  * the server's list says may not leave the app, for this user — its own marks and the holds it
  * works out (a film it can't check from its clips, an unreadable record), and what any other list
  * holds of a picture this user may have. A page building a file in the browser (a Cut package, a
@@ -44,7 +47,8 @@ const MAX_URLS = ADULT_HELD_ASK_MAX;
  * (SERVER_CHECK_WAITING_WHY for a job's output or an old page pass waiting once for the server)
  * for one that only waits for its picture check, so the page says it as a ZIP does;
  * `pictureCheckNotReady` when one waits and that check can't run here yet; `takeWaitsTogether` when
- * one waits only because another picture of its take does.
+ * one waits only because another picture of its take does. One whose check had no usable answer is
+ * asked again once its time has come (waiting-check-again-server.ts); that changes no answer here.
  */
 export async function POST(request: Request) {
   let userId: string | null = null;
@@ -53,13 +57,20 @@ export async function POST(request: Request) {
     if (!user?.enabled) return apiError('Sign in required.', 401);
     userId = user.id;
   }
-  const body = (await request.json().catch(() => ({}))) as { urls?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { urls?: unknown; inline?: unknown };
   const urls = Array.isArray(body.urls)
     ? body.urls.filter((url): url is string => typeof url === 'string')
     : [];
   // More than one ask may check: refused whole, never answered for the first part only (fail
   // closed — the page sends them in batches, ADULT_HELD_ASK_MAX).
   if (urls.length > MAX_URLS) {
+    return apiError(`At most ${MAX_URLS} addresses per ask.`, 413, { max: MAX_URLS });
+  }
+  // What the page's file carries inside itself, judged by its bytes. Each is named by its place.
+  const inline = Array.isArray(body.inline)
+    ? body.inline.filter((item): item is string => typeof item === 'string')
+    : [];
+  if (urls.length + inline.length > MAX_URLS) {
     return apiError(`At most ${MAX_URLS} addresses per ask.`, 413, { max: MAX_URLS });
   }
   const index = adultHeldIndexFor(userId);
@@ -120,12 +131,28 @@ export async function POST(request: Request) {
   const waitingUrls = held
     .filter(item => item.why === UNTRACED_WAITING_WHY || item.why === SERVER_CHECK_WAITING_WHY)
     .map(item => item.url);
-  const waits = waitingUrls.length > 0;
+  let waits = waitingUrls.length > 0;
+  for (const [at, item] of inline.entries()) {
+    const verdict = await inlineMediaLeaving(item, userId);
+    if (verdict === 'go') continue;
+    if (verdict === 'waiting') waits = true;
+    const why =
+      verdict === 'waiting'
+        ? UNTRACED_WAITING_WHY
+        : verdict === 'unread'
+          ? UNTRACED_UNREAD_WHY
+          : undefined;
+    held.push({ url: `inline:${at + 1}`, ...(why ? { why } : {}) });
+  }
   let another = false;
   for (const url of waitingUrls) another ||= await waitsOnAnotherOfItsTake({ url }, userId);
   if (waits) await refreshPictureCheckReady();
+  // Their check is started again when its time has come; this answer doesn't wait for it.
+  if (asked.size > 0) void startWaitingChecksAgain([...asked], userId);
   return apiJson({
     held,
+    // How many were judged: a page that sent some builds nothing on an answer without it.
+    ...(inline.length > 0 ? { inlineAsked: inline.length } : {}),
     ...(waits && pictureCheckNotReady() ? { pictureCheckNotReady: true } : {}),
     ...(another ? { takeWaitsTogether: true } : {}),
   });
