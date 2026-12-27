@@ -1,0 +1,1 @@
+- Film: a film whose clips are no longer in the Gallery can be checked by itself. Ask for its link, ZIP or backup once and the check starts; it goes once the film and every file in it have passed. The message says whether it is being checked, has no answer yet, or is too large to be checked.

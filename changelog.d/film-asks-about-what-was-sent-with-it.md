@@ -1,0 +1,2 @@
+- Film: a framed still, a text card or a logo in a film is part of its check when the film, a Cut render or an editor package is downloaded, also after a restart. If one of them is held, the message says so.
+- Some films made by an earlier version have to be cut again before they can be downloaded or kept. The message says so.

@@ -9,6 +9,7 @@
  * route that sends media out refuses it for every user while it is pending or withheld.
  */
 
+import { readFile } from 'node:fs/promises';
 import { refreshPictureCheckReady } from './picture-check-ready-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
@@ -29,10 +30,20 @@ import {
   type ComfyFileCheckState,
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
+import { rememberNeed } from '@/lib/sqlite/db-changes';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import type { NudityRead } from './nudity-classifier';
 import { nudityClassifierEnabled } from './nudity-classifier';
+import type { PictureInput } from './nudity-classifier-server';
 import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
+import {
+  contentNeed,
+  entrySourcesNeed,
+  fileSourcesNeed,
+  sourceAnswerOn,
+  type OwnNeeds,
+  type SourcesNeed,
+} from './full-check-sources-server';
 import {
   checkUntracedFile,
   GATE_PASSED_REASON,
@@ -73,17 +84,73 @@ import {
  * The gate was needed for this file, so only a gate verdict lets it go (P3 ruling 5): the graph of
  * its job (as the server sent it) has adult words, or its scene has an adult rating or must stay
  * clothed (jobNeedsGate), or a Gallery row that names it asks for it
- * (galleryRowsOnFullCheck), or the graph of the job such a row names. Never throws: an answer that
- * can't be had is yes.
+ * (galleryRowsOnFullCheck), or the graph of the job such a row names, or anything it was made from
+ * needs it (full-check-sources-server.ts). Never throws: an answer that can't be had is yes.
  */
 export function gateNeededFor(fileKey: string, engine?: string | null): boolean {
-  if (engine?.trim()) return false;
+  return fullCheckOf(fileKey, engine).full;
+}
+
+/** gateNeededFor, without what the file was made from. May throw. */
+function needsGateItself(fileKey: string): boolean {
+  return rememberNeed(`full ${fileKey}`, () => readNeedsGateItself(fileKey));
+}
+function readNeedsGateItself(fileKey: string): boolean {
   if (adultFileKeyNeedsFullCheck(fileKey)) return true;
+  const rows = galleryRowsOnFullCheck(fileKey);
+  return rows.needed || [...readFileJobIds(fileKey), ...rows.jobs].some(id => jobNeedsGate(id));
+}
+
+/**
+ * Does this file need the full check (gateNeededFor), and is a still asked about bare skin then: by
+ * its own job (fileAskedAboutBareSkin), or by what it was made from? `now`: the content it was just
+ * read as. Another engine's output: only by its sources. Never throws: not known is yes.
+ */
+export function fullCheckOf(fileKey: string, engine?: string | null, now?: string): SourcesNeed {
+  const another = Boolean(engine?.trim());
   try {
-    const rows = galleryRowsOnFullCheck(fileKey);
-    return rows.needed || [...readFileJobIds(fileKey), ...rows.jobs].some(jobNeedsGate);
+    const sources = fileSourcesNeed(fileKey, OWN_NEEDS, now);
+    const full = sources.full || (!another && needsGateItself(fileKey));
+    const bare =
+      sources.bare ||
+      (!another &&
+        // With no job of its own, it takes its sources' questions.
+        (fileAskedAboutBareSkin(fileKey) || (full && sources.bySources && sources.skin === true)));
+    return { full, bare };
   } catch {
-    return true;
+    return { full: true, bare: true };
+  }
+}
+
+/** What this file was made from asks of it (part of fullCheckOf). Not known is yes. */
+export function fullCheckBySources(fileKey: string): SourcesNeed {
+  try {
+    const { full, bare } = fileSourcesNeed(fileKey, OWN_NEEDS);
+    return { full, bare };
+  } catch {
+    return { full: true, bare: true };
+  }
+}
+
+/**
+ * What a content needs, as the files on record with it (contentNeed). `runs`: a check of one of
+ * those files is going now. Not known is yes.
+ */
+export function contentFullCheck(sha256: string): SourcesNeed & { passed: boolean; runs: boolean } {
+  try {
+    const { files, ...need } = contentNeed(sha256, OWN_NEEDS);
+    return { ...need, runs: files.some(key => untracedCheckWaiting(key, sha256)) };
+  } catch {
+    return { full: true, bare: true, passed: false, runs: true };
+  }
+}
+
+/** What an entry was made from asks of the copies kept for it. Not known is yes. */
+export function keptCopyFullCheck(entryId: string): SourcesNeed {
+  try {
+    return entrySourcesNeed(entryId, OWN_NEEDS);
+  } catch {
+    return { full: true, bare: true };
   }
 }
 
@@ -92,20 +159,55 @@ export function gateNeededFor(fileKey: string, engine?: string | null): boolean 
  * adult rating or must stay clothed. Throws when its graph or rating can't be read.
  */
 const jobNeedsGate = (id: string): boolean =>
-  jobGraphRating(id) === 'adult' || sceneMustStayClothed([id]) || anyAdultRating([id]);
+  rememberNeed(
+    `job ${id}`,
+    () => jobGraphRating(id) === 'adult' || sceneMustStayClothed([id]) || anyAdultRating([id])
+  );
+
+const OWN_NEEDS: OwnNeeds = { file: needsGateItself, job: id => jobNeedsGate(id) };
 
 /**
  * Does the full check's "yes" cover all this file needs: a clip's frames, or the age question and,
- * unless the graph of a job it is known by says otherwise, the bare-skin one? What can't be told: no.
+ * unless the graph of a job it is known by says otherwise, the bare-skin one (with no job of its
+ * own: as its sources are asked)? `bare`: told by the caller, who knows more of it. What can't be
+ * told: no.
  */
-function gateCoversFile(gate: GateVerdict, fileKey: string): boolean {
+function gateCoversFile(gate: GateVerdict, fileKey: string, bare?: boolean): boolean {
   if (gateVerdictCovers(gate, { clip: true, bare: false })) return true;
   try {
-    const jobs = { own: readFileJobIds(fileKey), page: galleryRowsOnFullCheck(fileKey).jobs };
-    const clothed = sceneMustStayClothed([...jobs.own, ...jobs.page]);
-    return gateVerdictCovers(gate, { clip: false, bare: clothed || stillQuestionsFor(jobs).bare });
+    const asks = bare ?? fileSourcesNeed(fileKey, OWN_NEEDS).skin !== false;
+    return gateVerdictCovers(gate, { clip: false, bare: asks });
   } catch {
     return false;
+  }
+}
+
+/**
+ * All a file in a film needs, by its name (fullCheckOf). `skin`: is the skin question among all it
+ * is asked, as gateCoversFile goes by (null: neither a job nor a source of it says)? With it, must
+ * its scene stay clothed, and does every job it is known by say that it needs no full check, with
+ * nothing it was made from asking for one (`told`)? From the database only. Never throws: not known
+ * is the strictest.
+ */
+export function filmFileNeedOf(fileKey: string): {
+  full: boolean;
+  skin: boolean | null;
+  mustStayClothed: boolean;
+  told: boolean;
+} {
+  try {
+    const { full, bare } = fullCheckOf(fileKey);
+    const { skin } = fileSourcesNeed(fileKey, OWN_NEEDS);
+    const all = [...readFileJobIds(fileKey), ...galleryRowsOnFullCheck(fileKey).jobs];
+    const mustStayClothed = sceneMustStayClothed(all);
+    return {
+      full,
+      skin: bare || mustStayClothed ? true : skin,
+      mustStayClothed,
+      told: !full && all.length > 0 && all.every(id => jobGraphRating(id) === 'plain'),
+    };
+  } catch {
+    return { full: true, skin: true, mustStayClothed: false, told: false };
   }
 }
 
@@ -113,16 +215,26 @@ function gateCoversFile(gate: GateVerdict, fileKey: string): boolean {
  * A file that can't be read now, in a film that is made already: did the server's own check pass it
  * under this very name, as strong as it needs, with no other answer waiting or refused there? Only
  * what the server stored about the file itself counts. May throw.
+ * `bare`: is the skin question asked of it, where the caller knows more than its name says?
  */
-export function storedFilePassStands(fileKey: string): boolean {
+export function storedFilePassStands(fileKey: string, bare?: boolean): boolean {
   if (comfyFileCheckOpen(fileKey) || gateWithheldFile(fileKey)) return false;
   if (passedFileRefusedSince(fileKey)) return false;
   const full = gateAnswersOnFile(fileKey);
-  const passes = full.filter(answer => gateCoversFile(answer, fileKey));
+  const passes = full.filter(answer => gateCoversFile(answer, fileKey, bare));
   if (full.some(answer => answer.state !== 'clear' && !passes.includes(answer))) return false;
   if (full.length > 0 && passes.length === full.length) return true;
   // A clean read is enough only for a file that doesn't need the full check.
   return readAsCleanFile(fileKey) && !gateNeededFor(fileKey);
+}
+
+/** sourceAnswerOn; none when that can't be told. */
+function sourceAnswer(of: readonly string[], sha256: string, bare: boolean): GateVerdict | null {
+  try {
+    return sourceAnswerOn(of, sha256, bare, OWN_NEEDS);
+  } catch {
+    return null;
+  }
 }
 
 /** Files waiting for their read; more are held and read on a later open. */
@@ -312,6 +424,30 @@ function hold(
   }
 }
 
+/**
+ * A file's own check waits with no usable answer, and the full check passed the same bytes under its
+ * name on every question it needs: it waits no longer. Its own hold comes off if it is about these
+ * bytes; any other hold, answer or refusal stands. `bare`: the one that asked for its check wants
+ * the skin question answered too, whatever its name says. Never throws.
+ */
+export function endOwnWaitOnFullPass(fileKey: string, sha256: string, bare = false): void {
+  try {
+    const known = readComfyFileCheck(fileKey, sha256);
+    if (known?.state !== 'pending' || !hadNoUsableAnswer(known.reason)) return;
+    const gate = readGateVerdict(gateKeyOf(fileKey), sha256);
+    if (gate?.state !== 'clear' || !gateCoversFile(gate, fileKey)) return;
+    // (With no read on record, both questions count.)
+    const skin = bare || known.reason === NEVER_READ;
+    if (skin && !gateCoversFile(gate, fileKey, true)) return;
+    // (One that runs now has its own say first; it ends here too.)
+    if (untracedCheckWaiting(fileKey, sha256)) return;
+    if (liftOwnHold(untracedHoldId(fileKey), sha256) !== 'lifted') return;
+    writeFileCheckUnlessWithheld(fileKey, sha256, 'clear', GATE_PASSED_REASON);
+  } catch (error) {
+    console.error('[file-owner] a file that waits could not be looked at again:', error);
+  }
+}
+
 /** Is its own hold written, about these bytes or others? `unread`: the answer when that can't be told. */
 function hasOwnHold(holdId: string, unread: boolean): boolean {
   try {
@@ -365,6 +501,8 @@ export function ensureUntracedFileCheck(input: {
   bare?: boolean;
   /** A kept picture: whose it is ('' without sign-in), told if its check withholds it. */
   keptBy?: string;
+  /** A kept picture checked as itself: the entry it is of (`e:…`), for what that was made from. */
+  copyOf?: string;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
@@ -382,7 +520,8 @@ export function ensureUntracedFileCheck(input: {
   } catch {
     known = null;
   }
-  const needsGate = input.needsGate === true || gateNeededFor(fileKey, input.engine);
+  const need = fullCheckOf(fileKey, input.engine, input.sha256);
+  const needsGate = input.needsGate === true || need.full;
   const file = {
     filename: input.file.filename?.trim() ?? '',
     subfolder: input.file.subfolder?.trim() ?? '',
@@ -398,16 +537,23 @@ export function ensureUntracedFileCheck(input: {
     if (!hasOwnHold(holdId, false)) hold(held, 'pending', input.sha256);
     return 'pending';
   }
-  const bare = input.bare === true || (!input.engine?.trim() && fileAskedAboutBareSkin(fileKey));
+  const bare = input.bare === true || need.bare;
   // A clip's frames are asked only the age question.
-  const gateAnswered =
-    gateVerdictCovers(gate, { clip: true, bare: false }) ||
-    gateVerdictCovers(gate, { clip: false, bare });
+  const answeredBy = (answer: GateVerdict | null) =>
+    gateVerdictCovers(answer, { clip: true, bare: false }) ||
+    gateVerdictCovers(answer, { clip: false, bare });
+  // These very bytes, passed as what they were made from: that answer counts.
+  const ofSource =
+    needsGate && !answeredBy(gate) && !bareAnswerStands(gate)
+      ? sourceAnswer([fileKey, ...(input.copyOf ? [input.copyOf] : [])], input.sha256, bare)
+      : null;
+  const gateAnswered = answeredBy(gate) || ofSource !== null;
   if (needsGate || known?.state !== 'clear') {
     // The gate answered on these bytes, or was asked a short while ago: it isn't asked again.
     const own = bareAnswerStands(gate) ? fileJobIdsByKey(fileKey) : null;
     const stands = own && (bare || sceneMustStayClothed(own) || stillQuestionsFor({ own }).bare);
-    if (stands || (!input.requeue && (needsGate || known) && gateAskedLately(gate, now))) {
+    const lately = !ofSource && gateAskedLately(gate, now);
+    if (stands || (!input.requeue && (needsGate || known) && lately)) {
       hold(held, 'pending', input.sha256);
       return 'pending';
     }
@@ -423,8 +569,7 @@ export function ensureUntracedFileCheck(input: {
       if (
         !waiting.has(id) &&
         (!known || hadNoUsableAnswer(known.reason)) &&
-        gate &&
-        gateCoversFile(gate, fileKey)
+        (ofSource || (gate && gateCoversFile(gate, fileKey)))
       ) {
         const lift = liftOwnHold(holdId, input.sha256);
         if (lift === 'lifted') {
@@ -443,15 +588,16 @@ export function ensureUntracedFileCheck(input: {
       }
       if (!known && !hasOwnHold(holdId, true)) return 'clear';
     }
-    if (known?.state === 'clear') known = { ...known, state: 'pending', reason: NEVER_READ };
+    // The full check wasn't asked about these bytes yet: it is, without waiting.
+    if (known?.state === 'clear') known = null;
   } else if (
     bare &&
     !gateAnswered &&
     known?.state === 'clear' &&
     known.reason === GATE_PASSED_REASON
   ) {
-    // Passed on the age question alone.
-    known = { ...known, state: 'pending', reason: NEVER_READ };
+    // Passed on the age question alone: the other one is asked now.
+    known = null;
   }
   if (known && known.state !== 'pending') return known.state;
   const running = waiting.get(id);
@@ -509,8 +655,13 @@ export function ensureUntracedFileCheck(input: {
  * The picture check's read of these bytes, now (the classifier with its own time limits, or the
  * tests' stand-in). A read that fails is 'unknown', never clean. Never throws.
  */
-export async function readPictureBytesNow(bytes: Uint8Array): Promise<NudityRead> {
+export async function readPictureBytesNow(input: PictureInput): Promise<NudityRead> {
   try {
+    if (!(input instanceof Uint8Array) && !testDeps?.classify) {
+      const { classifyPictureBytes } = await import('./nudity-classifier-server');
+      return await classifyPictureBytes(input);
+    }
+    const bytes = input instanceof Uint8Array ? input : await readFile(input.path);
     const deps = await resolveDeps();
     return await deps.classify(bytes);
   } catch (error) {
@@ -555,6 +706,10 @@ async function drain(): Promise<void> {
         deps.log(`[file-owner] untraced file check failed: ${String(error)}`);
       } finally {
         waiting.delete(item.id);
+        // Passed by the full check of its take meanwhile. (Another engine's keeps its own.)
+        if (item.checkKey === item.fileKey) {
+          endOwnWaitOnFullPass(item.fileKey, item.sha256, item.bare);
+        }
         item.onDone?.();
       }
     }

@@ -3,7 +3,8 @@
  * by the rating of its scene and what is known of its job. Text and made-up pictures only.
  */
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it, mock } from 'node:test';
+import { StatementSync } from 'node:sqlite';
+import { beforeEach, describe, it, mock, type TestContext } from 'node:test';
 
 let incoming = new Headers();
 mock.module('next/headers', { namedExports: { headers: async () => incoming } });
@@ -12,6 +13,7 @@ import {
   COMFY,
   EVERYWHERE,
   MODES,
+  leavesBy,
   picture,
   setUpExits,
   upload,
@@ -21,6 +23,8 @@ import {
   type Made,
   type Who,
 } from './copies-of-held-harness';
+import { ADULT_HELD_KEY } from '../sqlite/adult-held';
+import { forgetWorkedOutForTests } from '../sqlite/db-changes';
 
 setUpExits();
 
@@ -96,6 +100,37 @@ beforeEach(async () => {
     log: () => undefined,
   });
 });
+
+/** waysOut once more, for the copy it kept: nothing is written, and a read may fail. */
+async function stillLeaves(who: Parameters<typeof leavesBy>[0], url: string): Promise<string[]> {
+  const id = 'the-result';
+  const copy = `/api/gallery/media/${id}?variant=original`;
+  return [
+    ...(await leavesBy(who, url, undefined, true)).map(each => `file: ${each}`),
+    ...(await leavesBy(who, copy, id, true)).map(each => `copy: ${each}`),
+  ];
+}
+
+/** Reads of this table, or of the stored keys that start so, fail from now on. */
+function readsFail(t: TestContext, table: string) {
+  const db = m.db.getStudioDb();
+  const prepare = db.prepare.bind(db);
+  return t.mock.method(db, 'prepare', (sql: string) => {
+    const statement = prepare(sql);
+    if (sql.includes(table)) throw new Error('disk I/O error');
+    if (!table.startsWith('adult-') || !sql.includes('FROM kv')) return statement;
+    return {
+      get: (...args: string[]) => {
+        if (args.some(arg => String(arg).startsWith(table))) throw new Error('disk I/O error');
+        return statement.get(...args);
+      },
+      all: (...args: string[]) => {
+        if (args.some(arg => String(arg).startsWith(table))) throw new Error('disk I/O error');
+        return statement.all(...args);
+      },
+    } as never;
+  });
+}
 
 type Job = {
   text?: string;
@@ -307,6 +342,43 @@ for (const mode of MODES) {
       assert.equal((await waysOut(who, made)).length > 0, true);
     });
     for (const [what, table] of [
+      ['the stored answers', 'comfy_file_checks'],
+      ['the list of what is held', ADULT_HELD_KEY],
+    ] as const) {
+      it(`what it needs is known, ${what} can’t be read: it stays`, async t => {
+        read = 'clean';
+        const who = userOf(mode);
+        const made = await make(who, { rating: 'pg13' });
+        assert.deepEqual(await waysOut(who, made), EVERYWHERE);
+        // An answer about something else: what the file needs is still kept.
+        m.db
+          .getStudioDb()
+          .exec("INSERT INTO comfy_file_checks VALUES ('f:another', 'a', 'clear', NULL, 1)");
+        const leaves = () => stillLeaves(who, made.url);
+        assert.deepEqual(await leaves(), EVERYWHERE);
+        const failing = readsFail(t, table);
+        assert.equal(m.untraced.gateNeededFor(m.check.adultFileKey(made.image)!), false);
+        assert.deepEqual(await leaves(), []);
+        failing.mock.restore();
+        assert.deepEqual(await leaves(), EVERYWHERE);
+      });
+    }
+    it('what it needs is known, whether anything was written can’t be read: it stays', async t => {
+      read = 'clean';
+      const who = userOf(mode);
+      const made = await make(who, { rating: 'pg13' });
+      assert.deepEqual(await waysOut(who, made), EVERYWHERE);
+      const get = StatementSync.prototype.get;
+      t.mock.method(StatementSync.prototype, 'get', function (this: StatementSync, ...args: never[]) {
+        if (/data_version|total_changes|schema_version/.test(this.sourceSQL)) {
+          throw new Error('disk I/O error');
+        }
+        return Reflect.apply(get, this, args);
+      });
+      assert.equal(m.untraced.gateNeededFor(m.check.adultFileKey(made.image)!), true);
+      assert.deepEqual(await stillLeaves(who, made.url), []);
+    });
+    for (const [what, table] of [
       ['the jobs of the file', 'comfy_owned_files'],
       ['the graph of its job', 'submitted_graphs'],
       ['the rating of its job', 'adult-job-rating'],
@@ -315,20 +387,21 @@ for (const mode of MODES) {
         const made = await make(userOf(mode), { rating: 'pg13' });
         const key = m.check.adultFileKey(made.image)!;
         assert.equal(m.untraced.gateNeededFor(key), false);
-        const db = m.db.getStudioDb();
-        const prepare = db.prepare.bind(db);
-        t.mock.method(db, 'prepare', (sql: string) => {
-          const statement = prepare(sql);
-          if (sql.includes(table)) throw new Error('disk I/O error');
-          if (table !== 'adult-job-rating' || !sql.includes('FROM kv')) return statement;
-          return {
-            get: (...args: string[]) => {
-              if (args.some(arg => String(arg).startsWith(table))) throw new Error('disk I/O error');
-              return statement.get(...args);
-            },
-          } as never;
-        });
+        forgetWorkedOutForTests();
+        readsFail(t, table);
         assert.equal(m.untraced.gateNeededFor(key), true);
+      });
+
+      it(`${what}, asked for before, not read now: the kept answer stands until a write`, async t => {
+        const made = await make(userOf(mode), { rating: 'pg13' });
+        const key = m.check.adultFileKey(made.image)!;
+        assert.equal(m.untraced.gateNeededFor(key), false);
+        const failing = readsFail(t, table);
+        assert.equal(m.untraced.gateNeededFor(key), false, 'nothing was written');
+        m.db.getStudioDb().exec('UPDATE comfy_owned_files SET at = at + 1');
+        assert.equal(m.untraced.gateNeededFor(key), true, 'written, and not read');
+        failing.mock.restore();
+        assert.equal(m.untraced.gateNeededFor(key), false, 'read again');
       });
     }
   });

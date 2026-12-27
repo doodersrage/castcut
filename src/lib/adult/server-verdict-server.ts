@@ -41,8 +41,10 @@ import {
   studioDbInTransaction,
   studioDbStamp,
 } from '@/lib/sqlite/studio-db';
+import { noteNotRead, rememberNeed } from '@/lib/sqlite/db-changes';
 import { decideAdultGate, isUnsureAgeReason, replyCouldNotCheck } from './adult-appearance-gate';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
+import { sawNobodyIn } from './untraced-file-check';
 import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 
 const GATE = 'gate:';
@@ -97,7 +99,7 @@ const encodeReason = (asked: readonly GateAsked[], why: string) =>
  * A stored gate answer. Earlier versions kept an unsure answer about age as 'pending'; it is
  * withheld, as such an answer is now. The record itself stays as it was written.
  */
-function gateVerdictOf(row: ComfyFileCheck): GateVerdict {
+export function gateVerdictOf(row: ComfyFileCheck): GateVerdict {
   const [head, ...rest] = (row.reason ?? '').split('|');
   const why = rest.join('|');
   const asked = new Set<GateAsked>(
@@ -117,6 +119,21 @@ export function bareAnswerStands(
   answer: Pick<GateVerdict, 'state' | 'why'> | null | undefined
 ): boolean {
   return answer?.state === 'pending' && answer.why === GATE_BARE_PENDING_WHY;
+}
+
+/** Does an answer about this content wait for a review? May throw. */
+export function contentWaitsForPerson(sha256: string): boolean {
+  const rows = getStudioDb()
+    .prepare(
+      `SELECT file_key AS key, sha256, state, reason, at FROM comfy_file_checks
+       WHERE sha256 = ? AND state = 'pending'`
+    )
+    .all(sha256) as Array<ComfyFileCheck & { key: string }>;
+  return rows.some(row => {
+    const why = row.reason ?? '';
+    const answer = row.key.startsWith('gate:') ? gateVerdictOf(row) : { state: row.state, why };
+    return sawNobodyIn(answer.why) || bareAnswerStands(answer);
+  });
 }
 
 /**
@@ -392,6 +409,9 @@ const JOB_NOT_KNOWN = 'not-on-record';
  * record for no job, for any account: that one is among them, as JOB_NOT_KNOWN.
  */
 export function readFileJobIds(key: string): string[] {
+  return [...rememberNeed(`jobs ${key}`, () => readJobIdsOf(key))];
+}
+function readJobIdsOf(key: string): string[] {
   const rows = getStudioDb()
     .prepare(
       'SELECT DISTINCT prompt_id FROM comfy_owned_files WHERE file_key = ? AND prompt_id IS NOT NULL'
@@ -430,13 +450,16 @@ export function anyAdultRating(promptIds: readonly string[]): boolean {
 export function jobGraphRating(promptId: string | null | undefined): 'adult' | 'plain' | null {
   const id = promptId?.trim();
   if (!id) return null;
-  try {
-    const graph = readSubmittedGraph(id);
-    if (!graph) return null;
-    return adultCheckSignals({ graph: graph.graph }).length > 0 ? 'adult' : 'plain';
-  } catch {
-    return null;
-  }
+  return rememberNeed(`words ${id}`, () => {
+    try {
+      const graph = readSubmittedGraph(id);
+      if (!graph) return null;
+      return adultCheckSignals({ graph: graph.graph }).length > 0 ? 'adult' : 'plain';
+    } catch {
+      noteNotRead();
+      return null;
+    }
+  });
 }
 
 /**
@@ -445,12 +468,17 @@ export function jobGraphRating(promptId: string | null | undefined): 'adult' | '
  */
 export function jobsMustStayClothed(promptIds: readonly (string | null | undefined)[]): boolean {
   return promptIds.some(promptId => {
-    try {
-      const graph = readSubmittedGraph(promptId?.trim() || undefined);
-      return graph !== null && mustStayClothed(adultGraphText(graph.graph));
-    } catch {
-      return false;
-    }
+    const id = promptId?.trim();
+    if (!id) return false;
+    return rememberNeed(`clothed ${id}`, () => {
+      try {
+        const graph = readSubmittedGraph(id);
+        return graph !== null && mustStayClothed(adultGraphText(graph.graph));
+      } catch {
+        noteNotRead();
+        return false;
+      }
+    });
   });
 }
 
@@ -462,8 +490,12 @@ export function jobsMustStayClothed(promptIds: readonly (string | null | undefin
  * its adult words alone, as it was then. Never throws.
  */
 function jobAsksForNudity(promptId: string | null | undefined): boolean {
+  const id = promptId?.trim();
+  return id ? rememberNeed(`nudity ${id}`, () => readAsksForNudity(id)) : false;
+}
+function readAsksForNudity(id: string): boolean {
   try {
-    const graph = readSubmittedGraph(promptId?.trim() || undefined);
+    const graph = readSubmittedGraph(id);
     // Never fewer questions than the adult words alone gave ("bare breasts" is not one of them),
     // whatever the rating.
     if (!graph || adultCheckSignals({ graph: graph.graph }).length === 0) return false;
@@ -475,6 +507,7 @@ function jobAsksForNudity(promptId: string | null | undefined): boolean {
       asksForNudity(adultGraphPositiveText(graph.graph))
     );
   } catch {
+    noteNotRead();
     return false;
   }
 }
@@ -505,10 +538,14 @@ export function stillQuestionsFor(jobs: {
  * Never throws.
  */
 export function fileAskedAboutBareSkin(fileKey: string): boolean {
-  let own: string[];
+  return rememberNeed(`skin ${fileKey}`, () => readAskedAboutBareSkin(fileKey));
+}
+function readAskedAboutBareSkin(fileKey: string): boolean {
+  let own: readonly string[];
   try {
     own = readFileJobIds(fileKey);
   } catch {
+    noteNotRead();
     return true;
   }
   const known = own.some(id => {
@@ -516,6 +553,7 @@ export function fileAskedAboutBareSkin(fileKey: string): boolean {
       const graph = readSubmittedGraph(id);
       return graph !== null && readJobRating(graph.promptId, graph.createdAt) !== 'earlier';
     } catch {
+      noteNotRead();
       return true;
     }
   });
@@ -531,13 +569,18 @@ export function fileAskedAboutBareSkin(fileKey: string): boolean {
 export function sceneMustStayClothed(promptIds: readonly (string | null | undefined)[]): boolean {
   return (
     jobsMustStayClothed(promptIds) ||
-    promptIds.some(id => {
-      try {
-        const graph = readSubmittedGraph(id?.trim() || undefined);
-        return graph !== null && readJobRating(graph.promptId, graph.createdAt) === 'suggestive';
-      } catch {
-        return false;
-      }
+    promptIds.some(promptId => {
+      const id = promptId?.trim();
+      if (!id) return false;
+      return rememberNeed(`suggestive ${id}`, () => {
+        try {
+          const graph = readSubmittedGraph(id);
+          return graph !== null && readJobRating(graph.promptId, graph.createdAt) === 'suggestive';
+        } catch {
+          noteNotRead();
+          return false;
+        }
+      });
     })
   );
 }

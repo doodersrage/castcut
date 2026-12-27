@@ -63,6 +63,7 @@ import { getStudioDb, inStudioWrite } from '@/lib/sqlite/studio-db';
 import { replyShowsNobody } from './adult-appearance-gate';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import { nudityReadReason } from './nudity-classifier';
+import type { PictureInput } from './nudity-classifier-server';
 import {
   comfysSetUp,
   fileNameId,
@@ -73,8 +74,14 @@ import {
   takesWithoutComfy,
   type HoldNeeds,
 } from './hold-reads-server';
-import { SAW_NOBODY, sawNobodyIn } from './untraced-file-check';
-import { noticeSawNobody, readPictureBytesNow } from './untraced-file-check-server';
+import { FILE_CHANGED, SAW_NOBODY, sawNobodyIn } from './untraced-file-check';
+import {
+  endOwnWaitOnFullPass,
+  fullCheckBySources,
+  keptCopyFullCheck,
+  noticeSawNobody,
+  readPictureBytesNow,
+} from './untraced-file-check-server';
 import { addServerNotice, hasServerNotice, setNumberedNotice } from '@/lib/sqlite/server-notices';
 import {
   bareAnswerStands,
@@ -262,7 +269,8 @@ type Source = {
   gateKey: string;
   /** A ComfyUI file (its picture-check verdict is under its bare key); null for a kept copy. */
   file: ComfyFileRef | null;
-  bytes: Uint8Array;
+  /** Or the file they are in (judgeFile). */
+  bytes: PictureInput;
   sha256: string;
   /** When ComfyUI last wrote the file, as it says, and which ComfyUI. */
   modifiedMs?: number | null;
@@ -398,7 +406,13 @@ function withheldOtherwise(
 }
 
 type Found = { state: 'clear' | 'withheld' | 'pending'; why: string };
-type Need = { picture: boolean; bare: boolean; mustStayClothed: boolean };
+type Need = {
+  picture: boolean;
+  bare: boolean;
+  mustStayClothed: boolean;
+  /** Only a clip's own frames count, not a still's answer about it. */
+  frames?: boolean;
+};
 
 /** Does the full check's stored answer under this key pass these bytes, on every question needed? */
 function storedGatePass(key: string, sha256: string, need: Need): boolean {
@@ -461,7 +475,7 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
   const covering = known.find(
     gate =>
       gateVerdictCovers(gate, { clip: true, bare: false }) ||
-      gateVerdictCovers(gate, { clip: false, bare: need.bare })
+      (!need.frames && gateVerdictCovers(gate, { clip: false, bare: need.bare }))
   );
   if (covering) return { state: 'clear', why: covering.why };
   if (source.file) {
@@ -497,6 +511,8 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
   if (lately && !need.picture) return { state: 'pending', why: lately.why };
   // No verdict of the strength needed: the server's own checks, now.
   const read = await readPictureBytesNow(source.bytes);
+  const changed = () => !(source.bytes instanceof Uint8Array || source.bytes.unchanged());
+  if (changed()) return { state: 'pending', why: FILE_CHANGED };
   if (need.picture && read.flag === 'clean') {
     if (source.file) {
       const key = adultFileKey(source.file);
@@ -511,7 +527,7 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
   if (lately) return { state: 'pending', why: lately.why };
   const { askAboutClipFrames, frameReplyPasses } = await import('./clip-frame-gate-server');
   // A clip: the frames the server's own read scored highest (never the page's).
-  const clip = await askAboutClipFrames(Buffer.from(source.bytes), read.top ?? [], imageDataUrl =>
+  const clip = await askAboutClipFrames(source.bytes, read.top ?? [], imageDataUrl =>
     serverGateAsk({ imageDataUrl, clothed: false })
   );
   let found: Found;
@@ -537,19 +553,46 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
           : judged;
     }
   } else {
+    // A film's file is judged by its frames alone.
+    if (!(source.bytes instanceof Uint8Array)) {
+      return { state: 'pending', why: 'its frames could not be read' };
+    }
     asked = need.bare ? ['age', 'bare'] : ['age'];
+    const still = source.bytes;
     const result = await serverGateAsk({
-      imageDataUrl: `data:${mimeOf(source.bytes)};base64,${Buffer.from(source.bytes).toString('base64')}`,
+      imageDataUrl: `data:${mimeOf(still)};base64,${Buffer.from(still).toString('base64')}`,
       clothed: need.bare,
     });
     found = sawNobody(result) ?? judgeGateResult(result, need);
   }
+  if (changed()) return { state: 'pending', why: FILE_CHANGED };
   try {
     writeGateVerdict(source.gateKey, source.sha256, found.state, asked, found.why);
   } catch {
     // asked again next time
   }
+  // The file's own check may wait for this very answer.
+  const own = source.file && adultFileKey(source.file);
+  if (own && found.state === 'clear') {
+    // (Its own check was asked about skin: so is this one.)
+    const bare = known.some(gate => gate.state === 'pending' && gate.asked.has('bare'));
+    endOwnWaitOnFullPass(own, source.sha256, bare);
+  }
   return found;
+}
+
+/**
+ * The server's own verdict on one file by itself, kept under its name: its stored answer, else its
+ * checks now. No hold is written or taken off.
+ */
+export async function judgeFile(
+  file: ComfyFileRef,
+  bytes: PictureInput,
+  need: Need
+): Promise<Found> {
+  const gateKey = gateFileKey(file)!;
+  const sha256 = bytes instanceof Uint8Array ? sha256Hex(bytes) : bytes.sha256;
+  return judgeSource({ gateKey, file, bytes, sha256, index: 0 }, need, [gateKey]);
 }
 
 /**
@@ -602,7 +645,8 @@ const rowSays = (row: ComfyGalleryEntry | null) =>
 
 /**
  * What the server asks itself of a take's pictures, and how strong an answer must be: by the jobs
- * on record for all of these files and the hold's own, the strictest first.
+ * on record for all of these files and the hold's own, the strictest first, and by what they and the
+ * take were made from (full-check-sources-server.ts).
  */
 function questionsFor(
   named: readonly ComfyFileRef[],
@@ -623,10 +667,16 @@ function questionsFor(
   const jobs = { own, page };
   const all = [...page, ...own].filter(id => id?.trim());
   const mustStayClothed = sceneMustStayClothed(all);
+  const above = [...fileKeys].map(fullCheckBySources);
+  if (row) above.push(keptCopyFullCheck(row.id));
   return {
-    picture: record?.n === 'p' && all.length > 0 && all.every(id => jobGraphRating(id) === 'plain'),
+    picture:
+      !above.some(need => need.full) &&
+      record?.n === 'p' &&
+      all.length > 0 &&
+      all.every(id => jobGraphRating(id) === 'plain'),
     // A scene that must stay clothed is always asked about skin, whatever else its words say.
-    bare: mustStayClothed || stillQuestionsFor(jobs).bare,
+    bare: mustStayClothed || stillQuestionsFor(jobs).bare || above.some(need => need.bare),
     mustStayClothed,
   };
 }

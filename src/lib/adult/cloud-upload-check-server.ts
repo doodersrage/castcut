@@ -14,6 +14,8 @@ import 'server-only';
  *   while it runs, its answer kept in comfy_file_checks). The page's retry with the same bytes
  *   gets that answer: clear goes, withheld stays.
  *
+ * They get the check that a file on record with the same content gets.
+ *
  * These routes take no audio: every upload is judged as a picture, whatever type the page claims
  * (upload-parse.ts also admits application/octet-stream and an unnamed type).
  */
@@ -23,9 +25,17 @@ import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultHeldContentElsewhere } from '@/lib/sqlite/adult-held';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { readComfyFileCheck } from '@/lib/sqlite/comfy-file-owners';
-import { refusedContents, writeFileCheckUnlessWithheld } from './server-verdict-server';
+import {
+  contentWaitsForPerson,
+  gateKeyOf,
+  gateVerdictCovers,
+  readGateVerdict,
+  refusedContents,
+  writeFileCheckUnlessWithheld,
+} from './server-verdict-server';
 import { nudityClassifierEnabled, nudityReadReason } from './nudity-classifier';
 import {
+  contentFullCheck,
   ensureUntracedFileCheck,
   readPictureBytesNow,
   untracedCheckKey,
@@ -58,6 +68,71 @@ export function cloudUploadCheckFile(sha256: string) {
 }
 
 /**
+ * What the held lists and the stored refusals say of this content, for this account: 'adult' (it
+ * stays), 'waiting' (it waits for its check, or for a review), or null (nothing). Throws when a
+ * list
+ * can't be read.
+ */
+function contentHeld(userId: string | null, sha256: string): 'adult' | 'waiting' | null {
+  const ref = { sha256 };
+  const index = adultHeldIndexFor(userId);
+  if (index.unreadable) return 'adult';
+  // Held by content (a held take's bytes, or these bytes' own check withheld them).
+  if (index.held(ref) && !heldForPictureCheckOnly(index, ref)) return 'adult';
+  // The install's other lists, by content. One that can't be read throws: it doesn't go.
+  const elsewhere = adultHeldContentElsewhere(userId)?.(sha256);
+  if (elsewhere) return elsewhere === 'withheld' ? 'adult' : 'waiting';
+  // The stored answers about these bytes come first.
+  if (refusedContents().has(sha256)) return 'adult';
+  // An answer that waits for a review stands for the content.
+  return contentWaitsForPerson(sha256) ? 'waiting' : null;
+}
+
+const checkKeyOf = (sha256: string) =>
+  untracedCheckKey(adultFileKey(cloudUploadCheckFile(sha256)) ?? '', CLOUD_UPLOAD_CHECK_SCOPE);
+
+/** Did the full check pass this content, on every question it needs? */
+function passedAsSent(sha256: string, bare: boolean): boolean {
+  const key = adultFileKey(cloudUploadCheckFile(sha256));
+  const gate = key ? readGateVerdict(gateKeyOf(key), sha256) : null;
+  return (
+    gateVerdictCovers(gate, { clip: true, bare: false }) ||
+    gateVerdictCovers(gate, { clip: false, bare })
+  );
+}
+
+/**
+ * What a film or package holds that was sent inside its request, known by its hash: may the film
+ * go, by the answers on record now? No check is asked for here. 'again': one still needs its check,
+ * which it gets when the film is cut again. What can't be read waits. Never throws.
+ */
+export function storedContentsLeaving(
+  userId: string | null,
+  contents: readonly string[]
+): 'go' | 'waiting' | 'again' | 'adult' {
+  try {
+    const index = adultHeldIndexFor(userId);
+    const said = contents.map(sha256 => {
+      const held = contentHeld(userId, sha256);
+      if (held) return held;
+      const state = readComfyFileCheck(checkKeyOf(sha256), sha256)?.state;
+      if (state === 'withheld') return 'adult';
+      const need = contentFullCheck(sha256);
+      if (need.full && !need.passed && !passedAsSent(sha256, need.bare)) {
+        return need.runs || untracedCheckWaiting(checkKeyOf(sha256), sha256) ? 'waiting' : 'again';
+      }
+      // A pass of this very content counts.
+      if (state === 'clear' && passedAsSent(sha256, need.bare)) return 'go';
+      return state === 'pending' || index.held({ sha256 }) ? 'waiting' : 'go';
+    });
+    return (['adult', 'again', 'waiting'] as const).find(each => said.includes(each)) ?? 'go';
+  } catch (error) {
+    console.error('[file-owner] what was sent inside a film could not be asked about:', error);
+    return 'waiting';
+  }
+}
+
+/**
  * May these uploaded bytes go to a cloud engine? 'go', 'waiting' (their check runs; ask again),
  * or 'adult' (withheld). Never throws: what can't be answered waits.
  */
@@ -68,28 +143,22 @@ export async function cloudUploadBytesLeaving(input: {
 }): Promise<'go' | 'waiting' | 'adult'> {
   try {
     const sha256 = sha256Hex(input.bytes);
-    const ref = { sha256 };
-    const index = adultHeldIndexFor(input.userId);
-    if (index.unreadable) return 'adult';
-    // Held by content (a held take's bytes, or these bytes' own check withheld them).
-    if (index.held(ref) && !heldForPictureCheckOnly(index, ref)) return 'adult';
-    // The install's other lists, by content. One that can't be read throws: it doesn't go.
-    const elsewhere = adultHeldContentElsewhere(input.userId)?.(sha256);
-    if (elsewhere) return elsewhere === 'withheld' ? 'adult' : 'waiting';
-    // The stored answers about these bytes come first.
-    if (refusedContents().has(sha256)) return 'adult';
+    const held = contentHeld(input.userId, sha256);
+    if (held) return held;
     // The e2e harness's words-only switch: nothing is read or held (as for an untraced file).
     if (!nudityClassifierEnabled()) return 'go';
 
     const file = cloudUploadCheckFile(sha256);
-    const checkKey = untracedCheckKey(adultFileKey(file) ?? '', CLOUD_UPLOAD_CHECK_SCOPE);
+    const checkKey = checkKeyOf(sha256);
     let known: ReturnType<typeof readComfyFileCheck> = null;
     try {
       known = readComfyFileCheck(checkKey, sha256);
     } catch {
       known = null;
     }
-    if (known?.state === 'clear') return 'go';
+    const need = contentFullCheck(sha256);
+    const asks = need.full && !need.passed;
+    if (known?.state === 'clear' && (!asks || passedAsSent(sha256, need.bare))) return 'go';
     // Withheld stays withheld: these records are never pruned (a later upload of the same bytes
     // is refused without another check).
     if (known?.state === 'withheld') return 'adult';
@@ -116,6 +185,7 @@ export async function cloudUploadBytesLeaving(input: {
           engine: CLOUD_UPLOAD_CHECK_SCOPE,
           // The page can't be asked again for them: kept with the waiting check.
           load: async () => bytes,
+          ...(asks ? { needsGate: true, bare: need.bare } : {}),
           ...(read ? { read } : {}),
           onDone: release,
         });
@@ -129,6 +199,8 @@ export async function cloudUploadBytesLeaving(input: {
     };
     // Its check is running (or waits to be tried again): it waits.
     if (known?.state === 'pending') return queue();
+    // It needs the full check.
+    if (asks) return queue();
 
     // Its model isn't in place (missing, being fetched): not read now, so the upload isn't kept
     // waiting on a download; the background check reads it once it can.

@@ -19,6 +19,7 @@ import {
   type Mode,
   type Who,
 } from './copies-of-held-harness';
+import { forgetWorkedOutForTests } from '../sqlite/db-changes';
 
 setUpExits();
 
@@ -468,12 +469,33 @@ for (const mode of MODES) {
       takeSays('clear', ['age']);
       const db = m.db.getStudioDb();
       const prepare = db.prepare.bind(db);
+      forgetWorkedOutForTests();
       t.mock.method(db, 'prepare', (sql: string) => {
         if (sql.includes('SELECT DISTINCT prompt_id FROM comfy_owned_files')) throw new Error('disk');
         return prepare(sql);
       });
       assert.equal(ask(first), 'pending');
       assert.equal(own()?.s, 'pending');
+    });
+
+    it('its jobs, asked for before, not read now: the kept answer stands until a write', async t => {
+      const { m } = await start(mode);
+      comfyFiles.set(OLD, picture('older'));
+      m.owners.recordComfyFileOwner(output(OLD), '', 'output', { promptId: 'job-of-the-row' });
+      graphOf(m, 'job-of-the-row', PLAIN);
+      const needs = () => m.untraced.gateNeededFor(m.check.adultFileKey(output(OLD))!);
+      assert.equal(needs(), false);
+      const db = m.db.getStudioDb();
+      const prepare = db.prepare.bind(db);
+      const failing = t.mock.method(db, 'prepare', (sql: string) => {
+        if (sql.includes('SELECT DISTINCT prompt_id FROM comfy_owned_files')) throw new Error('disk');
+        return prepare(sql);
+      });
+      assert.equal(needs(), false, 'nothing was written');
+      db.exec('UPDATE comfy_owned_files SET at = at + 1');
+      assert.equal(needs(), true, 'written, and not read');
+      failing.mock.restore();
+      assert.equal(needs(), false, 'read again');
     });
 
     it('its own check answered, and waits: a passed take changes nothing', async () => {

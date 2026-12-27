@@ -46,6 +46,32 @@ describe('classifyPictureBytes (model injected)', () => {
     assert.equal(plain.flag, 'clean');
   });
 
+  it('a file read where it is on disk reads as its bytes do; one that changes meanwhile is unknown', async () => {
+    const dir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'castcut-on-disk-'));
+    try {
+      const { classifyPictureBytes, setNudityClassifierForTests } = await server();
+      for (const [name, bytes] of Object.entries({
+        still: await solid(255, 0, 0),
+        clip: await blueRedBlue(),
+      })) {
+        const at = path.join(dir, name);
+        fsSync.writeFileSync(at, bytes);
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        // (Set again: answers are kept by content.)
+        setNudityClassifierForTests({ scorer: async () => redScore });
+        const changed = await classifyPictureBytes({ path: at, sha256, unchanged: () => false });
+        assert.equal(changed.flag, 'unknown');
+        const onDisk = await classifyPictureBytes({ path: at, sha256, unchanged: () => true });
+        setNudityClassifierForTests({ scorer: async () => redScore });
+        assert.deepEqual(onDisk, await classifyPictureBytes(bytes));
+        assert.equal(onDisk.flag, 'adult');
+      }
+      assert.deepEqual(fsSync.readdirSync(dir).sort(), ['clip', 'still']);
+    } finally {
+      fsSync.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('the model failing to load or to read is unknown — never clean — and is not kept', async () => {
     let fail = true;
     let calls = 0;

@@ -1,6 +1,7 @@
 /**
  * A page asks about a file that waits for the server's own picture check (/api/adult-check/held):
- * the check starts again once its time has come, as the file's next way out would start it. The
+ * the check starts again once its time has come, as the file's next way out would start it. So it
+ * does when a finished film with the file is downloaded, or its review link is made or opened. The
  * real routes; ComfyUI and the checks are stand-ins.
  */
 import assert from 'node:assert/strict';
@@ -12,6 +13,7 @@ import {
   leavesBy,
   picture,
   setUpExits,
+  signIn,
   userOf,
   view,
   type Who,
@@ -27,6 +29,16 @@ const load = async () => ({
   gallery: await import('../sqlite/gallery'),
   check: await import('../gallery/adult-check'),
   owners: await import('../sqlite/comfy-file-owners'),
+  held: await import('../sqlite/adult-held'),
+  heldServer: await import('../gallery/adult-held-server'),
+  egress: await import('./untraced-egress-server'),
+  reviews: await import('../film/review-store'),
+  share: await import('../../app/api/film/review/route'),
+  link: await import('../../app/api/review/[token]/route'),
+  video: await import('../../app/api/review/[token]/video/route'),
+  media: await import('../gallery/media-store'),
+  persist: await import('../../app/api/gallery/media/persist/route'),
+  files: await import('../comfyui/file-owner-server'),
 });
 let m: Awaited<ReturnType<typeof load>>;
 type Says = 'yes' | 'no' | 'nobody' | null;
@@ -45,6 +57,7 @@ const passes = (ms: number) => {
 beforeEach(async () => {
   m = await load();
   m.again.resetWaitingCheckTries();
+  m.egress.resetUntracedReviewAnswersForTests();
   [says, asked, read] = [null, 0, []];
   const fetchNow = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -194,22 +207,13 @@ for (const mode of MODES) {
   });
 }
 
+/** Another account, signed in. */
+const secondUser = (): Who => ({ userId: 'bob', cookie: signIn('bob') });
+
 it("another account's address: nothing starts, and its owner's ask still does", async () => {
   const who = userOf('sign-in on');
   await waiting(who, 'one.png');
-  const auth = await import('../auth/store');
-  const session = await import('../auth/session');
-  auth.upsertUser({
-    id: 'bob',
-    username: 'bob',
-    password: 'bob-password-long-enough',
-    role: 'user',
-    groupIds: [],
-    blockedFeatures: [],
-    enabled: true,
-  });
-  const token = session.createSessionToken({ userId: 'bob', username: 'bob', role: 'user' });
-  const bob: Who = { userId: 'bob', cookie: `prompt-studio-session=${token}` };
+  const bob = secondUser();
   says = 'yes';
   passes(11 * MIN);
   await held(bob, 'one.png');
@@ -217,4 +221,289 @@ it("another account's address: nothing starts, and its owner's ask still does", 
   await held(who, 'one.png');
   assert.equal(asked, 1);
   assert.deepEqual(await held(who, 'one.png'), []);
+});
+
+/** A finished film of these takes, kept in the Gallery before any of them waits. */
+type Extras = { line?: string; music?: string; overlay?: string; logo?: string };
+function filmOf(who: Who, names: readonly string[], extras: Extras = {}, file?: string) {
+  const at = (name?: string) => (name ? view(name) : undefined);
+  const shots = names.map(name => ({
+    url: view(name),
+    entryId: `row-${name}`,
+    title: '',
+    kind: 'still',
+    ...(extras.line ? { narrationUrl: at(extras.line) } : {}),
+    ...(extras.overlay ? { pipUrl: at(extras.overlay) } : {}),
+  }));
+  const logo = extras.logo ? { url: at(extras.logo) } : undefined;
+  const audioBedUrl = at(extras.music);
+  const film = {
+    id: 'a-film',
+    promptId: 'a-film',
+    status: 'completed',
+    derivedKind: 'film',
+    ...(file ? { images: [{ filename: file, subfolder: '', type: 'output' }] } : {}),
+  };
+  m.gallery.upsertGalleryEntries(who.userId ?? '', [
+    { ...film, cutRecipe: { version: 1, shots, logo, audioBedUrl } } as never,
+  ]);
+  const { token } = m.reviews.createFilmReview({
+    entryId: 'a-film',
+    ownerId: who.userId,
+    title: 'F',
+  });
+  // As the server lists a finished film: its shots, then its own sounds.
+  const refs = {
+    shots: [...shots, ...(audioBedUrl ? [{ url: audioBedUrl, sound: true }] : [])],
+    logo: logo?.url,
+  };
+  return { refs, link: { params: Promise.resolve({ token }) } };
+}
+type Film = ReturnType<typeof filmOf>;
+const noRequest = () => new Request('http://castcut.test/x');
+// (No kept copy of the film here: a 404, said only once it may go.)
+const goes = (status: number) => (status === 404 ? 200 : status);
+
+/** The take's picture kept in the Gallery, as the page keeps it. */
+async function kept(who: Who, name: string) {
+  const answer = await m.files.runAsComfyOwner(who.userId ?? '', () =>
+    m.persist.POST(
+      new Request('http://castcut.test/api/gallery/media/persist', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(who.cookie ? { cookie: who.cookie } : {}) },
+        body: JSON.stringify({
+          galleryEntryId: `row-${name}`,
+          filename: name,
+          subfolder: '',
+          type: 'output',
+          comfyUrl: COMFY,
+        }),
+      })
+    )
+  );
+  assert.equal(answer.status, 200);
+  await settled();
+}
+
+/** One ask for the film, by each way: how it was answered. */
+const FILM_ASKS = {
+  'its download': async (who: Who, { refs }: Film) =>
+    (await m.heldServer.refuseHeldFilmDownload(who.userId, refs as never))?.status ?? 200,
+  'making its review link': async (who: Who) => {
+    const headers = {
+      'content-type': 'application/json',
+      ...(who.cookie ? { cookie: who.cookie } : {}),
+    };
+    const body = JSON.stringify({ entryId: 'a-film' });
+    const url = 'http://castcut.test/api/film/review';
+    return goes((await m.share.POST(new Request(url, { method: 'POST', headers, body }))).status);
+  },
+  'opening its review link': async (_: Who, { link }: Film) =>
+    (await m.link.GET(noRequest(), link)).status,
+  'playing its review link': async (_: Who, { link }: Film) =>
+    goes((await m.video.GET(noRequest(), link)).status),
+};
+type FilmAsk = keyof typeof FILM_ASKS;
+const OWNER_ASKS: FilmAsk[] = ['its download', 'making its review link'];
+const GUEST_ASKS: FilmAsk[] = ['opening its review link', 'playing its review link'];
+async function film(ask: FilmAsk, who: Who, of: Film) {
+  const status = await FILM_ASKS[ask](who, of);
+  await settled();
+  return status;
+}
+
+for (const mode of MODES) {
+  for (const ask of [...OWNER_ASKS, ...GUEST_ASKS])
+    describe(`a finished film with a file that waits: ${ask} (${mode})`, () => {
+      it('one ask after 10 minutes starts the check, is answered as before, and a later one goes', async () => {
+        const who = userOf(mode);
+        const of = filmOf(who, ['one.png']);
+        await waiting(who, 'one.png');
+        says = 'yes';
+        assert.deepEqual([await film(ask, who, of), asked], [409, 0]);
+        passes(11 * MIN);
+        assert.deepEqual([await film(ask, who, of), asked], [409, 1]);
+        passes(2 * MIN);
+        assert.deepEqual([await film(ask, who, of), asked], [200, 1]);
+      });
+
+      it('withheld: it is not asked about again', async () => {
+        const who = userOf(mode);
+        const of = filmOf(who, ['no.png']);
+        await waiting(who, 'no.png');
+        says = 'no';
+        passes(11 * MIN);
+        await held(who, 'no.png');
+        [asked, read] = [0, []];
+        for (let i = 0; i < 3; i += 1) {
+          passes(2 * 60 * MIN);
+          assert.equal((await film(ask, who, of)) >= 409, true);
+        }
+        assert.equal(asked, 0);
+      });
+    });
+
+  for (const ask of OWNER_ASKS)
+    describe(`what else waits in a finished film: ${ask} (${mode})`, () => {
+      it('a shot ComfyUI no longer has, with a kept original: that is read, and a later ask goes', async () => {
+        const who = userOf(mode);
+        const of = filmOf(who, ['one.png']);
+        await waiting(who, 'one.png');
+        await kept(who, 'one.png');
+        comfyFiles.delete('one.png');
+        [says, asked] = ['yes', 0];
+        passes(11 * MIN);
+        assert.deepEqual([await film(ask, who, of), asked], [409, 1]);
+        passes(2 * MIN);
+        assert.deepEqual([await film(ask, who, of), asked], [200, 1]);
+      });
+
+      for (const part of ['line', 'music', 'overlay', 'logo'] as const)
+        for (const made of part === 'line' || part === 'music' ? [false, true] : [false])
+          it(`its ${part}${made ? ', a sound made from the file that waits' : ''}: the check starts, and a later ask goes`, async () => {
+            const who = userOf(mode);
+            const of = filmOf(who, ['shot.png'], { [part]: made ? 'made.wav' : 'one.png' });
+            await waiting(who, 'shot.png');
+            says = 'yes';
+            passes(11 * MIN);
+            await held(who, 'shot.png');
+            says = null;
+            await waiting(who, 'one.png');
+            if (made) {
+              comfyFiles.set('made.wav', Buffer.from('a sound'));
+              const sound = { filename: 'made.wav', subfolder: '', type: 'output' };
+              m.owners.recordComfyFileOwner(sound, who.userId ?? '', 'output', { promptId: 'job-w' });
+              m.held.recordAdultHeldDerived(who.userId, { url: view('one.png') }, [sound]);
+            }
+            says = 'yes';
+            assert.deepEqual([await film(ask, who, of), asked], [409, 0]);
+            passes(11 * MIN);
+            assert.deepEqual([await film(ask, who, of), asked > 0], [409, true]);
+            passes(2 * MIN);
+            assert.equal(await film(ask, who, of), 200);
+          });
+    });
+
+  describe(`a kept film, as its review link is made (${mode})`, () => {
+    const ask = 'making its review link';
+    /** The film with a kept file, a picture here: what is read of it is the same. */
+    const keptFilm = (who: Who) => {
+      const of = filmOf(who, ['shot.png'], {}, 'the-film.png');
+      m.media.persistGalleryOriginalFile({
+        userId: who.userId,
+        entryId: 'a-film',
+        buffer: picture('the bytes of the film'),
+        contentType: 'image/png',
+        filename: 'the-film.png',
+      });
+      return of;
+    };
+    const FILM = '/api/gallery/media/a-film?variant=original';
+
+    it('its own file waits: that check starts, and a later ask goes', async () => {
+      const who = userOf(mode);
+      const of = keptFilm(who);
+      await waiting(who, 'shot.png');
+      says = 'yes';
+      passes(11 * MIN);
+      await held(who, 'shot.png');
+      says = null;
+      await leavesBy(who, FILM, 'a-film');
+      await settled();
+      [says, asked] = ['yes', 0];
+      passes(2 * MIN);
+      assert.deepEqual([await film(ask, who, of), asked], [409, 0]);
+      passes(11 * MIN);
+      assert.deepEqual([await film(ask, who, of), asked], [409, 1]);
+      passes(2 * MIN);
+      assert.deepEqual([await film(ask, who, of), asked], [200, 1]);
+    });
+
+    it('saved again while its shot waits: the shot’s check starts', async () => {
+      const who = userOf(mode);
+      filmOf(who, ['shot.png']);
+      await waiting(who, 'shot.png');
+      const of = filmOf(who, ['shot.png']);
+      passes(11 * MIN);
+      assert.deepEqual([await film(ask, who, of), asked], [409, 1]);
+    });
+  });
+
+  for (const ask of OWNER_ASKS)
+    describe(`the limits: ${ask} (${mode})`, () => {
+      it('still no answer: three starts, then once an hour', async () => {
+        const who = userOf(mode);
+        const of = filmOf(who, ['one.png']);
+        await waiting(who, 'one.png');
+        const counts: number[] = [];
+        for (let i = 0; i < 9; i += 1) {
+          passes(11 * MIN);
+          assert.equal(await film(ask, who, of), 409);
+          counts.push(asked);
+        }
+        assert.deepEqual(counts, [1, 2, 3, 3, 3, 3, 3, 3, 4]);
+      });
+
+      it('30 asks within 10 minutes: nothing is asked and no file is read', async () => {
+        const who = userOf(mode);
+        const of = filmOf(who, ['one.png']);
+        await waiting(who, 'one.png');
+        for (let i = 0; i < 30; i += 1) {
+          passes(19_000);
+          assert.equal(await film(ask, who, of), 409);
+        }
+        assert.deepEqual([asked, read], [0, []]);
+      });
+
+      it('10 of its files wait: 8 are started', async () => {
+        const who = userOf(mode);
+        const names = Array.from({ length: 10 }, (_, i) => `many-${i}.png`);
+        const of = filmOf(who, names);
+        for (const name of names) await waiting(who, name);
+        passes(11 * MIN);
+        says = 'yes';
+        assert.equal(await film(ask, who, of), 409);
+        assert.equal(asked, 8);
+      });
+
+      it('one of its files is withheld: what waits beside it is not asked about', async () => {
+        const who = userOf(mode);
+        const of = filmOf(who, ['no.png', 'one.png']);
+        await waiting(who, 'no.png');
+        says = 'no';
+        passes(11 * MIN);
+        await held(who, 'no.png');
+        says = null;
+        await waiting(who, 'one.png');
+        says = 'yes';
+        passes(2 * 60 * MIN);
+        assert.equal(await film(ask, who, of), 409);
+        assert.deepEqual([asked, read], [0, []]);
+      });
+    });
+
+  it(`a review link opened and played 40 times in 10 minutes: one start (${mode})`, async () => {
+    const who = userOf(mode);
+    const of = filmOf(who, ['one.png']);
+    await waiting(who, 'one.png');
+    passes(11 * MIN);
+    for (let i = 0; i < 40; i += 1) {
+      passes(14_000);
+      for (const ask of GUEST_ASKS) assert.equal(await film(ask, who, of), 409);
+    }
+    assert.equal(asked, 1);
+  });
+}
+
+it('a film with a file another account made: that file is not asked about', async () => {
+  const who = userOf('sign-in on');
+  const bob = secondUser();
+  const of = filmOf(bob, ['one.png']);
+  await waiting(who, 'one.png');
+  says = 'yes';
+  passes(11 * MIN);
+  for (const ask of [...OWNER_ASKS, ...GUEST_ASKS]) {
+    await film(ask, bob, of);
+    assert.equal(asked, 0, ask);
+  }
 });

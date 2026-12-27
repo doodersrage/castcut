@@ -1,0 +1,1 @@
+- A film that can't be sent out because it can't be checked from its clips now says just that: some of its clips are no longer in the Gallery, it was kept without a list of them, or a clip in it has no check of its own. It no longer tells you to cut or stitch it again, which didn't always help.

@@ -16,6 +16,7 @@ import {
 } from '@/lib/sqlite/adult-held';
 import { readGalleryEntryById } from '@/lib/sqlite/gallery';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
+import { askFilmOwnCheck, filmMayBeChecked } from '@/lib/adult/film-own-check-server';
 import { bareSkinNote, clothedSceneShowsBareSkin } from '@/lib/adult/bare-reason-server';
 import { keptMediaOf } from '@/lib/adult/kept-media-address';
 import {
@@ -51,6 +52,9 @@ import {
   adultParentLookup,
   adultRegisterUnreadableMessage,
   adultUnreadShotMessage,
+  adultCutShortFilmMessage,
+  adultSentItemUncheckedMessage,
+  adultRefsCutShort,
   isAdultRefCutShort,
   type AdultFilmRefs,
   type AdultHeldIndex,
@@ -84,7 +88,8 @@ function askingIndex(index: AdultHeldIndex, userId?: string | null): AdultHeldIn
   const noted = (ref: AdultMediaRef) => {
     const found = marks(ref);
     for (const mark of found) {
-      if (mark.id.startsWith(ADULT_UNCONFIRMED_RECORD)) askUnconfirmedRelease(mark.id);
+      if (filmMayBeChecked(mark.why)) askFilmOwnCheck(userId, mark.id);
+      else if (mark.id.startsWith(ADULT_UNCONFIRMED_RECORD)) askUnconfirmedRelease(mark.id);
       else if (mark.state !== 'withheld') askHeldRecordRelease(userId, mark.id);
     }
     return found;
@@ -343,7 +348,8 @@ async function keptSoundHeld(
  * version) can't be checked, so it doesn't leave (409); an unreadable list gives 503. A film's
  * shots are asked about as when it is made: one that waits for its check keeps it (409), and so
  * does one whose file can't be read for a check it never had (503, with how many). Null when it
- * may go.
+ * may go. A film refused only because something in it waits has the checks that are due started
+ * again (waiting-check-again-server.ts); the answer doesn't wait for them.
  */
 export async function refuseHeldFilmDownload(
   owner: string | null | undefined,
@@ -351,6 +357,21 @@ export async function refuseHeldFilmDownload(
   kind: 'film' | 'editor package' = 'film',
   /** The one downloading it is its owner (refuseAdultHeldShots). */
   forOwner = false
+): Promise<Response | null> {
+  const refused = await heldFilmDownloadRefusal(owner, refs, kind, forOwner);
+  if (refused && refs && kind === 'film') {
+    const { startFilmChecksAgain } = await import('@/lib/adult/waiting-check-again-server');
+    const { shots, sounds } = filmPartsOf(refs);
+    void startFilmChecksAgain(refused, owner, { shots, extra: [{ url: refs.logo }, ...sounds] });
+  }
+  return refused;
+}
+
+async function heldFilmDownloadRefusal(
+  owner: string | null | undefined,
+  refs: AdultFilmRefs | null | undefined,
+  kind: 'film' | 'editor package',
+  forOwner: boolean
 ): Promise<Response | null> {
   if (!refs || refs.shots.length === 0) {
     return apiError(
@@ -360,9 +381,33 @@ export async function refuseHeldFilmDownload(
       409
     );
   }
+  if (kind === 'film' && adultRefsCutShort(refs)) {
+    return apiError(adultCutShortFilmMessage('downloaded'), 409);
+  }
   const { shots, sounds } = filmPartsOf(refs);
   const ending =
     kind === 'film' ? undefined : 'Take them out of the cut and make the package again.';
+  // What was sent inside the request, by its content.
+  const sentInside = refs.contents ?? [];
+  const inside = sentInside.length
+    ? (await import('@/lib/adult/cloud-upload-check-server')).storedContentsLeaving(
+        owner && owner !== '_global' ? owner : null,
+        sentInside
+      )
+    : 'go';
+  if (inside === 'waiting') {
+    const { untracedWaitingMessage } = await import('@/lib/adult/untraced-waiting');
+    return apiError(untracedWaitingMessage(1, kind, 'shot', 0, 0, 0, 1), 409, {
+      untracedWaiting: 1,
+    });
+  }
+  if (inside === 'again') return apiError(adultSentItemUncheckedMessage(kind), 409);
+  if (inside === 'adult') {
+    return apiError(
+      adultHeldBlockedMessage(['a picture, clip or sound sent with it'], kind, ending),
+      409
+    );
+  }
   const held =
     (await refuseHeldShotsFor(
       owner,
@@ -372,7 +417,7 @@ export async function refuseHeldFilmDownload(
       ending,
       forOwner
     )) ??
-    ((await soundContentHeld(owner, { shots, sounds })) ||
+    ((await soundContentHeld(owner, { shots, sounds, clips: sentInside })) ||
     (await keptSoundHeld(owner, [...sounds, ...shots.map(shot => ({ url: shot.narrationUrl }))]))
       ? heldSoundRefusal(kind, ending)
       : null);
@@ -383,7 +428,7 @@ export async function refuseHeldFilmDownload(
   const userId = owner && owner !== '_global' ? owner : null;
   // Made already, with its overlays and logo in it (the encode's refs list only those it laid
   // down): each is counted as a shot is.
-  // A picture sent inside the request was asked about before the film was made.
+  // A picture sent inside the request is asked about by its hash, above.
   const whole = (url: string | null | undefined) => (isAdultRefCutShort(url) ? undefined : url);
   return refuseUntracedWaitingShots(
     filmMadeRefs(
@@ -764,7 +809,7 @@ export async function refuseAdultHeldCloudUpload(
     for (const ref of refs) {
       const url = ref.url?.startsWith('/view?') ? `/api/comfyui${ref.url}` : ref.url;
       if (!url || !isReadBeforeLeaving(url)) continue;
-      const { verdict: read, why } = await readToLeave(url, { userId: owner });
+      const { verdict: read, why, sourceWaits } = await readToLeave(url, { userId: owner });
       if (read === 'waiting') {
         await refreshPictureCheckReady();
         const uploaded = isOwnUploadAddress(url) ? 1 : 0;
@@ -774,7 +819,8 @@ export async function refuseAdultHeldCloudUpload(
           withPictureCheckState(
             withSourceNote(
               untracedWaitingMessage(1, 'picture', 'picture', uploaded, 0, server),
-              why === 'source'
+              why === 'source',
+              sourceWaits
             )
           ),
           409,

@@ -2,6 +2,7 @@ import {
   keptPictureAt,
   untracedWaitingAddresses,
   waitsOnAnotherOfItsTake,
+  waitsWithItsSource,
 } from '@/lib/adult/untraced-egress-server';
 import { startWaitingChecksAgain } from '@/lib/adult/waiting-check-again-server';
 import {
@@ -47,7 +48,8 @@ const MAX_URLS = ADULT_HELD_ASK_MAX;
  * (SERVER_CHECK_WAITING_WHY for a job's output or an old page pass waiting once for the server)
  * for one that only waits for its picture check, so the page says it as a ZIP does;
  * `pictureCheckNotReady` when one waits and that check can't run here yet; `takeWaitsTogether` when
- * one waits only because another picture of its take does. One whose check had no usable answer is
+ * one waits only because another picture of its take does; `sourceWaits` when what one was made from
+ * waits for its check too. One whose check had no usable answer is
  * asked again once its time has come (waiting-check-again-server.ts); that changes no answer here.
  */
 export async function POST(request: Request) {
@@ -95,9 +97,11 @@ export async function POST(request: Request) {
   // One no one could be traced to waits for its picture check before it may leave
   // (untraced-egress-server.ts): read here once, which starts its check if it hasn't run.
   const asked = new Set(held.map(item => item.url));
+  const withSource = new Set<string>();
   const waiting = await untracedWaitingAddresses(
     urls.filter(url => !asked.has(url)),
-    { userId }
+    { userId },
+    withSource
   );
   // Every list is asked. One this user can't have is answered as any other it can't.
   const theirs = urls.filter(
@@ -144,6 +148,9 @@ export async function POST(request: Request) {
           : undefined;
     held.push({ url: `inline:${at + 1}`, ...(why ? { why } : {}) });
   }
+  const sourceWaits = waitingUrls.some(
+    url => withSource.has(url) || waitsWithItsSource(url, userId)
+  );
   let another = false;
   for (const url of waitingUrls) another ||= await waitsOnAnotherOfItsTake({ url }, userId);
   if (waits) await refreshPictureCheckReady();
@@ -155,6 +162,7 @@ export async function POST(request: Request) {
     ...(inline.length > 0 ? { inlineAsked: inline.length } : {}),
     ...(waits && pictureCheckNotReady() ? { pictureCheckNotReady: true } : {}),
     ...(another ? { takeWaitsTogether: true } : {}),
+    ...(sourceWaits ? { sourceWaits: true } : {}),
   });
 }
 

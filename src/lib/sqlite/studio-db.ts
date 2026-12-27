@@ -155,7 +155,11 @@ type CachedDb = {
   db: DatabaseSync;
 };
 
-let cached: CachedDb | null = null;
+/**
+ * One connection for the whole process: the production build has more than one copy of this module
+ * (routes, start-up), and each would open its own.
+ */
+const shared = globalThis as { __castcutStudioDb?: CachedDb | null };
 
 /** Absolute path of the studio SQLite file (WAL sidecars live beside it). */
 export function studioDbPath(): string {
@@ -367,20 +371,23 @@ export function migrateSchema(db: DatabaseSync): void {
 
 /** Open (or reuse) the process-wide studio database. Imports leftover JSON once per path. */
 export function getStudioDb(): DatabaseSync {
-  const dbPath = studioDbPath();
-  if (cached && cached.path === dbPath) {
+  const cached = shared.__castcutStudioDb;
+  // (Asked for thousands of times in one answer: the folder is made only to open it.)
+  if (cached && cached.path === path.join(resolvePromptDataDir(), 'studio.sqlite')) {
     return cached.db;
   }
+  const dbPath = studioDbPath();
   closeStudioDb();
   const db = new DatabaseSync(dbPath, { timeout: 5000 });
   applyPragmas(db);
   migrateSchema(db);
-  cached = { path: dbPath, db };
+  shared.__castcutStudioDb = { path: dbPath, db };
   importLegacyJsonFiles();
   return db;
 }
 
 export function closeStudioDb(): void {
+  const cached = shared.__castcutStudioDb;
   if (!cached) {
     return;
   }
@@ -389,7 +396,7 @@ export function closeStudioDb(): void {
   } catch {
     // Already closed or never opened.
   }
-  cached = null;
+  shared.__castcutStudioDb = null;
 }
 
 export function withStudioTransaction<T>(fn: (db: DatabaseSync) => T): T {
