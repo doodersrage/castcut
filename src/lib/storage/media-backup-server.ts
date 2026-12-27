@@ -900,8 +900,8 @@ export function missingFromBackupMessage(counts: unknown): string {
   const missing = (counts as { comfyMissing?: unknown } | null | undefined)?.comfyMissing;
   if (typeof missing !== 'number' || !Number.isSafeInteger(missing) || missing <= 0) return '';
   return missing === 1
-    ? '1 ComfyUI picture is not in this backup: it was gone from ComfyUI or couldn’t be read when the backup was made.'
-    : `${missing} ComfyUI pictures are not in this backup: they were gone from ComfyUI or couldn’t be read when the backup was made.`;
+    ? '1 ComfyUI picture is not in this backup: it was not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made.'
+    : `${missing} ComfyUI pictures are not in this backup: they were not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made.`;
 }
 
 /** Unpack a staged backup. Files already on this server (same size) are skipped, so a rerun is safe. */

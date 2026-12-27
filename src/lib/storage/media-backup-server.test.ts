@@ -322,9 +322,9 @@ describe('media-backup-server', () => {
       return job.leftOutAtExport;
     };
     const many =
-      '301 ComfyUI pictures are not in this backup: they were gone from ComfyUI or couldn’t be read when the backup was made.';
+      '301 ComfyUI pictures are not in this backup: they were not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made.';
     assert.equal(await restored({ comfyFiles: 3, comfyMissing: 301 }), many);
-    assert.match((await restored({ comfyMissing: 1 }))!, /^1 ComfyUI picture is not in this backup: it was gone/);
+    assert.match((await restored({ comfyMissing: 1 }))!, /^1 ComfyUI picture is not in this backup: it was not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made\.$/);
     const both = await restored({ comfyMissing: 301, adultHeldLeftOut: 2 });
     assert.ok(both!.startsWith(`${many} 2 withheld items were left out`));
     for (const none of [undefined, {}, { comfyMissing: 0 }, { comfyMissing: '3' }, { comfyFiles: 3 }]) {
