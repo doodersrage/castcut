@@ -52,6 +52,7 @@ import { readGalleryEntryById, readGalleryEntryForCheck } from '@/lib/sqlite/gal
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import { getStudioDb, studioDbInTransaction, studioDbStamp } from '@/lib/sqlite/studio-db';
 import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
+import { needOfContent, needWithoutRow } from './kept-file-need-server';
 import { keptFileRef, keptMediaOf } from './kept-media-address';
 import { isCleanReadReason } from './nudity-classifier';
 import type { PictureFile } from './nudity-classifier-server';
@@ -91,8 +92,10 @@ type FilmFile = {
   file: ComfyFileRef;
   /** A Gallery entry's kept copy of it. */
   kept?: { entryId: string; index: number };
+  /** Named by its place in ComfyUI: that file is the one used, its kept copy only once it is gone. */
+  inComfy?: true;
   /** Checked as itself, by its content now. */
-  asItself?: { path: string };
+  asItself?: { path: string; small: boolean };
 };
 
 type Standing =
@@ -217,7 +220,10 @@ function fileAt(owner: string, raw: string | null | undefined, entry?: string): 
     row && row !== 'unreadable'
       ? (row.images ?? []).findIndex(image => adultFileKey(image) === key)
       : -1;
-  return { key, file, ...(index >= 0 ? { kept: { entryId: entry!.trim(), index } } : {}) };
+  return {
+    ...{ key, file, inComfy: true },
+    ...(index >= 0 ? { kept: { entryId: entry!.trim(), index } } : {}),
+  };
 }
 
 /** Another account's file: nothing stored about it is told. */
@@ -227,23 +233,63 @@ function anothers(owner: string, file: ComfyFileRef): boolean {
   return known.length > 0 && !known.some(row => !row.owner || row.owner === owner);
 }
 
+/**
+ * What the check last read for a file named by its place in ComfyUI. In memory: read again after a
+ * restart.
+ */
+const readInComfy = new Map<string, string>();
+
+/**
+ * The content such a file has now: its entry's kept original when it is named as that, else what
+ * was read. Null: not known (yet).
+ */
+function usedNow(owner: string, { key, kept, inComfy }: FilmFile): string | null {
+  if (kept && !inComfy) {
+    const at = { userId: owner || null, entryId: kept.entryId };
+    lookAt(keptGalleryFolder(at));
+    const file = keptGalleryFile({ ...at, index: kept.index });
+    if (file && !file.small) {
+      lookAt(file.path);
+      return contentAt(file.path);
+    }
+  }
+  return readInComfy.get(key) ?? null;
+}
+
 /** Did the server's own check pass this file, as strong as it needs, with nothing since? */
-function filePassed(owner: string, { key, kept, asItself }: FilmFile): boolean {
+function filePassed(owner: string, file: FilmFile): boolean {
+  const { key, kept, asItself } = file;
   const need = needOf(owner, { key, kept, asItself });
-  if (!asItself || !kept)
-    return storedFilePassStands(key, need.bare) && (!need.full || gatePassedFile(key, need.bare));
+  if (!asItself || !kept) {
+    const now = usedNow(owner, file);
+    // One with new content goes by an answer about itself.
+    if (ownContentNeed(owner, file) && !(now && contentCleared(key, now))) return false;
+    return (
+      storedFilePassStands(key, need.bare, now) &&
+      (!need.full || gatePassedFile(key, need.bare, now))
+    );
+  }
   const sha256 = contentAt(asItself.path);
   if (!sha256 || refusedContents().has(sha256)) return false;
   // Its check may be kept under another of its names (kept-copy-server.ts).
   const sources = adultKeptCopySources(owner, kept.entryId);
   return [key, ...(sources.includes(`h:${sha256}`) ? copyOf(owner, key, kept.entryId) : [])].some(
     name =>
-      storedFilePassStands(name, need.bare) &&
-      (!need.full || gatePassedFile(name, need.bare)) &&
-      (readComfyFileCheck(name, sha256)?.state === 'clear' ||
-        readGateVerdict(gateKeyOf(name), sha256)?.state === 'clear')
+      storedFilePassStands(name, need.bare, sha256) &&
+      (!need.full || gatePassedFile(name, need.bare, sha256)) &&
+      contentCleared(name, sha256)
   );
 }
+
+const contentCleared = (name: string, sha256: string): boolean =>
+  readComfyFileCheck(name, sha256)?.state === 'clear' ||
+  readGateVerdict(gateKeyOf(name), sha256)?.state === 'clear';
+
+/** needOfContent, of the kept file that goes in this one's place. */
+const ownContentNeed = (owner: string, { kept, asItself }: Partial<FilmFile>) =>
+  kept
+    ? needOfContent(owner, kept.entryId, kept.index, asItself?.small ? 'small' : 'original')
+    : null;
 
 /** The files the app linked an entry's kept copy to as a copy of. */
 const copyOf = (owner: string, key: string, entryId: string): string[] =>
@@ -260,11 +306,17 @@ function needOf(
 ): { full: boolean; bare: boolean; mustStayClothed: boolean; told: boolean } {
   const names = [key, ...(asItself && kept ? copyOf(owner, key, kept.entryId) : [])];
   const each = names.map(filmFileNeedOf);
-  const above = kept ? keptCopyFullCheck(kept.entryId) : { full: false, bare: false };
-  const full = above.full || each.some(need => need.full);
+  const above = !kept
+    ? { full: false, bare: false }
+    : asItself && readGalleryEntryForCheck(owner, kept.entryId) === null
+      ? needWithoutRow(owner, kept.entryId, kept.index)
+      : keptCopyFullCheck(kept.entryId);
+  const own = ownContentNeed(owner, { kept, asItself });
+  const full = above.full || own?.full === true || each.some(need => need.full);
   // Who says anything of the skin question: one of these names, or what the entry was made from.
   const says = each.flatMap(need => need.skin ?? []);
   if (above.full) says.push(above.bare);
+  if (own?.full) says.push(own.bare);
   return {
     full,
     bare: says.length === 0 || says.includes(true),
@@ -509,7 +561,7 @@ export async function filmOwnChecksIdle(): Promise<void> {
 
 /** Tests: as after a restart. */
 export function resetFilmOwnChecksForTests(): void {
-  for (const memo of [ended, lastAsk, standings, contents, toldTooLarge]) memo.clear();
+  for (const memo of [ended, lastAsk, standings, contents, readInComfy, toldTooLarge]) memo.clear();
 }
 
 async function checkFilm(owner: string, entryId: string): Promise<void> {
@@ -609,12 +661,24 @@ async function checkFile(owner: string, file: FilmFile): Promise<boolean> {
   if (asItself) {
     bytes = await fs.promises.readFile(/* turbopackIgnore: true */ asItself.path).catch(() => null);
   } else {
-    const read = await readServerComfyFileBytes(file.file);
-    if (typeof read === 'object') bytes = read;
-    else if (kept) {
+    const fromComfy = async () => {
+      const read = await readServerComfyFileBytes(file.file);
+      return typeof read === 'object' ? read : null;
+    };
+    const fromKept = async () => {
+      if (!kept) return null;
       const { readGalleryOriginalFile } = await import('@/lib/gallery/media-store');
-      bytes = readGalleryOriginalFile({ userId, ...kept })?.buffer ?? null;
-    }
+      return readGalleryOriginalFile({ userId, ...kept })?.buffer ?? null;
+    };
+    bytes = file.inComfy
+      ? ((await fromComfy()) ?? (await fromKept()))
+      : ((await fromKept()) ?? (await fromComfy()));
+    if (!bytes) return false;
+    if (readInComfy.size >= 500) readInComfy.clear();
+    readInComfy.set(key, createHash('sha256').update(bytes).digest('hex'));
+    contentsRead += 1;
+    // An older content's answer was all that stood in its way.
+    if (filePassed(owner, file)) return true;
   }
   if (!bytes) return false;
   const { full, bare, mustStayClothed } = needOf(owner, file);

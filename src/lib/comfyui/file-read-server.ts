@@ -187,7 +187,8 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
       // An app-queued job's output is checked like one, on its way out only (P3 ruling 5).
       untraced:
         access.untraced ||
-        (options.leaving === true && (access.leaveCheck === true || own?.full === true)),
+        (options.leaving === true &&
+          (access.leaveCheck?.(read.sha256) === true || own?.full === true)),
       ...(own?.full ? { needsGate: true, bare: own.bare } : {}),
       traced: !access.untraced,
       load,
@@ -388,6 +389,8 @@ export function untracedFileState(input: {
   keptBy?: string;
   /** A kept picture checked as itself: its entry (ensureUntracedFileCheck `copyOf`). */
   copyOf?: string;
+  /** Start nothing (ensureUntracedFileCheck `knownOnly`). */
+  knownOnly?: boolean;
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
   if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
   try {
@@ -405,6 +408,7 @@ export function untracedFileState(input: {
       ...(input.bare ? { bare: true } : {}),
       ...(input.keptBy !== undefined ? { keptBy: input.keptBy } : {}),
       ...(input.copyOf ? { copyOf: input.copyOf } : {}),
+      ...(input.knownOnly ? { knownOnly: true } : {}),
     });
   } catch (error) {
     if (!(error instanceof UntracedHoldFailed)) {

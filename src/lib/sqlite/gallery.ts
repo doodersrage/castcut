@@ -24,6 +24,7 @@ import {
 } from './adult-held';
 import { addServerNotice } from './server-notices';
 import { entryConfirmed, entryConfirmedWith } from '@/lib/adult/server-verdict-server';
+import { needsOfGoing } from '@/lib/adult/take-file-needs-server';
 import { ensureComfyOwnerBackfill } from './comfy-file-owners';
 
 /** Soft cap on gallery rows returned through the blob `/api/storage` API. */
@@ -535,12 +536,16 @@ export function removeGalleryEntriesByPromptIds(owner: string, promptIds: string
     return 0;
   }
   let ask = () => {};
+  const named = getStudioDb().prepare(
+    'SELECT id FROM gallery_entries WHERE owner = ? AND prompt_id = ?'
+  );
+  const takes = ids.flatMap(promptId =>
+    (named.all(owner, promptId) as { id: string }[]).map(row => row.id)
+  );
+  const keepNeeds = needsOfGoing(owner, takes);
   const result = withStudioTransaction(db => {
-    const named = db.prepare('SELECT id FROM gallery_entries WHERE owner = ? AND prompt_id = ?');
-    ask = settleBeforeDelete(
-      owner,
-      ids.flatMap(promptId => (named.all(owner, promptId) as { id: string }[]).map(row => row.id))
-    );
+    ask = settleBeforeDelete(owner, takes);
+    keepNeeds();
     const stmt = db.prepare('DELETE FROM gallery_entries WHERE owner = ? AND prompt_id = ?');
     let removed = 0;
     for (const promptId of ids) {
@@ -565,8 +570,14 @@ export function writeGalleryDeletedIds(owner: string, data: unknown): void {
   const ids = [...new Set(asIds(data))];
   const now = Date.now();
   let ask = () => {};
+  const there = getStudioDb().prepare('SELECT 1 FROM gallery_entries WHERE owner = ? AND id = ?');
+  const keepNeeds = needsOfGoing(
+    owner,
+    ids.filter(id => there.get(owner, id) !== undefined)
+  );
   withStudioTransaction(db => {
     ask = settleBeforeDelete(owner, ids);
+    keepNeeds();
     db.prepare('DELETE FROM gallery_deleted_ids WHERE owner = ?').run(owner);
     const insert = db.prepare(
       'INSERT INTO gallery_deleted_ids (owner, id, deleted_at) VALUES (?, ?, ?)'

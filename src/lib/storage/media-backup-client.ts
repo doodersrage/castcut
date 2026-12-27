@@ -28,15 +28,17 @@ export type MediaRestoreStatus = {
   notChecked?: number;
   /** What the backup was made without, and why. */
   leftOutAtExport?: string;
+  /** The server's words on what else it didn't write. */
+  leftNote?: string;
 };
 
 export type MediaRestoreProgress =
   | { phase: 'upload'; sent: number; total: number }
   | { phase: 'unpack'; status: MediaRestoreStatus };
 
-/** The ComfyUI pictures a restore did not write, how many and why; '' when it wrote them all. */
+/** What a restore did not write, how many and why; '' when it wrote them all. */
 export function restoreNotWrittenMessage(
-  status: Pick<MediaRestoreStatus, 'notOwned' | 'notChecked'>
+  status: Pick<MediaRestoreStatus, 'notOwned' | 'notChecked' | 'leftNote'>
 ): string {
   const { notOwned = 0, notChecked = 0 } = status;
   const pictures = (count: number) => `${count} ComfyUI picture${count === 1 ? '' : 's'}`;
@@ -48,6 +50,7 @@ export function restoreNotWrittenMessage(
     notChecked
       ? `${pictures(notChecked)} could not be checked, so ${one ? 'it was' : 'they were'} not restored: ComfyUI didn’t say whether it already has ${one ? 'it' : 'them'}. Restore this file again once ComfyUI answers.`
       : '',
+    status.leftNote,
   ]
     .filter(Boolean)
     .join(' ');
@@ -104,8 +107,10 @@ export async function waitForBackupResult(
 /**
  * Start the download; resolves with how many ComfyUI pictures it will carry at most, what the
  * server left out and why, and its link, to ask how it came out (waitForBackupResult).
+ * `browserIds`: the kept copies this browser uses; without them every one counts as used. Asked for
+ * by the page (media-cleanup-client.ts), as others load this file for its restore only.
  */
-export async function downloadPicturesBackup(): Promise<{
+export async function downloadPicturesBackup(browserIds?: string[]): Promise<{
   comfyFiles: number;
   message?: string;
   url: string;
@@ -117,6 +122,7 @@ export async function downloadPicturesBackup(): Promise<{
     body: JSON.stringify({
       comfyFiles,
       comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
+      browserIds,
     }),
   });
   if (!response.ok) throw new Error(await errorText(response));

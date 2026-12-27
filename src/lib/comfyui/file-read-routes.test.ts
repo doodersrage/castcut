@@ -778,14 +778,22 @@ describe('the Pictures backup restore', () => {
     });
   });
 
-  it('sign-in off, a file ComfyUI has and no one is on record for: a copy is kept, as before', async () => {
-    const tar = await backupFromElsewhere('here.png', 'input');
-    files['here.png'] = text('LOCAL');
-    const job = await restoreAs('_global', tar);
-    assert.equal(job.notOwned ?? 0, 0);
-    assert.equal(job.skipped, 1);
-    assert.equal(await kept('here.png', 'input'), 'RESTORED');
-  });
+  for (const [here, says] of [
+    ['RESTORED', 'the same file: a copy is kept, as before'],
+    ['LOCAL', 'another file: it stays, and is counted'],
+  ] as const) {
+    it(`sign-in off, a file ComfyUI has and no one is on record for, ${says}`, async () => {
+      const tar = await backupFromElsewhere('here.png', 'input');
+      files['here.png'] = text(here);
+      const job = await restoreAs('_global', tar);
+      const same = here === 'RESTORED';
+      assert.equal(job.notOwned ?? 0, 0);
+      assert.equal(job.skipped, same ? 1 : 0);
+      assert.equal(/^1 picture here differs from the backup\./.test(job.leftNote ?? ''), !same);
+      assert.equal(await kept('here.png', 'input'), same ? 'RESTORED' : null);
+      assert.equal(Buffer.from(files['here.png']!).toString(), here);
+    });
+  }
 
   it('sign-in off: unchanged, every file is put back', async () => {
     m.owners.recordComfyFileOwner(file('plate.png', 'input'), 'alice', 'upload');

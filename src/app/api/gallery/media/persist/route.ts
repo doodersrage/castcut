@@ -1,7 +1,9 @@
+import { encodeThumbWebp } from '@/lib/gallery/thumb-encode-server';
 import { PICKED_SOUND_NOT_RECORDED, recordPickedSound } from '@/lib/audio/sound-source-server';
 import { isOwnedEngineId } from '@/lib/engine/engine-file-owner-server';
 import { mayBeUntracedAddress } from '@/lib/adult/untraced-egress-server';
 import { judgeMadeFrom, linkIdentityLock } from '@/lib/adult/kept-copy-server';
+import { markIfNewContent } from '@/lib/adult/kept-file-content-server';
 import { recordAdultKeptCopy, recordAdultMadeCopy } from '@/lib/sqlite/adult-held';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { NextResponse } from 'next/server';
@@ -10,7 +12,6 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { jobViewerOf } from '@/lib/auth/job-owner-server';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
-  GALLERY_THUMB_WIDTH,
   contentTypeForViewBytes,
   isAnimatedImageBytes,
   resolveComfyOutputMediaKind,
@@ -52,20 +53,6 @@ function resolveMediaUserId(request: Request): string | null {
     return null;
   }
   return user.id;
-}
-
-async function encodeThumbWebp(buffer: Buffer): Promise<Buffer> {
-  const sharp = (await import('sharp')).default;
-  return sharp(buffer)
-    .rotate()
-    .resize({
-      width: GALLERY_THUMB_WIDTH,
-      height: GALLERY_THUMB_WIDTH,
-      fit: 'inside',
-      withoutEnlargement: true,
-    })
-    .webp({ quality: 72 })
-    .toBuffer();
 }
 
 type PersistJsonBody = {
@@ -210,6 +197,14 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
       });
     }
   }
+  // Another file in the place of one that is kept: checked by itself, marked before it is written.
+  try {
+    await markIfNewContent({ owner: userId, entryId, index: 0 }, buffer);
+  } catch {
+    return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
+      adultRegisterUnreadable: true,
+    });
+  }
   const original = persistGalleryOriginalFile({
     userId,
     entryId,
@@ -280,17 +275,20 @@ async function persistAutoFromViewParams(
   const readEngine = body.engineId?.trim() ?? '';
   const sourceEngine = isOwnedEngineId(readEngine) ? readEngine : 'comfyui';
   const sourceUrl = `/api/${sourceEngine}/view?${new URLSearchParams({ filename, subfolder, type })}`;
-  if (mayBeUntracedAddress(sourceUrl)) {
-    try {
+  const sha256 = sha256Hex(fetched.buffer);
+  try {
+    if (mayBeUntracedAddress(sourceUrl, sha256)) {
       recordAdultKeptCopy(userId ?? '', entryId, {
         file: { filename, subfolder, type: engineFileType(sourceEngine, type) },
-        sha256: sha256Hex(fetched.buffer),
-      });
-    } catch {
-      return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
-        adultRegisterUnreadable: true,
+        sha256,
       });
     }
+    // Another file in the place of one that is kept (ComfyUI used the name again): marked too.
+    await markIfNewContent({ owner: userId, entryId, index }, fetched.buffer);
+  } catch {
+    return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
+      adultRegisterUnreadable: true,
+    });
   }
 
   const contentType = contentTypeForViewBytes(filename, fetched.contentType, fetched.buffer);

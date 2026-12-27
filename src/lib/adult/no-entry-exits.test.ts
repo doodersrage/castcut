@@ -116,6 +116,7 @@ type Read = { flag: 'clean' } | { flag: 'adult' } | { flag: 'unknown' };
 /** The picture check's reads: held open until answered, or answered at once with `answer`. */
 let waitingReads: Array<(read: Read) => void> = [];
 let answer: Read | null = null;
+const YES = { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'no' };
 let gateSays: 'passes' | 'fails' | 'cannot run' = 'cannot run';
 /** How many pictures the check read. */
 let reads = 0;
@@ -138,7 +139,7 @@ function standIns() {
     ask: async () =>
       (gateSays === 'cannot run'
         ? { available: false, reply: null }
-        : { available: true, reply: { answer: gateSays === 'passes' ? 'yes' : 'no' } }) as never,
+        : { available: true, reply: gateSays === 'passes' ? { ...YES } : { answer: 'no' } }) as never,
     askClip: async () => null,
     passes: () => gateSays === 'passes',
     log: () => {},
@@ -158,7 +159,11 @@ async function checkAnswers(read: Read) {
   await m.untraced.untracedChecksIdle();
   refresh();
 }
-const checkPasses = () => checkAnswers({ flag: 'clean' });
+/** The picture check reads it as clean, and the vision model says yes where it is asked. */
+const checkPasses = () => {
+  gateSays = 'passes';
+  return checkAnswers({ flag: 'clean' });
+};
 
 function resetStores() {
   m.db.closeStudioDb();
@@ -281,7 +286,7 @@ function fromSavedDataWithEntry(who: Who, id: string, filename = STILL) {
 /** The server confirmed that entry then: it speaks for its file. */
 async function confirmed(who: Who, id: string) {
   const { markEntryConfirmed } = await import('./server-verdict-server');
-  markEntryConfirmed(who.userId, id, 'a'.repeat(64));
+  markEntryConfirmed(who.userId, id, m.seal.sha256Hex(PICTURE));
 }
 /** Kept on the server under an id no Gallery row has. */
 function keepWithoutEntry(who: Who, id = KEPT, index = 0, buffer: Buffer = PICTURE) {
@@ -654,8 +659,16 @@ assert.equal(video, 200);
         const first = await startBackup(who, files);
         assert.equal(first.body.untracedWaitingLeftOut, 1, JSON.stringify(first.body));
         assert.equal(first.body.withoutGalleryEntry, undefined);
-        assert.match(String(first.body.message), /^1 (?:item left out|picture is waiting)/);
-        assert.match(String(first.body.message), /can go once it passes: try again later/);
+        const said = String(first.body.message);
+        if (files.length === 0)
+          assert.equal(
+            said,
+            '1 picture waits for its check. Make the backup again later to include it.'
+          );
+        else {
+          assert.match(said, /^1 (?:item left out|picture is waiting)/);
+          assert.match(said, /can go once it passes: try again later/);
+        }
         assert.equal(first.counts.untracedWaitingLeftOut, 1);
         assert.equal(
           first.names.some(each => each.startsWith(name)),
@@ -717,7 +730,7 @@ assert.equal(video, 200);
         await waits(await ask());
         assert.equal(reads, 1, 'not asked again at once');
         m.db.getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 700000').run();
-        answer = { flag: 'clean' };
+        [answer, gateSays] = [{ flag: 'clean' }, 'passes'];
         await waits(await ask());
         await checkPasses();
         assert.equal(reads, 2);
@@ -746,6 +759,7 @@ describe('what a kept copy with no entry is judged by', () => {
       const second = Buffer.concat([PICTURE, Buffer.from('second')]);
       keepWithoutEntry(who);
       keepWithoutEntry(who, KEPT, 1, second);
+      gateSays = 'passes';
       assert.equal(await leaving(who), 'waiting');
       // The first passes; the second still waits.
       const first = waitingReads.splice(0);
@@ -784,9 +798,17 @@ describe('what a kept copy with no entry is judged by', () => {
       const who = as(mode);
       keepWithoutEntry(who);
       m.held.recordAdultKeptCopy(who.userId ?? '', KEPT, { file: output(STILL), sha256: sha() });
-      m.owners.writeComfyFileCheck(KEY(), sha(), 'clear', 'passed');
+      // In full: its own row is gone, so nothing says that it needs less.
+      gateSays = 'passes';
+      await waits(
+        await m.exportProject.POST(
+          req('/api/cut/export-project', who.headers, { shots: [shot(keptOf(KEPT))] })
+        )
+      );
+      await checkPasses();
+      const before = reads;
       assert.equal(await leaving(who), 'go');
-      assert.equal(reads, 0);
+      assert.equal(reads, before);
     });
 
     it(`${mode}: a pass of other bytes under its source's name isn't a pass of it`, async () => {
@@ -829,7 +851,7 @@ describe('what a kept copy with no entry is judged by', () => {
       });
       m.held.recordAdultKeptCopy(who.userId ?? '', KEPT, { file: output(STILL), sha256: sha() });
       assert.equal(await leaving(who), 'waiting');
-      await checkPasses();
+      await checkAnswers({ flag: 'clean' });
       assert.equal(await leaving(who), 'waiting');
       gateSays = 'passes';
       m.db.getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 700000').run();

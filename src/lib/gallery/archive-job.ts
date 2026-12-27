@@ -1,3 +1,4 @@
+import { tooLargeLeftOutMessage } from '../storage/backup-left-out-notes';
 import 'server-only';
 
 /**
@@ -293,6 +294,7 @@ async function stageEntryImages(input: {
     }
   | 'waiting'
   | 'adult'
+  | 'tooLarge'
 > {
   const userId = input.ownerId === '_global' ? null : input.ownerId;
   // Listed before they are asked about, so none kept since is packed without having been.
@@ -300,14 +302,16 @@ async function stageEntryImages(input: {
   // The whole take is left out when one of its pictures may not leave, asked before any is read
   // (kept-copy-server.ts).
   const heldIndex = adultHeldIndexFor(input.ownerId);
+  const notes: { tooLarge?: boolean } = {};
   const verdict = await keptCopyLeaving({
     owner: input.ownerId,
     entryId: input.entry.id,
     index: heldIndex,
     comfyUrl: getComfyUiBaseUrl(),
     sent: input.entry,
+    notes,
   });
-  if (verdict === 'adult') return verdict;
+  if (verdict === 'adult') return notes.tooLarge ? 'tooLarge' : verdict;
   const images = input.entry.images ?? [];
   // Read once more for its check alone, since one that never ran or couldn't is only tried (again)
   // when its file is asked for.
@@ -457,6 +461,8 @@ async function buildArchive(
       /** Of `waiting`, takes waiting once for the server's own picture check (said apart). */
       server: 0,
       adult: new Set<string>(),
+      /** Has a file no check can read. */
+      tooLarge: new Set<string>(),
       /** Couldn't be told just now. */
       unread: new Set<string>(),
       /** In the ZIP, but not with every picture. */
@@ -465,7 +471,7 @@ async function buildArchive(
 
     const leaveOut = (
       entry: GalleryArchiveEntryDescriptor,
-      why: 'waiting' | 'adult' | 'unread'
+      why: 'waiting' | 'adult' | 'unread' | 'tooLarge'
     ) => {
       left[why].add(entry.id);
       if (why !== 'waiting') return;
@@ -527,11 +533,12 @@ async function buildArchive(
     const allDiskEntries = packed.flatMap(its => its.diskEntries);
 
     // Said, and not purged. One that isn't in it at all isn't asked about again at the download.
-    const leftIds = [...left.waiting, ...left.adult, ...left.unread];
+    const leftIds = [...left.waiting, ...left.adult, ...left.tooLarge, ...left.unread];
     if (left.waiting.size > 0) await refreshPictureCheckReady();
     const leftMessage = [
       job.leftOut?.message,
       left.adult.size > 0 ? adultHeldLeftOutMessage(left.adult.size) : '',
+      tooLargeLeftOutMessage(left.tooLarge.size),
       withPictureCheckState(
         untracedLeftOutMessage(left.waiting.size, 'take', left.uploaded, left.imported, left.server)
       ),

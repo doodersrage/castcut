@@ -24,6 +24,7 @@ type Modules = {
   session: typeof import('../auth/session');
   media: typeof import('./media-store');
   owners: typeof import('../sqlite/comfy-file-owners');
+  gallery: typeof import('../sqlite/gallery');
   job: typeof import('./archive-job');
   client: typeof import('./archive-purge');
   describeEntry: typeof import('./archive-job-client');
@@ -52,6 +53,7 @@ before(async () => {
     session: await import('../auth/session'),
     media: await import('./media-store'),
     owners: await import('../sqlite/comfy-file-owners'),
+    gallery: await import('../sqlite/gallery'),
     job: await import('./archive-job'),
     client: await import('./archive-purge'),
     describeEntry: await import('./archive-job-client'),
@@ -186,6 +188,7 @@ function keepPicture(owner: string | null, entry: ComfyGalleryEntry, bytes: stri
     entryId: entry.id,
     buffer: Buffer.from(bytes),
   });
+  m.gallery.upsertGalleryEntries(owner ?? '', [entry]);
   m.owners.recordComfyFileOwner(entry.images![0]!, owner ?? '', 'output');
   // P3 item 5: a job's output gets the server's picture check before it first leaves. These
   // tests are about what the ZIP carries: that check stands in as already passed for the kept
@@ -332,7 +335,9 @@ for (const signedIn of [false, true]) {
         'clear',
         'passed'
       );
-      const { removed, result } = await press([take('whole'), take('more')]);
+      const more = take('more');
+      m.gallery.upsertGalleryEntries(owner ?? '', [more]);
+      const { removed, result } = await press([take('whole'), more]);
       assert.deepEqual(removed, ['whole']);
       assert.match(result.message, /1 take kept in the Gallery: not all of its pictures/);
     });

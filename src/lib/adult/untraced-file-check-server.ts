@@ -40,9 +40,11 @@ import {
   contentNeed,
   entrySourcesNeed,
   fileSourcesNeed,
+  needsOfTakes,
   sourceAnswerOn,
   type OwnNeeds,
   type SourcesNeed,
+  type TakeNeed,
 } from './full-check-sources-server';
 import {
   checkUntracedFile,
@@ -154,6 +156,10 @@ export function keptCopyFullCheck(entryId: string): SourcesNeed {
   }
 }
 
+/** needsOfTakes, by the rules here. */
+export const takesNeed = (entryIds: readonly string[]): Map<string, TakeNeed> =>
+  needsOfTakes(entryIds, OWN_NEEDS);
+
 /**
  * What the server's own record of a job says: adult words in its graph, or a scene that has an
  * adult rating or must stay clothed. Throws when its graph or rating can't be read.
@@ -216,14 +222,21 @@ export function filmFileNeedOf(fileKey: string): {
  * under this very name, as strong as it needs, with no other answer waiting or refused there? Only
  * what the server stored about the file itself counts. May throw.
  * `bare`: is the skin question asked of it, where the caller knows more than its name says?
+ * `now`: the content it has, where that is known. A pass of an older content that asked too little
+ * then doesn't count against it; a "no", or an answer that waits, still does.
  */
-export function storedFilePassStands(fileKey: string, bare?: boolean): boolean {
+export function storedFilePassStands(
+  fileKey: string,
+  bare?: boolean,
+  now?: string | null
+): boolean {
   if (comfyFileCheckOpen(fileKey) || gateWithheldFile(fileKey)) return false;
   if (passedFileRefusedSince(fileKey)) return false;
   const full = gateAnswersOnFile(fileKey);
   const passes = full.filter(answer => gateCoversFile(answer, fileKey, bare));
   if (full.some(answer => answer.state !== 'clear' && !passes.includes(answer))) return false;
   if (full.length > 0 && passes.length === full.length) return true;
+  if (passes.some(answer => answer.sha256 === now)) return true;
   // A clean read is enough only for a file that doesn't need the full check.
   return readAsCleanFile(fileKey) && !gateNeededFor(fileKey);
 }
@@ -503,6 +516,8 @@ export function ensureUntracedFileCheck(input: {
   keptBy?: string;
   /** A kept picture checked as itself: the entry it is of (`e:…`), for what that was made from. */
   copyOf?: string;
+  /** Say only what is stored of it: 'pending' when it needs a check, which isn't started. */
+  knownOnly?: boolean;
 }): ComfyFileCheckState {
   // Switched off: nothing reads it and nothing holds it (the owner rule still applies).
   if (!nudityClassifierEnabled()) return 'clear';
@@ -534,7 +549,7 @@ export function ensureUntracedFileCheck(input: {
     known?.state !== 'withheld' &&
     (sawNobodyIn(known?.reason) || (gate?.state === 'pending' && sawNobodyIn(gate.why)))
   ) {
-    if (!hasOwnHold(holdId, false)) hold(held, 'pending', input.sha256);
+    if (!input.knownOnly && !hasOwnHold(holdId, false)) hold(held, 'pending', input.sha256);
     return 'pending';
   }
   const bare = input.bare === true || need.bare;
@@ -554,7 +569,7 @@ export function ensureUntracedFileCheck(input: {
     const stands = own && (bare || sceneMustStayClothed(own) || stillQuestionsFor({ own }).bare);
     const lately = !ofSource && gateAskedLately(gate, now);
     if (stands || (!input.requeue && (needsGate || known) && lately)) {
-      hold(held, 'pending', input.sha256);
+      if (!input.knownOnly) hold(held, 'pending', input.sha256);
       return 'pending';
     }
   }
@@ -600,6 +615,7 @@ export function ensureUntracedFileCheck(input: {
     known = null;
   }
   if (known && known.state !== 'pending') return known.state;
+  if (input.knownOnly) return 'pending';
   const running = waiting.get(id);
   if (running) {
     if (input.keptBy !== undefined) running.keptBy.add(input.keptBy);

@@ -28,6 +28,7 @@ const ENV_KEYS = [
   'PROMPT_AUTH_ENABLED',
   'PROMPT_SESSION_SECRET',
   'COMFYUI_API_URL',
+  'PROMPT_API_URL',
 ] as const;
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 const realFetch = globalThis.fetch;
@@ -222,6 +223,8 @@ export function setUpExits(): void {
     process.env.PROMPT_DATA_DIR = tempDir;
     process.env.COMFYUI_API_URL = COMFY;
     process.env.DIFFUSERS_API_URL = COMFY;
+    // The app's own address: nothing listens there, so no test asks an app that runs here.
+    process.env.PROMPT_API_URL = 'http://127.0.0.1:1';
     process.env.PROMPT_SESSION_SECRET = 'a-test-secret-that-is-long-enough-0123456789';
     comfyFiles = new Map([[TAKE, picture('the take')]]);
     graphs.clear();

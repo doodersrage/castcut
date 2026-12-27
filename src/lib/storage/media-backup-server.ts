@@ -20,6 +20,7 @@ import { adultHoldAllIndex, type AdultHeldIndex } from '../gallery/adult-check';
 import { holdsOwedInMemoryStamp, reportAdultRegisterUnreadable } from '../sqlite/adult-held';
 import { studioDbStamp } from '../sqlite/studio-db';
 import { isAuthEnabled } from '../auth/store';
+import { unusedGalleryMedia } from '../gallery/media-cleanup-server';
 import { givingWay } from '../server/give-way';
 import { mayBeUntracedAddress } from '../adult/untraced-egress-server';
 import { isOwnUploadAddress } from '../adult/tool-output-check';
@@ -55,6 +56,17 @@ import {
   keepComfyInputCopy,
   readComfyInputCopy,
 } from '../comfyui/input-store-server';
+import { markArrived, markNewContent } from '../adult/kept-file-content-server';
+import { keptUnusedLeftOutMessage, tooLargeLeftOutMessage } from './backup-left-out-notes';
+import { keptFileName, plainDetails } from './kept-file-names';
+import {
+  keptGroups,
+  readExactly,
+  restoreKeptGroup,
+  type ArchiveFile,
+  type MarkRestored,
+} from './media-restore-files-server';
+import { restoreLeftNote, unknownFilesNote, type RestoreLeft } from './media-restore-notes';
 import {
   TAR_BLOCK,
   readPaxPath,
@@ -71,7 +83,9 @@ const MANIFEST = 'castcut-media-backup.json';
 /** A Cast bundle's own data (Cast file v2): the record, its Story, Day plan and Gallery entries. */
 export const CAST_BUNDLE_DATA = 'castcut-cast.json';
 const MAX_CAST_DATA_BYTES = 64 * 1024 * 1024;
-const READ_CHUNK = 1024 * 1024;
+const MAX_DETAILS_BYTES = 1024 * 1024;
+/** Node reads no larger file in one piece, so no check of one can run. */
+const MAX_CHECKED_BYTES = 2 ** 31 - 1;
 
 export function mediaBackupOwner(userId?: string | null): string {
   const raw = userId?.trim() || '_global';
@@ -134,6 +148,12 @@ export type MediaBackupCounts = {
   couldNotCheckLeftOut?: number;
   /** Pictures left out until their picture check passes (no one could be traced to them). */
   untracedWaitingLeftOut?: number;
+  /** Pictures left out that no Gallery entry is left of and nothing uses: not checked either. */
+  unusedLeftOut?: number;
+  /** Takes left out for a file no check can read. */
+  tooLargeLeftOut?: number;
+  /** Files left out: not a name the app gives a kept file. */
+  unknownFilesLeftOut?: number;
   /** Pictures in it that no Gallery entry is left of. */
   withoutGalleryEntry?: number;
   /** The adult check record could not be read: every picture was left out. */
@@ -270,6 +290,8 @@ async function leavesOut(input: {
   comfyUrl: string;
   comfyFiles: ComfyFileRef[];
   galleryEntryIds?: string[];
+  /** The kept copies the page asking links to (media-cleanup-server.ts unusedGalleryMedia). */
+  browserIds?: readonly string[];
   heldIndex: AdultHeldIndex;
   reader: ComfyReader;
   fetchImpl?: FetchLike;
@@ -290,6 +312,13 @@ async function leavesOut(input: {
   server: number;
   comfyFiles: number;
   withoutEntry: number;
+  /** Of `waiting`, the takes with no Gallery entry, and how many pictures they hold. */
+  noEntry: number;
+  noEntryPictures: number;
+  /** Pictures with no Gallery entry that nothing uses: left out, their check not started. */
+  unused: number;
+  /** Takes with a file no check can read. */
+  tooLarge: number;
 }> {
   const { owner, comfyUrl } = input;
   const left = {
@@ -302,8 +331,15 @@ async function leavesOut(input: {
     server: 0,
     comfyFiles: 0,
     withoutEntry: 0,
+    noEntry: 0,
+    noEntryPictures: 0,
+    unused: 0,
+    tooLarge: 0,
   };
   const withoutEntry = withoutEntryCounter(owner);
+  const nothingUses = input.galleryEntryIds
+    ? new Set<string>()
+    : await unusedGalleryMedia({ userId: owner, browserIds: input.browserIds });
   const count = (verdict: LeavingVerdict | 'not checked' | null) => {
     if (verdict === 'adult') left.held += 1;
     if (verdict === 'not checked') left.notChecked += 1;
@@ -326,9 +362,21 @@ async function leavesOut(input: {
     // their turn.
     await giveWay();
     input.signal?.throwIfAborted();
-    const verdict = await keptCopyVerdict({ owner, entryId, index: heldIndex, comfyUrl });
+    const unused = nothingUses.has(entryId);
+    const verdict = await keptCopyVerdict({ owner, entryId, index: heldIndex, comfyUrl, unused });
+    if (verdict === 'waiting' && unused) {
+      left.unused += withoutEntry(entryId);
+      continue;
+    }
+    if (verdict === 'too large') {
+      left.tooLarge += 1;
+      continue;
+    }
     count(verdict);
-    if (verdict === 'waiting') {
+    if (verdict === 'waiting' && withoutEntry(entryId) > 0) {
+      left.noEntry += 1;
+      left.noEntryPictures += withoutEntry(entryId);
+    } else if (verdict === 'waiting') {
       // A copy of a job's output waits for the server's own check of it, said as that.
       if (isGalleryImportEntry(owner, entryId)) left.imported += 1;
       else {
@@ -425,7 +473,7 @@ function entryFileMarks(root: string, entryId: string): Map<string, string> {
   return marks;
 }
 
-type BackupVerdict = LeavingVerdict | 'not checked' | null;
+type BackupVerdict = LeavingVerdict | 'not checked' | 'too large' | 'unused' | null;
 type JudgedTake = {
   id: string;
   stamp: string | null;
@@ -444,6 +492,8 @@ async function* backupTar(input: {
   comfyFiles: ComfyFileRef[];
   /** Only these Gallery entries' kept copies, and no identity lock (a Cast bundle). */
   galleryEntryIds?: string[];
+  /** The kept copies the page asking links to (leavesOut). */
+  browserIds?: readonly string[];
   /** A Cast bundle's data file, written first. */
   castData?: string;
   fetchImpl?: FetchLike;
@@ -507,6 +557,7 @@ async function* backupTar(input: {
   let notChecked = 0;
   /** Files no one could be traced to, left out until their picture check lets them go. */
   let waitingLeftOut = 0;
+  let tooLargeLeftOut = 0;
   const onlyEntries = bundle ? new Set(input.galleryEntryIds) : null;
   if (input.castData) {
     const bytes = new TextEncoder().encode(input.castData);
@@ -520,8 +571,13 @@ async function* backupTar(input: {
     if (verdict === 'adult') heldLeftOut += 1;
     if (verdict === 'not checked') notChecked += 1;
     if (verdict === 'waiting') waitingLeftOut += 1;
+    if (verdict === 'too large') tooLargeLeftOut += 1;
   };
   const withoutEntry = withoutEntryCounter(input.owner);
+  const nothingUses = bundle
+    ? new Set<string>()
+    : await unusedGalleryMedia({ userId: input.owner, browserIds: input.browserIds });
+  let unusedLeftOut = 0;
   let withoutEntryKept = 0;
   const counts: MediaBackupCounts = {
     galleryFiles: 0,
@@ -531,6 +587,7 @@ async function* backupTar(input: {
   };
   let comfyUnread = 0;
   let keptUnread = 0;
+  let unknownFiles = 0;
   let keptDamaged = 0;
   const onUnread = () => {
     keptUnread += 1;
@@ -557,9 +614,18 @@ async function* backupTar(input: {
       const said =
         section.prefix === 'identity'
           ? await judgeNow({ lock: true }, index => identityLockVerdict(input.owner, index))
-          : await judgeNow({ entryIds: [id] }, index =>
-              keptCopyVerdict({ owner: input.owner, entryId: id, index, comfyUrl: base })
-            );
+          : await judgeNow({ entryIds: [id] }, async index => {
+              const { owner } = input;
+              const unused = nothingUses.has(id);
+              const verdict = await keptCopyVerdict({
+                owner,
+                entryId: id,
+                index,
+                comfyUrl: base,
+                unused,
+              });
+              return verdict === 'waiting' && unused ? 'unused' : verdict;
+            });
       const first = judged?.id !== id;
       const now = { id, files, ...said };
       judged = now;
@@ -574,6 +640,7 @@ async function* backupTar(input: {
     /** It stays out from here on; of its pictures, only those written already are in it. */
     const stop = (verdict: BackupVerdict) => {
       leaveOut(verdict);
+      if (verdict === 'unused' && judged) unusedLeftOut += withoutEntry(judged.id);
       if (judged) judged = { ...judged, verdict };
       if (counted) withoutEntryKept += written.size - counted;
       counted = 0;
@@ -582,6 +649,11 @@ async function* backupTar(input: {
       const id = section.prefix === 'identity' ? '' : (rel.split('/')[0] ?? '');
       if (onlyEntries && !onlyEntries.has(id)) continue;
       await giveWay();
+      const name = keptFileName(rel, section.prefix === 'identity');
+      if (!name) {
+        unknownFiles += 1;
+        continue;
+      }
       // A kept copy of a take the adult check hasn't passed never leaves (adult-check.ts), nor
       // one waiting for its picture check (kept-copy-server.ts). Counted by take.
       const known: JudgedTake = judged?.id === id ? judged : await judge(id);
@@ -616,6 +688,25 @@ async function* backupTar(input: {
           continue;
         }
         const stat = { size: Number(found.size), mtimeMs: Number(found.mtimeMs) };
+        if (name.part === 'meta') {
+          // Its type and file name only, whatever else the file holds. (Read without a pause.)
+          let details: Buffer | null = null;
+          try {
+            if (stat.size <= MAX_DETAILS_BYTES) details = fs.readFileSync(handle.fd);
+          } catch {
+            // Said below.
+          }
+          const plain = details && plainDetails(details);
+          if (!plain) {
+            onUnread();
+            continue;
+          }
+          yield tarFileHeader(`${section.prefix}/${rel}`, plain.length, stat.mtimeMs / 1000);
+          yield plain;
+          yield tarPadding(plain.length);
+          counts[section.key] += 1;
+          continue;
+        }
         yield tarFileHeader(`${section.prefix}/${rel}`, stat.size, stat.mtimeMs / 1000);
         const whole = yield* fileBytes(handle, stat.size);
         // Written over meanwhile: part of it can be the old file and part the new one.
@@ -623,8 +714,7 @@ async function* backupTar(input: {
         if (whole && after?.size === found.size && after.mtimeNs === found.mtimeNs) {
           counts[section.key] += 1;
         } else keptDamaged += 1;
-        const picture = /\/(?:original|thumb)(?:-(\d+))?(?:\.webp)?$/.exec(rel);
-        if (picture) written.add(picture[1] ?? '0');
+        written.add(String(name.index));
         yield tarPadding(stat.size);
       } finally {
         await handle?.close().catch(() => undefined);
@@ -675,6 +765,9 @@ async function* backupTar(input: {
     ...(heldLeftOut ? { adultHeldLeftOut: heldLeftOut } : {}),
     ...(notChecked ? { couldNotCheckLeftOut: notChecked } : {}),
     ...(waitingLeftOut ? { untracedWaitingLeftOut: waitingLeftOut } : {}),
+    ...(unusedLeftOut ? { unusedLeftOut } : {}),
+    ...(tooLargeLeftOut ? { tooLargeLeftOut } : {}),
+    ...(unknownFiles ? { unknownFilesLeftOut: unknownFiles } : {}),
     ...(withoutEntryKept ? { withoutGalleryEntry: withoutEntryKept } : {}),
     ...(startIndex.unreadable ? { adultRegisterUnreadable: true } : {}),
   };
@@ -732,6 +825,8 @@ export type MediaBackupSaid = {
   held: number;
   notChecked: number;
   waiting: number;
+  unused?: number;
+  tooLarge?: number;
 };
 
 /**
@@ -747,12 +842,15 @@ export function mediaBackupResultMessage(
   const some = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
   const are = (count: number, one = 'is', many = 'are') => (count === 1 ? one : many);
   const gone = counts.comfyMissing - comfyUnread;
-  const { held, notChecked, waiting } = said ?? { held: 0, notChecked: 0, waiting: 0 };
+  const none: Omit<MediaBackupSaid, 'message'> = { held: 0, notChecked: 0, waiting: 0 };
+  const { held, notChecked, waiting, unused = 0, tooLarge = 0 } = said ?? none;
   const heldNow = Math.max(counts.adultHeldLeftOut ?? 0, held);
   const differs =
     heldNow !== held ||
     (counts.couldNotCheckLeftOut ?? 0) !== notChecked ||
-    (counts.untracedWaitingLeftOut ?? 0) !== waiting;
+    (counts.untracedWaitingLeftOut ?? 0) !== waiting ||
+    (counts.unusedLeftOut ?? 0) !== unused ||
+    (counts.tooLargeLeftOut ?? 0) !== tooLarge;
   const saved = [
     some(counts.comfyFiles, 'ComfyUI picture'),
     some(counts.galleryFiles, 'Gallery file'),
@@ -769,6 +867,7 @@ export function mediaBackupResultMessage(
     keptUnread
       ? `${some(keptUnread, 'file')} kept on this server ${are(keptUnread)} not in it: empty, or couldn’t be read.`
       : '',
+    unknownFilesNote(counts.unknownFilesLeftOut ?? 0),
     keptDamaged
       ? `${some(keptDamaged, 'file')} kept on this server broke off or changed while being read: ${are(keptDamaged, 'its copy', 'their copies')} in the backup ${are(keptDamaged)} damaged.`
       : '',
@@ -835,6 +934,7 @@ type Ticket = {
   comfyUrl?: string;
   comfyFiles: ComfyFileRef[];
   galleryEntryIds?: string[];
+  browserIds?: readonly string[];
   castData?: string;
   filename?: string;
   said?: MediaBackupSaid;
@@ -927,6 +1027,8 @@ export type MediaRestoreJob = {
   notChecked?: number;
   /** What the exporting install left out of the backup, how many and why (its manifest). */
   leftOutAtExport?: string;
+  /** What else of it isn't written here, or can't be checked, each apart (media-restore-notes.ts). */
+  leftNote?: string;
 };
 
 const jobs = new Map<string, MediaRestoreJob>();
@@ -943,42 +1045,6 @@ function safeRelative(rel: string): string | null {
       return null;
   }
   return parts.join('/');
-}
-
-async function readExactly(
-  handle: fs.promises.FileHandle,
-  position: number,
-  length: number
-): Promise<Uint8Array> {
-  const buffer = Buffer.alloc(length);
-  let read = 0;
-  while (read < length) {
-    const { bytesRead } = await handle.read(buffer, read, length - read, position + read);
-    if (bytesRead === 0) throw new Error('The backup file ends early (upload incomplete?).');
-    read += bytesRead;
-  }
-  return buffer;
-}
-
-async function copyRange(
-  handle: fs.promises.FileHandle,
-  position: number,
-  size: number,
-  target: string
-): Promise<void> {
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  const temp = `${target}.restore-${process.pid}`;
-  const out = await fs.promises.open(temp, 'w');
-  try {
-    for (let done = 0; done < size; done += READ_CHUNK) {
-      await out.write(
-        await readExactly(handle, position + done, Math.min(READ_CHUNK, size - done))
-      );
-    }
-  } finally {
-    await out.close();
-  }
-  fs.renameSync(temp, target);
 }
 
 async function comfyUpload(
@@ -1022,6 +1088,8 @@ export function leftOutOfBackupMessage(counts: unknown): string {
       ? `${unchecked} could not be checked when this backup was made, so ${unchecked === 1 ? 'it was' : 'they were'} left out.`
       : '',
     untracedLeftOutThenMessage(count(raw.untracedWaitingLeftOut)),
+    keptUnusedLeftOutMessage(count(raw.unusedLeftOut), true),
+    tooLargeLeftOutMessage(count(raw.tooLargeLeftOut)),
   ]
     .filter(Boolean)
     .join(' ');
@@ -1036,7 +1104,159 @@ export function missingFromBackupMessage(counts: unknown): string {
     : `${missing} ComfyUI pictures are not in this backup: they were not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made.`;
 }
 
-/** Unpack a staged backup. Files already on this server (same size) are skipped, so a rerun is safe. */
+/** A number of an archive's own list; 0 when it isn't one. */
+function countOf(counts: unknown, key: string): number {
+  const value = (counts as Record<string, unknown> | null | undefined)?.[key];
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+/** The file ComfyUI has under this name; null: it couldn't be read. */
+async function readComfyFileHere(
+  fetchImpl: FetchLike,
+  base: string,
+  ref: ComfyFileRef
+): Promise<Uint8Array | null> {
+  try {
+    const response = await fetchImpl(`${base}${comfyRefViewUrl(ref)}`, {
+      signal: AbortSignal.timeout(120_000),
+      redirect: 'manual',
+    });
+    return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One ComfyUI picture of an archive. Other content here under its name (in ComfyUI, or the app's
+ * own copy of a file ComfyUI lost) stays: 'differs'.
+ */
+async function restoreComfyFile(input: {
+  owner: string;
+  base: string;
+  fetchImpl: FetchLike;
+  ref: ComfyFileRef;
+  read: () => Promise<Uint8Array>;
+}): Promise<'added' | 'same' | 'differs' | 'notOwned' | 'notChecked'> {
+  const { ref, fetchImpl, base } = input;
+  const has = await comfyHasFile(fetchImpl, base, ref);
+  // A file of this name another account owns is never written over (not in ComfyUI, not the app's
+  // kept copy): left as it is, and counted. One that isn't known to be this account's alone is
+  // written only when there is nothing under that name to overwrite.
+  const access = comfyFileWriteAccess(comfyReaderForOwner(input.owner), ref);
+  if (access === 'taken' || (access === 'untraced' && (has || hasComfyInputCopy(ref)))) {
+    return 'notOwned';
+  }
+  // Written only once ComfyUI has said that it has none.
+  if (has === null) return 'notChecked';
+  const here = has ? await readComfyFileHere(fetchImpl, base, ref) : null;
+  if (has && !here) return 'notChecked';
+  const kept = readComfyInputCopy(ref);
+  // An empty file is no picture, there or here.
+  const mine = here?.length ? here : kept?.length ? kept : null;
+  const bytes = await input.read();
+  if (mine && !Buffer.from(mine).equals(bytes)) return 'differs';
+  // The app keeps its own copy too, so the next ComfyUI switch needs no backup.
+  if (!kept?.length) keepComfyInputCopy(ref, bytes);
+  if (here?.length) return 'same';
+  await comfyUpload(fetchImpl, base, ref, bytes);
+  // Put back from this owner's backup: theirs (the owner rule, comfy-file-owners.ts).
+  await noteComfyUpload(ref, input.owner);
+  return 'added';
+}
+
+type ArchiveIndex = {
+  gallery: ArchiveFile[];
+  identity: ArchiveFile[];
+  comfy: ArchiveFile[];
+  /** A Cast bundle: its Cast data anywhere in it, or its manifest, says so. */
+  bundle: boolean;
+};
+
+/**
+ * Read a staged archive's list before anything is written: what kind it is and which files belong
+ * together don't depend on their order in it, and one cut short changes nothing here.
+ */
+async function readArchive(
+  handle: fs.promises.FileHandle,
+  bytesTotal: number,
+  job: MediaRestoreJob,
+  fail: (name: string, error: unknown) => void
+): Promise<ArchiveIndex> {
+  const found: ArchiveIndex = { gallery: [], identity: [], comfy: [], bundle: false };
+  let sawManifest = false;
+  let position = 0;
+  let longPath: string | null = null;
+  while (position + TAR_BLOCK <= bytesTotal) {
+    const header = readTarHeader(await readExactly(handle, position, TAR_BLOCK));
+    if (!header) break;
+    const bodyAt = position + TAR_BLOCK;
+    position = bodyAt + header.size + tarPadding(header.size).length;
+    if (!(bodyAt + header.size <= bytesTotal))
+      throw new Error('The backup file ends early (upload incomplete?).');
+    if (header.type === 'x') {
+      longPath = readPaxPath(await readExactly(handle, bodyAt, header.size));
+      continue;
+    }
+    const name = longPath ?? header.name;
+    longPath = null;
+    if (header.type !== '0' && header.type !== '\0') continue;
+    if (name === MANIFEST) {
+      sawManifest = true;
+      try {
+        const manifest = JSON.parse(
+          new TextDecoder().decode(
+            await readExactly(handle, bodyAt, Math.min(header.size, 1 << 20))
+          )
+        ) as { missing?: unknown; counts?: unknown; kind?: unknown };
+        if (manifest.kind === 'cast-bundle') found.bundle = true;
+        const leftOut = [
+          missingFromBackupMessage(manifest.counts),
+          leftOutOfBackupMessage(manifest.counts),
+          unknownFilesNote(countOf(manifest.counts, 'unknownFilesLeftOut')),
+        ]
+          .filter(Boolean)
+          .join(' ');
+        if (leftOut) job.leftOutAtExport = leftOut;
+        if (Array.isArray(manifest.missing)) {
+          job.missingAtExport = manifest.missing.filter(
+            (entry): entry is string => typeof entry === 'string'
+          );
+        }
+      } catch {
+        // An older manifest: no list.
+      }
+      continue;
+    }
+    if (name === CAST_BUNDLE_DATA) {
+      if (header.size > MAX_CAST_DATA_BYTES)
+        throw new Error('The Cast data in this bundle is too large.');
+      job.castData = new TextDecoder().decode(await readExactly(handle, bodyAt, header.size));
+      found.bundle = true;
+      continue;
+    }
+    const slash = name.indexOf('/');
+    const section = name.slice(0, slash);
+    const rel = slash < 0 ? null : safeRelative(name.slice(slash + 1));
+    if (!rel) {
+      fail(name, new Error('unsafe path'));
+      continue;
+    }
+    const file = { rel, at: bodyAt, size: header.size };
+    if (section === 'gallery-media') found.gallery.push(file);
+    else if (section === 'identity') found.identity.push(file);
+    else if (section === 'comfy') found.comfy.push(file);
+  }
+  if (!sawManifest)
+    throw new Error('This is not a complete Pictures backup (no manifest at the end).');
+  return found;
+}
+
+/**
+ * Unpack a staged backup or Cast bundle. It adds what this server lacks: a file here with other
+ * content is never replaced, and is counted; one with the same content is skipped, so a rerun is
+ * safe. What comes in gets a check of its own before it leaves (kept-file-content-server.ts).
+ */
 export async function runMediaRestore(input: {
   uploadId: string;
   owner: string;
@@ -1061,123 +1281,79 @@ export async function runMediaRestore(input: {
   job.bytesTotal = bytesTotal;
   const base = input.comfyUrl.replace(/\/+$/, '');
   const handle = await fs.promises.open(file, 'r');
-  let sawManifest = false;
+  const fail = (name: string, error: unknown) => {
+    if (job.errors.length < 50) {
+      job.errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
   try {
-    let position = 0;
-    let longPath: string | null = null;
-    while (position + TAR_BLOCK <= bytesTotal) {
-      const header = readTarHeader(await readExactly(handle, position, TAR_BLOCK));
-      if (!header) break;
-      const bodyAt = position + TAR_BLOCK;
-      position = bodyAt + header.size + tarPadding(header.size).length;
-      job.bytesDone = Math.min(position, bytesTotal);
-      if (header.type === 'x') {
-        longPath = readPaxPath(await readExactly(handle, bodyAt, header.size));
-        continue;
-      }
-      const name = longPath ?? header.name;
-      longPath = null;
-      if (header.type !== '0' && header.type !== '\0') continue;
-      if (name === MANIFEST) {
-        sawManifest = true;
+    const found = await readArchive(handle, bytesTotal, job, fail);
+    const left: RestoreLeft = {
+      differ: 0,
+      onlySmall: 0,
+      unknownNames: 0,
+      details: 0,
+      faceLock: found.bundle && found.identity.length > 0,
+      notWritten: 0,
+      tooLarge: 0,
+    };
+    const say = () => {
+      job.leftNote = restoreLeftNote(left, found.bundle) || undefined;
+    };
+    const giveWay = givingWay();
+    const mark: MarkRestored = ({ arrived, ...at }) =>
+      (arrived ? markArrived : markNewContent)({ owner: input.owner, ...at });
+    for (const [section, files, key] of [
+      ['gallery-media', found.gallery, 'galleryFiles'],
+      // A Cast bundle never sets the face lock.
+      ['identity', found.bundle ? [] : found.identity, 'identityFiles'],
+    ] as const) {
+      const root = path.join(/* turbopackIgnore: true */ dataRoot(), section, input.owner);
+      const { groups, unknownNames } = keptGroups(files, section === 'identity');
+      left.unknownNames += unknownNames;
+      for (const group of groups) {
+        await giveWay();
         try {
-          const manifest = JSON.parse(
-            new TextDecoder().decode(
-              await readExactly(handle, bodyAt, Math.min(header.size, 1 << 20))
-            )
-          ) as { missing?: unknown; counts?: unknown };
-          const leftOut = [
-            missingFromBackupMessage(manifest.counts),
-            leftOutOfBackupMessage(manifest.counts),
-          ]
-            .filter(Boolean)
-            .join(' ');
-          if (leftOut) job.leftOutAtExport = leftOut;
-          if (Array.isArray(manifest.missing)) {
-            job.missingAtExport = manifest.missing.filter(
-              (entry): entry is string => typeof entry === 'string'
-            );
-          }
-        } catch {
-          // An older manifest: no list.
+          const put = await restoreKeptGroup(handle, group, root, mark);
+          job[key] += put.written;
+          job.skipped += put.present;
+          if (put.details) left.details += 1;
+          if (put.outcome === 'differs') left.differ += 1;
+          if (put.outcome === 'onlySmall') left.onlySmall += 1;
+          if (put.original > MAX_CHECKED_BYTES) left.tooLarge += 1;
+        } catch (error) {
+          left.notWritten += 1;
+          fail(`${section}/${group.key}`, error);
         }
-        continue;
-      }
-      if (name === CAST_BUNDLE_DATA) {
-        if (header.size > MAX_CAST_DATA_BYTES)
-          throw new Error('The Cast data in this bundle is too large.');
-        job.castData = new TextDecoder().decode(await readExactly(handle, bodyAt, header.size));
-        continue;
-      }
-      try {
-        const slash = name.indexOf('/');
-        const section = name.slice(0, slash);
-        const rel = safeRelative(name.slice(slash + 1));
-        if (slash < 0 || !rel) throw new Error('unsafe path');
-        if (section === 'gallery-media' || section === 'identity') {
-          const target = path.join(
-            /* turbopackIgnore: true */ dataRoot(),
-            section,
-            input.owner,
-            rel
-          );
-          let existing = -1;
-          try {
-            existing = fs.statSync(target).size;
-          } catch {
-            existing = -1;
-          }
-          if (existing === header.size) {
-            job.skipped += 1;
-            continue;
-          }
-          await copyRange(handle, bodyAt, header.size, target);
-          if (section === 'gallery-media') job.galleryFiles += 1;
-          else job.identityFiles += 1;
-        } else if (section === 'comfy') {
-          const parts = rel.split('/');
-          const type = parts.shift();
-          const filename = parts.pop();
-          if ((type !== 'input' && type !== 'output') || !filename) throw new Error('unsafe path');
-          const ref: ComfyFileRef = { type, subfolder: parts.join('/'), filename };
-          const has = await comfyHasFile(fetchImpl, base, ref);
-          // A file of this name another account owns is never written over (not in ComfyUI,
-          // not the app's kept copy): left as it is, and counted. One that isn't known to be this
-          // account's alone is written only when there is nothing under that name to overwrite.
-          const access = comfyFileWriteAccess(comfyReaderForOwner(input.owner), ref);
-          if (access === 'taken' || (access === 'untraced' && (has || hasComfyInputCopy(ref)))) {
-            job.notOwned = (job.notOwned ?? 0) + 1;
-            continue;
-          }
-          // Written only once ComfyUI has said that it has none.
-          if (has === null) {
-            job.notChecked = (job.notChecked ?? 0) + 1;
-            continue;
-          }
-          if (has && hasComfyInputCopy(ref)) {
-            job.skipped += 1;
-            continue;
-          }
-          const bytes = await readExactly(handle, bodyAt, header.size);
-          // The app keeps its own copy too, so the next ComfyUI switch needs no backup.
-          keepComfyInputCopy(ref, bytes);
-          if (has) {
-            job.skipped += 1;
-            continue;
-          }
-          await comfyUpload(fetchImpl, base, ref, bytes);
-          // Put back from this owner's backup: theirs (the owner rule, comfy-file-owners.ts).
-          await noteComfyUpload(ref, input.owner);
-          job.comfyUploaded += 1;
-        }
-      } catch (error) {
-        if (job.errors.length < 50) {
-          job.errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
-        }
+        for (const one of Object.values(group.files)) job.bytesDone += one.size;
+        say();
       }
     }
-    if (!sawManifest)
-      throw new Error('This is not a complete Pictures backup (no manifest at the end).');
+    for (const one of found.comfy) {
+      try {
+        const parts = one.rel.split('/');
+        const type = parts.shift();
+        const filename = parts.pop();
+        if ((type !== 'input' && type !== 'output') || !filename) throw new Error('unsafe path');
+        const outcome = await restoreComfyFile({
+          owner: input.owner,
+          base,
+          fetchImpl,
+          ref: { type, subfolder: parts.join('/'), filename },
+          read: () => readExactly(handle, one.at, one.size),
+        });
+        if (outcome === 'added') job.comfyUploaded += 1;
+        else if (outcome === 'same') job.skipped += 1;
+        else if (outcome === 'differs') left.differ += 1;
+        else job[outcome] = (job[outcome] ?? 0) + 1;
+      } catch (error) {
+        left.notWritten += 1;
+        fail(`comfy/${one.rel}`, error);
+      }
+      job.bytesDone += one.size;
+      say();
+    }
+    say();
     job.state = 'done';
     job.bytesDone = bytesTotal;
     fs.rmSync(file, { force: true });

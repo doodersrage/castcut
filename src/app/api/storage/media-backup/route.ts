@@ -1,3 +1,8 @@
+import {
+  keptUnusedLeftOutMessage,
+  keptWaitingWithoutEntryMessage,
+  tooLargeLeftOutMessage,
+} from '@/lib/storage/backup-left-out-notes';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import {
   comfyRefFromViewUrl,
@@ -62,6 +67,7 @@ export async function POST(request: Request) {
     comfyFiles?: unknown;
     comfyUrl?: string;
     galleryEntryIds?: unknown;
+    browserIds?: unknown;
     castData?: unknown;
     filename?: unknown;
   } = {};
@@ -82,6 +88,10 @@ export async function POST(request: Request) {
         .filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id))
         .slice(0, 20_000)
     : undefined;
+  // What the page itself links to, as for the Storage page's clean-up: tells which copies are unused.
+  const browserIds = Array.isArray(body.browserIds)
+    ? body.browserIds.filter((id): id is string => typeof id === 'string').slice(0, 100_000)
+    : undefined;
   let comfyUrl: string;
   try {
     comfyUrl = mediaBackupComfyUrl(typeof body.comfyUrl === 'string' ? body.comfyUrl : undefined);
@@ -96,6 +106,7 @@ export async function POST(request: Request) {
     comfyUrl,
     comfyFiles: askedFiles,
     ...(askedIds ? { galleryEntryIds: askedIds } : {}),
+    browserIds,
     heldIndex,
     reader: comfyReaderOf(request),
     signal: page,
@@ -124,14 +135,21 @@ export async function POST(request: Request) {
     couldNotCheckLeftOutMessage(leftOut.notChecked, leftOut.again),
     adultLegacyFilmNote(heldIndex, leftOutRefs),
     withPictureCheckState(
-      untracedLeftOutMessage(
-        leftOut.waiting,
-        'item',
-        leftOut.uploaded,
-        leftOut.imported,
-        leftOut.server
-      )
+      [
+        untracedLeftOutMessage(
+          leftOut.waiting - leftOut.noEntry,
+          'item',
+          leftOut.uploaded,
+          leftOut.imported,
+          leftOut.server
+        ),
+        keptWaitingWithoutEntryMessage(leftOut.noEntryPictures),
+      ]
+        .filter(Boolean)
+        .join(' ')
     ),
+    keptUnusedLeftOutMessage(leftOut.unused),
+    tooLargeLeftOutMessage(leftOut.tooLarge),
     keptWithoutEntryMessage(leftOut.withoutEntry),
   ]
     .filter(Boolean)
@@ -141,6 +159,7 @@ export async function POST(request: Request) {
     comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl : undefined,
     comfyFiles: askedFiles,
     ...(askedIds ? { galleryEntryIds: askedIds } : {}),
+    browserIds,
     ...(castData ? { castData } : {}),
     ...(filename ? { filename } : {}),
     said: {
@@ -148,6 +167,8 @@ export async function POST(request: Request) {
       held: leftOut.held,
       notChecked: leftOut.notChecked,
       waiting: leftOut.waiting,
+      unused: leftOut.unused,
+      tooLarge: leftOut.tooLarge,
     },
   });
   return apiJson({
@@ -157,6 +178,8 @@ export async function POST(request: Request) {
     ...(leftOut.held > 0 ? { adultHeldLeftOut: leftOut.held } : {}),
     ...(leftOut.notChecked > 0 ? { couldNotCheckLeftOut: leftOut.notChecked } : {}),
     ...(leftOut.waiting > 0 ? { untracedWaitingLeftOut: leftOut.waiting } : {}),
+    ...(leftOut.unused > 0 ? { unusedLeftOut: leftOut.unused } : {}),
+    ...(leftOut.tooLarge > 0 ? { tooLargeLeftOut: leftOut.tooLarge } : {}),
     ...(leftOut.withoutEntry > 0 ? { withoutGalleryEntry: leftOut.withoutEntry } : {}),
     ...(message ? { message } : {}),
     ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
@@ -195,6 +218,7 @@ export async function GET(request: Request) {
       comfyUrl,
       comfyFiles: ticket.comfyFiles,
       galleryEntryIds: ticket.galleryEntryIds,
+      browserIds: ticket.browserIds,
       castData: ticket.castData,
       // Each ComfyUI file as /api/comfyui/view gives it to this account (file-read-server.ts):
       // someone else's is left out, and so is one the adult verdict refuses.
