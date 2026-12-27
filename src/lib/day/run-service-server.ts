@@ -15,7 +15,8 @@ import { fetchComfyObjectInfoPayload } from '@/lib/comfyui/object-info';
 import { serverPictureIo } from '@/lib/media/picture-io-server';
 import { requeueLostJob, watchedPromptStatus } from '@/lib/server/run-watcher-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
-import { readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
+import { onlyConfirmationLeft } from '@/lib/adult/adult-release-server';
+import { galleryTakePassed, readGalleryPromptByPromptId } from '@/lib/sqlite/gallery';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { serverStillWords, stillWordsMissedNote } from './run-still-words-server';
 import { claimRunLease, releaseRunLease } from '@/lib/sqlite/scene-run-leases';
@@ -52,6 +53,12 @@ import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
 import { cutShotFromMaster } from './scene-master-server';
+import {
+  assertAdultRecordReadable,
+  isAdultRegisterUnreadable,
+  recordAdultHeldDerived,
+} from '@/lib/sqlite/adult-held';
+import { ADULT_REGISTER_UNREADABLE } from '@/lib/gallery/adult-check';
 import { savedScenesReader } from './run-saved-scenes-server';
 import { sceneScriptSides, screenSideKey } from './screen-sides';
 import { chainPlanFor } from './continuous-take';
@@ -66,7 +73,11 @@ import { runPartnerFaceFinishInComfy } from '@/lib/face/finish-server';
 import { faceSimilarityFromDistance } from '@/lib/face/match';
 import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
-import { decideAdultGate, decideBackdropGate } from '@/lib/adult/adult-appearance-gate';
+import {
+  adultGateOrWaits,
+  decideAdultGate,
+  decideBackdropGate,
+} from '@/lib/adult/adult-appearance-gate';
 import {
   classifyPictureBytes,
   nudityClassifierEnabled,
@@ -91,7 +102,12 @@ import {
 } from './run-loop-server';
 import { withRunLog, type SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
-import { serverClipLanded, serverStillHold, serverTakeHold } from './run-clip-adult-server';
+import {
+  serverClipLanded,
+  serverStillHold,
+  serverTakeHold,
+  serverTakePassed,
+} from './run-clip-adult-server';
 import { collectCastcutFallbacks } from '@/lib/castcut/routes-server';
 import { ensureComfyJobOwner, runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import { ownerOfRunScope, runOwnerRefusal, SERVER_RUN_FEATURES } from '@/lib/auth/run-owner-server';
@@ -493,7 +509,10 @@ async function renderOnServer(
         });
         // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
         // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).
-        const judged = judgeGateResult(vision, { bare: clothed === true });
+        const judged = judgeGateResult(vision, {
+          bare: clothed === true,
+          mustStayClothed: clothed === true,
+        });
         keepServerRunVerdict({
           file: comfyRefFromViewUrl(imageUrl),
           bytes,
@@ -502,7 +521,7 @@ async function renderOnServer(
           asked: ['age', 'bare'],
           why: judged.why,
         });
-        return decideAdultGate({
+        const decision = decideAdultGate({
           visionAvailable: vision.available,
           ...(vision.why ? { unavailableWhy: vision.why } : {}),
           reply: vision.reply,
@@ -512,6 +531,8 @@ async function renderOnServer(
           anatomy: Boolean(anatomy) && !clothed,
           anatomyTake: anatomyTake === true,
         });
+        // No usable answer: the take waits for another look, as on the page.
+        return adultGateOrWaits(decision, vision.reply);
       },
       // The picture check on a take its words didn't send to the gate (nudity-classifier.ts).
       ...(nudityClassifierEnabled()
@@ -537,8 +558,16 @@ async function renderOnServer(
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
       stillHeld: still => serverStillHold(userId, still),
+      passedInGallery: promptId => galleryTakePassed(userId ?? '', promptId),
+      onlyConfirmationLeft: (take, silent) => onlyConfirmationLeft(userId, take, comfyUrl, silent),
       // Two takes: a pair's take held in the register until its own adult check's verdict.
       holdTake: (take, hold) => serverTakeHold(userId, take, hold),
+      takePassed: take =>
+        serverTakePassed(
+          userId,
+          take,
+          async url => new Uint8Array(await (await io.loadBlob([url])).arrayBuffer())
+        ),
       // Whose each take is, checked after it is queued (written again when missing).
       jobOwnerRecorded: promptId => ensureComfyJobOwner(promptId, ownerOfRunScope(scope), comfyUrl),
       clipLanded: input =>
@@ -583,7 +612,15 @@ async function renderOnServer(
       },
       // A covered moment's shot cut from its wide, its detail given back (scene-master-server.ts).
       // A master with no detail-pass settings isn't cut soft: said, and the shot rendered instead.
-      cutFromMaster: async ({ masterUrl, cut, shot }) => {
+      // Each file it puts in ComfyUI is recorded with the wide's address and content hash; when
+      // that can't be recorded, the shot is rendered on its own.
+      cutFromMaster: async ({ masterUrl, masterEntryId, cut, shot }) => {
+        try {
+          assertAdultRecordReadable(userId);
+        } catch (error) {
+          if (!isAdultRegisterUnreadable(error)) throw error;
+          return { reason: ADULT_REGISTER_UNREADABLE };
+        }
         let result: Awaited<ReturnType<typeof cutShotFromMaster>>;
         try {
           // Its ComfyUI jobs named to the Queue page's Interrupt question while the run waits on
@@ -598,6 +635,19 @@ async function renderOnServer(
                 requestOrigin: appOrigin,
                 userId,
                 onQueued,
+                onOutput: (image, master) => {
+                  try {
+                    recordAdultHeldDerived(
+                      userId,
+                      { url: masterUrl, entryId: masterEntryId, sha256: master.sha256 },
+                      [image],
+                      masterUrl
+                    );
+                  } catch (error) {
+                    console.error('[scene-run] a cut could not be tied to its wide:', error);
+                    throw new Error('it could not be recorded as made from its wide');
+                  }
+                },
               })
           );
         } catch (error) {

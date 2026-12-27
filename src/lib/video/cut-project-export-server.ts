@@ -24,6 +24,8 @@ export type ProjectExportShot = {
   entryId?: string;
   /** A clip's still (the adult check holds the clip while it holds the still). */
   stillEntryId?: string;
+  /** What a framed still was cut from (held while that is). */
+  cutFrom?: string;
   fromSec: number;
   durSec: number;
 };

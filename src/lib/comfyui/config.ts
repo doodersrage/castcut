@@ -40,6 +40,8 @@ import {
   QWEN_IMAGE_21_NOCT_FAST_PASS,
   QWEN_IMAGE_21_NOCT_PASS,
   QWEN_IMAGE_21_NOCT_UNET,
+  QWEN_IMAGE_21_NSFW_EDIT_DEFAULT_STRENGTH,
+  QWEN_IMAGE_21_NSFW_EDIT_LORA,
   QWEN_IMAGE_21_SOLO_POSE_CONTROL,
   qwenImage21PoseControlAvailable,
   qwenImage21Steps,
@@ -2132,6 +2134,13 @@ export function injectPromptsWithFallbacks(
       keepEngine: options.qwenImage21KeepEngine === true,
       qualityProfile: options.qualityProfile ?? null,
       userLoras: qwenImage21UserLoras(options.loraLibrary),
+      defaultNsfwLora: (() => {
+        if (noct || noctFast) return null;
+        const found = (options.availableLoras ?? []).find(
+          name => name.split(/[\\/]/).pop() === QWEN_IMAGE_21_NSFW_EDIT_LORA
+        );
+        return found ? { name: found, strength: QWEN_IMAGE_21_NSFW_EDIT_DEFAULT_STRENGTH } : null;
+      })(),
       ...(width > 0 && height > 0 ? { fallbackSize: { width, height } } : {}),
     });
     if (converted.converted) {

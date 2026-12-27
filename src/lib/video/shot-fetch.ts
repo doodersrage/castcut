@@ -12,6 +12,7 @@ import {
 } from '../server/url-safety';
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { stripEmptyComfyUiRuntime } from '../comfyui/config';
+import { askComfy } from '../comfyui/source-reads-server';
 import {
   readGalleryMediaVariant,
   readGalleryOriginalFile,
@@ -43,6 +44,17 @@ import {
   engineFileUntraced,
   isOwnedEngineId,
 } from '../engine/engine-file-owner-server';
+
+/** Whoever keeps it was reached and doesn't have it: gone, not just out of reach. */
+export class ShotGone extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShotGone';
+  }
+}
+
+/** What is known of what a file was made from, once asked (file-read-server.ts `madeFrom`). */
+type MadeFromAsked = { full: boolean; bare: boolean };
 
 export type FilmShotFetchResult = {
   buffer: Buffer;
@@ -112,7 +124,8 @@ async function refuseKeptCopyStaying(userId: string | null, entryId: string | nu
 async function fetchComfyViewBytes(
   searchParams: URLSearchParams,
   reader: ComfyReader,
-  leaving = false
+  leaving = false,
+  madeFrom?: MadeFromAsked
 ): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
@@ -130,25 +143,27 @@ async function fetchComfyViewBytes(
   const read = await readComfyFileFor(
     reader,
     { filename, subfolder, type },
-    { comfyUrl, leaving },
-    async () => {
-      const response = await fetch(viewUrl.toString(), {
-        signal: AbortSignal.timeout(60_000),
-        redirect: 'manual',
-      });
-      if (!response.ok) {
-        throw new Error(`ComfyUI view returned HTTP ${response.status}`);
-      }
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.byteLength === 0) {
-        throw new Error('ComfyUI view returned an empty file.');
-      }
-      return {
-        bytes,
-        contentType: response.headers.get('content-type'),
-        modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
-      };
-    }
+    { comfyUrl, leaving, ...(madeFrom ? { madeFrom } : {}) },
+    () =>
+      askComfy(comfyUrl, async () => {
+        const response = await fetch(viewUrl.toString(), {
+          signal: AbortSignal.timeout(60_000),
+          redirect: 'manual',
+        });
+        if (!response.ok) {
+          const said = `ComfyUI view returned HTTP ${response.status}`;
+          throw response.status === 404 ? new ShotGone(said) : new Error(said);
+        }
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (bytes.byteLength === 0) {
+          throw new Error('ComfyUI view returned an empty file.');
+        }
+        return {
+          bytes,
+          contentType: response.headers.get('content-type'),
+          modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
+        };
+      })
   );
   if (!read) throw new Error('ComfyUI view returned an empty file.');
   return {
@@ -226,7 +241,8 @@ async function fetchNamedEngineViewBytes(
       redirect: 'manual',
     });
     if (!response.ok) {
-      throw new Error(`Diffusers output not found for stitch (${response.status}).`);
+      const said = `Diffusers output not found for stitch (${response.status}).`;
+      throw response.status === 404 ? new ShotGone(said) : new Error(said);
     }
     const bytes = Buffer.from(await response.arrayBuffer());
     const contentType = response.headers.get('content-type');
@@ -255,7 +271,8 @@ async function fetchNamedEngineViewBytes(
       await import('../llm/image-client')
     ).ensureLlmImageOutput({ engineId: engine, filename, subfolder });
     if (!file) {
-      throw new Error(`${engine} output not found for stitch.`);
+      // Kept by this server only.
+      throw new ShotGone(`${engine} output not found for stitch.`);
     }
     const reread = async () => {
       const again = await (
@@ -389,7 +406,7 @@ async function fetchNamedEngineViewBytes(
  * Load shot bytes for film assemble. Prefer in-process gallery/Comfy reads so
  * auth cookies are never required on a loopback self-fetch.
  */
-async function fetchShotBytesAsStored(input: {
+export async function fetchShotBytesAsStored(input: {
   url: string;
   entryId?: string;
   userId?: string | null;
@@ -404,6 +421,8 @@ async function fetchShotBytesAsStored(input: {
    * could be traced to goes only once its picture check let it go (ComfyFileRefused 'waiting').
    */
   leaving?: boolean;
+  /** With `leaving`: what it was made from was asked about already, and this came of it. */
+  madeFrom?: MadeFromAsked;
 }): Promise<FilmShotFetchResult> {
   const trimmed = input.url.trim();
   if (!trimmed) {
@@ -499,12 +518,24 @@ async function fetchShotBytesAsStored(input: {
   }
 
   if (parsed.pathname === '/api/comfyui/view' || parsed.pathname.startsWith('/api/comfyui/view')) {
-    return fetchComfyViewBytes(parsed.searchParams, comfyReaderFor(input), input.leaving === true);
+    return fetchComfyViewBytes(
+      parsed.searchParams,
+      comfyReaderFor(input),
+      input.leaving === true,
+      input.madeFrom
+    );
   }
 
   const direct = directComfyView(parsed);
   if (direct === 'refused') throw new ComfyFileRefused('owner');
-  if (direct) return fetchComfyViewBytes(direct, comfyReaderFor(input), input.leaving === true);
+  if (direct) {
+    return fetchComfyViewBytes(
+      direct,
+      comfyReaderFor(input),
+      input.leaving === true,
+      input.madeFrom
+    );
+  }
 
   const engineView = parsed.pathname.match(
     /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/
@@ -520,7 +551,7 @@ async function fetchShotBytesAsStored(input: {
     } catch (error) {
       // Refused: never fetched another way. Otherwise fall through to HTTP for engines without
       // a direct resolver (their view route gives its own verdict).
-      if (isComfyFileRefused(error)) throw error;
+      if (isComfyFileRefused(error) || error instanceof ShotGone) throw error;
     }
   }
 
@@ -535,7 +566,10 @@ async function fetchShotBytesAsStored(input: {
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {
-    throw new Error(`Could not fetch shot (${response.status}).`);
+    const said = `Could not fetch shot (${response.status}).`;
+    // (This app's own answer says "not found" of a refusal too.)
+    const elsewhere = parsed.origin !== serverOwnOrigin() && !ownPath;
+    throw elsewhere && [404, 410].includes(response.status) ? new ShotGone(said) : new Error(said);
   }
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.byteLength === 0) {

@@ -40,7 +40,9 @@ const ensureAuthStore = mock.fn(() => ({
   users: { version: 1 as const, users: usersTable },
   groups: { version: 1 as const, groups: [] },
 }));
-mock.module('./store', { namedExports: { findUserByUsername, saveUsers, ensureAuthStore } });
+mock.module('./store', {
+  namedExports: { findUserByUsername, saveUsers, ensureAuthStore, freshAuthStore: ensureAuthStore },
+});
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');

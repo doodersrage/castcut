@@ -5,6 +5,7 @@
  */
 
 /** Phr00t Rapid AIO Edit loses outfit-edit adherence below ~1MP source pixels. */
+import { madeFrom } from '@/lib/media/file-source';
 import { drawingCanvas } from '@/lib/media/off-page-canvas';
 
 export const PORTRAIT_FACE_CROP_MIN_PIXELS = 1_100_000;
@@ -189,7 +190,7 @@ async function cropBlobRegion(
     const cropped = await toPng();
     const safeName = filename.trim() || 'cast-face-crop.png';
     const withExt = /\.png$/i.test(safeName) ? safeName : `${safeName}.png`;
-    return new File([cropped as BlobPart], withExt, { type: 'image/png' });
+    return madeFrom(new File([cropped as BlobPart], withExt, { type: 'image/png' }), blob);
   } finally {
     bitmap.close();
   }
@@ -231,7 +232,7 @@ export async function compositePortraitOnNeutralBackdrop(
     const out = await toPng();
     const safeName = filename.trim() || 'day-face-neutral.png';
     const withExt = /\.png$/i.test(safeName) ? safeName : `${safeName}.png`;
-    return new File([out as BlobPart], withExt, { type: 'image/png' });
+    return madeFrom(new File([out as BlobPart], withExt, { type: 'image/png' }), blob);
   } finally {
     bitmap.close();
   }

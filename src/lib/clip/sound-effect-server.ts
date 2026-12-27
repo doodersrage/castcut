@@ -76,6 +76,7 @@ export async function makeSoundEffect(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ grey)),
       filename: 'castcut-sound-grey.mp4',
       mimeType: 'video/mp4',
+      madeFrom: { noPicture: 'plain grey frames' },
     });
     throwIfCancelled(signal);
     const result = await runHeavyComfyGraph<ComfyImageRef>({
@@ -122,6 +123,7 @@ export async function makeSoundEffect(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ audio)),
       filename: 'castcut-sound.m4a',
       mimeType: 'audio/mp4',
+      madeFrom: 'sound only',
     });
     return `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;
   } finally {

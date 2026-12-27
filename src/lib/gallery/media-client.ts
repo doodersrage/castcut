@@ -151,6 +151,8 @@ export async function persistGalleryOriginal(
     adultHold?: boolean;
     /** What it was made from (a tool's result, a poster): the server links it to both. */
     madeFrom?: { url?: string; entryId?: string };
+    /** The server won't keep this sound: why. Playing it from the page instead isn't an answer. */
+    onRefused?: (message: string) => void;
   } = {}
 ): Promise<{
   skipped?: boolean;
@@ -181,6 +183,15 @@ export async function persistGalleryOriginal(
       credentials: 'same-origin',
       body: form,
     });
+    if (response.status === 503) {
+      const said = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { error?: string; soundNotRecorded?: boolean } | null;
+      if (said?.soundNotRecorded) {
+        options.onRefused?.(said.error || 'The sound wasn’t kept. Try again.');
+      }
+    }
     const data = await readPersistResponse(response);
     if (!data) {
       return null;

@@ -1,5 +1,7 @@
 'use client';
 
+import { ADULT_GENERATOR_TOOL } from '@/lib/adult/adult-check-needed';
+import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { isCancelledJob } from '@/lib/comfyui/queue-cancel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -19,6 +21,7 @@ import { postComfyUiPrompt } from '@/lib/comfyui/queue-request';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import {
   clearHeldMaxJobs,
+  heldJobRegistration,
   isComfyQueueIdle,
   removeHeldMaxJob,
   HELD_MAX_JOBS_LIMIT,
@@ -147,11 +150,17 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
             profile: job.qualityProfile,
             runtime: job.comfy,
           });
+          const rating = queueRatingOf({
+            rating: job.rating,
+            tool: job.adultGenerator === true ? ADULT_GENERATOR_TOOL : job.tool,
+          });
           const queued = await postComfyUiPrompt({
             prompt: job.prompt,
             negativePrompt: job.negativePrompt,
             model: job.model,
             params: job.params,
+            ...(rating ? { rating } : {}),
+            ...(job.repeatOf ? { repeatOf: job.repeatOf } : {}),
             ...(vramGuard.runtime
               ? { comfy: vramGuard.runtime }
               : job.comfy
@@ -166,9 +175,8 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
           const { registerComfyGalleryJob } = await import('@/lib/gallery/comfyui-gallery-client');
           registerComfyGalleryJob({
             promptId: queued.promptId,
-            prompt: job.prompt,
+            ...heldJobRegistration(job, id => gallery.some(item => item.id === id)),
             negativePrompt: job.negativePrompt,
-            tool: job.tool ?? 'held-max',
             model: job.model,
             comfyUrl: queued.comfyUrl ?? 'http://127.0.0.1:8188',
             clientId: queued.clientId,

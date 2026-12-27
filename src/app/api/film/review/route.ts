@@ -1,4 +1,5 @@
 import { untracedFilmShareRefusal } from '@/lib/adult/untraced-egress-server';
+import { startSharedFilmChecksAgain } from '@/lib/adult/waiting-check-again-server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -42,12 +43,19 @@ export async function POST(request: Request) {
   const entryId = typeof body.entryId === 'string' ? body.entryId.trim() : '';
   if (!entryId) return apiError('entryId is required.', 400);
   // A film with a shot the adult check hasn't passed is never shared (adult-held-server.ts).
-  const held = await adultHeldFilmRefusal(who, entryId, 'review link');
-  if (held) return held;
+  const held = await adultHeldFilmRefusal(who, entryId, 'review link', { forOwner: true });
+  // Refused only because something in it waits: the checks that are due start again.
+  if (held) {
+    void startSharedFilmChecksAgain(held, who, entryId);
+    return held;
+  }
   // A shot no one could be traced to waits for its picture check (untraced-egress-server.ts):
   // read only for a film the held list lets go.
-  const waiting = await untracedFilmShareRefusal(who, entryId);
-  if (waiting) return waiting;
+  const waiting = await untracedFilmShareRefusal(who, entryId, 'review link', undefined, true);
+  if (waiting) {
+    void startSharedFilmChecksAgain(waiting, who, entryId);
+    return waiting;
+  }
   // Only a film this account has a kept copy of (the link plays that file).
   if (!readGalleryOriginalFile({ userId: who, entryId })) {
     return apiError('That film has no kept copy on the server to share.', 404);

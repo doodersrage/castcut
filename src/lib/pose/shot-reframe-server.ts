@@ -3,7 +3,7 @@
  * shot-reframe.ts) in ComfyUI and return the new image as a ComfyUI view ref.
  */
 
-import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { linkToolJobOutput } from '@/lib/adult/tool-output-server';
 import {
   comfyBaseUrl,
   parseComfyViewRef,
@@ -134,9 +134,12 @@ async function cutToRect(input: {
 }): Promise<ShotReframeResult> {
   const { baseUrl, ref, rect, shot } = input;
   const stillName = await stageComfyImageAsInput(baseUrl, ref, 'shot-reframe');
+  let promptId = '';
   const run = await runComfyUtilityGraph({
     baseUrl,
     label: 'shot-reframe',
+    // The last one: a job run again has another id.
+    onQueued: id => (promptId = id),
     timeoutMs: input.timeoutMs ?? 60_000,
     signal: input.signal,
     priority: 'check',
@@ -150,7 +153,7 @@ async function cutToRect(input: {
   });
   if (!run.result) return { available: false, reason: 'The cut produced no image.' };
   // Held while the still it was cut from is.
-  recordAdultHeldDerived(input.userId, { url: input.imageUrl }, [run.result]);
+  linkToolJobOutput(input.userId, promptId, [{ url: input.imageUrl }], [run.result]);
   return {
     available: true,
     image: {

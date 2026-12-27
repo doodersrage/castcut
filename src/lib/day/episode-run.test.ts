@@ -17,6 +17,9 @@ import {
 } from './episode-run';
 import { POSE_MISS_MAY_ACT } from '../pose/score';
 
+/** The adult check's list holds none of these takes. */
+const CLEAR = () => 'clear' as const;
+
 const take = (id: string, at: number, extra = {}) => ({ id, promptId: id, imageUrl: `/${id}.png`, at, ...extra });
 
 describe('episode run: which take to keep', () => {
@@ -36,11 +39,11 @@ describe('episode run: which take to keep', () => {
       d: { face: 1, pose: 1, at: 1 },
     };
     const scene = { takes: [take('a', 1), take('b', 2), take('c', 3), take('d', 4, { review: 'rejected' as const })] };
-    const pick = bestSceneTake(scene, id => checks[id] as never, true);
+    const pick = bestSceneTake(scene, id => checks[id] as never, CLEAR, true);
     assert.equal(pick?.take.id, 'c');
     assert.deepEqual(pick?.misses, []);
     // Pose misses only advise: the better face is kept, and its pose miss still said.
-    const advised = bestSceneTake(scene, id => checks[id] as never);
+    const advised = bestSceneTake(scene, id => checks[id] as never, CLEAR);
     assert.equal(advised?.take.id, 'b');
     assert.deepEqual(advised?.misses, []);
     assert.deepEqual(advised?.advisories, ['the pose may have missed']);
@@ -49,7 +52,7 @@ describe('episode run: which take to keep', () => {
   it('a pose or action miss, or a closer pose, never chooses the take', () => {
     assert.equal(POSE_MISS_MAY_ACT, false, 'the app runs this way');
     const keep = (a: object, b: object) =>
-      bestSceneTake({ takes: [take('a', 1), take('b', 2)] }, id => (id === 'a' ? a : b) as never);
+      bestSceneTake({ takes: [take('a', 1), take('b', 2)] }, id => (id === 'a' ? a : b) as never, CLEAR);
     const clean = { face: 0.6, pose: 0.95, at: 1 };
     const missed = { face: 0.6, pose: 0.2, poseMiss: true, gestureMiss: 'holding the cup', at: 1 };
     const pick = keep(clean, missed);
@@ -76,7 +79,7 @@ describe('episode run: which take to keep', () => {
     // When misses may act: of two takes otherwise alike, the one without the advisory is kept.
     const pick = bestSceneTake(
       { takes: [take('a', 1), take('b', 2)] },
-      id => (id === 'b' ? checks : { face: 0.6, at: 1 }) as never,
+      id => (id === 'b' ? checks : { face: 0.6, at: 1 }) as never, CLEAR,
       true
     );
     assert.deepEqual([pick?.take.id, pick?.misses, pick?.advisories], ['a', [], []]);
@@ -85,12 +88,12 @@ describe('episode run: which take to keep', () => {
   it('falls back to the least-bad take, and to the newest when nothing was checked', () => {
     const failing = bestSceneTake({ takes: [take('a', 1), take('b', 2)] }, id =>
       (id === 'a' ? { poseMiss: true, faceMiss: true, at: 1 } : { poseMiss: true, at: 1 }) as never
-    );
+    , CLEAR);
     assert.deepEqual([failing?.take.id, failing?.misses], ['b', []]);
     assert.deepEqual(failing?.advisories, ['the pose may have missed']);
-    const unchecked = bestSceneTake({ takes: [take('a', 1), take('b', 2)] }, () => undefined);
+    const unchecked = bestSceneTake({ takes: [take('a', 1), take('b', 2)] }, () => undefined, CLEAR);
     assert.deepEqual([unchecked?.take.id, unchecked?.checked], ['b', false]);
-    assert.equal(bestSceneTake({ takes: [] }, () => undefined), null);
+    assert.equal(bestSceneTake({ takes: [] }, () => undefined, CLEAR), null);
   });
 
   it('never keeps a take whose outfit or face went unchecked as passing (2026-11-11, shot 2F)', () => {
@@ -101,7 +104,7 @@ describe('episode run: which take to keep', () => {
       second: { pose: 0.5, poseMiss: false, outfitMiss: 'naked', outfitChecked: true, face: 0.7, faceMiss: false, at: 2 },
     };
     // Neither passes: the one never looked at is kept before the one found naked, and says so.
-    const pick = bestSceneTake({ takes: [take('first', 1), take('second', 2)] }, id => checks[id] as never);
+    const pick = bestSceneTake({ takes: [take('first', 1), take('second', 2)] }, id => checks[id] as never, CLEAR);
     assert.equal(pick?.take.id, 'first');
     assert.deepEqual(pick?.misses, [
       'it looked computer-made (3/10)',
@@ -110,7 +113,7 @@ describe('episode run: which take to keep', () => {
     ]);
     // Older saves have no realismMiss: the missing outfit and face checks still count.
     const old: Record<string, object> = { first: { pose: 0.5, at: 1 }, second: checks.second! };
-    const oldPick = bestSceneTake({ takes: [take('first', 1), take('second', 2)] }, id => old[id] as never);
+    const oldPick = bestSceneTake({ takes: [take('first', 1), take('second', 2)] }, id => old[id] as never, CLEAR);
     assert.deepEqual(oldPick?.misses, ['the outfit not checked', 'the face not checked']);
     assert.deepEqual(
       takeChecksSkipped(old.first as never, [old.first as never, old.second as never]),
@@ -130,11 +133,11 @@ describe('episode run: which take to keep', () => {
       naked: { outfitMiss: 'naked, holding light blue cup', outfitChecked: true, face: 0.55, faceMiss: false, at: 1 },
       dressed: { outfitChecked: true, face: 0.21, faceMiss: true, poseUnjudged: 'x', at: 2 },
     };
-    const pick = bestSceneTake({ takes: [take('naked', 1), take('dressed', 2)] }, id => checks[id] as never);
+    const pick = bestSceneTake({ takes: [take('naked', 1), take('dressed', 2)] }, id => checks[id] as never, CLEAR);
     assert.equal(pick?.take.id, 'dressed');
     assert.equal(pick?.bare, undefined);
     // Only bare takes: the least bad, said bare — one more redo than the run's.
-    const bare = bestSceneTake({ takes: [take('naked', 1)] }, id => checks[id] as never);
+    const bare = bestSceneTake({ takes: [take('naked', 1)] }, id => checks[id] as never, CLEAR);
     assert.equal(bare?.bare, true);
     assert.equal(episodeRedosFor(1, bare), 2);
     assert.equal(episodeRedosFor(3, bare), 3);
@@ -160,12 +163,12 @@ describe('episode run: which take to keep', () => {
     const pick = bestSceneTake(
       { takes: [take('passed', 1), take('busy', 2)] },
       id => checks[id] as never
-    );
+    , CLEAR);
     assert.equal(pick?.take.id, 'passed');
     assert.equal(pick?.checked, true);
     assert.deepEqual(pick?.unchecked, []);
     // Only the unchecked take: kept (no miss to redo for), listed to check with why.
-    const alone = bestSceneTake({ takes: [take('busy', 2)] }, id => checks[id] as never)!;
+    const alone = bestSceneTake({ takes: [take('busy', 2)] }, id => checks[id] as never, CLEAR)!;
     assert.equal(alone.take.id, 'busy');
     assert.deepEqual(alone.misses, [], 'unchecked is not a miss: a run never redoes it');
     assert.equal(alone.checked, false, 'never kept as if it had passed');
@@ -176,7 +179,7 @@ describe('episode run: which take to keep', () => {
     assert.deepEqual(keptTakeToCheck(alone, checks.busy as never), alone.unchecked);
     assert.deepEqual(keptTakeToCheck(alone, checks.busy as never, { placeOnly: true }), []);
     // Nothing on it at all: "not checked", as before.
-    const none = bestSceneTake({ takes: [take('x', 1)] }, () => undefined)!;
+    const none = bestSceneTake({ takes: [take('x', 1)] }, () => undefined, CLEAR)!;
     assert.deepEqual(keptTakeToCheck(none, undefined, { checksPaused: 'the LLM is off' }), [
       'not checked (checks paused: the LLM is off)',
     ]);
@@ -185,7 +188,7 @@ describe('episode run: which take to keep', () => {
     assert.equal(
       bestSceneTake({ takes: [take('busy', 2), take('missed', 3)] }, id =>
         id === 'missed' ? (missed as never) : (checks.busy as never)
-      )?.take.id,
+      , CLEAR)?.take.id,
       'busy'
     );
     // A detail says why instead of the LLM's words; old takes have none.
@@ -216,7 +219,7 @@ describe('episode run: which take to keep', () => {
       ],
       at: 2,
     };
-    const off = bestSceneTake({ takes: [take('off', 2)] }, () => offChecks as never)!;
+    const off = bestSceneTake({ takes: [take('off', 2)] }, () => offChecks as never, CLEAR)!;
     assert.equal(off.checked, false, 'still never kept as if it had passed');
     assert.equal(off.unchecked.length, 2, 'said on the take');
     assert.deepEqual(keptTakeToCheck(off, offChecks as never), [], 'not listed to check');
@@ -229,7 +232,7 @@ describe('episode run: which take to keep', () => {
       ],
       at: 2,
     };
-    const pick = bestSceneTake({ takes: [take('m', 2)] }, () => mixed as never)!;
+    const pick = bestSceneTake({ takes: [take('m', 2)] }, () => mixed as never, CLEAR)!;
     assert.deepEqual(keptTakeToCheck(pick, mixed as never), [
       'her marks not checked (no vision model is set up)',
       'the pose and gesture not checked (the LLM was busy with other requests)',

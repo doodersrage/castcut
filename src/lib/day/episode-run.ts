@@ -22,6 +22,7 @@ import {
   type LlmFallbackTally,
 } from '../llm/fallback-tally';
 import { POSE_MISS_MAY_ACT } from '../pose/score';
+import type { TakesHeld } from './keep-held';
 import type { SavedScene, SceneTake } from './scenes';
 import {
   madeBeforeText,
@@ -119,6 +120,9 @@ export function takeIsBare(checks: GalleryPlayChecks | undefined): boolean {
   return BARE_RE.test(checks?.outfitMiss ?? '');
 }
 
+/** Unchecked on a kept take that passed here but that the server still holds (keep-held.ts). */
+export const SERVER_CHECK_NOT_FINISHED = 'the server’s adult check isn’t finished';
+
 export type EpisodeTakePick = {
   take: SceneTake;
   misses: string[];
@@ -147,18 +151,29 @@ export type EpisodeTakePick = {
  * at, then an undressed one (takeIsBare); then fewest misses, then fewest checks left unchecked
  * (a take that passed beats one that couldn't be checked), then fewest advisories, then the
  * higher face score, then the newest. Pose and action advisories, and the pose score, count only
- * with `missesMayAct`; they are said on the take either way. Null when the Scene has no take to
- * keep.
+ * with `missesMayAct`; they are said on the take either way. `held` is what the adult check's list
+ * says of each take now (keep-held.ts): one it withholds, one that waits with no yes and one it
+ * can't tell are never picked; one that passed here and waits for the server counts one check more
+ * as left unchecked. Null when the Scene has no take to keep.
  */
 export function bestSceneTake(
   scene: Pick<SavedScene, 'takes'> & Partial<Parameters<typeof sceneShotGroups>[0]>,
   checksOf: (promptId: string) => GalleryPlayChecks | undefined,
+  held: TakesHeld,
   missesMayAct = POSE_MISS_MAY_ACT,
   /** The Cast's Scenes: a shot cut from a master whose master take changed is stale too. */
   scenes?: readonly MasterLookupScene[]
 ): EpisodeTakePick | null {
   // A preview (run-tier.ts) is the animatic's draft, never the Scene's kept take.
-  const takes = scene.takes.filter(take => take.review !== 'rejected' && take.tier !== 'preview');
+  const takes: SceneTake[] = [];
+  const waits = new Set<SceneTake>();
+  for (const take of scene.takes) {
+    if (take.review === 'rejected' || take.tier === 'preview') continue;
+    const now = held(take);
+    if (now !== 'clear' && now !== 'passed-waits') continue;
+    if (now === 'passed-waits') waits.add(take);
+    takes.push(take);
+  }
   const allChecks = takes.map(take => checksOf(take.promptId ?? take.id));
   // Its shot now, read once (no shot given: nothing is stale).
   const shotNow = scene.slot
@@ -167,7 +182,10 @@ export function bestSceneTake(
   const ranked = takes
     .map((take, order) => {
       const checks = allChecks[order];
-      const unchecked = takeUnchecked(checks);
+      const unchecked = [
+        ...takeUnchecked(checks),
+        ...(waits.has(take) ? [SERVER_CHECK_NOT_FINISHED] : []),
+      ];
       return {
         take,
         misses: [...takeCheckMisses(checks), ...takeChecksSkipped(checks, allChecks)],
@@ -221,7 +239,8 @@ export function bestSceneTake(
  * recorded on it at all (with why when the page's checks were paused), and a pose that couldn't
  * be judged. Nothing for the empty place (nobody to check). A check left undone because the LLM
  * is switched off by choice is not listed: the run says that once (checksOffLine), not on every
- * take. The page's run and the server's.
+ * take. Nor is the server's own adult check still running: it is, once, if it still is as the run
+ * ends (keep-held.ts). The page's run and the server's.
  */
 export function keptTakeToCheck(
   pick: Pick<EpisodeTakePick, 'checked' | 'unchecked'>,
@@ -229,7 +248,9 @@ export function keptTakeToCheck(
   options: { placeOnly?: boolean; checksPaused?: string | null } = {}
 ): string[] {
   if (options.placeOnly) return [];
-  if (!pick.checked && !pick.unchecked.length) {
+  const unchecked = pick.unchecked.filter(phrase => phrase !== SERVER_CHECK_NOT_FINISHED);
+  const onlyWaits = unchecked.length < pick.unchecked.length && Boolean(checks);
+  if (!pick.checked && !unchecked.length && !onlyWaits) {
     return [
       `not checked${options.checksPaused ? ` (checks paused: ${options.checksPaused})` : ''}`,
     ];
@@ -240,7 +261,7 @@ export function keptTakeToCheck(
       .map(uncheckedCheckPhrase)
   );
   return [
-    ...pick.unchecked.filter(phrase => !offByChoice.has(phrase)),
+    ...unchecked.filter(phrase => !offByChoice.has(phrase)),
     ...(checks?.poseUnjudged ? [`pose not judged (${checks.poseUnjudged})`] : []),
   ];
 }

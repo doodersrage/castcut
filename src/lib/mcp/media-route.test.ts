@@ -89,6 +89,7 @@ let classified = 0;
 let released = false;
 /** The check can't run: the classifier fails and no vision model is there to decide. */
 let checkCantRun = false;
+let lastRead: ReadAnswer = 'fail';
 
 function checkWaits() {
   released = false;
@@ -103,12 +104,14 @@ function checkWaits() {
           reject(new Error('the picture check model is not installed'));
           return;
         }
-        const answer = (flag: ReadAnswer) =>
-          flag === 'fail'
+        const answer = (flag: ReadAnswer) => {
+          lastRead = flag;
+          return flag === 'fail'
             ? reject(new Error('the server stopped'))
             : resolve(
                 flag === 'clean' ? { flag: 'clean', score: 0.01 } : { flag: 'adult', score: 0.99 }
               );
+        };
         if (released) answer('clean');
         else waitingReads.push(answer);
       }),
@@ -117,7 +120,8 @@ function checkWaits() {
         ? { available: false, why: 'no vision model', reply: null }
         : { available: true, reply: 'FAIL' }) as never,
     askClip: async () => null,
-    passes: () => false,
+    // The full check says as the read does.
+    passes: () => lastRead === 'clean',
     log: () => {},
   });
 }
@@ -305,12 +309,11 @@ const keepEntry = keep;
  * what an MCP ask does stand in that check as already passed for the kept picture's own bytes.
  */
 function outputChecked(who: Who, id: string) {
-  m.owners.writeComfyFileCheck(
-    adultFileKey(file(`${id}.png`))!,
-    createHash('sha256').update(Buffer.concat([TINY_PNG, Buffer.from(id)])).digest('hex'),
-    'clear',
-    'its own picture check passed'
-  );
+  const key = adultFileKey(file(`${id}.png`))!;
+  const sha = createHash('sha256').update(Buffer.concat([TINY_PNG, Buffer.from(id)])).digest('hex');
+  m.owners.writeComfyFileCheck(key, sha, 'clear', 'its own picture check passed');
+  // And the full check, which one marked for the adult check needs.
+  m.owners.writeComfyFileCheck(`gate:${key}`, sha, 'clear', 'asked=age|the adult check passed it');
   void who;
   refresh();
 }

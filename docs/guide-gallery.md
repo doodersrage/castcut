@@ -65,6 +65,10 @@ Gallery when a picture couldn't be read, when the server keeps a picture the Gal
 list, when it has pictures but didn't finish, or when the app has no record of the job that made
 it. The message at the end says how many were kept and why.
 
+A ZIP is made without the takes the adult check holds, those still waiting for their check, and
+those that can't be checked just then. It says how many. They stay in the Gallery, and **Archive &
+purge** doesn't remove them. If no take is left for it, no ZIP is made, and it says why.
+
 Nothing is removed until the whole ZIP has downloaded and you've said it's saved. Castcut then asks
 **Is the ZIP saved?** Check that the ZIP is in your downloads and opens, then choose **Remove**, or
 **Keep them** to leave everything in the Gallery. Only the newest 200 removed files can be restored

@@ -10,6 +10,8 @@ import { UI_LABELS } from '../app/ui-labels';
 
 /** Why a voice clip can't be used: the clip couldn't be cut from the clip the voice came from. */
 export const VOICE_CLIP_NOT_CUT = 'the voice clip couldn’t be cut';
+/** Why a voice clip isn't kept: what it was cut from couldn't be recorded (adult/tool-output). */
+export const VOICE_CLIP_NOT_RECORDED = 'the voice clip couldn’t be recorded as made from its clip';
 /** Why a voice clip can't be used: what it says couldn't be read. */
 export const VOICE_WORDS_UNREADABLE = 'the clip’s words couldn’t be read';
 

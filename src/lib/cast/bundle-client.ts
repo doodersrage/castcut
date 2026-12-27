@@ -25,12 +25,19 @@ import type { DayDressPlateEntry } from '../day/dress-plate-cache';
 import { loadDressPlates, replaceDressPlates } from '../day/dress-plate-store';
 import { collectComfyFileRefs } from '../storage/media-backup-refs';
 import {
+  restoreNotWrittenMessage,
   restorePicturesBackup,
   type MediaRestoreProgress,
   type MediaRestoreStatus,
+  waitForBackupResult,
+  BACKUP_KEEP_OPEN,
 } from '../storage/media-backup-client';
 import { isAssembledFilmEntry } from '../media/kind';
-import { adultEntriesThatMayLeave, adultHeldLeftOutMessage } from '../gallery/adult-check';
+import {
+  adultEntriesThatMayLeave,
+  adultHeldLeftOutMessage,
+  serverNamedEntriesNote,
+} from '../gallery/adult-check';
 import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
 import {
   getRoleplayLibrarySession,
@@ -209,6 +216,7 @@ export async function downloadCastBundle(
   return {
     entries: galleryEntries.length,
     pictures: body.comfyFiles ?? comfyFiles.length,
+    url: body.url,
     adultHeldLeftOut: heldEntries + (body.adultHeldLeftOut ?? 0),
     ...(body.message
       ? { serverLeftOut: body.adultHeldLeftOut ?? 0, serverMessage: body.message }
@@ -219,25 +227,39 @@ export async function downloadCastBundle(
 /** What a bundle download did. */
 export type CastBundleDone = {
   entries: number;
+  /** At most: what is really in it is known once it is written (castBundleResult). */
   pictures: number;
+  url?: string;
   adultHeldLeftOut: number;
   /** Of those, how many the server left out, and its own note on them (count and reasons). */
   serverLeftOut?: number;
   serverMessage?: string;
 };
 
+/** What this page itself left out of it. */
+function leftOutByPage(done: CastBundleDone): string[] {
+  const count = done.adultHeldLeftOut - (done.serverMessage ? (done.serverLeftOut ?? 0) : 0);
+  return count > 0 ? [adultHeldLeftOutMessage(count, 'item')] : [];
+}
+
+/** What is really in the bundle, once it is written; null when `signal` ended the wait. */
+export async function castBundleResult(
+  done: CastBundleDone,
+  options: { signal?: AbortSignal; askMs?: number } = {}
+): Promise<string | null> {
+  const result = done.url ? await waitForBackupResult(done.url, options) : null;
+  return result && [`Cast bundle: ${result}`, ...leftOutByPage(done)].join(' ');
+}
+
 /**
  * The note shown when a bundle download starts: what went, and what was left out — with the
  * server's reasons when it gave them (a film it can't check from its clips), never a silent drop.
  */
 export function castBundleDoneNote(done: CastBundleDone): string {
-  const went = `Download started: the Cast, ${done.pictures} pictures and ${done.entries} Gallery ${done.entries === 1 ? 'entry' : 'entries'}. Import it on the other install with Import a Cast file.`;
-  const byPage = done.adultHeldLeftOut - (done.serverMessage ? (done.serverLeftOut ?? 0) : 0);
-  return [
-    went,
-    ...(byPage > 0 ? [adultHeldLeftOutMessage(byPage, 'item')] : []),
-    ...(done.serverMessage ? [done.serverMessage] : []),
-  ].join(' ');
+  const went = `Download started: the Cast, up to ${done.pictures} pictures and ${done.entries} Gallery ${done.entries === 1 ? 'entry' : 'entries'}. Import it on the other install with Import a Cast file. ${BACKUP_KEEP_OPEN}`;
+  return [went, ...leftOutByPage(done), ...(done.serverMessage ? [done.serverMessage] : [])].join(
+    ' '
+  );
 }
 
 /**
@@ -283,6 +305,8 @@ export type CastBundleImportResult = {
   renamed: boolean;
   entries: number;
   dressPlates: number;
+  /** Said when some of its pictures can only stay in this browser, or were not written ('' none). */
+  note: string;
   status: MediaRestoreStatus;
   /** Pictures that did not arrive: already missing when exported, or failed here. */
   missing: string[];
@@ -316,6 +340,7 @@ export function addCastFromBundle(raw: CastBundleData): {
   renamed: boolean;
   entries: number;
   dressPlates: number;
+  note: string;
 } {
   const data = withoutOldComfyHost(raw);
   const existing = loadCharacters();
@@ -366,6 +391,7 @@ export function addCastFromBundle(raw: CastBundleData): {
     renamed: placed.renamed || character.name !== data.character.name,
     entries: added.length,
     dressPlates: newPlates.length,
+    note: serverNamedEntriesNote(added),
   };
 }
 
@@ -379,8 +405,10 @@ export async function importCastBundle(
   const data = parseCastBundleData(status.castData);
   if (!data) throw new Error('That file is not a Castcut Cast bundle.');
   const added = addCastFromBundle(data);
+  const notWritten = restoreNotWrittenMessage(status);
   return {
     ...added,
+    note: `${added.note}${notWritten ? ` ${notWritten}` : ''}`,
     status,
     missing: [
       ...(status.missingAtExport ?? []),

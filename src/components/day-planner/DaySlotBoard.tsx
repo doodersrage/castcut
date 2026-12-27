@@ -18,7 +18,7 @@ import ShotCardMenu, {
   ShotCardMenuGroup,
 } from '@/components/ui/ShotCardMenu';
 import StillPromptCheckNote from '@/components/StillPromptCheckNote';
-import { adultGateWithheldMessage } from '@/lib/adult/adult-appearance-gate';
+import HeldTakeNote from '@/components/day-planner/HeldTakeNote';
 import OpenInComfyButton from '@/components/OpenInComfyButton';
 import {
   daySlotBoardCaption,
@@ -111,6 +111,8 @@ export type DaySlotBoardProps = {
   clipChecks?: Record<string, ClipCheck>;
   /** Two takes (intimate stills): the player keeps the first or the second. */
   onPickTwoTake?: (slotId: DaySlotId, keep: 'first' | 'second') => void;
+  /** Put a take on its card that waited for its adult check and has passed since. */
+  onShowWaitedTake?: (slotId: DaySlotId) => void;
   /** ⋯ → Looks wrong: a bad outcome for the pose, and the slot again on a new seed. */
   onLooksWrong?: (slot: DaySlot) => void;
   /** ⋯ → Fix an area…: paint over what's wrong in the finished still (fix-area.ts). */
@@ -207,6 +209,7 @@ export default function DaySlotBoard({
   poseRedoMarks,
   clipChecks,
   onPickTwoTake,
+  onShowWaitedTake,
   onLooksWrong,
   onFixArea,
   mediaTools,
@@ -1095,15 +1098,7 @@ export default function DaySlotBoard({
                   ) : null}
                 </Button>
                 {slotFooter?.(slot.id) ?? null}
-                {still?.adultHold === 'withheld' ? (
-                  <p
-                    className={`type-caption text-[var(--tint-danger-text)] ${pad} pb-2.5`}
-                    role="status"
-                    data-testid={`day-slot-withheld-${slot.id}`}
-                  >
-                    {adultGateWithheldMessage(still.adultHoldCause)}
-                  </p>
-                ) : null}
+                <HeldTakeNote still={still} className={`${pad} pb-2.5`} onShow={onShowWaitedTake} />
                 {still?.engineNote ? (
                   <p
                     className={`type-caption text-[var(--text-muted)] ${pad} pb-1`}

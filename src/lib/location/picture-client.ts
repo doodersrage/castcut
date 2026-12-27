@@ -1,3 +1,4 @@
+import { madeFrom } from '@/lib/media/file-source';
 import { renderSeed } from '../comfyui/test-seed';
 import { waitForGalleryPromptIds } from '../best-of-n/vision-queue';
 import { uploadComfyInputImage } from '../comfyui/image-upload';
@@ -63,13 +64,15 @@ export async function renderEmptyPlace(
   if (steps.io) {
     const blob = await steps.io.loadBlob([url]).catch(() => null);
     if (!blob) throw new Error('The picture could not be read back.');
-    const uploaded = await steps.io.upload(new File([blob], filename, { type: 'image/png' }));
+    const uploaded = await steps.io.upload(
+      madeFrom(new File([blob], filename, { type: 'image/png' }), blob)
+    );
     if (!uploaded?.filename) throw new Error('The picture could not be put in ComfyUI’s inputs.');
     return uploaded.filename;
   }
   const response = await fetch(url, { credentials: 'same-origin' });
   if (!response.ok) throw new Error('The picture could not be read back.');
   const file = new File([await response.blob()], filename, { type: 'image/png' });
-  const uploaded = await uploadComfyInputImage({ file });
+  const uploaded = await uploadComfyInputImage({ file: madeFrom(file, url) });
   return uploaded.name;
 }

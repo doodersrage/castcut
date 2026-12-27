@@ -32,7 +32,7 @@ import {
   isGalleryEntryHidden,
   sweepAdultCheck,
 } from './adult-check';
-import { adultCheckSignals } from '../adult/adult-check-needed';
+import { adultCheckSignals, isAdultMoodSignal } from '../adult/adult-check-needed';
 import { importedEntryAdultMark } from './picture-check';
 import { backfillHistoryGalleryLink } from '../prompt/lineage';
 import { mapWithConcurrency } from '../queue/concurrency';
@@ -124,6 +124,8 @@ export type RegisterComfyGalleryJobInput = {
   adultCheck?: ComfyGalleryEntry['adultCheck'];
   /** Made for the Adult generator (a scheduled batch's target): held for the adult check. */
   adultTarget?: boolean;
+  /** The rating or mood of its scene, for a job no page gate asked for: an adult one holds it. */
+  mood?: string;
 };
 
 export type PollComfyGalleryJobOptions = {
@@ -381,20 +383,22 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
 export function registeredJobAdultCheck(
   input: Pick<
     RegisterComfyGalleryJobInput,
-    'prompt' | 'workflowJson' | 'tool' | 'adultTarget' | 'derivedKind'
+    'prompt' | 'workflowJson' | 'tool' | 'adultTarget' | 'mood' | 'derivedKind'
   >,
   parent?: Pick<ComfyGalleryEntry, 'adultCheck'> | null,
   now = Date.now()
 ): ComfyGalleryEntry['adultCheck'] {
   // A job made from a picture (a clip, an upscale, an edit) takes its parent's mark instead
-  // (inheritedAdultCheck); a variation is a fresh render.
-  if (input.derivedKind && input.derivedKind !== 'variation') return undefined;
+  // (inheritedAdultCheck); a variation is a fresh render, and an adult scene is a reason of its own.
+  const ownReason = input.adultTarget === true || isAdultMoodSignal(input.mood);
+  if (input.derivedKind && input.derivedKind !== 'variation' && !ownReason) return undefined;
   return sweepAdultCheck(
     adultCheckSignals({
       prompt: input.prompt,
       graph: input.workflowJson,
       tool: input.tool,
       adultTarget: input.adultTarget === true,
+      mood: input.mood,
       parent: parent ?? null,
       external: input.tool === 'comfyui-import',
     }),

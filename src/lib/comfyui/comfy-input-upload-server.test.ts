@@ -86,7 +86,7 @@ describe('comfy-input-upload-server', () => {
   it('names the upload by content and keeps the prefix', async () => {
     const comfy = fakeComfy();
     const data = bytes('plate one');
-    const result = await uploadComfyInputContent({
+    const result = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: data,
       filename: 'cast-plate-1790559828680.png',
@@ -102,7 +102,7 @@ describe('comfy-input-upload-server', () => {
     const data = bytes('same face crop');
     const name = `day-nude-face-${sha256Hex(data).slice(0, 16)}.png`;
     const comfy = fakeComfy({ [name]: data.byteLength });
-    const first = await uploadComfyInputContent({
+    const first = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: data,
       filename: 'day-nude-face-1791063803863.png',
@@ -112,7 +112,7 @@ describe('comfy-input-upload-server', () => {
     assert.equal(comfy.calls.filter(call => call.method === 'POST').length, 0);
 
     const headsBefore = comfy.calls.length;
-    const second = await uploadComfyInputContent({
+    const second = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: `${BASE}/`,
       bytes: data,
       filename: 'day-nude-face-1791063809999.png',
@@ -134,7 +134,7 @@ describe('comfy-input-upload-server', () => {
       }
       return new Response('unexpected', { status: 500 });
     };
-    const result = await uploadComfyInputContent({
+    const result = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: data,
       filename: 'x.png',
@@ -148,7 +148,7 @@ describe('comfy-input-upload-server', () => {
     const data = bytes('truncated?');
     const name = `x-${sha256Hex(data).slice(0, 16)}.png`;
     const comfy = fakeComfy({ [name]: 3 });
-    const result = await uploadComfyInputContent({
+    const result = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: data,
       filename: 'x.png',
@@ -160,13 +160,13 @@ describe('comfy-input-upload-server', () => {
 
   it('gives different pictures different names even under one filename', async () => {
     const comfy = fakeComfy();
-    const a = await uploadComfyInputContent({
+    const a = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: bytes('nora'),
       filename: 'image-cutout.png',
       fetchImpl: comfy.fetchImpl,
     });
-    const b = await uploadComfyInputContent({
+    const b = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: bytes('sam'),
       filename: 'image-cutout.png',
@@ -176,9 +176,27 @@ describe('comfy-input-upload-server', () => {
     assert.equal(comfy.files.size, 2);
   });
 
+it('keepName and a source together are refused', async () => {
+    let sent = 0;
+    await assert.rejects(() =>
+      uploadComfyInputContent({
+        baseUrl: 'http://127.0.0.1:8188',
+        bytes: new Uint8Array([1, 2, 3]),
+        filename: 'fixed.png',
+        keepName: true,
+        madeFrom: { sources: { bytes: new Uint8Array([4]) } },
+        fetchImpl: async () => {
+          sent += 1;
+          return Response.json({ name: 'fixed.png' });
+        },
+      })
+    );
+    assert.equal(sent, 0);
+  });
+
   it('keepName uploads under the given name, overwriting, with no existence check', async () => {
     const comfy = fakeComfy({ 'identity.png': 4 });
-    const result = await uploadComfyInputContent({
+    const result = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: bytes('new identity'),
       filename: 'identity.png',
@@ -194,7 +212,7 @@ describe('comfy-input-upload-server', () => {
   it('hashes a mask with its original, and posts original_ref to /upload/mask', async () => {
     const comfy = fakeComfy();
     const mask = bytes('mask');
-    const onA = await uploadComfyInputContent({
+    const onA = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: mask,
       filename: 'prompt-studio-inpaint-mask-1.png',
@@ -203,7 +221,7 @@ describe('comfy-input-upload-server', () => {
       fetchImpl: comfy.fetchImpl,
       ...LOCAL,
     });
-    const onB = await uploadComfyInputContent({
+    const onB = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: BASE,
       bytes: mask,
       filename: 'prompt-studio-inpaint-mask-1.png',
@@ -218,7 +236,7 @@ describe('comfy-input-upload-server', () => {
     // No one named to judge the original for: refused, nothing sent.
     const before = comfy.calls.length;
     await assert.rejects(
-      uploadComfyInputContent({
+      uploadComfyInputContent({ madeFrom: "the user's own upload", 
         baseUrl: BASE,
         bytes: bytes('other mask'),
         filename: 'm.png',
@@ -238,7 +256,7 @@ describe('comfy-input-upload-server', () => {
   it('reports upload failures with the HTTP status', async () => {
     const fetchImpl = async () => new Response('disk full', { status: 500 });
     await assert.rejects(
-      uploadComfyInputContent({ baseUrl: BASE, bytes: bytes('x'), filename: 'x.png', fetchImpl }),
+      uploadComfyInputContent({ madeFrom: "the user's own upload",  baseUrl: BASE, bytes: bytes('x'), filename: 'x.png', fetchImpl }),
       (error: Error & { status?: number }) => error.status === 500 && /disk full/.test(error.message)
     );
   });
@@ -264,7 +282,7 @@ describe('comfy-input-upload-server', () => {
         .withIccProfile('p3')
         .png()
         .toBuffer();
-      const result = await uploadComfyInputContent({
+      const result = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
         baseUrl: BASE,
         bytes: new Uint8Array(p3),
         filename: 'plate.png',
@@ -291,7 +309,7 @@ describe('comfy-input-upload-server', () => {
         .withMetadata({ orientation: 6 })
         .jpeg()
         .toBuffer();
-      const result = await uploadComfyInputContent({
+      const result = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
         baseUrl: BASE,
         bytes: new Uint8Array(photo),
         filename: 'photo.jpg',
@@ -305,7 +323,7 @@ describe('comfy-input-upload-server', () => {
     it('a picture with no profile reaches ComfyUI byte-identical', async () => {
       const comfy = fakeComfy();
       const plain = await sharp({ create: { width: 16, height: 16, channels: 3, background: RED } }).png().toBuffer();
-      const result = await uploadComfyInputContent({
+      const result = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
         baseUrl: BASE,
         bytes: new Uint8Array(plain),
         filename: 'plain.png',
@@ -321,7 +339,7 @@ describe('comfy-input-upload-server', () => {
         .withIccProfile('p3')
         .png()
         .toBuffer();
-      await uploadComfyInputContent({
+      await uploadComfyInputContent({ madeFrom: "the user's own upload", 
         baseUrl: BASE,
         bytes: new Uint8Array(p3),
         filename: 'mask.png',

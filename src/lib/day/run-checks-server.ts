@@ -339,7 +339,7 @@ export async function repairServerMarks(input: {
 }): Promise<MarksRepairOutcome> {
   const { report, shared } = input;
   if (report.slot.placeOnly) return null;
-  const { solo } = serverChecksPlan(report, report.toolSettings.autoReviewStills === true);
+  const { solo, mood } = serverChecksPlan(report, report.toolSettings.autoReviewStills === true);
   if (!solo) return null;
   const { marks, expected } = expectedMarks(report);
   if (!expected.length) return null;
@@ -380,6 +380,7 @@ export async function repairServerMarks(input: {
         queueHints: '',
         ...(report.character?.id ? { characterId: report.character.id } : {}),
         sourceImageUrl: current,
+        rating: mood,
       })
       .catch(() => undefined);
     const promptId = typeof id === 'string' ? id.trim() : '';

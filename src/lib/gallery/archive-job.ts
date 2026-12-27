@@ -1,3 +1,4 @@
+import { tooLargeLeftOutMessage } from '../storage/backup-left-out-notes';
 import 'server-only';
 
 /**
@@ -11,6 +12,8 @@ import path from 'node:path';
 import { fetchEngineOutputBuffer } from '../engine/output-fetch';
 import { comfyReaderForOwner, isComfyFileRefused } from '../comfyui/file-read-server';
 import { getComfyUiBaseUrl } from '../comfyui/client';
+import { stripEmptyComfyUiRuntime } from '../comfyui/config';
+import { comfySilent, withSourceReads } from '../comfyui/source-reads-server';
 import { isGalleryImportEntry, keptCopyLeaving } from '../adult/kept-copy-server';
 import {
   refreshPictureCheckReady,
@@ -22,8 +25,8 @@ import {
   waitsForServerCheck,
 } from '../adult/untraced-waiting';
 import { isOwnUploadAddress } from '../adult/tool-output-check';
-import { adultHeldIndexFor } from './adult-held-server';
-import { adultHeldLeftOutMessage } from './adult-check';
+import { adultHeldIndexFor, zipTakesThatStay } from './adult-held-server';
+import { adultHeldLeftOutMessage, couldNotCheckLeftOutMessage } from './adult-check';
 import { archivePictureUrls, type GalleryArchiveEntryDescriptor } from './archive-job-client';
 import { keptGalleryFileIndexes, readGalleryOriginalFile } from './media-store';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from './zip-stream';
@@ -291,6 +294,7 @@ async function stageEntryImages(input: {
     }
   | 'waiting'
   | 'adult'
+  | 'tooLarge'
 > {
   const userId = input.ownerId === '_global' ? null : input.ownerId;
   // Listed before they are asked about, so none kept since is packed without having been.
@@ -298,24 +302,25 @@ async function stageEntryImages(input: {
   // The whole take is left out when one of its pictures may not leave, asked before any is read
   // (kept-copy-server.ts).
   const heldIndex = adultHeldIndexFor(input.ownerId);
+  const notes: { tooLarge?: boolean } = {};
   const verdict = await keptCopyLeaving({
     owner: input.ownerId,
     entryId: input.entry.id,
     index: heldIndex,
     comfyUrl: getComfyUiBaseUrl(),
     sent: input.entry,
+    notes,
   });
-  if (verdict !== 'go') return verdict;
-  // Its files by name, as the start of the ZIP asked.
+  if (verdict === 'adult') return notes.tooLarge ? 'tooLarge' : verdict;
   const images = input.entry.images ?? [];
-  const heldFiles = archivePictureUrls(images).flatMap((url, index) =>
-    heldIndex.held({ url }) ? [{ url, image: images[index]! }] : []
-  );
-  if (heldFiles.some(ref => !heldForPictureCheckOnly(heldIndex, ref))) return 'adult';
-  if (heldFiles.length > 0) {
-    // Waiting for its check: read once more for that alone, since a check that couldn't run is
-    // only tried again when its file is asked for.
-    for (const { image } of heldFiles) {
+  // Read once more for its check alone, since one that never ran or couldn't is only tried (again)
+  // when its file is asked for.
+  const askedFor = async (
+    waiting: readonly GalleryArchiveEntryDescriptor['images'][number][]
+  ): Promise<'waiting' | 'adult'> => {
+    const comfyUrl = getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: input.entry.comfyUrl }));
+    for (const image of waiting) {
+      if (comfySilent(comfyUrl)) break;
       try {
         await readFromEngine(input.ownerId, input.entry, image);
       } catch (error) {
@@ -323,7 +328,15 @@ async function stageEntryImages(input: {
       }
     }
     return 'waiting';
-  }
+  };
+  // Those of its files the engine has are asked for now too, not only on the next try.
+  if (verdict === 'waiting') return askedFor(images.filter((_, index) => !kept.includes(index)));
+  // Its files by name, as the start of the ZIP asked.
+  const heldFiles = archivePictureUrls(images).flatMap((url, index) =>
+    heldIndex.held({ url }) ? [{ url, image: images[index]! }] : []
+  );
+  if (heldFiles.some(ref => !heldForPictureCheckOnly(heldIndex, ref))) return 'adult';
+  if (heldFiles.length > 0) return askedFor(heldFiles.map(({ image }) => image));
   const folder = safeEntryFolder(input.entryIndex, input.entry.promptId);
   const entryDir = path.join(stagingDir(input.jobId), folder);
   fs.mkdirSync(entryDir, { recursive: true });
@@ -404,7 +417,14 @@ async function stageEntryImages(input: {
   return { diskEntries, imageCount, partly: unlisted || imageCount < listed };
 }
 
-export async function runGalleryArchiveJob(
+export function runGalleryArchiveJob(
+  jobId: string,
+  entries: GalleryArchiveEntryDescriptor[]
+): Promise<void> {
+  return withSourceReads(() => buildArchive(jobId, entries));
+}
+
+async function buildArchive(
   jobId: string,
   entries: GalleryArchiveEntryDescriptor[]
 ): Promise<void> {
@@ -428,7 +448,8 @@ export async function runGalleryArchiveJob(
       message: `Fetching 0/${total}…`,
     });
 
-    const allDiskEntries: ZipDiskEntry[] = [];
+    /** What each take put in it. */
+    let packed: { id: string; diskEntries: ZipDiskEntry[]; imageCount: number }[] = [];
     let imageCount = 0;
     let expectsImages = false;
     const left = {
@@ -440,8 +461,27 @@ export async function runGalleryArchiveJob(
       /** Of `waiting`, takes waiting once for the server's own picture check (said apart). */
       server: 0,
       adult: new Set<string>(),
+      /** Has a file no check can read. */
+      tooLarge: new Set<string>(),
+      /** Couldn't be told just now. */
+      unread: new Set<string>(),
       /** In the ZIP, but not with every picture. */
       partly: new Set<string>(),
+    };
+
+    const leaveOut = (
+      entry: GalleryArchiveEntryDescriptor,
+      why: 'waiting' | 'adult' | 'unread' | 'tooLarge'
+    ) => {
+      left[why].add(entry.id);
+      if (why !== 'waiting') return;
+      if (archivePictureUrls(entry.images ?? []).some(url => isOwnUploadAddress(url))) {
+        left.uploaded += 1;
+      } else if (isGalleryImportEntry(job.ownerId, entry.id)) {
+        left.imported += 1;
+      } else if (waitsForServerCheckOnly(job.ownerId, entry)) {
+        left.server += 1;
+      }
     };
 
     for (let index = 0; index < entries.length; index += 1) {
@@ -456,19 +496,9 @@ export async function runGalleryArchiveJob(
         entryIndex: index,
       });
       if (typeof staged === 'string') {
-        left[staged].add(entry.id);
-        if (
-          staged === 'waiting' &&
-          archivePictureUrls(entry.images ?? []).some(url => isOwnUploadAddress(url))
-        ) {
-          left.uploaded += 1;
-        } else if (staged === 'waiting' && isGalleryImportEntry(job.ownerId, entry.id)) {
-          left.imported += 1;
-        } else if (staged === 'waiting' && waitsForServerCheckOnly(job.ownerId, entry)) {
-          left.server += 1;
-        }
+        leaveOut(entry, staged);
       } else {
-        allDiskEntries.push(...staged.diskEntries);
+        packed.push({ id: entry.id, ...staged });
         imageCount += staged.imageCount;
         if (staged.partly) left.partly.add(entry.id);
       }
@@ -485,15 +515,37 @@ export async function runGalleryArchiveJob(
       });
     }
 
+    // Asked once more as the download will ask, so the ZIP isn't refused for a take it could have
+    // been made without.
+    const packedIds = new Set(packed.map(its => its.id));
+    const { stay: held, gone: fileGone } = await zipTakesThatStay(
+      job.ownerId,
+      (job.adultRefs?.entries ?? []).filter(refs => packedIds.has(refs.entryId))
+    );
+    for (const entry of entries) {
+      const why = held.get(entry.id);
+      if (!why) continue;
+      packed = packed.filter(its => its.id !== entry.id);
+      left.partly.delete(entry.id);
+      leaveOut(entry, why);
+    }
+    imageCount = packed.reduce((sum, its) => sum + its.imageCount, 0);
+    const allDiskEntries = packed.flatMap(its => its.diskEntries);
+
     // Said, and not purged. One that isn't in it at all isn't asked about again at the download.
-    const leftIds = [...left.waiting, ...left.adult];
+    const leftIds = [...left.waiting, ...left.adult, ...left.tooLarge, ...left.unread];
     if (left.waiting.size > 0) await refreshPictureCheckReady();
     const leftMessage = [
       job.leftOut?.message,
       left.adult.size > 0 ? adultHeldLeftOutMessage(left.adult.size) : '',
+      tooLargeLeftOutMessage(left.tooLarge.size),
       withPictureCheckState(
         untracedLeftOutMessage(left.waiting.size, 'take', left.uploaded, left.imported, left.server)
       ),
+      couldNotCheckLeftOutMessage(left.unread.size, true, 'take'),
+      left.unread.size > 0 && fileGone
+        ? 'If this keeps happening, a file may be gone from ComfyUI.'
+        : '',
       partlyInZipMessage(left.partly.size),
     ]
       .filter(Boolean)

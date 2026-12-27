@@ -42,6 +42,7 @@ import { exportAvoidedTokenList, saveAvoidedTokens } from '@/lib/prompt/avoided-
 import { WEBHOOK_LOG_KEY, loadWebhookLog, type WebhookLogEntry } from '@/lib/server/webhook-log';
 import { writeBrowserValue } from '@/lib/storage/browser-storage';
 import { withStoredWorkflows } from '@/lib/gallery/db-store';
+import { serverNamedEntriesNote } from '@/lib/gallery/adult-check';
 import {
   extrasWithoutSecrets,
   settingsWithLocalSecrets,
@@ -187,7 +188,8 @@ function withContributedSettings(settings: SettingsCache): SettingsCache {
   return out;
 }
 
-export function importStudioBackup(backup: StudioBackup): void {
+/** Returns what to add to "imported" when some of its pictures stay in this browser ('' none). */
+export function importStudioBackup(backup: StudioBackup): string {
   if (!isSupportedStudioBackupVersion(backup.version)) {
     throw new Error('Unsupported backup version.');
   }
@@ -259,6 +261,7 @@ export function importStudioBackup(backup: StudioBackup): void {
   if (version >= 5 && payload.extras) {
     applyStudioExtras(payload.extras);
   }
+  return serverNamedEntriesNote((version >= 2 && payload.comfyGallery) || []);
 }
 
 export function downloadStudioBackup(): void {

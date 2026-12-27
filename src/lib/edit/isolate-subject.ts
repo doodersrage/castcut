@@ -1,3 +1,4 @@
+import { madeFrom } from '../media/file-source';
 import { IDENTITY_MEDIA_URL } from '../gallery/media-client';
 import { stampedUploadName } from '../storage/upload-name';
 import { notePageRead } from '../media/page-read-source';
@@ -140,12 +141,21 @@ export async function loadImageBlobFromUrls(
       }
       onLoaded?.(trimmed);
       notePageRead(trimmed);
-      return blob;
+      return madeFrom(blob, trimmed);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Could not load that photo to isolate.');
     }
   }
   throw lastError ?? new Error('Could not load that photo to isolate.');
+}
+
+/** A picture of the app as a file under a new name, known to be made from it. */
+export async function loadPictureFile(url: string, name: string): Promise<File> {
+  const blob = await loadImageBlobFromUrls([url]);
+  return madeFrom(
+    new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+    blob
+  );
 }
 
 /** Default on; only an explicit falsey flag turns isolation off. */
@@ -253,8 +263,9 @@ export async function isolateSubjectOnFill(
   if (blob.size === 0) {
     throw new Error('Could not isolate the subject.');
   }
-  return new File([blob], cutoutFilename(uploadName), {
+  const cutout = new File([blob], cutoutFilename(uploadName), {
     type: 'image/png',
     lastModified: Date.now(),
   });
+  return madeFrom(cutout, source);
 }

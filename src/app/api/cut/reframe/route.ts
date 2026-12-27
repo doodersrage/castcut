@@ -56,6 +56,7 @@ async function handlePost(request: Request) {
     });
     const path = await shotReframePath({
       bytes: new Uint8Array(fetched.buffer),
+      shot: { url },
       kind,
       trimStart: num(body.trimStartSec, 0, 3600),
       playSec: num(body.playSec, 0, 3600) ?? 4,

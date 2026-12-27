@@ -268,8 +268,8 @@ export function useSettingsToolOrchestrationPart2(ctx: SettingsToolOrchestration
         const raw = await file.text();
         const { importStudioBackup, parseStudioBackupFile } =
           await import('@/lib/storage/studio-backup');
-        importStudioBackup(parseStudioBackupFile(raw));
-        setStatus('Backup imported. Reload the page to apply all settings.');
+        const note = importStudioBackup(parseStudioBackupFile(raw));
+        setStatus(`Backup imported. Reload the page to apply all settings.${note}`);
       } catch (err) {
         setStatus(err instanceof Error ? err.message : 'Import failed.');
       }

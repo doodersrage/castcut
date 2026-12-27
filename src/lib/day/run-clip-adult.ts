@@ -87,6 +87,9 @@ export function runClipsNotChecked(
   ).length;
 }
 
+/** Why one that was refused before stays withheld. */
+export const REFUSED_BEFORE_WHY = 'an earlier check said no to this picture';
+
 /** The count line in What it did (empty: none). */
 export function clipsNotCheckedLine(count: number): string {
   if (count <= 0) return '';

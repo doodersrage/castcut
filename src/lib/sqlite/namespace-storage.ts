@@ -65,6 +65,8 @@ export function readNamespaceStorage<T>(
 export type NamespaceWriteResult = {
   /** Gallery rows refused because the server has deleted their id (sqlite/gallery.ts). */
   refusedDeleted?: number;
+  /** Gallery rows refused because the take is withheld on the server (sqlite/gallery.ts). */
+  refusedHeld?: number;
 };
 
 export function writeNamespaceStorage(
@@ -75,7 +77,7 @@ export function writeNamespaceStorage(
   const owner = userId?.trim() || '';
   const scope = kvScopeForUser(userId);
   if (namespace === 'comfy-gallery') {
-    return { refusedDeleted: upsertGalleryEntries(owner, data).refusedDeleted };
+    return upsertGalleryEntries(owner, data);
   }
   if (namespace === 'gallery-deleted-ids') {
     const before = new Set(readGalleryDeletedIds(owner));

@@ -38,6 +38,7 @@ import {
 } from './sound-line';
 import { singleLineSaidTwice, speechBursts } from '../audio/line-fit';
 import { endsWithPage, stopIfPageGone } from '../server/page-child-server';
+import type { ToolOutputSource } from '@/lib/adult/tool-output-server';
 
 /** The loudest 50 ms of a file's sound (dBFS); null without sound. */
 export async function loudestDb(ffmpeg: string, file: string): Promise<number | null> {
@@ -156,7 +157,8 @@ export async function hearClip(input: {
   const line = input.line.trim();
   // A line that is only a sound ("Mmm...", "(laughs)") comes in bursts: not a line said twice.
   const soundOnly = lineSounds(line) !== null;
-  if (soundOnly) return hearSoundOnlyClip(baseUrl, fetched.buffer, line);
+  const source = { url: input.url, entryId: input.entryId, bytes: fetched.buffer };
+  if (soundOnly) return hearSoundOnlyClip(baseUrl, source, line);
   let loudest: number | null = null;
   let saidTwice = false;
   let lineEndSec: number | undefined;
@@ -203,6 +205,7 @@ export async function hearClip(input: {
     bytes: new Uint8Array(fetched.buffer),
     filename: 'castcut-clip-hear.mp4',
     mimeType: 'video/mp4',
+    madeFrom: { sources: source },
   }).catch(() => null);
   if (!uploaded) return { heard: false, wrong: false, why: 'its clip couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
@@ -238,7 +241,7 @@ export async function hearClip(input: {
  */
 async function hearSoundOnlyClip(
   baseUrl: string,
-  bytes: Buffer,
+  source: ToolOutputSource,
   line: string
 ): Promise<ClipHearing> {
   const ffmpeg = await resolveFfmpegBinary();
@@ -246,7 +249,7 @@ async function hearSoundOnlyClip(
   if (ffmpeg) {
     const file = path.join(await readyFilmTempOsDir(), `castcut-hear-${randomUUID()}.mp4`);
     try {
-      await fs.writeFile(/* turbopackIgnore: true */ file, bytes);
+      await fs.writeFile(/* turbopackIgnore: true */ file, source.bytes);
       level = await fileSoundLevel(ffmpeg, file);
     } finally {
       await fs.rm(/* turbopackIgnore: true */ file, { force: true }).catch(() => undefined);
@@ -261,9 +264,10 @@ async function hearSoundOnlyClip(
       stopIfPageGone();
       const uploaded = await uploadComfyInputContent({
         baseUrl,
-        bytes: new Uint8Array(bytes),
+        bytes: new Uint8Array(source.bytes),
         filename: 'castcut-clip-hear.mp4',
         mimeType: 'video/mp4',
+        madeFrom: { sources: source },
       }).catch(() => null);
       if (!uploaded) return { unheard: 'its clip couldn’t be sent to ComfyUI' };
       const transcript = await transcribeInComfy(baseUrl, uploaded.name);

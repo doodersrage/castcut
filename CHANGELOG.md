@@ -9,6 +9,232 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.81.0] - 2026-12-27
+
+- If deleting a take can't be saved on the server, Settings says so and it is tried again.
+- The Pictures backup says how many pictures wait for their check, and how many files of takes that are no longer in the Gallery were left out. Those stay on your computer.
+- Some older takes are checked once more before they leave the app.
+- Restoring a Pictures backup or importing a Cast bundle keeps the pictures you have and says how many differ.
+- A Cast bundle no longer brings a face lock, and a Pictures backup brings one only where you have none.
+- The Pictures backup and the Gallery ZIP say when a file is too large to go in (over 2 GB). It stays in the app.
+
+### Commits
+
+- Backups, restore and Gallery files: keep what is there, and say what was left out
+
+## [v4.80.0] - 2026-12-27
+
+- Pictures backup and Cast bundle: once the file is written, the page says how many ComfyUI pictures and Gallery files are really in it. Pictures not found in ComfyUI, files that couldn't be read or changed while being read, and what was left out are each said apart, and a download that stopped halfway is called not complete. Restoring a Pictures backup also says how many pictures the backup lacked.
+- With sign-in on, a picture or clip that is on record as one account's alone goes by its own check. Files already on hold for what they show stay on hold.
+
+### Commits
+
+- With sign-in on, an account's own file goes by its own check
+- Backups: ask the adult check's lists again as each file is written
+- Pictures backup: the restore says "not found", as the backup does
+- Pictures backup: count only what is whole, by the final numbers
+- Pictures backup: say how many files are really in it
+
+## [v4.79.0] - 2026-12-27
+
+- Film: a framed still, a text card or a logo in a film is part of its check when the film, a Cut render or an editor package is downloaded, also after a restart. If one of them is held, the message says so.
+- Some films made by an earlier version have to be cut again before they can be downloaded or kept. The message says so.
+- When a finished film waits for the adult check, downloading it or making its review link now has that check tried again. It is tried at most every 10 minutes, and once an hour after three tries with no answer.
+- A film that can't be sent out because it can't be checked from its clips now says just that: some of its clips are no longer in the Gallery, it was kept without a list of them, or a clip in it has no check of its own. It no longer tells you to cut or stitch it again, which didn't always help.
+- Film: a film whose clips are no longer in the Gallery can be checked by itself. Ask for its link, ZIP or backup once and the check starts; it goes once the film and every file in it have passed. The message says whether it is being checked, has no answer yet, or is too large to be checked.
+- Preparing a large backup takes somewhat longer than before.
+- Rapid AIO couples: when the pose guide and the scene's words disagree, only the position is left out of the prompt. Everything else the scene says stays, clothes and accessories included, and each person keeps their own clothes. When they agree, the scene's own sentence is no longer left out.
+- When a picture or clip waits for the adult check and what it was made from waits too, the message says so. The checks for both now start at the same time.
+- Some older pictures and clips made from other pictures get one more check before they leave the app.
+
+### Commits
+
+- fix(film): films whose clips are gone can be checked by themselves, and waiting checks are tried again
+- Rapid AIO couples: keep the scene's own words beside a pose guide
+
+## [v4.78.0] - 2026-12-27
+
+- Cut: a package with a picture or clip that hasn't been checked yet waits for its check and says so. Try again once the check has run.
+- Cut: a line read in a kept voice, and other sounds the app made, wait with the clip they were made from. The film says which line it is. Your own music and recordings leave as before.
+- Gallery: a ZIP is made without the takes that are held, still waiting for their check, or can't be checked just then, and says how many. They stay in the Gallery and aren't deleted by Archive & purge.
+- A picture or clip made before v4.28.0 gets its own check before it leaves the app, unless the server has checked it already. It stays visible, and your cuts open as before. A film, project, ZIP or backup that uses one says how many wait. A film or project also says how many couldn't be read. Most are checked in the background while the app is idle.
+- Heal & ready says apart how many pictures the background check couldn't read. They are tried again without a restart.
+- A film made without an overlay or the logo now says so, when the picture couldn't be read or the film is too long for a logo. A finished film with a file in it that was never checked and can't be read now says so instead of downloading. Its review link pauses too, and works again once the file is read and passes.
+- Rapid AIO couples: the prompt no longer asks for two different poses at once, and an outfit no longer reads "She wears still in …".
+- A run leaves out a take that the adult check withheld, gave no answer on, or couldn't be asked about, and says so in What it did. A take you kept by hand stays kept.
+- Script, Shot and Short: when a step of a run can't be added to the page, the page says so and tries again every few seconds.
+- Short and Shot: a take the adult check could not look at (no answer, or no vision model) stays hidden and is looked at again while Castcut is open. The scene isn't made again for it, and its card can be used meanwhile. Once it has passed, Castcut offers it; it never replaces your kept take by itself. A run on the server does the same.
+- Story: a clip the adult check holds is not played on its scene; the scene says why, and the clip is back once it passes.
+- Story: a still the adult check could not look at (no answer, or no vision model) stays hidden and is looked at again while Castcut is open. The scene isn't made again for it, and the card says "Not shown yet" and why.
+
+### Commits
+
+- Notes: the Rapid AIO couples change in plain words
+- Docs: what to do when a film's file is gone
+- Docs and notes: what waits for its check, and what a ZIP leaves out
+- A take the adult check gave no answer on waits, in Story, Short, Shot and runs
+- Older files get their own check; films, packages and ZIPs are asked about as a whole
+- Sounds the app makes are recorded with the clip they were made from
+- The rest of the Gallery is read again after a failure, and it is said
+- fix(rapid-duo): drop conflicting Moment clauses and strip leading outfit prepositions (#1006)
+
+## [v4.77.0] - 2026-12-27
+
+- Cut: a clip whose picture check was still open when the app stopped during a render no longer keeps waiting. The check is asked again when the clip is next used, and the render can be lined up again once it has passed.
+- Added optional `qwen-image-2.1-nsfw-edit-lora` installer entry (`Qwen-Image-2.1 NSFW Image Edit.safetensors`, HuggingFace URL, SHA-256) to the ComfyUI asset catalog and automatically apply it at strength `0.7` on nude/NSFW Qwen-Image 2.1 renders when installed (skipped on Noct-Q and never duplicated if already active in the user's LoRA stack).
+- Improved Qwen-Image 2.1 explicit duo prompts in `withDuoPlacementFirst`: strips conflicting `Moment:` clauses that fight `POSE FIRST:` placement (e.g. `bent`), and upgrades `spooning` to the live-verified horizontal side-view placement with separated legs.
+- Qwen-Image 2.1: a spooning pose with two women, with two men, or on something other than a bed keeps its own description.
+
+### Commits
+
+- Qwen-Image 2.1: a spooning pose keeps the pair and the place the scene names
+- Qwen-Image 2.1: NSFW Image Edit LoRA default, installer entry, and duo prompt cleanup (#1003)
+- A copy's picture check is asked again when the clip is used
+
+## [v4.76.0] - 2026-12-26
+
+- The adult check is more consistent across exports, backups and downloads.
+- A held take is let go only after every picture it was held for has been checked.
+- Make longer and Add voice: every file made on the way is recorded with the clip, the pictures and the voice clips it was made from.
+- Cut: a queued render asks about its shots again when it starts. When Smooth motion can’t be used on a clip, the clip plays as it was made and the render says so.
+- Fixed Story solo/duo contradictions: prevent sending a solo recipe with a two-person pose guide, detect non-pronoun partner wording (such as "shadowed figure"), rewrite `Explicit solo photo:` when repairing two-person prompts, match the braced hand surface in solo recipes instead of hardcoding `bed`, and avoid doubled or broken trailing punctuation in H3 clip `Scene:` lines.
+- A talking clip that speaks in a plain voice sample is recorded with that sample, as one that speaks in a voice clip is.
+- Cast → Voice: a voice clip, one made deeper or higher, and an audition are recorded as made from their clip or picture. When that can't be recorded, nothing new is kept and the page says so. A clip made with a voice clip waits, or is held, with the clip the voice came from.
+- When a film, a package, a review link or a ZIP is refused only because of the clip a voice was taken from, the message says so, and what to do.
+- A plain voice sample is recorded with the clip it was cut from, as a voice clip is. Your own recordings are not.
+
+### Commits
+
+- Operator guide: what a damaged record does not change
+- Docs and notes: what a file was made from, and a damaged record
+- Uploads, tools, Smooth motion and Scene runs record what a file was made from
+- Voice clips, Make longer and Add voice are recorded with what they were made from
+- The adult check is more consistent across exports, backups and downloads
+- fix(story): prevent solo/duo contradictions, hardcoded bed surface, and clip punctuation (#996)
+
+## [v4.75.0] - 2026-12-26
+
+- Settings → Users: a new user needs a username of its own. Castcut says when a name exists (#987).
+- Settings → Users: emptying a user's email address or quota and saving now removes it.
+- Saving accounts and groups is more reliable.
+- Profile: switching off two-factor authentication asks for your current password and says when something is wrong.
+- Profile: changing your email address asks for your current password.
+- The adult check keeps a fuller record of where a picture file came from.
+- Adult check: an age in the answer always counts.
+- Scheduled campaigns of an account run only with the types the settings offer (Random scene, Topics), and only when that account may use what they need. A skipped campaign stays as saved, and the administrator gets one notice.
+- Cut: each render and each line read runs for the account that lined it up.
+- Face finish: the finished picture is recorded with every picture it was made from.
+- Pictures backup: a restore asks ComfyUI first which pictures it has, and leaves a picture alone when it can't tell that it is yours. If ComfyUI doesn't say, nothing is written for that picture. The message afterwards counts both, also when you import a Cast bundle. Putting the app’s own pictures back into ComfyUI works the same way when ComfyUI can’t say.
+- Pictures sent to ComfyUI always get their name from the app.
+- Scene runs: a clip is recorded with every picture it was made from.
+- Scene runs: a shot cut from its wide is recorded with its wide.
+- Story: a clip follows the Story's rating when it is made from a scene's text or from the Story's own picture, when you retry it, and when it continues another clip. On Suggestive and above, clips and stills wait for the adult check before they can leave the app.
+
+### Commits
+
+- Adult check: an age in the answer always counts
+- Face finish: the finished picture is recorded with every picture it was made from
+- Scene runs: a clip is recorded with every picture it was made from
+- Words only: two changelog notes
+- Scene runs: a shot cut from its wide is recorded with its wide
+- Words only: a comment in the TOTP route
+- Cut: each render and each line read runs for the account that lined it up
+- Disable TOTP: a wrong password is answered as incorrect
+- Saving accounts and groups is more reliable (#987)
+- Scheduled campaigns: check the type and the account's features before a run
+- Story clips follow the Story's rating
+- A fuller record of picture files, and restores that check first
+
+## [v4.74.0] - 2026-12-26
+
+- The adult check looks more closely at some results before it lets them go. A take of several pictures goes once every picture of it has been checked.
+- An older picture that a Gallery entry starts to list only now gets its own check. Some older pictures and clips wait once for the adult check when you next export or share them.
+- The adult check on a still follows the scene as it was sent. A still made again after you change its scene's rating is checked by the new rating.
+- A picture or clip made from another one gets its own full check.
+- When a film can't leave the app because a scene meant to stay clothed shows bare skin, the message says so and names the shot. When a picture waits only for another picture of its take, the message says that too.
+- A picture that read as adult, but in which the adult check saw nobody, stays held, and the administrator gets one notice about it.
+- Never run two versions of Castcut on one data folder.
+- A picture made from another one follows it: a repaired or changed version, a crop, a longer clip, the seat step of Copy moves. If that picture can't be used, the step stops and says why.
+- Video and Story: when a clip can't be sent to Fal to be extended, the step stops and says why.
+- **Fix an area:** when a withheld take already has a kept answer, the page says that checking it again changes nothing, instead of showing it as ready.
+- Shoes drawn under the clothes are kept for the run that drew them.
+
+### Commits
+
+- Docs only: one line less in the notes for the next version
+- A picture made from another one gets its own full check
+- The adult check looks more closely at what was made from other pictures
+
+## [v4.73.0] - 2026-12-26
+
+- Gallery: an older copy of a picture, from another browser or a restored backup, no longer replaces the check result the server has for it. New pictures are still saved while the picture check records can't be read, and the save is tried again.
+- Backups and Cast bundles: a picture whose id is a name the app keeps for its own records stays in this browser, and the import says how many there are.
+- Queue: a job waiting for ComfyUI to be idle keeps its scene's rating and the take it was made from. Jobs already waiting when you update are checked in full once, when they are sent.
+- Story: the card of a still on an adult rating says "Checking…" until the adult check has passed it, and an automatic clip waits for that. Some stills on an adult rating can stay held after the check.
+- Never run two versions of Castcut on one data folder.
+
+### Commits
+
+- Gallery saves and waiting jobs keep their check results
+
+## [v4.72.0] - 2026-12-26
+
+- Story: opening a Story link no longer changes another Cast (#643). Casts that were already overwritten aren't repaired. After typing or asking for a new bible in Story, wait until it is shown, and a second more, before you leave Story. Otherwise it can be lost.
+- Story: updating or clearing a Cast's bible no longer replaces Story scenes you added in another browser (#671). Known limit: if you clear a bible while another browser has newer Story scenes, "Continue in Story" can bring the bible back. Clear it once more.
+- Story: restarting a story or clearing a Cast's bible now clears the saved story summary (`storyFacts`), and stale summaries from an earlier story are ignored when writing stills.
+- Cut: adding renders at the same moment or while another render finishes no longer drops a queued render or resets a finished render to rendering.
+- Scene runs: ComfyUI addresses added or removed in Settings now take effect immediately for background run watching as well.
+- Queue: when all 40 waiting-for-idle slots are full, new jobs are refused instead of silently dropping the oldest waiting job. Synced lists with more than 40 jobs are kept whole.
+- Picture checks stay up to date after a restart. Never run two versions of Castcut on one data folder.
+
+### Commits
+
+- Picture checks stay up to date after a restart
+- Take best of two on server runs (#483) out again until its comparison is done
+- test(day): drop removed activeSessionId option from StoryPage stub (#643)
+- Take the new Story recipes (#917, #930) out again until they are finished
+- test(queue): narrow nullable holdMax results in held-max-queue.test.ts (#959)
+- fix(queue): refuse 41st waiting-for-idle job instead of dropping oldest (#959)
+- fix(cut): keep latest render queue list in add() and sweep() (#969)
+- fix(server): read engine addresses fresh from store and note unconfigured run watcher jobs (#970)
+- fix(story): clear stale storyFacts on restart and cast bible clear
+- fix(story): round-2 recipe, clothes, dialogue, waiting, partner, and clip fixes
+- fix(story): address second-review text, clothes, partner, room and clip checks
+- feat(story): add Batch-3 classic poses and narrow recipeRoom detail cues
+- feat(story): add Batch-2 duo and solo intimate pose variants
+- feat(story): add 6 duo and 2 solo intimate pose variants
+- fix(recipe): narrow recipeRoom detail cues to preserve office parity
+- fix(story): strip dialogue and normalize 2nd-person on adult fallback blurbs
+- feat(story): polish duo recipes, dialogue stripping, off-bed rooms, and partner consistency
+- fix(story): the linked Cast's picture stays in the stored story
+- fix(story): a Cast with no bible still takes the one its own story holds
+- Update bible keeps the Story's newer scenes from another browser (#671)
+- fix(story): a link does not bring the active Cast's picture into the linked Cast's story
+- e2e: the Story link spec waits for the page's own push, with the startup sync on
+- Story: a link to one Cast no longer writes the active Cast onto it (#643)
+- Best of two on runs: say when the card changed; DWPose off once per run (#483 review)
+- Best of two for hard poses runs on server runs (settings-parity B4)
+
+## [v4.71.6] - 2026-12-25
+
+- Without sign-in, a script change that didn't reach the server is sent again with the next save after the page is opened anew, also when only Short is used (#925). With sign-in, open Script or Shot once, as before.
+- A change to a script is kept when this computer's clock is behind. Before, the old words could come back from the server a moment later.
+- Script: saving a scene you have open for editing no longer writes over words that changed in the meantime, or over another scene with the same heading. It says why, and what you typed stays in the box. Opening another script while a scene was being edited could save the text into that script's scene with the same heading; it no longer does (#945).
+- Cast, Outfit, Story, Short and Film: when a picture can't be used or loaded, a new plate, cut-out or close-up stops and says why, and your current picture stays. Films and review links also say why a shot can't go.
+- Film: "Stop link" says a review link is stopped only when it is. If it could not be stopped, or the links could not be checked, the page says so.
+
+### Commits
+
+- Pictures made from another picture name where they came from
+- fix(script): an open scene editor stays with its script, and with its scene (#945)
+- fix(script): a scene of a script that is gone isn't reported as saved (#945)
+- test(script): the server's copy is read with its type (#939)
+- test(script): the sign-in row passes the full type check
+- fix(script): a script brought back from its file stays after a deletion at the same time (#939)
+- fix(script): saving a scene never writes over words changed while it was open
+- fix(script): a change to a script is never older than the copy it was made from (#939)
+- fix(script): send a script change again after the page is opened anew
+
 ## [v4.71.5] - 2026-12-25
 
 - After you update, reload every open Castcut tab: a tab still on the older version can undo changes.

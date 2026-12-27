@@ -89,6 +89,52 @@ export function markServerSeq(runId: string, seq: number): void {
   }
 }
 
+/**
+ * One patch, applied: its takes in the Gallery first, then its Scene and run. A Scene that lists a
+ * take at the adult check loses it when the Gallery doesn't have it yet. `stopped`: the page was
+ * left meanwhile — false, and the patch is applied when it is opened again.
+ */
+export async function applyServerRunPatch<P extends { takes?: readonly RunPatchTake[] }>(
+  patch: P,
+  io: { file: (patch: P) => Promise<void>; page: (patch: P) => void; stopped: () => boolean }
+): Promise<boolean> {
+  await io.file(patch);
+  if (io.stopped()) return false;
+  io.page(patch);
+  return true;
+}
+
+/** Said where the run's status shows, while a patch can't be applied (the Gallery won't take it). */
+export const SERVER_RUN_NOT_SHOWN =
+  'What the run did since couldn’t be added to this page yet. Trying again every few seconds.';
+
+/**
+ * What the server did since, applied in order. One that throws isn't marked as applied, so the
+ * next pull tries it again; `failed` hears whether this pull stopped at one.
+ */
+export async function pullServerRunPatches(
+  runId: string,
+  io: {
+    file: (patch: ServerRunPatchRow['patch']) => Promise<void>;
+    page: (patch: ServerRunPatchRow['patch']) => void;
+    stopped: () => boolean;
+    failed: (failed: boolean) => void;
+  }
+): Promise<void> {
+  const answer = await fetchServerRunPatches(runId, appliedServerSeq(runId));
+  if (!answer || io.stopped()) return;
+  try {
+    for (const row of answer.patches ?? []) {
+      if (!(await applyServerRunPatch(row.patch, io))) return;
+      markServerSeq(runId, row.seq);
+    }
+    io.failed(false);
+  } catch (error) {
+    console.error('A step of a server run could not be applied:', error);
+    if (!io.stopped()) io.failed(true);
+  }
+}
+
 /** The run's takes in the Gallery, with their checks; its dressed plates in this browser. */
 export async function applyServerRunTakes(
   takes: readonly RunPatchTake[] | undefined,
@@ -130,6 +176,8 @@ export async function applyServerRunTakes(
         record: (promptId, checks) => void recordGalleryPlayChecks(promptId, checks),
         poll: (promptId, comfyUrl) => void scheduleComfyGalleryPoll(promptId, { comfyUrl }),
         adult: (promptId, check) => void setGalleryAdultCheck(promptId, check),
+        adultNow: promptId =>
+          loadComfyGallery().find(entry => entry.promptId === promptId)?.adultCheck,
         recordOutfit: (castId, input) => {
           if (!getCharacter(castId)) return false;
           recordCastOutfitWorn(castId, input);
@@ -155,6 +203,8 @@ export type ServerStillGalleryIo = {
   record: (promptId: string, checks: Omit<GalleryPlayChecks, 'at'>) => void;
   poll: (promptId: string, comfyUrl: string | undefined) => void;
   adult: (promptId: string, check: NonNullable<RunPatchTake['adultCheck']>) => void;
+  /** The adult mark an entry has now. */
+  adultNow: (promptId: string) => GalleryAdultCheck | null | undefined;
   /** Cast home's wardrobe (recordCastOutfitWorn); false when the Cast is gone. */
   recordOutfit: (
     castId: string,
@@ -216,7 +266,9 @@ export function applyServerStillTake(
     // Its picture and status, from ComfyUI (the page's own poll).
     io.poll(take.promptId, take.comfyUrl);
   } else if (adult) {
-    io.adult(take.promptId, adult);
+    // One that waited may have its answer by now: a patch applied again doesn't undo it.
+    const own = adult.state === 'pending' ? io.adultNow(take.promptId) : null;
+    if (own?.state !== 'passed' && own?.state !== 'withheld') io.adult(take.promptId, adult);
   }
   if (take.playChecks) {
     const { at: _at, ...checks } = take.playChecks;

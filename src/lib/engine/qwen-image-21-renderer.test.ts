@@ -1424,4 +1424,74 @@ describe('Qwen-Image 2.1 Turbo / Noct-Q: two-person sex placement first', () => 
     assert.equal(isWideDuoPlacement('The woman leans her back against the wall'), false);
     assert.equal(withDuoPlacementFirst('Day photo: a walk.'), 'Day photo: a walk.');
   });
+
+  it('strips conflicting Moment clauses on Qwen-Image 2.1 duo prompts', () => {
+    const out = run(
+      `${recipe(BENT)} Moment: she leans back as his lips brush her neck. Both are completely nude.`,
+      TURBO
+    );
+    assert.doesNotMatch(out.prompt, /Moment:|leans back/);
+    assert.match(out.prompt, /Both are completely nude\./);
+  });
+
+  it('uses the verified horizontal side-view spooning placement on Qwen-Image 2.1', () => {
+    const SPOON =
+      'Spooning, seen from the front. The woman lies on her side on the bed, turned toward the camera; the man lies on his side right behind her.';
+    const out = run(recipe(SPOON), TURBO);
+    assert.match(out.prompt, /Wide shot from beside the bed, full horizontal bodies/);
+    assert.match(out.prompt, /her two legs clearly in front of his two legs/);
+  });
+
+  for (const [pair, placement] of [
+    [
+      'two women',
+      'Spooning, seen from the front. The woman lies on her side on the bed, turned toward the camera; her girlfriend lies on her side right behind her.',
+    ],
+    [
+      'two men',
+      'Spooning, seen from the front. The man lies on his side on the bed, turned toward the camera; his boyfriend lies on his side right behind him.',
+    ],
+    [
+      'a couch',
+      'Spooning, seen from the front. The woman lies on her side on the couch, turned toward the camera; the man lies on his side right behind her.',
+    ],
+  ] as const) {
+    it(`keeps the spooning placement as written for ${pair}`, () => {
+      const out = run(recipe(placement), TURBO);
+      assert.ok(out.prompt.startsWith(`POSE FIRST: ${placement}`), out.prompt.slice(0, 300));
+      assert.doesNotMatch(out.prompt, /Wide shot from beside the bed/);
+    });
+  }
+
+  it('chains defaultNsfwLora on nude stills only, skips on Noct-Q and avoids duplicating userLoras', () => {
+    const nsfwLora = { name: 'Qwen-Image-2.1 NSFW Image Edit.safetensors', strength: 0.7 };
+    const nudePrompt = `${recipe(BENT)} Both are completely nude.`;
+    const clothedPrompt = 'Day photo: a woman walking in a park wearing a red coat.';
+    const loraNames = (prompt: string, opts: Parameters<typeof convertQwenEditWorkflowToImage21>[1]) => {
+      const nodes = Object.values(
+        convertQwenEditWorkflowToImage21(graph(prompt), { keepEngine: true, ...opts }).workflow
+      ) as Array<{ class_type: string; inputs: Record<string, unknown> }>;
+      return nodes
+        .filter(n => n.class_type === 'LoraLoaderModelOnly')
+        .map(n => ({ name: n.inputs.lora_name, strength: n.inputs.strength_model }));
+    };
+
+    const TURBO_CKPT = { ...TURBO, turboCheckpoint: true };
+    assert.deepEqual(loraNames(nudePrompt, { ...TURBO_CKPT, defaultNsfwLora: nsfwLora }), [
+      { name: nsfwLora.name, strength: 0.7 },
+    ]);
+    assert.deepEqual(loraNames(clothedPrompt, { ...TURBO_CKPT, defaultNsfwLora: nsfwLora }), []);
+    assert.deepEqual(
+      loraNames(nudePrompt, {
+        ...TURBO_CKPT,
+        defaultNsfwLora: nsfwLora,
+        userLoras: [{ name: nsfwLora.name, strength: 0.85 }],
+      }),
+      [{ name: nsfwLora.name, strength: 0.85 }]
+    );
+    assert.deepEqual(
+      loraNames(nudePrompt, { fullUnet: QWEN_IMAGE_21_NOCT_UNET, defaultNsfwLora: nsfwLora }),
+      []
+    );
+  });
 });

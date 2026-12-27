@@ -45,6 +45,8 @@ async function timed(
   }
 }
 
+const SAMPLE = { noPicture: "the app's own sample picture" };
+
 export async function preparePlayChecks(input: {
   comfyUrl?: string;
   /** Tests: the sample's bytes. */
@@ -61,6 +63,7 @@ export async function preparePlayChecks(input: {
   const face = await timed(async () => {
     const located = await locateFaceInComfy({
       bytes,
+      madeFrom: SAMPLE,
       mimeType: 'image/webp',
       width,
       height,
@@ -78,6 +81,7 @@ export async function preparePlayChecks(input: {
       bytes,
       filename: 'check-sample.webp',
       mimeType: 'image/webp',
+      madeFrom: SAMPLE,
       timeoutMs: 30_000,
     });
     const params = new URLSearchParams({

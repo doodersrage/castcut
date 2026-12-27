@@ -55,6 +55,7 @@ async function gateCandidate(
     pass,
     reason: decision.reason,
     ...(pass ? { verdict: 'passed' } : {}),
+    ...(decision.stands ? { stands: true } : {}),
   } as FixAreaGateVerdict;
 }
 

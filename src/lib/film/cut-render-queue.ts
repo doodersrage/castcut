@@ -8,6 +8,7 @@
  * profile's settings), so editing on doesn't change a version already lined up.
  */
 
+import { isFilmLeftOutNote } from '../video/cut-overlay';
 import { normalizeAdultFilmRefs, type AdultFilmRefs } from '../gallery/adult-check';
 
 /** A finished (or failed) render is kept this long, then its files are removed. */
@@ -196,7 +197,7 @@ export function publicCutRender(entry: CutRender): CutRender {
   return rest;
 }
 
-/** A finished render's progress when the encode had nothing to say about its sound. */
+/** A finished render's progress when the encode had nothing to say. */
 export const CUT_RENDER_READY = 'Ready to download';
 
 /** The longest sound note kept (as assemble.ts keeps it for a film the page waits on). */
@@ -204,18 +205,38 @@ const SOUND_NOTE_MAX = 300;
 
 /**
  * A finished render's progress: the encode's sound-only raise note (the one an in-page render
- * shows in Cut's status), so the queue can show it too; CUT_RENDER_READY without one.
+ * shows in Cut's status), so the queue can show it too, with what the film was made without on a
+ * line of its own before it; CUT_RENDER_READY without either.
  */
-export function cutRenderDoneProgress(soundLineNote: unknown): string {
-  const note = typeof soundLineNote === 'string' ? soundLineNote.trim() : '';
-  return note ? note.slice(0, SOUND_NOTE_MAX) : CUT_RENDER_READY;
+export function cutRenderDoneProgress(soundLineNote: unknown, leftOutNote?: unknown): string {
+  const notes = [leftOutNote, soundLineNote].flatMap(value => {
+    const note = typeof value === 'string' ? value.trim() : '';
+    return note ? [note.slice(0, SOUND_NOTE_MAX)] : [];
+  });
+  return notes.join('\n') || CUT_RENDER_READY;
+}
+
+/** A finished render's notes: what it was made without, and its sound's. */
+function doneNotes(entry: Pick<CutRender, 'status' | 'progress'>): {
+  leftOut: string | null;
+  sound: string | null;
+} {
+  const text = entry.status === 'done' ? entry.progress.trim() : '';
+  if (!text || text === CUT_RENDER_READY) return { leftOut: null, sound: null };
+  const [first = '', ...rest] = text.split('\n');
+  const leftOut = isFilmLeftOutNote(first) ? first.slice(0, SOUND_NOTE_MAX) : null;
+  const sound = (leftOut ? rest.join('\n') : text).trim().slice(0, SOUND_NOTE_MAX);
+  return { leftOut, sound: sound || null };
+}
+
+/** What a finished render was made without (an overlay, the logo), to show beside it; or null. */
+export function cutRenderLeftOutNote(entry: Pick<CutRender, 'status' | 'progress'>): string | null {
+  return doneNotes(entry).leftOut;
 }
 
 /** What a finished render's sound-only raise did, to show beside it; null when nothing. */
 export function cutRenderSoundNote(entry: Pick<CutRender, 'status' | 'progress'>): string | null {
-  if (entry.status !== 'done') return null;
-  const note = entry.progress.trim();
-  return note && note !== CUT_RENDER_READY ? note.slice(0, SOUND_NOTE_MAX) : null;
+  return doneNotes(entry).sound;
 }
 
 /** Where a finished render's film or stems download from. */

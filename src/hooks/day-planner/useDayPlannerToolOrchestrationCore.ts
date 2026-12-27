@@ -234,6 +234,7 @@ import {
   withMoodByHand,
 } from '@/lib/day/scenes';
 import { followShortMood } from '@/lib/day/scene-links';
+import { adultCheckWaits } from '@/lib/adult/adult-appearance-gate';
 
 const TOOL_ID = 'day' as const;
 
@@ -1035,6 +1036,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           isClip: isGalleryClipEntry(entry) || clipWanted.has(entry.promptId),
           adultCheck: entry.adultCheck?.state,
           adultCheckCause: entry.adultCheck?.cause,
+          adultCheckWaits: adultCheckWaits(entry.adultCheck),
         }));
       const merged = mergeDaySlotStills(baseStills, gallery);
       if (promoted.changed || merged.changed) {
@@ -1456,6 +1458,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           characterId: shared.activeCharacterId,
           lookId: slot.lookId ?? shared.activeLookId ?? character?.activeLookId,
           sourceImageUrl: imageUrl,
+          rating: normalizeDayMood(toolSettings.dayMood),
+          repeatOf: prevStill?.promptId,
         }
       );
       const id = typeof promptId === 'string' ? promptId.trim() : '';
@@ -1493,7 +1497,16 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       if (!id) setError('ComfyUI did not accept the moment edit — is it running?');
       return id || null;
     },
-    [actions, changeSlots, character, pressBoard, shared, toolSettings.dayEvent, updateToolSettings]
+    [
+      actions,
+      changeSlots,
+      character,
+      pressBoard,
+      shared,
+      toolSettings.dayEvent,
+      toolSettings.dayMood,
+      updateToolSettings,
+    ]
   );
 
   /**
@@ -1540,6 +1553,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           characterId: shared.activeCharacterId,
           lookId: slot.lookId ?? shared.activeLookId ?? character?.activeLookId,
           sourceImageUrl: imageUrl,
+          rating: normalizeDayMood(toolSettings.dayMood),
+          repeatOf: still?.promptId,
         }
       );
       const id = typeof promptId === 'string' ? promptId.trim() : '';
@@ -1566,7 +1581,15 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
       return true;
     },
-    [actions, character, pressBoard, shared, toolSettings.dayEvent, updateToolSettings]
+    [
+      actions,
+      character,
+      pressBoard,
+      shared,
+      toolSettings.dayEvent,
+      toolSettings.dayMood,
+      updateToolSettings,
+    ]
   );
 
   const queueSlot = useCallback(

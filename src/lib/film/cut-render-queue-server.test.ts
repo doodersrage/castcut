@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FilmAssembleJob, StartFilmAssembleInput } from '../video/assemble-jobs';
 import { createCutRenderQueue, type CutRenderQueueDeps } from './cut-render-queue-server';
-import { CUT_RENDER_READY, cutRenderSoundNote } from './cut-render-queue';
+import { CUT_RENDER_READY, cutRenderLeftOutNote, cutRenderSoundNote } from './cut-render-queue';
 
 const shots = [{ url: '/a.png', title: 'A', kind: 'still' as const }];
 
@@ -16,7 +16,9 @@ describe('cut render queue on the server', () => {
   let busy = false;
   let fail = '';
   let soundLineNote: string | undefined;
-  let notices: Array<{ key: string; title: string; tone: string; owner?: string | null }> = [];
+  let leftOutNote: string | undefined;
+  let refs: ReturnType<CutRenderQueueDeps['refs']>;
+  let notices: Array<{ key: string; title: string; body?: string; tone: string; owner?: string | null }> = [];
   let clock = () => Date.now();
   const deps = (): CutRenderQueueDeps => ({
     dir: () => path.join(dataDir, 'cut-renders'),
@@ -46,16 +48,19 @@ describe('cut render queue on the server', () => {
           extension: 'mp4',
           outputRelativePath: path.join('film-output', `${id}.mp4`),
           ...(soundLineNote ? { soundLineNote } : {}),
+          ...(leftOutNote ? { leftOutNote } : {}),
         });
       }, 1);
       return { id };
     },
     job: id => jobs.get(id) ?? null,
     stems: () => null,
+    refs: () => refs,
     busy: () => busy,
     forget: id => void jobs.delete(id),
     pollMs: 5,
     now: () => clock(),
+    refusal: () => null,
     notify: notice => void notices.push(notice),
   });
 
@@ -66,10 +71,32 @@ describe('cut render queue on the server', () => {
     busy = false;
     fail = '';
     soundLineNote = undefined;
+    leftOutNote = undefined;
+    refs = null;
     notices = [];
     clock = () => Date.now();
   });
   afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+  it('lists a finished film by what its encode laid down, and says what it left out', async () => {
+    leftOutNote = 'left out an overlay (couldn’t be read)';
+    soundLineNote = 'raised 1 sound-only line';
+    refs = { shots: [{ url: '/shot.png' }] };
+    const queue = createCutRenderQueue(deps());
+    await queue.add({
+      label: 'Film',
+      filename: 'rae-film',
+      request: { shots: [{ ...shots[0]!, pipUrl: '/gone.png' }] },
+      userId: null,
+    });
+    await queue.idle();
+    // Read back from disk: it is kept so.
+    const [done] = await createCutRenderQueue(deps()).list();
+    assert.deepEqual(done!.adultRefs, refs);
+    assert.equal(cutRenderLeftOutNote(done!), leftOutNote);
+    assert.equal(cutRenderSoundNote(done!), soundLineNote);
+    assert.match(String(notices[0]?.body), /The film left out an overlay/);
+  });
 
   it('renders what was lined up, from its snapshot, and keeps the film to download', async () => {
     const queue = createCutRenderQueue(deps());
@@ -193,5 +220,71 @@ describe('cut render queue on the server', () => {
     const plainDone = await fresh.get(plain.id);
     assert.equal(plainDone!.progress, CUT_RENDER_READY);
     assert.equal(cutRenderSoundNote(plainDone!), null);
+  });
+
+  it('keeps both renders when two are added at the same moment (#969)', async () => {
+    busy = true;
+    const queue = createCutRenderQueue(deps());
+    const [a, b] = await Promise.all([
+      queue.add({ label: 'A', filename: 'a', request: { shots }, userId: null }),
+      queue.add({ label: 'B', filename: 'b', request: { shots }, userId: null }),
+    ]);
+    const entries = await queue.list();
+    assert.deepEqual(
+      entries.map(entry => entry.id).sort(),
+      [a.id, b.id].sort()
+    );
+    queue.close();
+    busy = false;
+  });
+
+  it('keeps a render’s done state when it finishes while another is being added (#969)', async () => {
+    const queue = createCutRenderQueue(deps());
+    const first = await queue.add({ label: 'First', filename: 'first', request: { shots }, userId: null });
+    // Let the first render start before adding the second.
+    while ((await queue.get(first.id))?.status !== 'running') {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    const fsp = fs.promises;
+    const realWriteFile = fsp.writeFile;
+    let releaseSecondWrite!: () => void;
+    let secondWriteEntered!: () => void;
+    const secondEntered = new Promise<void>(resolve => {
+      secondWriteEntered = resolve;
+    });
+    const gate = new Promise<void>(resolve => {
+      releaseSecondWrite = resolve;
+    });
+    let paused = false;
+    fsp.writeFile = (async (...args: Parameters<typeof fsp.writeFile>) => {
+      const target = String(args[0]);
+      if (!paused && target.endsWith('.json') && !target.endsWith('queue.json.tmp')) {
+        paused = true;
+        secondWriteEntered();
+        await gate;
+      }
+      return realWriteFile.apply(fsp, args);
+    }) as typeof fsp.writeFile;
+    try {
+      const addingSecond = queue.add({
+        label: 'Second',
+        filename: 'second',
+        request: { shots },
+        userId: null,
+      });
+      await secondEntered;
+      // Wait for the first render to finish while the second add is suspended on its snapshot write.
+      while ((await queue.get(first.id))?.status !== 'done') {
+        await new Promise(resolve => setTimeout(resolve, 2));
+      }
+      releaseSecondWrite();
+      const second = await addingSecond;
+      assert.equal((await queue.get(first.id))?.status, 'done');
+      assert.ok(await queue.get(second.id));
+    } finally {
+      fsp.writeFile = realWriteFile;
+      queue.close();
+      await queue.idle();
+    }
   });
 });

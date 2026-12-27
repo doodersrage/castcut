@@ -1,5 +1,6 @@
 'use client';
 
+import { madeFrom } from '@/lib/media/file-source';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
 import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
@@ -22,7 +23,7 @@ export async function clothingPictureFromUrl(url: string, name: string): Promise
   if (!response.ok) throw new Error('Could not read that clothing picture.');
   const blob = await response.blob();
   const uploaded = await uploadComfyInputImage({
-    file: new File([blob], name, { type: blob.type || 'image/png' }),
+    file: madeFrom(new File([blob], name, { type: blob.type || 'image/png' }), url),
   });
   return { filename: uploaded.name, url: inputView(uploaded.name) };
 }

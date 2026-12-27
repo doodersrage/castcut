@@ -48,7 +48,7 @@ const PLACES = 200;
 /** 57 of every 100 files are flagged; of those, the model gives no usable answer for a fifth. */
 const flagged = (file: number) => (file * 37) % 100 < 57;
 const unusable = (file: number) => (file * 13) % 5 === 0;
-const shaOf = (file: number) => createHash('sha256').update(`made-up ${file}`).digest('hex');
+const shaOf = (file: number) => createHash('sha256').update(String(file)).digest('hex');
 const keyOf = (file: number) => queue.untracedCheckKey(adultFileKey(nameOf(file))!);
 const nameOf = (file: number) => ({ filename: `made-up-${file}.png`, subfolder: '', type: 'output' });
 
@@ -230,5 +230,25 @@ describe('a restart midway', () => {
         assert.equal(rowOf(file).state === 'clear', !flagged(file) || (model !== 'none' && !unusable(file)));
       }
     });
+  }
+});
+
+it('one asked for as the last check ends', async () => {
+  const reads = standInCheck('none');
+  const files = Array.from({ length: 24 }, (_, at) => at + 1);
+  let later = Promise.resolve();
+  // Each a step further from the end of the first one's check.
+  for (const file of files) {
+    await queue.untracedChecksIdle();
+    askFor(0 - file, () => {
+      later = (async () => {
+        for (let step = 1; step < file; step += 1) await null;
+        askFor(file);
+      })();
+    });
+    await queue.untracedChecksIdle();
+    await later;
+    await queue.untracedChecksIdle();
+    assert.equal(reads.includes(file), true, `${file} steps after it`);
   }
 });

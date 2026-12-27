@@ -4,8 +4,8 @@
  * /api/adult-check/seal — so every mark (a fresh one, or one from before 2026-12-06 that only the
  * page has in full, like a withheld take the server keeps as a stub) gets the hash of its picture.
  * A take whose file changed since its mark becomes pending and goes through the re-check.
- * A held take of several pictures whose mark has its hash is asked about too: the server reads its
- * further pictures, and the mark stays as it is.
+ * A held take whose mark has its hash is asked about too: the server reads its pictures, to know
+ * the hold by what they are, and the mark stays as it is.
  */
 
 import {
@@ -18,7 +18,7 @@ import { normalizeAdultSha256 } from './adult-check';
 import { loadComfyGallery, saveComfyGallery, type ComfyGalleryEntry } from './comfyui-gallery';
 
 const ROUND_MAX = 25;
-/** How often a take of several pictures is asked about again until the server is done with it. */
+/** How often a take is asked about again until the server is done with it. */
 const ASK_AGAIN_MAX = 3;
 
 function hasSeveralPictures(entry: ComfyGalleryEntry): boolean {
@@ -26,15 +26,15 @@ function hasSeveralPictures(entry: ComfyGalleryEntry): boolean {
   return count > 1 && count <= ADULT_SEAL_PICTURES_MAX;
 }
 
-/** A finished, held take of several pictures whose mark has its hash: the further ones are read. */
-function furtherPicturesDue(entry: ComfyGalleryEntry): boolean {
+/** A finished, held take whose mark has its hash: the server reads its pictures. */
+function readByServerDue(entry: ComfyGalleryEntry): boolean {
   const check = entry.adultCheck;
   return (
     entry.status === 'completed' &&
     check !== undefined &&
     check.state !== 'passed' &&
     normalizeAdultSha256(check.sha256) !== null &&
-    hasSeveralPictures(entry)
+    (entry.images?.length === 1 || hasSeveralPictures(entry))
   );
 }
 
@@ -49,8 +49,8 @@ function applyToGallery(results: Record<string, AdultSealResult>): number {
 
 /**
  * One round; `asked` counts what was sent this session (a missing file is not re-sent). A take of
- * several pictures is sent again while the server isn't done with it: its hold may still be on its
- * way there, or ComfyUI didn't answer.
+ * several pictures, or one whose mark has its hash, is sent again while the server isn't done with
+ * it: its hold may still be on its way there, or ComfyUI didn't answer.
  */
 export async function runAdultSealRound(
   asked: Map<string, number>,
@@ -69,14 +69,17 @@ export async function runAdultSealRound(
   const gallery = loadComfyGallery();
   // The marks with no hash first. Counted apart: a mark can lose its hash to a later check.
   const due = [
-    ...gallery.filter(adultSealDue).map(entry => ({ entry, key: entry.id })),
-    ...gallery.filter(furtherPicturesDue).map(entry => ({ entry, key: `further:${entry.id}` })),
+    ...gallery
+      .filter(adultSealDue)
+      .map(entry => ({ entry, key: entry.id, again: hasSeveralPictures(entry) })),
+    ...gallery
+      .filter(readByServerDue)
+      .map(entry => ({ entry, key: `further:${entry.id}`, again: true })),
   ]
     .filter(({ key }) => (asked.get(key) ?? 0) <= ASK_AGAIN_MAX)
     .slice(0, ROUND_MAX);
   if (!due.length) return applied;
-  for (const { entry, key } of due)
-    asked.set(key, hasSeveralPictures(entry) ? (asked.get(key) ?? 0) + 1 : Infinity);
+  for (const { key, again } of due) asked.set(key, again ? (asked.get(key) ?? 0) + 1 : Infinity);
   try {
     const response = await fetchImpl('/api/adult-check/seal', {
       method: 'POST',

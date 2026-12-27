@@ -6,6 +6,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import {
   extractVoiceSample,
   shiftVoiceSample,
+  type VoiceSample,
   VOICE_UPLOAD_MAX_BYTES,
   voiceSampleFromUpload,
 } from '@/lib/cast/voice-server';
@@ -13,15 +14,28 @@ import {
   shiftVoiceAnchor,
   voiceAnchorFromClipUrl,
   voiceAnchorWords,
+  linkVoiceToSource,
+  VoiceClipNotRecordedError,
   type VoiceAnchor,
 } from '@/lib/cast/voice-anchor-server';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
+import type { ToolOutputSource } from '@/lib/adult/tool-output-server';
+import { recordingSources } from '@/lib/audio/sound-source-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
+
+/**
+ * A voice clip that couldn't be cut: the sample goes without one. One whose source couldn't be
+ * recorded fails the request: nothing new is kept, and the page says why.
+ */
+function noVoiceClip(error: unknown): null {
+  if (error instanceof VoiceClipNotRecordedError) throw error;
+  return null;
+}
 
 /** A voice clip and its words as the client keeps them (CastVoice.clip / clipWords). */
 function anchorJson(anchor: VoiceAnchor | null): { clip?: string; clipWords?: string } {
@@ -124,10 +138,12 @@ async function handlePost(request: Request) {
     }
   }
 
-  let bytes: Uint8Array;
+  // The player's own recording is made from nothing the app holds, unless it is one of the app's
+  // own sounds or a clip it knows (sound-source-server.ts).
+  let voice: { bytes: Uint8Array; madeFrom: VoiceSample['madeFrom'] | ToolOutputSource[] | null };
   try {
-    bytes = upload
-      ? await voiceSampleFromUpload(upload)
+    voice = upload
+      ? { bytes: await voiceSampleFromUpload(upload), madeFrom: await recordingSources(upload) }
       : shift
         ? await shiftVoiceSample({ baseUrl: comfyUrl, sample, direction: shift })
         : await extractVoiceSample({
@@ -139,28 +155,37 @@ async function handlePost(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Could not read that clip.', 422);
   }
   try {
-    const uploaded = await uploadComfyInputContent({
-      baseUrl: comfyUrl,
-      bytes,
-      filename: 'castcut-voice.wav',
-      mimeType: 'audio/wav',
-      keepCopy: true,
-    });
-    // Its voice clip beside the sample: cut from the clip, or pitched as the sample was.
+    // Its voice clip beside the sample: cut from the clip, or pitched as the sample was. First, so
+    // that nothing is sent when it can't be recorded.
     const anchor = clipUrl
       ? await voiceAnchorFromClipUrl({
           clipUrl,
           baseUrl: comfyUrl,
           requestOrigin: new URL(request.url).origin,
           userId: user?.id ?? null,
-        }).catch(() => null)
+        }).catch(noVoiceClip)
       : shift && voiceClip
-        ? await shiftVoiceAnchor({ baseUrl: comfyUrl, clip: voiceClip, direction: shift })
+        ? await shiftVoiceAnchor({
+            baseUrl: comfyUrl,
+            clip: voiceClip,
+            userId: user?.id ?? null,
+            direction: shift,
+          })
             .then(clip => ({ clip }))
-            .catch(() => null)
+            .catch(noVoiceClip)
         : null;
+    const uploaded = await uploadComfyInputContent({
+      baseUrl: comfyUrl,
+      bytes: voice.bytes,
+      filename: 'castcut-voice.wav',
+      mimeType: 'audio/wav',
+      keepCopy: true,
+      madeFrom: voice.madeFrom ? linkVoiceToSource(user?.id ?? null, voice.madeFrom) : 'sound only',
+    });
     return apiJson({ sample: uploaded.name, ...anchorJson(anchor) });
   } catch (error) {
+    if (error instanceof VoiceClipNotRecordedError)
+      return apiError(`The voice wasn’t kept: ${error.message}. Try again.`, 503);
     return apiError(error instanceof Error ? error.message : 'ComfyUI upload failed.', 502);
   }
 }

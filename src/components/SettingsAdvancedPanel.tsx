@@ -346,12 +346,14 @@ export default function SettingsAdvancedPanel() {
                     error?: string;
                     filename?: string;
                     encrypted?: boolean;
+                    /** What it was written without, and why. */
+                    message?: string;
                   };
                   if (!response.ok) {
                     throw new Error(data.error ?? 'Export failed.');
                   }
                   setStatus(
-                    `Server export saved as ${data.filename ?? 'snapshot'}${data.encrypted ? ' (encrypted)' : ''}.`
+                    `Server export saved as ${data.filename ?? 'snapshot'}${data.encrypted ? ' (encrypted)' : ''}.${data.message ? ` ${data.message}` : ''}`
                   );
                   setExportPassphrase('');
                 } catch (error) {

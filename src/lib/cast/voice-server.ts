@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import type { ToolOutputSource } from '../adult/tool-output-server';
 import { CAST_VOICE_SAMPLE_SEC } from './voice';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { endsWithPage } from '../server/page-child-server';
@@ -48,12 +49,15 @@ function run(bin: string, args: string[]): Promise<void> {
   });
 }
 
+/** A voice sample (WAV) and what it was cut from: held while that is (cast-voice/route.ts). */
+export type VoiceSample = { bytes: Uint8Array; madeFrom: ToolOutputSource };
+
 /** The clip's voice as WAV bytes; throws when the clip has no sound. */
 export async function extractVoiceSample(input: {
   clipUrl: string;
   requestOrigin?: string;
   userId?: string | null;
-}): Promise<Uint8Array> {
+}): Promise<VoiceSample> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const { fetchFilmShotBytes } = await import('../video/shot-fetch');
@@ -76,7 +80,10 @@ export async function extractVoiceSample(input: {
     const bytes = await fs.readFile(/* turbopackIgnore: true */ wav);
     // Under a second of sound (24 kHz mono 16-bit) is not a voice to go on.
     if (bytes.byteLength < 48000) throw new Error('That clip has no speech to take a voice from.');
-    return new Uint8Array(bytes);
+    return {
+      bytes: new Uint8Array(bytes),
+      madeFrom: { url: input.clipUrl, bytes: fetched.buffer },
+    };
   } finally {
     await fs
       .rm(/* turbopackIgnore: true */ dir, { recursive: true, force: true })
@@ -171,23 +178,24 @@ export async function shiftVoiceSample(input: {
   baseUrl: string;
   sample: string;
   direction: keyof typeof VOICE_SHIFT;
-}): Promise<Uint8Array> {
+}): Promise<VoiceSample> {
   const ffmpeg = await resolveFfmpegBinary();
   if (!ffmpeg) throw new Error('ffmpeg is not available on this server.');
   const params = new URLSearchParams({ filename: input.sample, type: 'input' });
   const response = await fetch(`${input.baseUrl}/view?${params.toString()}`);
   if (!response.ok) throw new Error('That voice sample is gone from ComfyUI — keep a voice again.');
+  const kept = new Uint8Array(await response.arrayBuffer());
   const dir = path.join(/* turbopackIgnore: true */ filmTempOsDir(), `voice-${randomUUID()}`);
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
   try {
     const source = path.join(/* turbopackIgnore: true */ dir, 'in.wav');
     const shifted = path.join(/* turbopackIgnore: true */ dir, 'out.wav');
-    await fs.writeFile(
-      /* turbopackIgnore: true */ source,
-      Buffer.from(await response.arrayBuffer())
-    );
+    await fs.writeFile(/* turbopackIgnore: true */ source, kept);
     await run(ffmpeg, voiceShiftArgs(source, shifted, input.direction));
-    return new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ shifted));
+    return {
+      bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ shifted)),
+      madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept },
+    };
   } finally {
     await fs
       .rm(/* turbopackIgnore: true */ dir, { recursive: true, force: true })

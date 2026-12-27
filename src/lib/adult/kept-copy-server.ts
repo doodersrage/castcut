@@ -1,4 +1,5 @@
 import 'server-only';
+import { givingWay } from '../server/give-way';
 
 /**
  * Pictures the app keeps its own copy of, on their way out of it (a Gallery ZIP, a Pictures
@@ -32,14 +33,16 @@ import {
   type OwnedEngineId,
 } from '../engine/engine-file-owner-server';
 import {
+  COMFY_OWNER_ADMIN,
   comfyFileOwners,
   comfyFileOwnersByKey,
   readComfyFileCheck,
 } from '../sqlite/comfy-file-owners';
-import { queuedOutputNeedsLeaveCheck } from './tool-output-check';
+import { goesByItsRow, queuedOutputNeedsLeaveCheck } from './tool-output-check';
 import {
   adultFileKey,
   adultLegacyFilmKind,
+  adultRefKeys,
   adultShotRefs,
   type AdultHeldIndex,
   type AdultLinkSource,
@@ -58,7 +61,8 @@ import {
   adultHeldContentElsewhere,
   adultEntryLinks,
   adultFileLinkedFor,
-  adultFileMadeFrom,
+  adultFileSources,
+  adultHeldElsewhere,
   adultKeptCopySources,
   recordAdultHeldDerived,
   recordAdultKeptCopy,
@@ -66,15 +70,29 @@ import {
 } from '../sqlite/adult-held';
 import { readGalleryEntryForCheck } from '../sqlite/gallery';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
-import { keptMediaOf } from './kept-media-address';
-import { mayBeUntracedAddress, untracedAddressLeaving } from './untraced-egress-server';
+import { comfyRefFromViewUrl } from '../storage/media-backup-refs';
+import { needOfContent, needWithoutRow } from './kept-file-need-server';
+import { keptFileRef, keptMediaOf } from './kept-media-address';
+import { nudityClassifierEnabled } from './nudity-classifier';
+import { mayBeUntracedAddress, readToLeave } from './untraced-egress-server';
 import { adultHeldIndexFor } from '../gallery/adult-held-server';
 import {
-  gateNeededFor,
+  fullCheckOf,
+  keptCopyFullCheck,
   untracedCheckKey,
   untracedHoldFailureCount,
 } from './untraced-file-check-server';
+import {
+  gateKeyOf,
+  gatePassedFile,
+  gateVerdictCovers,
+  readGateVerdict,
+  refusedContents,
+  refusedFile,
+} from './server-verdict-server';
+import { engineOfViewPath } from '../engine/engine-view-type';
 import { heldForPictureCheckOnly } from './untraced-waiting';
+import { heldElsewhere, onlyNotChecked, withEveryList } from './shared-lists-server';
 
 export type LeavingVerdict = 'go' | 'waiting' | 'adult';
 
@@ -103,8 +121,16 @@ type Asked = {
   path: readonly string[];
   /** The sources judged already (a film's shots may share one). */
   judged: Map<string, SourceVerdict>;
+  /** The same, by address. */
+  answers: Map<string, SourceAnswer>;
   /** What couldn't be read or written on the way. */
   failures: unknown[];
+  /** Told to the caller: something waits because what it was made from couldn't be read just now. */
+  notes: KeptNotes;
+  /** Filled in, when set: which of the asked entry's own kept pictures wait. */
+  waitingAt?: Set<number>;
+  /** An entry with no row: only what is known of its files, no check is started. */
+  knownOnly?: boolean;
 };
 
 const askFor = (
@@ -112,7 +138,16 @@ const askFor = (
   index: AdultHeldIndex,
   comfyUrl: string,
   path: readonly string[] = []
-): Asked => ({ owner: scopeOf(owner), index, comfyUrl, path, judged: new Map(), failures: [] });
+): Asked => ({
+  owner: scopeOf(owner),
+  index,
+  comfyUrl,
+  path,
+  judged: new Map(),
+  answers: new Map(),
+  failures: [],
+  notes: {},
+});
 
 /** As deep as the walk up a take's sources goes (adult-check.ts). */
 const MAX_DEPTH = 32;
@@ -125,6 +160,171 @@ function heldVerdict(index: AdultHeldIndex, ref: AdultMediaRef): LeavingVerdict 
 
 const viewAddress = (engine: string | null, file: FileRef): string =>
   `/api/${engine ?? 'comfyui'}/view?${new URLSearchParams(file)}`;
+
+/**
+ * What a Gallery row goes by, as the held lists are asked about it: the take, its job, its files,
+ * and a film's shots.
+ */
+export function galleryRowRefs(
+  row: KeptSource & Pick<ComfyGalleryEntry, 'id' | 'cutRecipe'> & { promptId?: string }
+): AdultMediaRef[] {
+  return [
+    { entryId: row.id, promptId: row.promptId },
+    ...rowFileRefs(row),
+    ...(row.cutRecipe?.shots ?? []).flatMap(adultShotRefs),
+  ];
+}
+
+function rowFileRefs(row: KeptSource): AdultMediaRef[] {
+  const engine = row.engineId?.trim() ?? '';
+  return [
+    ...(row.images ?? []).flatMap(image => {
+      const filename = image?.filename?.trim();
+      if (!filename) return [];
+      const file = {
+        filename,
+        subfolder: image.subfolder?.trim() ?? '',
+        type: image.type?.trim() || 'output',
+      };
+      return [{ url: viewAddress(isOwnedEngineId(engine) ? engine : null, file) }];
+    }),
+  ];
+}
+
+/** galleryRowRefs of an entry by its id (without a row that reads, its id), and its own files. */
+function keptEntryRefs(owner: string | null, entryId: string) {
+  const row = readGalleryEntryForCheck(scopeOf(owner), entryId);
+  return row && row !== 'unreadable'
+    ? {
+        refs: galleryRowRefs(row),
+        files: keptContentsOf(owner, row),
+        copies: keptOriginalsOf(row),
+      }
+    : { refs: [{ entryId }], files: [], copies: new Map<string, KeptOriginal>() };
+}
+
+type KeptOriginal = { entryId: string; index: number; source: FileRef };
+
+/** Which of a row's pictures is a copy of each ComfyUI file it names, by the file's key. */
+function keptOriginalsOf(row: KeptSource & { id: string }): Map<string, KeptOriginal> {
+  const found = new Map<string, KeptOriginal>();
+  if (isOwnedEngineId(row.engineId?.trim() ?? '')) return found;
+  (row.images ?? []).forEach((image, index) => {
+    const source = {
+      filename: image?.filename?.trim() ?? '',
+      subfolder: image?.subfolder?.trim() ?? '',
+      type: image?.type?.trim() || 'output',
+    };
+    const key = adultFileKey(source);
+    if (key && !found.has(key)) found.set(key, { entryId: row.id, index, source });
+  });
+  return found;
+}
+
+/** keptOwnFullCheck of this entry's copy of a file; null: it keeps no original of it. */
+export function keptCopyOwnCheck(
+  owner: string | null,
+  entryId: string,
+  fileKey: string
+): LeavingVerdict | null {
+  const copy = keptEntryRefs(owner, entryId).copies.get(fileKey);
+  return copy ? keptOwnFullCheck(scopeOf(owner), [copy]) : null;
+}
+
+/**
+ * These kept originals by their own full check, bare skin asked too, each on its own bytes: started
+ * if it hasn't run. The strictest; null: one has no kept original. Can't be told: 'adult'.
+ */
+function keptOwnFullCheck(
+  owner: string,
+  copies: readonly KeptOriginal[]
+): 'go' | 'waiting' | 'adult' | null {
+  // (With no check to run, nothing can pass it.)
+  if (!nudityClassifierEnabled()) return 'waiting';
+  let verdict: LeavingVerdict = 'go';
+  for (const { entryId, index, source } of copies) {
+    if (!readGalleryOriginalFile({ userId: owner || null, entryId, index })) return null;
+    const checked = keptFileCheck({
+      owner,
+      entryId,
+      index,
+      source,
+      engineId: null,
+      link: false,
+      full: { bare: true },
+    });
+    const state = checked?.state;
+    verdict = stricter(
+      verdict,
+      state === 'clear' ? 'go' : state === 'pending' ? 'waiting' : 'adult'
+    );
+  }
+  return verdict;
+}
+
+/** The content of a row's kept originals, by the key of the file each is a copy of; read once. */
+function keptContentsOf(
+  owner: string | null,
+  row: KeptSource & { id: string }
+): [string, () => string | null][] {
+  const where = { userId: scopeOf(owner) || null, entryId: row.id };
+  return (row.images ?? []).flatMap((image, index) => {
+    let content: string | null | undefined;
+    const read = () => {
+      if (content !== undefined) return content;
+      const file = readGalleryOriginalFile({ ...where, index });
+      return (content = file ? sha256Hex(file.buffer) : null);
+    };
+    return rowFileRefs({ ...row, images: [image] })
+      .flatMap(adultRefKeys)
+      .map((key): [string, () => string | null] => [key, read]);
+  });
+}
+
+const identityLockAddress = (owner: string | null | undefined): AdultMediaRef => ({
+  url: `/view?${new URLSearchParams(identityLockRef(owner))}`,
+});
+
+/**
+ * `index` (the account's own list) with what every other list holds of these entries' kept copies
+ * and of the identity lock (`lock`): keptCopyLeaving and identityLockLeaving then follow it. Rows
+ * that can't be read throw.
+ */
+export async function withEveryListOfKept(
+  index: AdultHeldIndex,
+  owner: string | null,
+  kept: {
+    entryIds?: Iterable<string>;
+    lock?: boolean;
+    refs?: readonly AdultMediaRef[];
+    /** Aborted: no one waits for the answer, so it stops (throws). */
+    signal?: AbortSignal;
+  }
+): Promise<AdultHeldIndex> {
+  const entries: ReturnType<typeof keptEntryRefs>[] = [];
+  const giveWay = givingWay();
+  for (const entryId of kept.entryIds ?? []) {
+    await giveWay();
+    kept.signal?.throwIfAborted();
+    entries.push(keptEntryRefs(owner, entryId));
+  }
+  const refs = entries.flatMap(entry => entry.refs);
+  const named = new Set(refs.flatMap(adultRefKeys));
+  return withEveryList(
+    index,
+    scopeOf(owner) || null,
+    [...refs, ...(kept.lock ? [identityLockAddress(owner)] : []), ...(kept.refs ?? [])],
+    {
+      contents: new Map(entries.flatMap(entry => entry.files)),
+      check: fileKey => {
+        const at = entries.flatMap(entry => entry.copies.get(fileKey) ?? []);
+        return at.length > 0 ? keptOwnFullCheck(scopeOf(owner), at) : null;
+      },
+      // (One that a kept copy is of, or was made from, is asked about as that: the stricter.)
+      sent: (kept.refs ?? []).filter(ref => !adultRefKeys(ref).some(key => named.has(key))),
+    }
+  );
+}
 
 /** No one can be traced to it (looked up first, as opening it would). */
 async function untracedSource(
@@ -140,10 +340,17 @@ async function untracedSource(
   return mayBeUntracedAddress(address);
 }
 
+/** Is the kept original the very bytes the server confirmed this file's row with? */
+function keptAsConfirmed(owner: string, entryId: string, index: number, file: FileRef): boolean {
+  const kept = readGalleryOriginalFile({ userId: owner || null, entryId, index });
+  return kept !== null && !mayBeUntracedAddress(viewAddress(null, file), sha256Hex(kept.buffer));
+}
+
 /** May an entry something was made from go? Asked as if it were to leave itself. */
 async function sourceLeaving(entryId: string, asked: Asked): Promise<SourceVerdict> {
-  // A loop (a broken parent link) or a very long chain: nothing can be told from it.
-  if (asked.path.includes(entryId) || asked.path.length > MAX_DEPTH) return 'unknown';
+  // A loop, or a very long chain.
+  if (asked.path.includes(entryId)) return 'unknown';
+  if (asked.path.length > MAX_DEPTH) return 'waiting';
   const known = asked.judged.get(entryId);
   if (known) return known;
   const verdict = await entryLeaving(entryId, asked);
@@ -153,33 +360,291 @@ async function sourceLeaving(entryId: string, asked: Asked): Promise<SourceVerdi
 
 /** May what is at this address go? */
 async function addressLeaving(url: string, asked: Asked): Promise<SourceVerdict> {
-  const { owner, index } = asked;
-  const kept = keptMediaOf(url);
-  if (kept?.identity) return identityLockLeaving(owner, index) ?? 'unknown';
-  if (kept) return sourceLeaving(kept.entryId, asked);
-  const verdict = await toolSourceLeaving(url, asked);
-  if (!mayBeUntracedAddress(url)) return verdict;
-  const read = await untracedAddressLeaving(url, {
-    userId: owner || null,
-    reader: comfyReaderForOwner(owner),
-  });
-  return stricter<SourceVerdict>(verdict, read === 'unread' ? 'unknown' : read);
+  return (await askAddress(url, asked)).verdict;
 }
 
 /**
- * A tool's own file follows what the tool made it from through its link (the held list): asked
- * about here as well, so a check of that which couldn't run is tried again.
+ * What asking about a source gave. `full`: it is gone, and whatever was made from it needs the full
+ * check instead (`bare`: with the bare-skin question). `unread`: it waits only because it couldn't
+ * be reached.
  */
-async function toolSourceLeaving(url: string, asked: Asked): Promise<LeavingVerdict> {
-  let verdict: LeavingVerdict = 'go';
-  if (asked.path.includes(url) || asked.path.length > MAX_DEPTH) return verdict;
-  const next = { ...asked, path: [...asked.path, url] };
-  for (const source of adultFileMadeFrom(asked.owner, url)) {
-    const each = await addressLeaving(source, next);
-    // Gone: its link says whether it is held.
-    if (each !== 'unknown') verdict = stricter(verdict, each);
+type SourceAnswer<V extends SourceVerdict = SourceVerdict> = {
+  verdict: V;
+  full: boolean;
+  bare: boolean;
+  unread: boolean;
+};
+export type MadeFromAnswer = SourceAnswer<LeavingVerdict>;
+
+/** Both together: the stricter answer, and all that either asks for. */
+export function stricterMadeFrom<V extends SourceVerdict>(
+  a: SourceAnswer<V>,
+  b: SourceAnswer<V>
+): SourceAnswer<V> {
+  const verdict = stricter<V>(a.verdict, b.verdict);
+  return {
+    verdict,
+    full: a.full || b.full,
+    bare: a.bare || b.bare,
+    // Said only when nothing else keeps it.
+    unread: [a, b].filter(each => each.verdict === verdict).every(each => each.unread),
+  };
+}
+
+const said = <V extends SourceVerdict>(verdict: V, unread = false): SourceAnswer<V> => ({
+  verdict,
+  full: false,
+  bare: false,
+  unread,
+});
+
+/** What the link says its sources held; empty: not known. */
+type Contents = ReadonlySet<string>;
+const NOT_KNOWN: Contents = new Set();
+
+/** The key of a source's file, and the one its picture check is kept under. */
+function sourceKeys(url: string): { key: string; checkKey: string }[] {
+  const engine = engineOfViewPath(new URL(url, 'http://castcut.local').pathname);
+  return adultRefKeys({ url })
+    .filter(key => key.startsWith('f:'))
+    .map(key => ({ key, checkKey: untracedCheckKey(key, engine) }));
+}
+
+/** Did the full check pass this content under this name, on what it needs to be asked? */
+function gatePassed(key: string, sha256: string, bare: boolean): boolean {
+  const gate = readGateVerdict(gateKeyOf(key), sha256);
+  return (
+    gateVerdictCovers(gate, { clip: true, bare: false }) ||
+    gateVerdictCovers(gate, { clip: false, bare })
+  );
+}
+
+/** A stored yes, of the strength this file needs, about what the link says it held. */
+function passedThen(url: string, contents: Contents): boolean {
+  return sourceKeys(url).some(({ key, checkKey }) => {
+    const engine = checkKey === key ? null : 'another';
+    const need = fullCheckOf(key, engine);
+    const { bare } = need;
+    return [...contents].some(sha256 => {
+      const full = gatePassed(key, sha256, bare);
+      const read = readComfyFileCheck(checkKey, sha256)?.state;
+      return full ? read !== 'withheld' : read === 'clear' && !bare && !need.full;
+    });
+  });
+}
+
+/**
+ * A source that is gone: its link and the answers on record decide, and whether what is left needs
+ * the full check.
+ */
+function goneSource(keys: readonly string[], contents: Contents): SourceAnswer {
+  const answer: SourceAnswer = said('unknown');
+  for (const key of keys) {
+    if (!key.startsWith('f:')) continue;
+    if (contents.size === 0 && refusedFile(key)) return said('adult');
+    const { full, bare } = fullCheckOf(key);
+    if (!full) continue;
+    // Only a pass for the content the link knows.
+    const passed =
+      contents.size > 0
+        ? [...contents].some(sha256 => gatePassed(key, sha256, bare))
+        : gatePassedFile(key, bare);
+    if (passed) continue;
+    answer.full = true;
+    answer.bare ||= bare;
   }
-  return verdict;
+  return answer;
+}
+
+/** goesByItsRow, for an address. */
+function wentByItsRow(url: string): boolean {
+  if (engineOfViewPath(new URL(url, 'http://castcut.local').pathname)) return false;
+  const file = comfyRefFromViewUrl(url);
+  return file !== null && goesByItsRow(file, comfyFileOwners(file));
+}
+
+type AddressAsked = {
+  /** What its link says it held. */
+  contents?: Contents;
+  /** Given the hash of what was read. */
+  sees?: (sha256: string) => void;
+};
+
+async function askAddress(
+  url: string,
+  asked: Asked,
+  how: AddressAsked = {}
+): Promise<SourceAnswer> {
+  const id = how.sees ? '' : [url, ...(how.contents ?? [])].join(' ');
+  const known = asked.answers.get(id);
+  if (known) return known;
+  const answer = await askAddressNow(url, asked, how);
+  if (id) asked.answers.set(id, answer);
+  return answer;
+}
+
+async function askAddressNow(
+  url: string,
+  asked: Asked,
+  { contents = NOT_KNOWN, sees }: AddressAsked
+): Promise<SourceAnswer> {
+  const { owner, index } = asked;
+  const kept = keptMediaOf(url);
+  if (kept?.identity) return said(identityLockLeaving(owner, index) ?? 'unknown');
+  if (kept) return said(await sourceLeaving(kept.entryId, asked));
+  let made = await toolSourceLeaving(url, asked);
+  if (!sees && !made.full && !mayBeUntracedAddress(url)) return made;
+  const options = { ...(sees ? { sees } : {}) };
+  let read = await readToLeave(
+    url,
+    { userId: owner || null, reader: comfyReaderForOwner(owner) },
+    { ...options, madeFrom: made }
+  );
+  let anothers = false;
+  if (read.why === 'another') {
+    // It is there, and another account's: read by the server itself, which starts its check.
+    anothers = true;
+    made = stricterMadeFrom(made, await anothersSources(url, asked));
+    const reader = comfyReaderForOwner(COMFY_OWNER_ADMIN);
+    read = await readToLeave(url, { userId: null, reader }, { ...options, madeFrom: made });
+  }
+  const above: SourceAnswer = { ...made, full: false, bare: false };
+  // Nothing of it to compare: the row the server confirmed then says enough of what isn't sent.
+  if (!sees && read.verdict === 'unread' && !anothers && wentByItsRow(url)) return made;
+  let answer: SourceAnswer;
+  if (read.verdict !== 'unread') {
+    answer = stricterMadeFrom(above, said<SourceVerdict>(read.verdict));
+  } else if (read.why === 'gone') {
+    const keys = adultRefKeys({ url });
+    // What it needed because of its own sources is needed by what is left of it.
+    answer = stricterMadeFrom<SourceVerdict>(made, goneSource(keys, contents));
+  } else if (
+    contents.size === 0 &&
+    sourceKeys(url).some(each => refusedFile(each.key, each.checkKey))
+  ) {
+    answer = said('adult');
+  } else if (passedThen(url, contents)) {
+    answer = above;
+  } else {
+    // It couldn't be reached, or not yet told whose it is: never judged, so it waits.
+    answer = stricterMadeFrom(above, said<SourceVerdict>('waiting', read.why !== 'another'));
+  }
+  // Another account's is said to wait, whatever it waits for.
+  return anothers && answer.verdict === 'adult' ? { ...answer, verdict: 'waiting' } : answer;
+}
+
+/** What another account's file was made from, by that account's links, and what any list holds of it. */
+async function anothersSources(url: string, asked: Asked): Promise<MadeFromAnswer> {
+  let answer: MadeFromAnswer = said('go');
+  if (adultHeldElsewhere(asked.owner)({ url })) answer = said('waiting');
+  const owners = new Set(
+    sourceKeys(url).flatMap(({ key }) => comfyFileOwnersByKey(key).map(row => scopeOf(row.owner)))
+  );
+  for (const owner of owners) {
+    if (owner === asked.owner || owner === COMFY_OWNER_ADMIN) continue;
+    const index = adultHeldIndexFor(owner || null);
+    const theirs = { ...asked, owner, index, judged: new Map(), answers: new Map() };
+    answer = stricterMadeFrom(answer, await toolSourceLeaving(url, theirs));
+  }
+  return answer;
+}
+
+/**
+ * A tool's own file follows what the tool made it from through its link (the held list). Every
+ * source its links name is asked about here as well, as deep as it goes.
+ */
+async function toolSourceLeaving(url: string, asked: Asked): Promise<MadeFromAnswer> {
+  let answer: MadeFromAnswer = said('go');
+  const name = adultRefKeys({ url }).find(key => key.startsWith('f:')) ?? url;
+  // A loop: each was asked about once, and the links say the rest.
+  if (asked.path.includes(name)) return answer;
+  const links = adultFileSources(asked.owner, url);
+  if (links.length === 0) return answer;
+  if (asked.path.length > MAX_DEPTH) return said('waiting');
+  const add = (each: SourceAnswer) => {
+    // Gone: its link says whether it is held.
+    const verdict = each.verdict === 'unknown' ? 'go' : each.verdict;
+    answer = stricterMadeFrom<LeavingVerdict>(answer, { ...each, verdict });
+  };
+  for (const link of links) {
+    // An answer on record about what it was made from.
+    const refused = link.hashes.size > 0 ? refusedContents() : null;
+    if (refused && [...link.hashes].some(hash => refused.has(hash))) return said('adult');
+    const next = { ...asked, path: [...asked.path, name] };
+    for (const address of link.addresses) {
+      add(await askAddress(address, next, { contents: link.hashes }));
+    }
+    // Found through a row of the account the link is of.
+    const theirs =
+      link.owner === asked.owner ? next : { ...next, owner: link.owner, judged: new Map() };
+    for (const entryId of link.entries) add(await askEntry(entryId, link.hashes, theirs));
+    for (const { key, address } of link.files) {
+      add(address ? await askFound(address, link.hashes, next) : goneSource([key], link.hashes));
+    }
+  }
+  if (answer.verdict === 'waiting') {
+    asked.notes[answer.unread ? 'sourceUnread' : 'sourceWaits'] = true;
+  }
+  return answer;
+}
+
+/**
+ * A source found through the Gallery row that lists its file now, judged by what the link says it
+ * was made from.
+ */
+async function askFound(address: string, contents: Contents, asked: Asked): Promise<SourceAnswer> {
+  let content = '';
+  const sees = (sha256: string) => {
+    content = sha256;
+  };
+  const answer = await askAddress(address, asked, { contents, sees });
+  // (Out of reach, and passed then: about what the link says it held.)
+  if (answer.verdict !== 'go' || contents.size === 0 || !content) return answer;
+  return contents.has(content) ? answer : goneSource(adultRefKeys({ url: address }), contents);
+}
+
+/** askFound, for a source its link names by its entry. */
+async function askEntry(entryId: string, contents: Contents, asked: Asked): Promise<SourceAnswer> {
+  const notes: Asked['notes'] = {};
+  const verdict = await sourceLeaving(entryId, { ...asked, notes });
+  const unread = Boolean(notes.sourceUnread);
+  if (verdict === 'adult' || (verdict === 'waiting' && contents.size === 0)) {
+    return said(verdict, unread && verdict === 'waiting');
+  }
+  const { refs, files } = keptEntryRefs(asked.owner, entryId);
+  if (verdict === 'waiting') {
+    // Out of reach, and the picture it was made from passed then: that counts.
+    const passed = refs.some(({ url }) => url && passedThen(url, contents));
+    return unread && passed ? said('go') : said('waiting', unread);
+  }
+  if (verdict === 'go') {
+    if (contents.size === 0) return said('go');
+    if (files.some(([, content]) => contents.has(content() ?? ''))) return said('go');
+    for (const { url } of refs) {
+      if (!url) continue;
+      const found = await askFound(url, contents, asked);
+      if (found.verdict !== 'unknown') return found;
+    }
+  }
+  return goneSource(refs.flatMap(adultRefKeys), contents);
+}
+
+/**
+ * May this ComfyUI file go, by everything its link says it was made from? 'go' also when it has no
+ * link. Its own hold and its own check are the caller's (file-read-server.ts). Throws when the
+ * links or the held list can't be read.
+ */
+export async function madeFromLeaving(
+  owner: string | null,
+  file: FileRef,
+  comfyUrl: string
+): Promise<MadeFromAnswer> {
+  const url = viewAddress(null, file);
+  if (adultFileSources(owner, url).length === 0) return said('go');
+  const asked = askFor(owner, adultHeldIndexFor(owner), comfyUrl);
+  const answer = await toolSourceLeaving(url, asked);
+  if (asked.failures.length > 0) throw asked.failures[0];
+  return answer;
 }
 
 /** How long a save waits for what it was made from to be asked about (both sources together). */
@@ -256,10 +721,12 @@ async function shotLeaving(shot: AdultShotLike, asked: Asked): Promise<SourceVer
   for (const ref of adultShotRefs(shot)) verdict = stricter(verdict, heldVerdict(asked.index, ref));
   const entryId = shot.entryId?.trim();
   const url = shot.url?.trim();
-  const own = [
-    ...(entryId ? [await sourceLeaving(entryId, asked)] : []),
-    ...(url ? [await addressLeaving(url, asked)] : []),
-  ];
+  const entry = entryId ? await sourceLeaving(entryId, asked) : 'unknown';
+  const clip = url ? await askAddress(url, asked) : said<SourceVerdict>('unknown');
+  // Out of reach: waited for only when its entry doesn't tell.
+  const unread = clip.unread && entry === 'go';
+  if (clip.unread && !unread) asked.notes.sourceUnread = true;
+  const own = [entry, unread ? 'unknown' : clip.verdict] as const;
   // Either tells what it is (a run's clip has no entry; an entry's clip may have left ComfyUI).
   const told = own.filter(each => each !== 'unknown');
   for (const each of told.length ? told : (['unknown'] as const)) verdict = stricter(verdict, each);
@@ -286,13 +753,17 @@ async function ownSaveLeaving(
     // Where it was read from can't be told, now or when it was saved.
     let untold = false;
     for (const source of [...(parent ? [{ e: parent } as AdultLinkSource] : []), ...named]) {
-      const each = source.a
-        ? await addressLeaving(source.a, asked)
-        : await sourceLeaving(source.e ?? '', asked);
-      if (each === 'unknown') {
+      const answer = source.a
+        ? await askAddress(source.a, asked)
+        : said(await sourceLeaving(source.e ?? '', asked));
+      const each = answer.verdict;
+      // Out of reach, but told from when this was saved: its link says whether it is held.
+      if (each === 'unknown' || (answer.unread && source.ok)) {
         if (source.a && !source.ok) untold = true;
         continue;
       }
+      if (answer.unread) asked.notes.sourceUnread = true;
+      else if (each === 'waiting') asked.notes.sourceWaits = true;
       told = true;
       verdict = stricter(verdict, each);
     }
@@ -337,11 +808,19 @@ export function keptFileCheck(input: {
   requeue?: boolean;
   /** Its entry has no Gallery row: judged by the file it was linked to as a copy of, if any. */
   withoutRow?: boolean;
+  /** Only the full check lets it go: what it, or its file, was made from needs that. */
+  full?: { bare: boolean };
+  /** Only what is known of it: no check is started. */
+  knownOnly?: boolean;
+  /** Its small copy, though it has an original. */
+  small?: boolean;
+  /** It has new content: what it is saved as counts only when its bytes are that. */
+  byContent?: boolean;
 }): { state: ReturnType<typeof untracedFileState>; file: FileRef; sha256: string } | undefined {
   const { entryId, index, source, engineId } = input;
   const owner = scopeOf(input.owner);
   const where = { userId: owner || null, entryId, index };
-  const original = readGalleryOriginalFile(where);
+  const original = input.small ? null : readGalleryOriginalFile(where);
   const kept = original ?? readGalleryThumbFile(where);
   if (!kept) return undefined;
   const unknownType = kept.contentType === 'application/octet-stream';
@@ -349,28 +828,29 @@ export function keptFileCheck(input: {
   const checked =
     original && source
       ? source
-      : {
-          filename: original ? `original-${index}${extension}` : `thumb-${index}.webp`,
-          subfolder: `gallery-media/${owner || '_global'}/${entryId}`,
-          type: 'kept',
-        };
+      : keptFileRef(owner, entryId, index, original ? (original.filename ?? '') : null);
   const sha256 = sha256Hex(kept.buffer);
   const linked = input.withoutRow ? linkedSourceOf(owner, entryId, checked, sha256) : null;
-  if (input.link !== false && !linked?.fileKey) {
+  if (input.link !== false && !input.knownOnly && !linked?.fileKey) {
     recordAdultKeptCopy(owner, entryId, { file: checked, sha256 });
   }
-  // Saved as something the picture check doesn't read (sound, a mesh), but a picture by its bytes.
-  const mislabelled = /^(?:image|video)\//i.test(kept.contentType)
+  // Saved as something the picture check doesn't read (sound, a mesh), but a picture or a clip by its
+  // bytes. With no row to say what it is: read as a picture unless it is known as one of those.
+  const byBytes = /^(?:image|video)\//i.test(kept.contentType)
     ? null
-    : pictureTypeOf(kept.buffer);
+    : (pictureTypeOf(kept.buffer) ??
+      ((input.withoutRow || input.byContent) && !soundOrMesh(kept.buffer) ? 'image/png' : null));
   const state = untracedFileState({
-    file: checked,
+    // Under its own name's key, and read as what it is.
+    file: byBytes ? { ...checked, filename: `original-${index}` } : checked,
+    ...(byBytes ? { fileKey: adultFileKey(checked) ?? undefined } : {}),
     sha256,
     // Nothing says what kind of file it is: read as a picture, which lets nothing by unread.
     contentType:
-      mislabelled ?? (!unknownType ? kept.contentType : source || extension ? null : 'image/png'),
+      byBytes ?? (!unknownType ? kept.contentType : source || extension ? null : 'image/png'),
     bytes: kept.buffer,
     keptBy: owner,
+    ...(checked === source ? {} : { copyOf: `e:${entryId}` }),
     load: async () => {
       const again = original ? readGalleryOriginalFile(where) : readGalleryThumbFile(where);
       if (!again) throw new Error('the file is gone');
@@ -378,23 +858,82 @@ export function keptFileCheck(input: {
     },
     ...(original && source && engineId ? { engine: engineId } : {}),
     ...(input.requeue ? { requeue: true } : {}),
+    ...(input.knownOnly ? { knownOnly: true } : {}),
     // A copy of a job's output the app queued: it waits for the server's own check, said as that.
-    ...(original && source && sourceTraced(source, engineId) ? { traced: true } : {}),
+    ...(original && source && sourceTraced(source, engineId, sha256) ? { traced: true } : {}),
     ...(linked ?? {}),
+    ...(input.full ? { needsGate: true, ...(input.full.bare ? { bare: true } : {}) } : {}),
   });
   return { state, file: checked, sha256 };
 }
 
-/** What a picture (or an AVI clip) is, by the file's first bytes; null: not one of those known. */
-function pictureTypeOf(bytes: Uint8Array): string | null {
-  const head = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
+// Looked for in the bytes themselves: a long film is larger than a string may be.
+const holds = (bytes: Buffer, ...any: string[]): boolean =>
+  any.some(each => bytes.includes(each, 0, 'latin1'));
+/** Does an MP4 or MOV hold a track of this kind ("vide", "soun")? */
+function holdsTrack(bytes: Buffer, kind: string): boolean {
+  for (let at = bytes.indexOf('hdlr'); at >= 0; at = bytes.indexOf('hdlr', at + 4)) {
+    if (bytes.toString('latin1', at + 12, at + 16) === kind) return true;
+  }
+  return false;
+}
+/** Is its list of tracks compressed ("cmov" in "moov"), so that it can't be read here? */
+function hidesTracks(bytes: Buffer): boolean {
+  for (let at = bytes.indexOf('moov'); at >= 0; at = bytes.indexOf('moov', at + 4)) {
+    if (bytes.toString('latin1', at + 8, at + 12) === 'cmov') return true;
+  }
+  return false;
+}
+const EBML = '\x1a\x45\xdf\xa3';
+/** A Matroska video track: its codec's name, or its track type. */
+const WEBM_VIDEO = [
+  ...['VP', 'AV1', 'MPEG', 'MJPEG', 'THEORA', 'UNCOMPRESSED', 'QUICKTIME', 'MS', 'REAL'],
+  ...['PRORES', 'FFV1'],
+].map(codec => `V_${codec}`);
+const WEBM_SOUND = ['OPUS', 'VORBIS', 'AAC', 'MPEG', 'PCM', 'FLAC'].map(codec => `A_${codec}`);
+
+/** What a picture or a clip is, by the file's own bytes; null: not one of those known. */
+function pictureTypeOf(bytes: Buffer): string | null {
+  const head = bytes.toString('latin1', 0, 12);
   if (/^(?:\x89PNG|\xff\xd8\xff|GIF8|BM)/.test(head)) return 'image/png';
   if (head.startsWith('RIFF') && head.endsWith('WEBP')) return 'image/png';
   if (head.startsWith('RIFF') && head.endsWith('AVI ')) return 'video/x-msvideo';
+  // MP4 and MOV, and WebM and Matroska, hold sound alone too: a video track makes them a clip,
+  // whatever the file starts with.
+  if (holdsTrack(bytes, 'vide') || hidesTracks(bytes)) return 'video/mp4';
+  // (The track type is three bytes, which a song's own data can hold: looked for in the header.)
+  if (
+    holds(bytes, EBML) &&
+    (holds(bytes, ...WEBM_VIDEO) || holds(bytes.subarray(0, 65_536), '\x83\x81\x01'))
+  )
+    return 'video/webm';
   // Classic and big TIFF, either byte order.
   if (/^(?:II[*+]\0|MM\0[*+])/.test(head)) return 'image/tiff';
-  const text = Buffer.from(bytes.subarray(0, 65_536)).toString('utf8');
+  const text = bytes.toString('utf8', 0, 65_536);
   return /^\ufeff?\s*</.test(text) && /<(?:\w+:)?svg[\s>]/i.test(text) ? 'image/svg+xml' : null;
+}
+
+/** Sound, a mesh or plain words by the file's own bytes: nothing the picture check could read. */
+function soundOrMesh(bytes: Buffer): boolean {
+  const start = bytes.subarray(0, 4096);
+  const head = start.toString('latin1');
+  if (
+    /^(?:ID3|\xff[\xe2-\xff]|\xff[\xf0\xf1\xf8\xf9]|fLaC|RIFF[^]{4}WAVE|glTF|ply\r?\n)/.test(head)
+  )
+    return true;
+  if (head.startsWith('OggS')) return !/theora|fishead|OVP80|BBCD/.test(head);
+  if (head.slice(4, 8) === 'ftyp') return holdsTrack(bytes, 'soun');
+  if (head.startsWith(EBML)) return holds(bytes, ...WEBM_SOUND);
+  // A binary STL: a header, a count, and 50 bytes for each triangle.
+  if (start.length >= 84 && bytes.length === 84 + start.readUInt32LE(80) * 50) return true;
+  // Words (an OBJ, a text STL, a glTF): no control characters, valid text, and no markup.
+  if (bytes.length === 0 || /[\x00-\x08\x0e-\x1f\x7f]|^\s*</.test(head)) return false;
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(start, { stream: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -409,11 +948,15 @@ function linkedSourceOf(
   entryId: string,
   own: FileRef,
   sha256: string
-): { fileKey?: string; engine?: string; traced?: boolean; needsGate?: boolean } {
+): { fileKey?: string; engine?: string; traced?: boolean; needsGate?: boolean; bare?: boolean } {
   const ownKey = adultFileKey(own);
   const sources = adultKeptCopySources(owner, entryId);
   const keys = sources.filter(key => key.startsWith('f:') && key !== ownKey);
-  const gate = keys.some(key => gateNeededFor(key)) ? { needsGate: true } : {};
+  const needs = keys.map(key => fullCheckOf(key));
+  const gate = {
+    ...(needs.some(need => need.full) ? { needsGate: true } : {}),
+    ...(needs.some(need => need.bare) ? { bare: true } : {}),
+  };
   const rank = { clear: 0, pending: 1, withheld: 2 };
   let found: { fileKey: string; engine?: string; rank: number } | null = null;
   for (const fileKey of sources.includes(`h:${sha256}`) ? keys : []) {
@@ -434,7 +977,7 @@ function linkedSourceOf(
 }
 
 /** Is the file a kept copy was made from a job's output the app queued? Never throws. */
-function sourceTraced(source: FileRef, engineId: string | null): boolean {
+function sourceTraced(source: FileRef, engineId: string | null, sha256: string): boolean {
   try {
     const file = {
       filename: source.filename,
@@ -443,7 +986,7 @@ function sourceTraced(source: FileRef, engineId: string | null): boolean {
     };
     return engineId
       ? !engineFileUntraced(engineId as OwnedEngineId, file)
-      : queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file));
+      : queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file), sha256);
   } catch {
     return false;
   }
@@ -463,33 +1006,115 @@ export function isGalleryImportEntry(owner: string | null, entryId: string): boo
  * May this entry's kept copies go? Reads a copy only when its source is untraced or no Gallery row
  * speaks for it.
  */
-export async function keptCopyLeaving(input: {
+export async function keptCopyLeaving(input: KeptCopyAsked): Promise<LeavingVerdict> {
+  const verdict = await keptCopyVerdict(input);
+  return verdict === 'not checked' || verdict === 'too large' ? 'adult' : verdict;
+}
+
+type KeptNotes = {
+  sourceUnread?: boolean;
+  sourceWaits?: boolean;
+  /** One of its files is larger than the app can read (over 2 GB): no check of it can run. */
+  tooLarge?: boolean;
+};
+const noteTooLarge = (error: unknown, notes?: KeptNotes): void => {
+  if (notes && (error as NodeJS.ErrnoException | null)?.code === 'ERR_FS_FILE_TOO_LARGE')
+    notes.tooLarge = true;
+};
+
+type KeptCopyAsked = {
   owner: string | null;
   entryId: string;
   index: AdultHeldIndex;
   comfyUrl: string;
   /** The entry as the page sent it, for one the server has no row of. */
   sent?: KeptSource & { promptId?: string };
-}): Promise<LeavingVerdict> {
+  /** Told here: it waits because what it was made from couldn't be read just now. */
+  notes?: KeptNotes;
+  /** An entry with no row that nothing uses (media-cleanup-server.ts): no check is started for it. */
+  unused?: boolean;
+};
+
+/** keptCopyLeaving, saying apart what stays only because it couldn't be told. */
+export async function keptCopyVerdict(
+  input: KeptCopyAsked
+): Promise<LeavingVerdict | 'not checked' | 'too large'> {
+  const { index, notes = {} } = input;
+  // What another list holds of it, when the index was asked that (withEveryListOfKept).
+  try {
+    const { refs } = keptEntryRefs(input.owner, input.entryId);
+    if (refs.some(ref => heldElsewhere(index, ref) === 'held')) return 'adult';
+    if (refs.some(ref => heldElsewhere(index, ref))) {
+      const held = refs.some(ref => index.held(ref) && !onlyNotChecked(index, ref));
+      return held || keptContentLeaving(scopeOf(input.owner), input.entryId, index) === 'adult'
+        ? 'adult'
+        : 'not checked';
+    }
+  } catch (error) {
+    console.error('[file-owner] a kept copy could not be checked before it left:', error);
+    return 'adult';
+  }
   const verdict = await entryLeaving(
     input.entryId,
-    askFor(input.owner, input.index, input.comfyUrl),
+    {
+      ...askFor(input.owner, input.index, input.comfyUrl),
+      notes,
+      ...(input.unused ? { knownOnly: true } : {}),
+    },
     input.sent
   );
   // Only a source's picture can be 'unknown'.
-  if (verdict !== 'go') return verdict === 'unknown' ? 'waiting' : verdict;
-  return keptContentLeaving(scopeOf(input.owner), input.entryId, input.index);
+  if (verdict === 'unknown') return 'waiting';
+  const said =
+    verdict === 'go'
+      ? keptContentLeaving(scopeOf(input.owner), input.entryId, input.index, undefined, notes)
+      : verdict;
+  return said === 'adult' && notes.tooLarge ? 'too large' : said;
 }
 
 /**
- * An entry's kept files by what the held lists say of their content: the account's own and the
- * shared one (`index`), then the install's others. Nothing is read when no list has a content
- * hash. Never throws: what can't be read doesn't go.
+ * An entry's kept copies wait (keptCopyLeaving): does this one of its pictures wait only because
+ * another does? For what a refusal says; never throws (can't tell: no).
  */
-function keptContentLeaving(owner: string, entryId: string, index: AdultHeldIndex): LeavingVerdict {
+export async function keptTakeWaitsOnAnother(input: {
+  owner: string | null;
+  entryId: string;
+  /** Which of its pictures was asked for (0: the first). */
+  picture: number;
+  index: AdultHeldIndex;
+  comfyUrl: string;
+}): Promise<boolean> {
+  try {
+    const owner = scopeOf(input.owner);
+    const kept = keptGalleryFileIndexes({ userId: owner || null, entryId: input.entryId });
+    if (new Set([...kept.originals, ...kept.thumbs]).size < 2) return false;
+    const waitingAt = new Set<number>();
+    const asked = { ...askFor(input.owner, input.index, input.comfyUrl), waitingAt };
+    const verdict = await entryLeaving(input.entryId, asked);
+    if (verdict === 'adult') return false;
+    if (verdict === 'go') keptContentLeaving(owner, input.entryId, input.index, waitingAt);
+    return waitingAt.size > 0 && !waitingAt.has(input.picture);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * An entry's kept files by what is known of their content: a stored "no" about the same bytes, then
+ * the held lists (the account's own and the shared one, `index`, then the install's others).
+ * Nothing is read when there is no such answer and no list has a content hash. Never throws.
+ */
+export function keptContentLeaving(
+  owner: string,
+  entryId: string,
+  index: AdultHeldIndex,
+  waitingAt?: Set<number>,
+  notes?: KeptNotes
+): LeavingVerdict {
   try {
     const elsewhere = adultHeldContentElsewhere(owner);
-    if (!elsewhere && !index.hashes) return 'go';
+    const refused = refusedContents();
+    if (!elsewhere && !index.hashes && refused.size === 0) return 'go';
     let verdict: LeavingVerdict = 'go';
     const where = { userId: owner || null, entryId };
     const kept = keptGalleryFileIndexes(where);
@@ -500,18 +1125,36 @@ function keptContentLeaving(owner: string, entryId: string, index: AdultHeldInde
       for (const at of indexes) {
         const file = read({ ...where, index: at });
         const sha256 = file ? sha256Hex(file.buffer) : null;
+        if (sha256 && refused.has(sha256)) return 'adult';
         const own = sha256 ? heldVerdict(index, { sha256 }) : 'waiting';
         const other = sha256 ? elsewhere?.(sha256) : null;
         if (own === 'adult' || other === 'withheld') return 'adult';
-        if (own === 'waiting' || other) verdict = 'waiting';
+        if (own === 'waiting' || other) {
+          verdict = 'waiting';
+          waitingAt?.add(at);
+        }
       }
     }
     return verdict;
   } catch (error) {
+    noteTooLarge(error, notes);
     console.error('[file-owner] a kept copy could not be checked before it left:', error);
     return 'adult';
   }
 }
+
+/** The check of an entry's small copy, by itself (keptFileCheck). */
+const smallCopyState = (
+  owner: string,
+  entryId: string,
+  index: number,
+  { full, bare }: { full: boolean; bare: boolean },
+  knownOnly = false
+) =>
+  keptFileCheckState({
+    ...{ owner, entryId, index, source: null, engineId: null, link: false, small: true, knownOnly },
+    ...(full ? { full: { bare } } : {}),
+  });
 
 /**
  * keptCopyLeaving, for the entry asked about (`asked.path` empty) or one something was made from:
@@ -533,19 +1176,40 @@ async function entryLeaving(
    * Only its small copy left: checked as itself, not as the file it was made from.
    */
   const checked = new Set<number>();
+  // What the entry was made from counts for its copies too.
+  const need = keptCopyFullCheck(entryId);
+  /** By index: what a kept file with new content needs (kept-file-need-server.ts). */
+  const renewed = new Map<number, { full: boolean; bare: boolean }>();
+  const read = new Set<number>();
   const check = (
     index: number,
     source: FileRef | null,
     engineId: string | null,
-    link = true
+    link = true,
+    asks?: { bare: boolean }
   ): boolean => {
     if (source === null && checked.has(index)) return true;
     if (source === null) checked.add(index);
-    const state = keptFileCheckState({ owner, entryId, index, source, engineId, link });
+    const own = renewed.get(index);
+    const full =
+      asks || need.full || own?.full
+        ? { bare: asks?.bare === true || need.bare || own?.bare === true }
+        : undefined;
+    const byContent = own !== undefined;
+    const state = keptFileCheckState({
+      ...{ owner, entryId, index, source, engineId, link, full, byContent },
+    });
     if (state === undefined) return false;
-    if (state === 'withheld') verdict = 'adult';
-    else if (state === 'pending' || state === 'unheld') verdict = stricter(verdict, 'waiting');
+    read.add(index);
+    tell(index, state);
     return true;
+  };
+  const tell = (index: number, state: ReturnType<typeof keptFileCheckState>): void => {
+    if (state === 'withheld') verdict = 'adult';
+    else if (state === 'pending' || state === 'unheld') {
+      verdict = stricter(verdict, 'waiting');
+      if (!isSource) asked.waitingAt?.add(index);
+    }
   };
   try {
     const row = readGalleryEntryForCheck(owner, entryId);
@@ -553,6 +1217,12 @@ async function entryLeaving(
     const files = row
       ? keptGalleryFileIndexes({ userId: owner || null, entryId })
       : { originals: [], thumbs: [] };
+    const originals = new Set(files.originals);
+    for (const index of new Set([...files.originals, ...files.thumbs])) {
+      const part = originals.has(index) ? 'original' : 'small';
+      const own = needOfContent(owner, entryId, index, part);
+      if (own) renewed.set(index, own);
+    }
     const madeOf = row && [...files.originals, ...files.thumbs].includes(0) && ownSaveMadeOf(row);
     const links = madeOf ? adultEntryLinks(owner, entryId) : null;
     let own: LeavingVerdict | null = null;
@@ -578,6 +1248,12 @@ async function entryLeaving(
         check(index, null, null, ownKind === 'nothing');
       }
     }
+    if (row && madeOf && need.full) {
+      // (Not linked to the file checked, as above.)
+      for (const index of new Set([...files.originals, ...files.thumbs])) {
+        check(index, null, null, false);
+      }
+    }
     const source: KeptSource | null = row ?? sent ?? null;
     const engine = source?.engineId?.trim() ?? '';
     const engineId = isOwnedEngineId(engine) ? engine : null;
@@ -598,25 +1274,44 @@ async function entryLeaving(
         // Its file is held already: no check of it is started (it couldn't let it go).
         return 'adult';
       }
-      if (!(await untracedSource(owner, engineId, file, comfyUrl))) continue;
-      if (check(index, file, engineId) || !isSource) continue;
+      // The copy is of this file: what that was made from is asked about, as for the file itself.
+      const made = await toolSourceLeaving(address, { ...asked, path: [...asked.path, entryId] });
+      if (made.verdict === 'adult') return 'adult';
+      if (made.verdict === 'waiting') {
+        verdict = stricter(verdict, 'waiting');
+        if (!isSource) asked.waitingAt?.add(index);
+      }
+      const full = made.full ? { bare: made.bare } : undefined;
+      if (!full && !need.full && !renewed.has(index)) {
+        if (!(await untracedSource(owner, engineId, file, comfyUrl))) continue;
+        if (!engineId && keptAsConfirmed(owner, entryId, index, file)) continue;
+      }
+      if (check(index, file, engineId, true, full) || !isSource) continue;
       verdict = stricter(verdict, await addressLeaving(address, asked));
     }
     if (row) {
       for (const index of new Set([...files.originals, ...files.thumbs])) {
         if (!row.images?.[index]?.filename?.trim()) check(index, null, null);
       }
+      // One with new content, and nothing above had checked.
+      for (const index of renewed.keys()) if (!read.has(index)) check(index, null, null, false);
+      // A small copy that did, beside its original: nothing else reads it.
+      for (const index of files.thumbs) {
+        const own = originals.has(index) ? needOfContent(owner, entryId, index, 'small') : null;
+        if (own) tell(index, smallCopyState(owner, entryId, index, own));
+      }
     } else {
       // No row says what it is (a plate kept from pixels, a Story still, what a deleted take left):
-      // every kept file gets the picture check — never let go unread. One saved with what it was
-      // made from (madeFromUrl) follows that picture's hold too (heldVerdict above): the page's
-      // word can only add a hold, never stand in for the check. What the page sends about it
-      // (`sent`) changes neither.
+      // every kept file gets the check it needs then (kept-file-need-server.ts) — never let go
+      // unread. One saved with what it was made from (madeFromUrl) follows that picture's hold too
+      // (heldVerdict above): the page's word can only add a hold, never stand in for the check.
+      // What the page sends about it (`sent`) changes neither.
       const kept = keptGalleryFileIndexes({ userId: owner || null, entryId });
       const indexes = new Set([...kept.originals, ...kept.thumbs]);
       // Nothing of it is here: as a source, nothing can be told from it.
       if (indexes.size === 0 && isSource && verdict === 'go') return 'unknown';
       for (const index of indexes) {
+        const need = needWithoutRow(owner, entryId, index);
         const state = keptFileCheckState({
           owner,
           entryId,
@@ -624,11 +1319,22 @@ async function entryLeaving(
           source: null,
           engineId: null,
           withoutRow: true,
+          ...(need.full ? { full: { bare: need.bare } } : {}),
+          ...(asked.knownOnly ? { knownOnly: true } : {}),
         });
         if (state === 'withheld') verdict = 'adult';
         // Undefined: gone since it was listed.
         else if (state === 'pending' || state === 'unheld' || state === undefined) {
           verdict = stricter(verdict, 'waiting');
+        }
+        // A small copy with new content, beside its original: nothing else reads it.
+        const own =
+          kept.originals.includes(index) && kept.thumbs.includes(index)
+            ? needOfContent(owner, entryId, index, 'small')
+            : null;
+        if (own) {
+          const asks = { full: need.full, bare: need.bare || own.bare };
+          tell(index, smallCopyState(owner, entryId, index, asks, asked.knownOnly));
         }
       }
       // Held by what it was made from: asked about as well, so a check of that which couldn't run
@@ -640,12 +1346,14 @@ async function entryLeaving(
             ? await addressLeaving(source.a, next)
             : await sourceLeaving(source.e ?? '', next);
           if (each !== 'unknown') verdict = stricter(verdict, each);
+          if (each === 'waiting') asked.notes.sourceWaits = true;
         }
       }
     }
   } catch (error) {
     // Its row, its link or its hold can't be read or written: it doesn't go.
     asked.failures.push(error);
+    noteTooLarge(error, asked.notes);
     console.error('[file-owner] a kept copy could not be checked before it left:', error);
     return 'adult';
   }
@@ -688,7 +1396,7 @@ export function identityLockLeaving(
     if (index.unreadable) return 'adult';
     const file = identityLockRef(owner);
     const sha256 = sha256Hex(lock.buffer);
-    const ref = { url: `/view?${new URLSearchParams(file)}`, sha256 };
+    const ref = { ...identityLockAddress(owner), sha256 };
     const held = index.held(ref);
     if (held && !heldForPictureCheckOnly(index, ref)) return 'adult';
     if (!held && adultFileLinkedFor(owner, file, sha256)) return 'go';
@@ -710,4 +1418,15 @@ export function identityLockLeaving(
     console.error('[file-owner] the identity lock could not be checked before it left:', error);
     return 'adult';
   }
+}
+
+/** identityLockLeaving, saying apart what stays only because it couldn't be told. */
+export function identityLockVerdict(
+  owner: string | null | undefined,
+  index: AdultHeldIndex
+): LeavingVerdict | 'not checked' | null {
+  const verdict = identityLockLeaving(owner, index);
+  return verdict === 'adult' && onlyNotChecked(index, identityLockAddress(owner))
+    ? 'not checked'
+    : verdict;
 }

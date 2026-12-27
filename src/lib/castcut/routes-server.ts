@@ -11,7 +11,6 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ComfyImageRef } from '@/lib/comfyui/comfy-utility-graph-server';
-import { inputNamePrefix } from '@/lib/comfyui/comfy-input-name';
 
 export type CastcutRoutesInfo = {
   version: string;
@@ -190,36 +189,6 @@ export async function castcutFaceBoxes(
   );
   if (!Array.isArray(result.results)) throw new Error('Castcut analyze returned no boxes.');
   return result.results as CastcutFaceBoxTurn[];
-}
-
-/**
- * Copy a ComfyUI file into its input folder under the name the app's uploads give the same bytes
- * (comfy-input-name.ts), inside ComfyUI — no download and upload. Returns the input name.
- */
-export async function castcutStageAsInput(
-  baseUrl: string,
-  ref: ComfyImageRef,
-  prefix: string,
-  fetchImpl: FetchLike = fetch
-): Promise<string> {
-  const extension = (/\.[A-Za-z0-9]{1,5}$/.exec(ref.filename)?.[0] ?? '.png').toLowerCase();
-  const staged = await postJson<{ name?: unknown; subfolder?: unknown }>(
-    `${hostKey(baseUrl)}/castcut/stage`,
-    {
-      filename: ref.filename,
-      subfolder: ref.subfolder ?? '',
-      type: ref.type,
-      prefix: inputNamePrefix(`${prefix}${extension}`),
-      extension,
-    },
-    30_000,
-    fetchImpl
-  );
-  if (typeof staged.name !== 'string' || !staged.name) {
-    throw new Error('Castcut stage returned no name.');
-  }
-  const subfolder = typeof staged.subfolder === 'string' ? staged.subfolder : '';
-  return subfolder ? `${subfolder}/${staged.name}` : staged.name;
 }
 
 /** Changes when ComfyUI's node list or model files change; null without the route. */

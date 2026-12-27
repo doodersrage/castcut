@@ -1,3 +1,4 @@
+import { queueRatingOf } from '../adult/queue-rating';
 /**
  * What the page's sendComfyUi (usePromptResultComfyUiQueueSingle) sends POST /api/comfyui, built
  * on the server (FINISHING_PLAN Phase 3) — local ComfyUI only, from settings passed in. The same
@@ -182,6 +183,7 @@ export async function buildServerQueueRequest(
       : settings,
   });
 
+  const rating = queueRatingOf({ rating: options?.rating, tool: config.tool });
   return {
     prompt: positive,
     negativePrompt: negative,
@@ -189,6 +191,8 @@ export async function buildServerQueueRequest(
     params,
     front: true,
     comfy: runtime,
+    ...(rating ? { rating } : {}),
+    ...(options?.repeatOf?.trim() ? { repeatOf: options.repeatOf.trim() } : {}),
     // The VRAM guard lowered Max to Final: said on the take (dress-plate-server.ts), as the page
     // says it.
     ...(vramGuard.downgraded ? { vramDowngraded: true } : {}),

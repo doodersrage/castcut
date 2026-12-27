@@ -82,6 +82,7 @@ import {
   finishDayStillPrompt,
   queuedDayStillPrompt,
 } from './still-prompt';
+import { asksForNudity, mustStayClothed } from '../adult/clothed-words';
 import { hasAdultAgeLine, youthWordsIn } from '../adult/adult-age-safeguard';
 import { dayMoodNeedsAdultSafeguards } from '../adult/adult-appearance-gate';
 import { DAY_THEMES } from './themes';
@@ -1356,6 +1357,22 @@ describe('Day finished prompt sweep', () => {
   it('has no bed in a moment set off the bed', () => assertHolds(OFF_BED));
   it('never keeps the outfit and takes it off in one prompt', () => assertHolds(OUTFIT_NUDE));
   it('names no sex or nudity on a clothed still', () => assertHolds(CLOTHED_HEAT));
+  it('says by its words whether the still must stay clothed', () => {
+    // What the server's check goes by (adult/clothed-words.ts), on every engine.
+    const wrong = new Set<string>();
+    for (const { playedMood, engine, prompt } of STILLS) {
+      const clothed = mustStayClothed(prompt);
+      const nude = asksForNudity(prompt);
+      const right =
+        playedMood === 'suggestive'
+          ? clothed && !nude
+          : isDayAdultMood(playedMood)
+            ? nude && !clothed
+            : !clothed;
+      if (!right) wrong.add(`${playedMood} on ${engine}: ${prompt.slice(0, 200)}`);
+    }
+    assert.deepEqual([...wrong], []);
+  });
   it('names one time of day', () => assertHolds(TIME_OF_DAY));
   it('asks for one headcount', () => assertHolds(HEADCOUNT));
 

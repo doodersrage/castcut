@@ -5,7 +5,14 @@ import { appendAuditLog } from '@/lib/auth/audit-log';
 import type { AppFeatureId } from '@/lib/auth/features';
 import { createPasswordResetToken } from '@/lib/auth/password-reset-store';
 import { readSessionFromRequest } from '@/lib/auth/session';
-import { findUserById, isAuthEnabled, upsertUser } from '@/lib/auth/store';
+import {
+  findUserById,
+  freshAuthStore,
+  isAuthEnabled,
+  NameTakenError,
+  sentRole,
+  upsertUser,
+} from '@/lib/auth/store';
 import type { UserScheduledCampaign } from '@/lib/auth/types';
 import { notifyUserInvite } from '@/lib/email/notifications';
 import { isEmailConfigured } from '@/lib/email/mailer';
@@ -43,7 +50,7 @@ export async function POST(request: Request) {
     blockedFeatures?: AppFeatureId[];
     enabled?: boolean;
     comfyUiUrl?: string;
-    quotaMaxPerMinute?: number;
+    quotaMaxPerMinute?: number | null;
     scheduledCampaign?: UserScheduledCampaign;
     exportEnabled?: boolean;
     email?: string;
@@ -56,7 +63,11 @@ export async function POST(request: Request) {
     return apiError('Invalid JSON body.', 400);
   }
 
-  const existing = body.id?.trim() ? findUserById(body.id.trim()) : null;
+  const id = body.id?.trim();
+  const existing = id ? freshAuthStore().users.users.find(user => user.id === id) : null;
+  if (id && !existing) {
+    return apiError('This user no longer exists. Reload the page.', 404);
+  }
   const email = body.email?.trim() || existing?.email?.trim();
   if (!email) {
     return apiError('An email address is required to send an invite.', 400);
@@ -73,24 +84,19 @@ export async function POST(request: Request) {
 
   try {
     const user = upsertUser({
-      id: existing?.id ?? body.id,
+      id: existing?.id,
       username,
-      role:
-        body.role === 'admin'
-          ? 'admin'
-          : body.role === 'viewer'
-            ? 'viewer'
-            : (existing?.role ?? 'user'),
-      groupIds: body.groupIds ?? existing?.groupIds ?? [],
-      blockedFeatures: body.blockedFeatures ?? existing?.blockedFeatures ?? [],
-      enabled: body.enabled ?? existing?.enabled ?? true,
-      comfyUiUrl: body.comfyUiUrl ?? existing?.comfyUiUrl,
-      quotaMaxPerMinute: body.quotaMaxPerMinute ?? existing?.quotaMaxPerMinute,
-      scheduledCampaign: body.scheduledCampaign ?? existing?.scheduledCampaign,
-      exportEnabled: body.exportEnabled ?? existing?.exportEnabled,
+      role: sentRole(body.role),
+      groupIds: body.groupIds,
+      blockedFeatures: body.blockedFeatures,
+      enabled: body.enabled,
+      comfyUiUrl: body.comfyUiUrl,
+      quotaMaxPerMinute: body.quotaMaxPerMinute,
+      scheduledCampaign: body.scheduledCampaign,
+      exportEnabled: body.exportEnabled,
       email,
-      emailNotifyBatch: body.emailNotifyBatch ?? existing?.emailNotifyBatch,
-      emailNotifySecurity: body.emailNotifySecurity ?? existing?.emailNotifySecurity,
+      emailNotifyBatch: body.emailNotifyBatch,
+      emailNotifySecurity: body.emailNotifySecurity,
       inviteWithoutPassword: !existing,
     });
 
@@ -123,6 +129,9 @@ export async function POST(request: Request) {
         : `Account created and invite sent to ${email}.`,
     });
   } catch (error) {
+    if (error instanceof NameTakenError) {
+      return apiError(error.message, 409, { code: 'name_taken' });
+    }
     return apiError(error instanceof Error ? error.message : 'Failed to send invite.', 400);
   }
 }

@@ -7,8 +7,10 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { isCutRecipe } from '@/lib/video/cut-recipe';
 import { buildFilmNleExport } from '@/lib/film/nle-export-server';
-import { refuseHeldFilmDownload, refuseHeldShotsFor } from '@/lib/gallery/adult-held-server';
+import { titledShots } from '@/lib/adult/film-sounds';
+import { refuseHeldFilmDownload, refuseHeldFilmFor } from '@/lib/gallery/adult-held-server';
 import { adultFilmRefsOf, type AdultFilmRefs } from '@/lib/gallery/adult-check';
+import { filmAsAsked, filmContents } from '@/lib/adult/inline-sounds-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -62,15 +64,16 @@ async function handlePost(request: Request) {
   const waiting = await refuseUntracedWaitingShots(
     [...body.recipe.shots, { url: body.recipe.logo?.url }],
     { userId: isAuthEnabled() ? who : null, requestOrigin: new URL(request.url).origin },
-    'editor package'
+    'editor package',
+    { forOwner: true }
   );
   if (waiting) return waiting;
   // An editor package never carries a shot the adult check hasn't passed (adult-held-server.ts).
-  const held = await refuseHeldShotsFor(
+  const held = await refuseHeldFilmFor(
     isAuthEnabled() ? who : null,
-    body.recipe.shots,
+    body.recipe,
     'editor package',
-    [{ url: body.recipe.logo?.url }]
+    true
   );
   if (held) return held;
   const name =
@@ -92,6 +95,7 @@ async function handlePost(request: Request) {
       await fs.promises.rm(built.dir, { recursive: true, force: true }).catch(() => {});
       return apiError('The page went away.', 499);
     }
+    const asked = await filmAsAsked(body.recipe, isAuthEnabled() ? who : null);
     const id = randomUUID();
     ready.set(id, {
       zipPath: built.zipPath,
@@ -100,7 +104,12 @@ async function handlePost(request: Request) {
       owner: who,
       expires: now + 30 * 60_000,
       adultOwner: isAuthEnabled() ? who : null,
-      adultRefs: adultFilmRefsOf(body.recipe.shots, body.recipe.logo?.url),
+      adultRefs: adultFilmRefsOf(
+        titledShots(asked.shots),
+        body.recipe.logo?.url,
+        asked.sounds,
+        await filmContents(body.recipe, asked)
+      ),
     });
     return apiJson({
       url: `/api/film/export?id=${id}`,
@@ -120,7 +129,12 @@ export async function GET(request: Request) {
   const entry = ready.get(id);
   if (!entry || entry.owner !== who) return apiError('This export link has expired.', 410);
   // Checked again as it leaves: a shot withheld since the package was made holds it.
-  const held = await refuseHeldFilmDownload(entry.adultOwner, entry.adultRefs, 'editor package');
+  const held = await refuseHeldFilmDownload(
+    entry.adultOwner,
+    entry.adultRefs,
+    'editor package',
+    true
+  );
   if (held) {
     // An unreadable list may read again: the link is kept for another try. Held: it is spent.
     if (held.status !== 503) drop(id);

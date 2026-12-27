@@ -25,6 +25,11 @@ let cacheDirty = false;
 let ready = false;
 let readyPromise: Promise<void> | null = null;
 let fullLoadPromise: Promise<void> | null = null;
+let fullyRead = false;
+/** Reads of the whole table that failed, one after another. */
+let failedReads = 0;
+const FULL_READ_TRIES = 3;
+const FULL_READ_AGAIN_MS = 5_000;
 /** Fingerprints of entries last written to IndexedDB (incremental sync). */
 let persistedFingerprints = new Map<string, string>();
 
@@ -238,6 +243,16 @@ export function isGalleryStoreReady(): boolean {
   return ready;
 }
 
+/**
+ * 'all': every row is in memory, not only the first page, so a row that is missing is gone.
+ * 'failed': the rest couldn't be read, though it was tried again.
+ */
+export type GalleryReadState = 'part' | 'all' | 'failed';
+export function galleryReadState(): GalleryReadState {
+  if (appDb ? fullyRead : ready) return 'all';
+  return failedReads >= FULL_READ_TRIES ? 'failed' : 'part';
+}
+
 export function getGalleryCache(): ComfyGalleryEntry[] {
   return cache;
 }
@@ -384,9 +399,18 @@ async function loadRemainingGalleryEntries(): Promise<void> {
 
       seedBatchCorpus(full);
       takeEntriesFromDb(full);
+      fullyRead = true;
+      failedReads = 0;
       notifyGalleryUpdated();
     } catch {
-      /* keep partial cache */
+      // The part that is here stays. Asked for again after a while, or by the next who needs it.
+      fullLoadPromise = null;
+      failedReads += 1;
+      // The page closed while it was read: nobody to ask again for.
+      if (typeof window === 'undefined') return;
+      if (failedReads < FULL_READ_TRIES) {
+        window.setTimeout(() => void loadRemainingGalleryEntries(), FULL_READ_AGAIN_MS);
+      } else notifyGalleryUpdated();
     }
   })();
 
@@ -464,10 +488,10 @@ export async function hydrateGalleryStore(): Promise<void> {
         persistedFingerprints = new Map(
           allEntries.map(entry => [entry.id, galleryEntryFingerprint(entry)])
         );
-        scheduleLoadRemainingGalleryEntries();
       } else {
         await persistGalleryCache();
       }
+      scheduleLoadRemainingGalleryEntries();
     } catch {
       if (allEntries.length === 0) {
         allEntries = readLegacyLocalStorageGallery().slice(0, MAX_GALLERY_ENTRIES);
@@ -475,6 +499,9 @@ export async function hydrateGalleryStore(): Promise<void> {
         assignLegacyGalleryEntriesToActiveUser();
         refreshCacheFromAll();
       }
+      // The old list stands in for the table: the table isn't read over it.
+      if (allEntries.length > 0) failedReads = FULL_READ_TRIES;
+      else scheduleLoadRemainingGalleryEntries();
     }
 
     ready = true;

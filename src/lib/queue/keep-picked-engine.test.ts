@@ -94,6 +94,39 @@ describe('"Pick the best engine per pose" off: page and server queue the same en
     assert.deepEqual(await encoderFor(request.comfy ?? {}), ['TextEncodeQwenImage21']);
   });
 
+  it('a server run sends the rating of its scene, and none when it has none', async () => {
+    const { buildServerQueueRequest } = await import('./queue-request-server');
+    const settings = await serverSettings();
+    const sent = async (tool: string, rating?: string) =>
+      (
+        await buildServerQueueRequest(
+          'A woman stands by the window.',
+          { rating },
+          { model: MODEL, tool },
+          { settings, inventory: null }
+        )
+      ).rating;
+    assert.equal(await sent('image-prompt', 'sultry'), 'sultry');
+    assert.equal(await sent('image-prompt'), undefined);
+    assert.equal(await sent('nsfw-generator'), 'explicit');
+  });
+
+  it('a server run names the job it repeats, or whose still it edits, and none when it has none', async () => {
+    const { buildServerQueueRequest } = await import('./queue-request-server');
+    const settings = await serverSettings();
+    const sent = async (repeatOf?: string) =>
+      (
+        await buildServerQueueRequest(
+          'A woman stands by the window.',
+          { repeatOf },
+          { model: MODEL, tool: 'image-prompt' },
+          { settings, inventory: null }
+        )
+      ).repeatOf;
+    assert.equal(await sent(' take-1 '), 'take-1');
+    assert.equal(await sent(), undefined);
+  });
+
   it('the page and the server build the same runtime for the same take', async () => {
     const { registerAppFlag } = await import('../app/flags');
     const { resolveRuntimeForQueue } = await import('../comfyui/runtime-for-model');

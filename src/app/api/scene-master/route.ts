@@ -69,13 +69,23 @@ async function handlePost(request: Request) {
     entryId: typeof body.masterEntryId === 'string' ? body.masterEntryId : undefined,
   };
   // A cut of a master the adult check holds or withheld is held as its master is (adult-check.ts):
-  // the server won't send it out either. Each picture ComfyUI writes is linked as it lands — the
-  // plain crop on the way to the detailed cut too — so a page gone mid-cut leaves none unlinked.
+  // the server won't send it out either. Each file is linked as it lands — the staged copies and
+  // the plain crop on the way to the detailed cut too — so a page gone mid-cut leaves none unlinked.
   const held: { recorded: ReturnType<typeof recordAdultHeldDerivedSafe> | null } = {
     recorded: null,
   };
-  const link = (image: { filename?: string; subfolder?: string; type?: string }) => {
-    held.recorded = recordAdultHeldDerivedSafe(user?.id ?? null, master, [image]);
+  let sha256: string | undefined;
+  const link = (
+    image: { filename?: string; subfolder?: string; type?: string },
+    read?: { sha256: string }
+  ) => {
+    sha256 = read?.sha256 ?? sha256;
+    held.recorded = recordAdultHeldDerivedSafe(
+      user?.id ?? null,
+      { ...master, sha256 },
+      [image],
+      masterUrl
+    );
   };
   // A page gone before a cut was written: none is made (what was, is linked as it landed), and
   // stopsWithPage answers nobody's 499.

@@ -1,5 +1,6 @@
 'use client';
 
+import { madeFrom } from '@/lib/media/file-source';
 import { useCallback, useState } from 'react';
 import { useGalleryHandoff } from '@/hooks/useGalleryHandoff';
 import { looksLikeVideoUrl } from '@/lib/media/kind';
@@ -160,9 +161,12 @@ export function useVideoPromptInitImage({
       if (parentIsVideo) {
         void extractVideoLastFrame(rawUrl)
           .then(blob => {
-            const nextFile = new File([blob], 'last-frame.jpg', {
-              type: blob.type || 'image/jpeg',
-            });
+            const nextFile = madeFrom(
+              new File([blob], 'last-frame.jpg', {
+                type: blob.type || 'image/jpeg',
+              }),
+              blob
+            );
             setFile(nextFile);
             setPreviewUrl(current => {
               revokePreviewIfBlob(current);

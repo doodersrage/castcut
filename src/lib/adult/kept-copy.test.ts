@@ -1278,6 +1278,7 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
   }
 });
 
+const PLATE = 'cast-plate-char-0f8fad5b-d9cb-469f-a165-70867728950e';
 describe('kept pictures no Gallery entry is left of', () => {
   for (const mode of MODES) {
     it(`${mode}: a backup carries them once their picture check passed, and says how many when it starts and in its own counts`, async () => {
@@ -1289,7 +1290,7 @@ describe('kept pictures no Gallery entry is left of', () => {
       for (const index of [0, 1]) {
         m.media.persistGalleryOriginalFile({
           userId: who.userId,
-          entryId: 'cast-plate-1',
+          entryId: PLATE,
           index,
           buffer: Buffer.from(`plate ${index}`),
           contentType: 'image/png',
@@ -1300,7 +1301,7 @@ describe('kept pictures no Gallery entry is left of', () => {
       const waiting = await startBackup(who);
       assert.equal(waiting.untracedWaitingLeftOut, 1);
       const first = await readBackup(who, waiting.url);
-      assert.equal(inBackup(first.names, 'gallery-media/cast-plate-1/'), false);
+      assert.equal(inBackup(first.names, `gallery-media/${PLATE}/`), false);
       await checkPasses();
       const started = (await startBackup(who)) as { url: string; message?: string };
       assert.equal(
@@ -1308,7 +1309,7 @@ describe('kept pictures no Gallery entry is left of', () => {
         '2 kept pictures have no Gallery entry, so the app can’t tell where they came from. They are in this backup.'
       );
       const { names, counts } = await readBackup(who, started.url);
-      assert.equal(inBackup(names, 'gallery-media/cast-plate-1/'), true);
+      assert.equal(inBackup(names, `gallery-media/${PLATE}/`), true);
       assert.equal(counts.withoutGalleryEntry, 2);
     });
   }
@@ -1316,7 +1317,7 @@ describe('kept pictures no Gallery entry is left of', () => {
 
 describe('a backup of a big Gallery starting', () => {
   for (const mode of MODES) {
-    it(`${mode}: the server's other requests get their turn meanwhile`, async () => {
+    it(`${mode}: the server's other requests get their turn meanwhile`, async t => {
       const who = as(mode);
       for (let at = 0; at < 50; at += 1) {
         m.media.persistGalleryOriginalFile({
@@ -1325,6 +1326,9 @@ describe('a backup of a big Gallery starting', () => {
           buffer: Buffer.from(`plate ${at}`),
         });
       }
+      // Each take takes long.
+      let clock = 0;
+      t.mock.method(performance, 'now', () => (clock += 60));
       let turns = 0;
       let done = false;
       const other = () => {
@@ -1341,7 +1345,7 @@ describe('a backup of a big Gallery starting', () => {
         reader: who.userId ? { kind: 'user', id: who.userId } : { kind: 'local' },
       });
       done = true;
-      assert.ok(turns >= 2, String(turns));
+      assert.ok(turns >= 50, String(turns));
     });
   }
 });

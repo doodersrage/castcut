@@ -50,6 +50,7 @@ export async function upscaleStill(input: {
     bytes: new Uint8Array(still.buffer),
     filename: 'castcut-upscale.png',
     mimeType: still.contentType || 'image/png',
+    madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer } },
   });
   input.job?.progress({ total: 2, done: 1, note: 'Upscaling on ComfyUI' });
   const result = await runHeavyComfyGraph<ComfyImageRef>({
