@@ -254,6 +254,33 @@ describe('Rapid duo recipe', () => {
       buildStoryRapidDuoRecipe({ ...input, hasPoseGuide: false })
     );
   });
+
+  it('drops conflicting Moment text on layout override / strapon facesit and strips "still in " from outfit', async () => {
+    const { buildStoryRapidDuoRecipe } = await import('./rapid-duo-recipe');
+    const override = buildStoryRapidDuoRecipe({
+      model: 'qwen-rapid-aio-edit-nsfw',
+      blurb: 'She is in reverse cowgirl straddling a distinct adult partner.',
+      omitGarment: true,
+      hasGarmentImage: false,
+      hasPoseGuide: true,
+      guideLayout: 'bent',
+    })!;
+    assert.match(override, /bent forward/);
+    assert.doesNotMatch(override, /Moment:|reverse cowgirl/i);
+
+    const straponFacesit = buildStoryRapidDuoRecipe({
+      model: 'qwen-rapid-aio-edit-nsfw',
+      blurb: 'She lifts her hip, strapon hovering inches from the partner’s lips.',
+      omitGarment: false,
+      outfit: 'still in glossy black leather corset',
+      hasGarmentImage: false,
+      hasPoseGuide: true,
+      guideLayout: 'facesit',
+    })!;
+    assert.doesNotMatch(straponFacesit, /Moment:|strapon/i);
+    assert.match(straponFacesit, /She wears glossy black leather corset/);
+    assert.doesNotMatch(straponFacesit, /She wears still in/i);
+  });
 });
 
 const SOLO_BEATS = [
