@@ -373,9 +373,90 @@ export const UNCHECKED_GATE_WITHHELD_MESSAGE =
 export function adultGateCouldNotRun(why?: string): AdultGateDecision {
   return {
     verdict: 'withhold',
-    reason: `the adult check could not run (${why?.trim() || 'no vision model found'})`,
+    reason: `${COULD_NOT_RUN} (${why?.trim() || 'no vision model found'})`,
     cause: 'unchecked',
   };
+}
+const COULD_NOT_RUN = 'the adult check could not run';
+
+/**
+ * The mark of a still whose check gave no answer (no reply, an unreadable one, a failed call, no
+ * model): it waits for the Gallery's re-check. Null: it was answered, its scene is missing, or the
+ * server keeps an earlier no (`stands`).
+ */
+export function adultGateWaitingMark(
+  decision: AdultGateDecision & { reply: AdultGateReply | null; stands?: true }
+): { state: 'pending'; sweep: true; reason: string } | null {
+  if (decision.stands || decision.cause === 'backdrop') return null;
+  if (!replyCouldNotCheck(decision.reply, decision.cause)) return null;
+  const { reason } =
+    decision.cause === 'unchecked' ? decision : adultGateCouldNotRun(decision.reason);
+  return { state: 'pending', sweep: true, reason };
+}
+
+/** A server run's decision on its take: with no usable answer it waits, as on the page. */
+export function adultGateOrWaits(
+  decision: AdultGateDecision,
+  reply: AdultGateReply | null
+): AdultGateDecision {
+  if (decision.cause === 'unchecked' || !adultGateWaitingMark({ ...decision, reply })) {
+    return decision;
+  }
+  return adultGateCouldNotRun(decision.reason);
+}
+
+/** Does this mark wait because its check gave no answer ({@link adultGateWaitingMark})? */
+export function adultCheckWaits(
+  check: { state: string; reason?: string } | null | undefined
+): boolean {
+  return check?.state === 'pending' && check.reason?.startsWith(COULD_NOT_RUN) === true;
+}
+
+/** The jobs of the takes that wait so. */
+export function adultWaitingIds(
+  entries: ReadonlyArray<{
+    promptId: string;
+    adultCheck?: { state: string; reason?: string } | null;
+  }>
+): Set<string> {
+  return new Set(
+    entries.filter(entry => adultCheckWaits(entry.adultCheck)).map(entry => entry.promptId)
+  );
+}
+
+/** What is said of a still that waits: it is asked about again, so nothing is to be redone. */
+export const ADULT_GATE_WAITING_MESSAGE =
+  'Not shown yet: the adult check could not run. It is asked again while Castcut is open. If this stays, check the LLM in Settings.';
+
+/** Short: one that waited has passed since. It is offered, never placed by itself. */
+export const WAITED_TAKE_PASSED_MESSAGE = 'A take that waited for its adult check has passed.';
+/** It passed on the page, but isn't offered: what the server says of it (useServerHeldAnswer). */
+export const WAITED_TAKE_NOT_OFFERED = {
+  asking: 'Not shown yet: asking the server whether it still holds it.',
+  held: 'Not shown yet: the server still holds it.',
+  unread:
+    "Not shown yet: Castcut couldn't check whether it may be shown. It asks again while this page is open.",
+  unaskable: "Not shown: Castcut can't check whether it may be shown.",
+} as const;
+
+/** The tray's line for one that starts to wait, with why the check could not run. */
+export function adultGateWaitingLine(reason: string): string {
+  const inner = reason.startsWith(COULD_NOT_RUN)
+    ? reason
+        .slice(COULD_NOT_RUN.length)
+        .trim()
+        .replace(/^\((.*)\)$/, '$1')
+    : reason;
+  return `${ADULT_GATE_WAITING_MESSAGE}${adultGateWhy('unchecked', inner)}`;
+}
+
+/** Why a Gallery entry's picture isn't shown, for its card: by its state, then what withheld it. */
+export function adultHoldMessage(
+  check: { state: string; cause?: AdultGateCause; reason?: string } | null | undefined
+): string {
+  return adultCheckWaits(check)
+    ? ADULT_GATE_WAITING_MESSAGE
+    : adultGateWithheldMessage(check?.state === 'withheld' ? check.cause : undefined);
 }
 
 export const ADULT_GATE_WITHHELD_MESSAGE =

@@ -34,6 +34,7 @@ import { daySlotJobProgress } from '@/lib/day/slot-progress';
 export function RoleplayStillFrame({
   beat,
   liveUrl,
+  clipHeld = null,
   onOpen,
   onRetry,
   onRetryClip,
@@ -42,6 +43,8 @@ export function RoleplayStillFrame({
 }: {
   beat: RoleplayStoryBeat;
   liveUrl: string | null;
+  /** Why its clip isn't in `beat` (shown-takes.ts): the still is drawn, the clips still page. */
+  clipHeld?: string | null;
   onOpen?: () => void;
   onRetry?: () => void;
   onRetryClip?: () => void;
@@ -90,12 +93,17 @@ export function RoleplayStillFrame({
       : job.label
     : null;
   const motionLabel = clipLabel(beat);
-  const label = jobLabel || motionLabel || stillLabel(beat, liveUrl);
+  const label =
+    jobLabel ||
+    motionLabel ||
+    (clipHeld && !beat.stillStatus ? clipHeld : stillLabel(beat, liveUrl));
   const clickable = Boolean(openableUrl && onOpen);
   const canRetry = Boolean(!motionClip && onRetry && canRetryRoleplayStill(beat));
   const canRetryClip = Boolean(onRetryClip && canRetryRoleplayClip(beat));
-  const canPageClips = Boolean(motionClip && onSelectClipTake && clipTakes.length > 1);
-  const canPageStills = Boolean(!motionClip && onSelectTake && takes.length > 1);
+  const canPageClips = Boolean(
+    (motionClip || clipHeld) && onSelectClipTake && clipTakes.length > 1
+  );
+  const canPageStills = Boolean(!motionClip && !canPageClips && onSelectTake && takes.length > 1);
   const pageIndex = canPageClips ? clipTakeIndex : takeIndex;
   const pageCount = canPageClips ? clipTakes.length : takes.length;
   const canPage = canPageClips || canPageStills;

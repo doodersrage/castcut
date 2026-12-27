@@ -678,31 +678,35 @@ describe('a run stays on one ComfyUI (#558)', () => {
     );
   });
 
+  /** A mood whose adult check reads the pose too, of a picture that isn't one flat colour. */
+  const asAdultRun = async (bundle: ReturnType<typeof bundleWith>) => {
+    picture = await sharp({
+      create: {
+        width: 256,
+        height: 256,
+        channels: 3,
+        background: '#777',
+        noise: { type: 'gaussian', mean: 128, sigma: 60 },
+      },
+    })
+      .png()
+      .toBuffer();
+    for (const host of Object.values(hosts)) host.bodies = 1;
+    process.env.PROMPT_NSFW_GENERATOR_ENABLED = 'true';
+    process.env.LLM_VISION_MODEL = 'stand-in-vision';
+    llmSays = JSON.stringify({ answer: 'yes', confidence: 95, youngest_apparent_age: 35, people: 1 });
+    Object.assign(bundle.settings, { intimateEnabled: true });
+    bundle.page.sceneTool.dayMood = 'intimate';
+    bundle.page.sceneTool.scenes[0]!.dayMood = 'intimate';
+  };
+
   for (const ends of ['kept', 'withheld', 'failed', 'checked'] as const) {
     it(`picked up after a restart on another pool member: its take in flight is waited for where it was sent, and filed there (${ends})`, async () => {
       if (ends === 'kept') checksByWords();
       // No address of its own: the pool's next member at each start.
       const bundle = bundleWith('');
       if (ends === 'checked') {
-        // A mood whose adult check reads the pose too, of a picture that isn't one flat colour.
-        picture = await sharp({
-          create: {
-            width: 256,
-            height: 256,
-            channels: 3,
-            background: '#777',
-            noise: { type: 'gaussian', mean: 128, sigma: 60 },
-          },
-        })
-          .png()
-          .toBuffer();
-        for (const host of Object.values(hosts)) host.bodies = 1;
-        process.env.PROMPT_NSFW_GENERATOR_ENABLED = 'true';
-        process.env.LLM_VISION_MODEL = 'stand-in-vision';
-        llmSays = JSON.stringify({ answer: 'yes', confidence: 95, youngest_apparent_age: 35, people: 1 });
-        Object.assign(bundle.settings, { intimateEnabled: true });
-        bundle.page.sceneTool.dayMood = 'intimate';
-        bundle.page.sceneTool.scenes[0]!.dayMood = 'intimate';
+        await asAdultRun(bundle);
       }
       m.bundles.writeRunBundle('global', 'run-1', bundle);
       assert.deepEqual(m.service.startServerRun('global', 'run-1', APP), { ok: true, started: true });
@@ -744,6 +748,53 @@ describe('a run stays on one ComfyUI (#558)', () => {
       if (take?.imageUrl) {
         assert.equal(new URL(take.imageUrl, APP).searchParams.get('comfyUrl'), first);
       }
+    });
+  }
+
+  for (const from of ['the page', 'the server'] as const) {
+    it(`started by ${from}, its takes filed by a page meanwhile: a kept take the check passed isn’t on the list, and stays held`, async () => {
+      const bundle = bundleWith(COMFY);
+      await asAdultRun(bundle);
+      // Its own run: nothing an earlier one still re-checks stops for it, or is in its way.
+      const id = `from-${from.replace(' ', '-')}`;
+      bundle.runId = id;
+      bundle.page.sceneTool.run.id = id;
+      const { upsertGalleryEntries } = await import('../sqlite/gallery');
+      const inner = globalThis.fetch;
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        const job = /\/history\/([^/?]+)$/.exec(String(args[0] instanceof Request ? args[0].url : args[0]))?.[1];
+        if (job && hosts[COMFY]!.jobs.has(job)) {
+          upsertGalleryEntries('', [
+            {
+              id: `row-${job}`,
+              promptId: job,
+              prompt: 'p',
+              status: 'completed',
+              queuedAt: 1,
+              images: [{ filename: `${job}.png`, subfolder: '', type: 'output' }],
+              adultCheck: { state: 'passed', at: 1 },
+            },
+          ]);
+        }
+        return inner(...args);
+      }) as typeof fetch;
+      m.bundles.writeRunBundle('global', id, bundle);
+      const started =
+        from === 'the page'
+          ? await m.service.startServerRunFromPage('global', id, APP)
+          : m.service.startServerRun('global', id, APP);
+      assert.deepEqual(started, { ok: true, started: true });
+      await until(() => !m.service.serverRunActive('global', id), 'the run never ended');
+      const { sceneTool } = m.patches.readRunState('global', id) as {
+        sceneTool: { run: { flagged?: object; log: { detail?: string }[] }; scenes: { keptTakeId?: string }[] };
+      };
+      const kept = sceneTool.scenes[0]!.keptTakeId;
+      const lines = sceneTool.run.log.map(line => line.detail).join('\n');
+      assert.ok(kept, lines);
+      assert.equal(lines.includes('the server’s adult check isn’t finished'), true, 'it waits when picked');
+      assert.equal(lines.includes('as the run ended'), false, lines);
+      const { adultHeldIndexFor } = await import('../gallery/adult-held-server');
+      assert.equal(adultHeldIndexFor(null).held({ promptId: kept }), true);
     });
   }
 

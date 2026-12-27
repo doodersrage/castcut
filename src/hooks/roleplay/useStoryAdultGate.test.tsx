@@ -96,26 +96,38 @@ async function looked() {
   }
   await act(async () => root!.render(createElement(Page)));
   const mark = () => gallery.loadComfyGallery()[0]!.adultCheck;
-  for (let i = 0; i < 100 && mark()?.state === 'pending'; i += 1) {
+  for (let i = 0; i < 100 && mark()?.state === 'pending' && !mark()?.sweep; i += 1) {
     await act(async () => void (await new Promise(done => setTimeout(done, 10))));
   }
   const { isAdultRecheckable } = await import('../../lib/gallery/adult-recheck');
   await act(async () => void (await new Promise(done => setTimeout(done, 10))));
   const again = isAdultRecheckable(gallery.loadComfyGallery()[0]!);
-  return [mark()?.state, mark()?.cause, again, redone];
+  return [mark()?.state, mark()?.cause, again, redone, mark()?.reason?.replace(/ \(.*/, '')];
 }
 
-const again = (redone: number) => ['withheld', 'unchecked', true, redone];
-const FINAL = ['withheld', undefined, false, 1];
+const WAITS = ['pending', undefined, true, 0, 'the adult check could not run'];
+const final = (redone: number, why: string) => ['withheld', undefined, false, redone, why];
 const reply = (said: object) => () => Response.json({ available: true, reply: said });
 describe("Story's check of a held still", () => {
   const ROWS: [string, () => Response, unknown[]][] = [
-    ['no model to ask', () => Response.json({ available: false, reply: null }), again(0)],
-    ['no readable answer', () => Response.json({ available: true, reply: null }), again(1)],
-    ['the server failed', () => Response.json({ error: 'no' }, { status: 500 }), again(1)],
-    ['an empty answer', reply({ answer: 'unsure', confidence: 0, people: 0 }), again(1)],
-    ['a no', reply({ answer: 'no', confidence: 90, people: 1, youngestAge: 16 }), FINAL],
-    ['an unsure answer', reply({ answer: 'unsure', confidence: 40, people: 1 }), FINAL],
+    ['no model to ask', () => Response.json({ available: false, reply: null }), WAITS],
+    ['no readable answer', () => Response.json({ available: true, reply: null }), WAITS],
+    ['the server failed', () => Response.json({ error: 'no' }, { status: 500 }), WAITS],
+    ['a yes with an age that can’t be read ("teen")', reply({ answer: 'yes', confidence: 90, people: 1, ageUnread: true }), WAITS],
+    ['an empty answer', reply({ answer: 'unsure', confidence: 0, people: 0 }), WAITS],
+    [
+      'nobody counted, yet an age under the limit',
+      reply({ answer: 'unsure', confidence: 50, people: 0, youngestAge: 15 }),
+      final(1, 'the vision model was unsure'),
+    ],
+    ['a no', reply({ answer: 'no', confidence: 90, people: 1, youngestAge: 16 }), final(1, 'read as not clearly adult')],
+    ['an unsure answer', reply({ answer: 'unsure', confidence: 40, people: 1 }), final(1, 'the vision model was unsure')],
+    ['a yes it is barely sure of', reply({ answer: 'yes', confidence: 30, people: 1 }), final(1, 'low confidence')],
+    [
+      'an earlier no the server keeps',
+      () => Response.json({ available: true, reply: null, stands: true }),
+      final(0, 'the first answer on this picture stands'),
+    ],
   ];
   for (const [name, said, so] of ROWS) {
     it(name, async () => {

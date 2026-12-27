@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import {
   adultGateRequeueMessage,
+  adultGateWaitingLine,
+  adultGateWaitingMark,
   adultGateWhy,
   adultGateWithheldMessage,
   type AdultGateCause,
@@ -164,7 +166,7 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
           ...(backdropTake ? { backdrop: true } : {}),
           ...(anatomyTake ? { anatomy: true } : {}),
         };
-        // Only a pass is shown: a still the check couldn't look at is withheld (2026-12-06).
+        // Only a pass is shown.
         if (decision.verdict === 'pass') {
           setGalleryAdultCheck(promptId, {
             state: 'passed',
@@ -184,6 +186,19 @@ export function useDayAdultGate(ctx: DayPlannerToolOrchestrationCore) {
           if (!target.second) anatomyRedoRef.current.delete(target.slotId);
           void persistCompletedGalleryMedia({ ...entry, adultCheck: undefined });
           if (!target.second) backdropRedoRef.current.delete(target.slotId);
+          setAdultGateStatus(null);
+          return;
+        }
+        // No answer: it stays held for the Gallery's re-check, and nothing is redone for it.
+        const waits = adultGateWaitingMark(decision);
+        if (waits) {
+          setGalleryAdultCheck(promptId, { ...waits, ...takeMarks });
+          if (!target.second) backdropRedoRef.current.delete(target.slotId);
+          pushSystemTrayMessage({
+            text: `${label}: ${adultGateWaitingLine(waits.reason)}`,
+            tone: 'warning',
+            ttlMs: 20_000,
+          });
           setAdultGateStatus(null);
           return;
         }

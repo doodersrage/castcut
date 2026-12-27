@@ -39,6 +39,15 @@ import {
   takeUncheckedReasons,
 } from './episode-run';
 import {
+  keptCleanDetail,
+  keptToCheckDetail,
+  takeAddresses,
+  withRunHeldTakes,
+  takesRunKept,
+  withRunKeptStillHeld,
+  type TakesHeld,
+} from './keep-held';
+import {
   uncheckedEntry,
   uncheckedFromMessage,
   withPlayChecks,
@@ -178,6 +187,7 @@ import {
 import { adultCheckNeeded } from '../adult/adult-check-needed';
 import {
   adultGateCouldNotRun,
+  adultGateWaitingLine,
   adultGateWhy,
   adultGateWithheldMessage,
   type AdultGateCause,
@@ -350,7 +360,9 @@ type TakeLanding =
       decision: AdultGateDecision;
       cause: AdultGateCause;
       take: RunPatchTake;
-    };
+    }
+  /** Its adult check gave no answer: off the card, asked again by the Gallery, not made again. */
+  | { kind: 'waits'; reason: string; take: RunPatchTake };
 
 /** One take of a pair (Two takes): through its checks, or failed in ComfyUI. */
 type PairTake = TakeLanding | { kind: 'failed'; why: string; take: RunPatchTake };
@@ -524,12 +536,27 @@ export type ServerRunDeps = ServerTakeDeps & {
    * The adult register's mark on a still (sqlite/adult-held.ts): pending, withheld or unchecked
    * when it may not leave, else null. A held still is not animated (2026-12-08). `unreadable`:
    * the record could not be read — held, and What it did says so; a throw counts as that too.
-   * Unset: not asked.
+   * Asked of every take before a run keeps one, too (keep-held.ts).
    */
-  stillHeld?: (still: {
+  stillHeld: (still: {
     promptId?: string;
     url?: string;
   }) => string | { state: string; unreadable?: true } | null;
+  /**
+   * Did the page or a run pass this take (its Gallery row on the server)? Asked for one the held
+   * list has waiting, before it is kept (keep-held.ts). Unset or throwing: no.
+   */
+  passedInGallery?: (promptId: string) => boolean;
+  /**
+   * Is the server's own confirmation all this kept take still waits for, as the run ends: its
+   * check's yes is stored for every picture of it? Then it isn't listed to check; it stays held
+   * (adult-release-server.ts onlyConfirmationLeft). `silent` is one for
+   * the run's end: two reads ComfyUI didn't answer, and it is asked no more. Unset or throwing: no.
+   */
+  onlyConfirmationLeft?: (
+    take: { promptId: string; urls: string[] },
+    silent: { count: number }
+  ) => Promise<boolean>;
   /**
    * A clip landed (run-clip-adult-server.ts): linked to its still (held while the still is, now
    * or later) and read by the picture check — held, withheld by its gate, or clear. Unset: neither.
@@ -1042,7 +1069,10 @@ export async function runSceneRunOnServer(
     };
     const stored = sceneOf(sceneId)!;
     if (onCard)
-      state.sceneTool = { ...state.sceneTool, ...sceneWorkingPatch(stored, state.sceneTool) };
+      state.sceneTool = {
+        ...state.sceneTool,
+        ...sceneWorkingPatch(stored, state.sceneTool, 'all'),
+      };
     const base = sceneRunBaseOf(stored);
     state.sentShots = { ...(state.sentShots ?? {}), [sceneId]: base };
     rememberSent(stored, base);
@@ -1130,7 +1160,7 @@ export async function runSceneRunOnServer(
     });
     if (!deps.animate) return failed('no-animate');
     // The take on the card (as the page opens a Scene): the still the clip is filed on.
-    const working = sceneWorkingPatch(card, state.sceneTool);
+    const working = sceneWorkingPatch(card, state.sceneTool, 'all');
     state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
     const marked = (patch: Partial<DaySlotStill>) => {
       const still = activeStill(state);
@@ -1149,7 +1179,7 @@ export async function runSceneRunOnServer(
     };
     if (deps.stillHeld && (stillRef.promptId || stillRef.url)) {
       // A check that throws, or a record that can't be read, holds it (What it did says why).
-      let held: ReturnType<NonNullable<typeof deps.stillHeld>>;
+      let held: ReturnType<typeof deps.stillHeld>;
       try {
         held = deps.stillHeld(stillRef);
       } catch {
@@ -1611,6 +1641,43 @@ export async function runSceneRunOnServer(
   let pairGateRedo: AdultGateCause | undefined;
   /** Takes that passed but whose hold couldn't be let go (said in What it did, counted). */
   let heldAfterPass = 0;
+  /** Takes this run's own adult check passed. */
+  const passedHere = new Set<string>();
+  /** The adult check's list on a take, right before one is kept (keep-held.ts). */
+  const heldNow: TakesHeld = take => {
+    const promptId = take.promptId ?? take.id;
+    if (!deps.stillHeld) return 'unread';
+    let waits = false;
+    try {
+      const urls = takeAddresses(take);
+      // One with no address: by its job alone.
+      for (const url of urls.length ? urls : [undefined]) {
+        const got = deps.stillHeld({ promptId, ...(url ? { url } : {}) });
+        if (got && typeof got === 'object' && got.unreadable) return 'unread';
+        const state = got && typeof got === 'object' ? got.state : got;
+        if (state === 'withheld') return 'withheld';
+        waits ||= Boolean(state);
+      }
+      if (!waits) return 'clear';
+      return passedHere.has(promptId) || deps.passedInGallery?.(promptId)
+        ? 'passed-waits'
+        : 'waits';
+    } catch {
+      return 'unread';
+    }
+  };
+  /** The takes this run kept that wait for nothing but the server's confirmation (their ids). */
+  const keptOnlyToConfirm = async (run: SceneRun, scenes: SavedScene[]): Promise<Set<string>> => {
+    const settled = new Set<string>();
+    const silent = { count: 0 };
+    for (const { take } of takesRunKept(run, scenes)) {
+      const held = heldNow(take);
+      if (held !== 'waits' && held !== 'passed-waits') continue;
+      const asked = { promptId: take.promptId ?? take.id, urls: takeAddresses(take) };
+      if (await deps.onlyConfirmationLeft?.(asked, silent).catch(() => false)) settled.add(take.id);
+    }
+    return settled;
+  };
   const takeHold = (
     promptId: string,
     urls: readonly string[],
@@ -1644,10 +1711,28 @@ export async function runSceneRunOnServer(
    * Two takes: the second take settled on the card's pair (when the card still shows it) and on
    * its Scene — filed once it passed the adult check, else marked failed or withheld, never filed.
    */
-  /** A withheld take never filed: its card still failed, and off its Scene's takes rendering. */
-  const dropWithheld = (sceneId: string, promptId: string) => {
-    markStill(state, promptId, { status: 'error', adultHold: 'withheld' });
+  /** A take whose check gave no answer: on its Scene's list at the check, not among its takes. */
+  const listWaiting = (sceneId: string, promptId: string) => {
+    state.sceneTool = {
+      ...state.sceneTool,
+      scenes: state.sceneTool.scenes?.map(entry =>
+        entry.id === sceneId
+          ? resolveRenderingTakes(
+              entry.renderingTakeIds?.includes(promptId)
+                ? entry
+                : { ...entry, renderingTakeIds: [...(entry.renderingTakeIds ?? []), promptId] },
+              [{ promptId, status: 'completed', adultCheck: { state: 'pending' } }],
+              now()
+            )
+          : entry
+      ),
+    };
+  };
+  /** A held take never filed: its card still failed, and off its Scene's takes rendering. */
+  const dropHeld = (sceneId: string, promptId: string, waits: boolean) => {
+    markStill(state, promptId, { status: 'error', adultHold: waits ? 'checking' : 'withheld' });
     state.sceneTool = serverRunWriteBack(state.sceneTool, now());
+    if (waits) return listWaiting(sceneId, promptId);
     state.sceneTool = {
       ...state.sceneTool,
       scenes: state.sceneTool.scenes?.map(entry =>
@@ -1660,7 +1745,7 @@ export async function runSceneRunOnServer(
   const settleSecondTake = (
     sceneId: string,
     secondId: string,
-    outcome: { imageUrl: string } | 'withheld' | 'failed'
+    outcome: { imageUrl: string } | 'withheld' | 'waits' | 'failed'
   ) => {
     const passed = typeof outcome === 'object';
     const still = activeStill(state);
@@ -1675,11 +1760,13 @@ export async function runSceneRunOnServer(
                 promptId: secondId,
                 status: 'error',
                 ...(outcome === 'withheld' ? { adultHold: 'withheld' as const } : {}),
+                ...(outcome === 'waits' ? { adultHold: 'checking' as const } : {}),
               },
         }),
       };
       state.sceneTool = serverRunWriteBack(state.sceneTool, now());
     }
+    if (outcome === 'waits') return listWaiting(sceneId, secondId);
     // On its Scene (open or not): it lands there as a take handed off does, or drops out of the
     // takes still rendering.
     state.sceneTool = {
@@ -1914,7 +2001,8 @@ export async function runSceneRunOnServer(
       continue;
     }
     let latest = runOf()!;
-    const allScenes = state.sceneTool.scenes ?? [];
+    const savedScenes = state.sceneTool.scenes;
+    const allScenes = savedScenes ?? [];
     // A kept take with no clip, on a run that animates (Short's Animate the ticked moments): its
     // clip is made here, no new still.
     const step = nextRunStep(
@@ -1926,7 +2014,23 @@ export async function runSceneRunOnServer(
         : undefined
     );
     if (step.kind === 'done') {
-      const { current: _current, ahead: _ahead, ...rest } = latest;
+      const settled = await keptOnlyToConfirm(latest, allScenes);
+      // Paused, or another shot to make, meanwhile: decided again.
+      if (runOf() !== latest || state.sceneTool.scenes !== savedScenes) continue;
+      const {
+        current: _current,
+        ahead: _ahead,
+        ...rest
+      } = withRunKeptStillHeld(
+        latest,
+        allScenes,
+        take => {
+          const held = heldNow(take);
+          const waits = held === 'waits' || held === 'passed-waits';
+          return waits && settled.has(take.id) ? 'clear' : held;
+        },
+        now()
+      );
       setRun(
         withRunLog(
           { ...rest, state: 'done' },
@@ -2454,8 +2558,10 @@ export async function runSceneRunOnServer(
         marks: Partial<NonNullable<RunPatchTake['adultCheck']>>
       ): TakeLanding => {
         const cause = decision.cause ?? 'age';
-        state.sceneTool = withoutSceneTake(state.sceneTool, sceneId, promptId);
-        // Filed hidden for good, with what it was queued with (its prompt, the engine) as a kept
+        // No answer: it stays 'pending' in the register (its hold is written), for another look.
+        const waits = cause === 'unchecked' && !holdBroken;
+        if (!waits) state.sceneTool = withoutSceneTake(state.sceneTool, sceneId, promptId);
+        // Filed hidden, with what it was queued with (its prompt, the engine) as a kept
         // take is — what the owner looks into on a withheld one (#326).
         const withheldEngine = runTierEngine(runOf()) ?? bundle.queue?.shared.model;
         const withheld: RunPatchTake = {
@@ -2466,14 +2572,17 @@ export async function runSceneRunOnServer(
           comfyUrl: jobComfyUrl(landed),
           ...(report?.prompt ? { prompt: report.prompt } : {}),
           ...(withheldEngine ? { model: withheldEngine } : {}),
-          adultCheck: { state: 'withheld', reason: decision.reason, cause, ...marks },
+          adultCheck: waits
+            ? { state: 'pending', sweep: true, reason: decision.reason, ...marks }
+            : { state: 'withheld', reason: decision.reason, cause, ...marks },
           ...queueNotesOf(report),
           ...takeRecordsOf(report, promptId),
         };
-        takeHold(promptId, heldUrls, 'withheld');
+        if (!waits) takeHold(promptId, heldUrls, 'withheld');
         recordTake(withheld);
         // Never filed: off the card (and out of its Scene's takes still rendering).
-        if (!second) dropWithheld(sceneId, promptId);
+        if (!second) dropHeld(sceneId, promptId, waits);
+        if (waits) return { kind: 'waits', reason: decision.reason, take: withheld };
         return { kind: 'withheld', decision, cause, take: withheld };
       };
       if (
@@ -2508,11 +2617,7 @@ export async function runSceneRunOnServer(
                   anatomy,
                   anatomyTake: redoneFor === 'anatomy',
                 })
-                .catch(() => ({
-                  verdict: redoneFor ? ('withhold' as const) : ('requeue' as const),
-                  reason: 'the adult check could not run',
-                  cause: 'age' as const,
-                }))
+                .catch(error => adultGateCouldNotRun(llmFailureReason(error)))
             : // No check wired in: withheld, never kept unchecked (2026-12-06).
               adultGateCouldNotRun('no adult check on this server');
         const marks = {
@@ -2703,6 +2808,7 @@ export async function runSceneRunOnServer(
         ...(adultCheck ? { adultCheck } : {}),
       };
       recordTake(take);
+      if (take.adultCheck?.state === 'passed') passedHere.add(promptId);
       return { kind: 'passed', take, reviewed, posed };
     };
     const imageUrl = landed.status === 'completed' ? comfyOutputViewUrl(landed) : null;
@@ -2752,9 +2858,11 @@ export async function runSceneRunOnServer(
       const why = (entry: PairTake) =>
         entry.kind === 'withheld'
           ? `withheld by the adult check (${entry.decision.reason})`
-          : entry.kind === 'failed'
-            ? `failed (${entry.why})`
-            : 'passed';
+          : entry.kind === 'waits'
+            ? `waits for its adult check (${entry.reason})`
+            : entry.kind === 'failed'
+              ? `failed (${entry.why})`
+              : 'passed';
       if (passed.length) {
         // One that couldn't be shown is listed with why; the one that passed stands.
         for (const other of both.filter(entry => entry.kind !== 'passed')) {
@@ -2774,18 +2882,20 @@ export async function runSceneRunOnServer(
           take: passed[0]!.take,
           reviewed: redo ? passed[0]!.reviewed : null,
         };
-      } else if (withheld.length) {
+      } else if (withheld.length || both.some(entry => entry.kind === 'waits')) {
         // Neither can be shown: rendered once more as a withheld take is (the stronger line it
         // needs), then on To check — the run carries on with the next shot.
-        const first = withheld[0]!;
+        // One that waits asks for no redo: only a real no does.
+        const first = withheld[0];
+        const again = first?.decision.verdict === 'requeue' ? first.cause : null;
         const redone = Boolean(pairGateRedo);
         // One of the pair failed in ComfyUI — any failure: stopped from the Queue page, out of
         // memory, timed out. The shot isn't rendered again at once (the owner's rule,
         // 2026-12-15): flagged, its withheld take kept held and not kept, and the run pauses
         // there as for a failed take; Resume renders it again (with the withheld take's line).
         const oneFailed = both.some(entry => entry.kind === 'failed');
-        if (first.decision.verdict === 'requeue' && !redone && !oneFailed) {
-          state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: first.cause };
+        if (again && !redone && !oneFailed) {
+          state.gateRedo = { ...(state.gateRedo ?? {}), [sceneId]: again };
           state.pairRedo = { ...(state.pairRedo ?? {}), [sceneId]: true };
           setRun(
             withRunRedo(
@@ -2799,10 +2909,7 @@ export async function runSceneRunOnServer(
           // The withheld take's line is kept for Resume (gateRedo survives a pause, as a server
           // run's state); one already redone, or a take withheld for good, has none.
           const { [sceneId]: _done, ...rest } = state.gateRedo ?? {};
-          state.gateRedo =
-            oneFailed && first.decision.verdict === 'requeue' && !redone
-              ? { ...rest, [sceneId]: first.cause }
-              : rest;
+          state.gateRedo = oneFailed && again && !redone ? { ...rest, [sceneId]: again } : rest;
           const failedRun = runOf()!;
           const reasons = both.map(entry => `${label(entry)} ${why(entry)}`).join('; ');
           const flag = `neither take could be shown — ${reasons}`;
@@ -2937,6 +3044,28 @@ export async function runSceneRunOnServer(
     setRun(withOomSettled(runOf()!, sceneId, true));
 
     const landing = pairLanding ?? (await landTake(promptId, landed, imageUrl!));
+    if (landing.kind === 'waits') {
+      const { [sceneId]: _done, ...rest } = state.gateRedo ?? {};
+      state.gateRedo = rest;
+      const waitingRun = runOf()!;
+      setRun(
+        withRunOutcome(
+          {
+            ...waitingRun,
+            attempts: {
+              ...(waitingRun.attempts ?? {}),
+              [sceneId]: (waitingRun.attempts?.[sceneId] ?? 0) + 1,
+            },
+          },
+          sceneId,
+          'failed',
+          `${scene.name}: ${adultGateWaitingLine(landing.reason)}`,
+          now()
+        )
+      );
+      emit({ scene: sceneOf(sceneId), takes: [landing.take] });
+      continue;
+    }
     if (landing.kind === 'withheld') {
       const { decision, cause, take: withheld } = landing;
       if (decision.verdict === 'requeue') {
@@ -3034,10 +3163,14 @@ export async function runSceneRunOnServer(
     const pick = bestSceneTake(
       filedScene,
       id => state.checks[id],
+      heldNow,
       undefined,
       state.sceneTool.scenes
     );
-    const tries = (now0.attempts?.[sceneId] ?? 0) + 1;
+    // What the adult check's list left out of it, said.
+    const heldSaid = withRunHeldTakes(now0, filedScene, heldNow, pick, now());
+    const kept0 = { ...heldSaid.run, auto: heldSaid.run.auto! };
+    const tries = (kept0.attempts?.[sceneId] ?? 0) + 1;
     // Two takes: a take you kept by hand always wins (the owner's rule, 2026-12-14) — both of the
     // pair are filed beside it, neither kept.
     if (
@@ -3048,7 +3181,7 @@ export async function runSceneRunOnServer(
       setRun(
         withRunOutcome(
           withRunLog(
-            { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
+            { ...kept0, attempts: { ...(kept0.attempts ?? {}), [sceneId]: tries } },
             {
               at: now(),
               sceneId,
@@ -3066,23 +3199,23 @@ export async function runSceneRunOnServer(
       continue;
     }
     // A miss, or only takes made before the shot changed: rendered again within the take limit.
-    const redoWhy = episodeRedoWhy(pick, now0.auto.redo, tries);
-    if (redoWhy !== null && runTakesTaken(now0) + 1 < now0.maxTakes) {
+    const redoWhy = heldSaid.noRedo ? null : episodeRedoWhy(pick, kept0.auto.redo, tries);
+    if (redoWhy !== null && runTakesTaken(kept0) + 1 < kept0.maxTakes) {
       const why = redoWhy;
-      setRun(withRunRedo(now0, sceneId, `${scene.name}: ${why} — rendering it again`, now()));
+      setRun(withRunRedo(kept0, sceneId, `${scene.name}: ${why} — rendering it again`, now()));
       emit({ scene: filedScene, takes: emitted });
       continue;
     }
     if (!pick) {
-      setRun(withRunOutcome(now0, sceneId, 'failed', `${scene.name}: no take to keep`, now()));
+      setRun(withRunOutcome(kept0, sceneId, 'failed', `${scene.name}: no take to keep`, now()));
       emit({ scene: filedScene, takes: emitted });
       continue;
     }
     // Your kept take, stale (the user's rule 2026-12-07): it stays kept — the run's best take is
-    // beside it, not kept, not animated; What it did says so.
-    if (keptStaleStays(filedScene, state.sceneTool.scenes)) {
+    // beside it, not kept, not animated; What it did says so. And one the adult check holds.
+    if (heldSaid.stays || keptStaleStays(filedScene, state.sceneTool.scenes)) {
       const said = withRunStaleKept(
-        { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } },
+        { ...kept0, attempts: { ...(kept0.attempts ?? {}), [sceneId]: tries } },
         filedScene,
         pick.take.id,
         state.sceneTool.scenes
@@ -3106,7 +3239,7 @@ export async function runSceneRunOnServer(
     }
     let kept = keepSceneTake(filedScene, pick.take.id, now(), 'run');
     if (kept.keptTakeId !== pick.take.id) kept = filedScene; // keeping it again would let it go
-    let next: SceneRun = { ...now0, attempts: { ...(now0.attempts ?? {}), [sceneId]: tries } };
+    let next: SceneRun = { ...kept0, attempts: { ...(kept0.attempts ?? {}), [sceneId]: tries } };
     // No check recorded on the kept take, or a check that couldn't run on it (the LLM busy, off,
     // no vision model): said, not counted as passed (as the page says it) — to check.
     const keptChecks = state.checks[pick.take.promptId ?? pick.take.id];
@@ -3129,14 +3262,14 @@ export async function runSceneRunOnServer(
       );
       next = withRunLog(
         { ...next, flagged: { ...(next.flagged ?? {}), [sceneId]: why } },
-        { at: now(), sceneId, event: 'flagged', detail: `${scene.name}: ${why}` }
+        { at: now(), sceneId, event: 'flagged', detail: keptToCheckDetail(scene.name, why, pick) }
       );
     } else {
       next = withRunLog(next, {
         at: now(),
         sceneId,
         event: 'kept',
-        detail: `${scene.name}: passed its checks`,
+        detail: keptCleanDetail(scene.name, pick),
       });
     }
     next = withRunOutcome(next, sceneId, 'landed', `${scene.name}: done`, now());
@@ -3220,7 +3353,7 @@ function markStill(
   promptId: string,
   patch: {
     status: 'completed' | 'error';
-    adultHold?: 'withheld';
+    adultHold?: 'withheld' | 'checking';
     imageUrl?: string;
     finishedUrl?: string;
     finishedFor?: string;
