@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.80.0] - 2026-12-27
+
+- Pictures backup and Cast bundle: once the file is written, the page says how many ComfyUI pictures and Gallery files are really in it. Pictures not found in ComfyUI, files that couldn't be read or changed while being read, and what was left out are each said apart, and a download that stopped halfway is called not complete. Restoring a Pictures backup also says how many pictures the backup lacked.
+- With sign-in on, a picture or clip that is on record as one account's alone goes by its own check. Files already on hold for what they show stay on hold.
+
+### Commits
+
+- With sign-in on, an account's own file goes by its own check
+- Backups: ask the adult check's lists again as each file is written
+- Pictures backup: the restore says "not found", as the backup does
+- Pictures backup: count only what is whole, by the final numbers
+- Pictures backup: say how many files are really in it
+
 ## [v4.79.0] - 2026-12-27
 
 - Film: a framed still, a text card or a logo in a film is part of its check when the film, a Cut render or an editor package is downloaded, also after a restart. If one of them is held, the message says so.
