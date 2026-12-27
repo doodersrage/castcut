@@ -90,6 +90,10 @@ export const PICTURE_CHECK_NOT_READY_NOTE =
 export const TAKE_WAITS_TOGETHER_NOTE =
   'Another picture of the same take is waiting for the check: the app’s copies of a take leave together.';
 
+/** Said after what waits when what one was made from waits for the full check itself. */
+export const SOURCE_WAITS_NOTE =
+  'What one was made from is waiting for the adult check: it can go once both have passed.';
+
 /** "2 framed stills, text cards or logos are waiting…" (sent with the film's own request). */
 function inlineWaitingPhrase(count: number): string {
   return count === 1

@@ -427,6 +427,11 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
     }) as typeof fetch;
     const { untracedAddressLeaving } = await import('../adult/untraced-egress-server');
     const { untracedChecksIdle } = await import('../adult/untraced-file-check-server');
+    // Its still is held and passed below, so it needs the full check, and the clip made from it
+    // too: that has passed the clip already (its frames).
+    const clipSha = createHash('sha256').update('clip bytes').digest('hex');
+    const clipKey = gateFileKey(clipFile('run-clip.mp4'))!;
+    writeGateVerdict(clipKey, clipSha, 'clear', ['age', 'frames'], 'the adult check passed it');
     // The still first, then the copy.
     for (let round = 0; round < 2; round += 1) {
       await untracedAddressLeaving(mediaUrl, { userId: null });

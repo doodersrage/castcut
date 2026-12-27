@@ -97,10 +97,7 @@ async function keep(who: Who, film: Film): Promise<void> {
   for (let tries = 0; tries < 2000 && getFilmAssembleJob(id)?.status !== 'error'; tries += 1) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
-  assert.equal('contents' in getFilmAssembleJob(id)!, false, 'not in the answer');
-  const { getStudioDb } = await import('../sqlite/studio-db');
-  const rows = getStudioDb().prepare('SELECT * FROM server_jobs').all();
-  assert.equal(JSON.stringify(rows).includes('contents'), false, 'not in its record');
+  assert.equal('adultRefs' in getFilmAssembleJob(id)!, false, 'not in the answer');
   // As its encode would have ended.
   Object.assign(jobs().get(id)!, {
     ...{ status: 'completed', mimeType: 'video/mp4', extension: 'mp4' },

@@ -10,7 +10,7 @@ import { buildFilmNleExport } from '@/lib/film/nle-export-server';
 import { titledShots } from '@/lib/adult/film-sounds';
 import { refuseHeldFilmDownload, refuseHeldFilmFor } from '@/lib/gallery/adult-held-server';
 import { adultFilmRefsOf, type AdultFilmRefs } from '@/lib/gallery/adult-check';
-import { filmAsAsked } from '@/lib/adult/inline-sounds-server';
+import { filmAsAsked, filmContents } from '@/lib/adult/inline-sounds-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -104,7 +104,12 @@ async function handlePost(request: Request) {
       owner: who,
       expires: now + 30 * 60_000,
       adultOwner: isAuthEnabled() ? who : null,
-      adultRefs: adultFilmRefsOf(titledShots(asked.shots), body.recipe.logo?.url, asked.sounds),
+      adultRefs: adultFilmRefsOf(
+        titledShots(asked.shots),
+        body.recipe.logo?.url,
+        asked.sounds,
+        await filmContents(body.recipe, asked)
+      ),
     });
     return apiJson({
       url: `/api/film/export?id=${id}`,

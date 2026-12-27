@@ -19,6 +19,7 @@ servicesAbsent();
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   ADULT_COMPUTED_HOLD_REASONS,
+  adultComputedHoldNote,
   adultLegacyFilmKind,
   adultLegacyFilmRegister,
   withPictureHoldReleased,
@@ -118,6 +119,34 @@ describe('the rule (pure)', () => {
     // An assembled (Cut) film with an unmarked clip follows its clips as before.
     const cut = film('cut', { prompt: 'Assembled film · Day', userTags: ['film'], shots: ['a', 'u'] });
     assert.deepEqual(Object.keys(adultLegacyFilmRegister([cut], GALLERY).entries), []);
+  });
+
+  it('each says only what is so, for one film and for several, and promises nothing', () => {
+    const why = (item: ComfyGalleryEntry) =>
+      Object.values(adultLegacyFilmRegister([item], GALLERY).entries)[0]?.r;
+    assert.deepEqual([OLD_STITCH, OLD_ASSEMBLED, GONE_CLIP, UNMARKED_STITCH].map(why), [
+      ADULT_COMPUTED_HOLD_REASONS.noClipList,
+      ADULT_COMPUTED_HOLD_REASONS.noClipList,
+      ADULT_COMPUTED_HOLD_REASONS.clipsGone,
+      ADULT_COMPUTED_HOLD_REASONS.stitchClipUnchecked,
+    ]);
+    const said = Object.values(ADULT_COMPUTED_HOLD_REASONS).flatMap(reason =>
+      [1, 2].map(count => adultComputedHoldNote(new Map([[reason, count]])))
+    );
+    assert.deepEqual(said, [
+      '1 film: some of its clips are no longer in the Gallery, so the film can’t be checked from them.',
+      '2 films: some of their clips are no longer in the Gallery, so the films can’t be checked from them.',
+      '1 film: it was kept without a list of its clips, so the film can’t be checked from them.',
+      '2 films: they were kept without a list of their clips, so the films can’t be checked from them.',
+      '1 film: a clip in it has no check of its own, so the film can’t be checked from its clips.',
+      '2 films: a clip in each has no check of its own, so the films can’t be checked from their clips.',
+      '1 film: some of its clips are no longer in the Gallery, so the film itself is being checked: try again in a few minutes.',
+      '2 films: some of their clips are no longer in the Gallery, so the films themselves are being checked: try again in a few minutes.',
+      '1 film: some of its clips are no longer in the Gallery, and the adult check has no answer about the film itself yet: try again later.',
+      '2 films: some of their clips are no longer in the Gallery, and the adult check has no answer about the films themselves yet: try again later.',
+      '1 film: some of its clips are no longer in the Gallery, and the film is too large to be checked itself.',
+      '2 films: some of their clips are no longer in the Gallery, and the films are too large to be checked themselves.',
+    ]);
   });
 
   it('a film read clean keeps that as its own pass (a stitch then may leave)', () => {
@@ -238,12 +267,12 @@ describe('every exit, on the server, from its own rows', () => {
     const response = await assemble.POST(post('/api/film/assemble', { shots: [shot('a'), shot('old-stitch')] }));
     assert.equal(response.status, 409);
     const body = (await response.json()) as { error: string; adultLegacyFilms?: number };
-    assert.match(body.error, said(R.stitchClipsGone));
+    assert.match(body.error, said(R.noClipList));
     assert.equal(body.adultLegacyFilms, 1);
     const renders = await import('../../app/api/cut/renders/route');
     const queued = await renders.POST(post('/api/cut/renders', { request: { shots: [shot('old-assembled')] } }));
     assert.equal(queued.status, 409);
-    assert.match(((await queued.json()) as { error: string }).error, said(R.filmClipsGone));
+    assert.match(((await queued.json()) as { error: string }).error, said(R.noClipList));
   });
 
   it('packages: /api/film/export (editor package) refuses it', async () => {
@@ -252,7 +281,7 @@ describe('every exit, on the server, from its own rows', () => {
       post('/api/film/export', { recipe: { version: 1, shots: [shot('gone-clip')] }, name: 'F' })
     );
     assert.equal(response.status, 409);
-    assert.match(((await response.json()) as { error: string }).error, said(R.filmClipsGone));
+    assert.match(((await response.json()) as { error: string }).error, said(R.clipsGone));
   });
 
   it('exports: /api/cut/export-project (FCPXML / EDL) refuses it', async () => {
@@ -278,9 +307,10 @@ describe('every exit, on the server, from its own rows', () => {
       message: string;
     };
     assert.deepEqual([body.total, body.adultHeldLeftOut, body.adultLegacyFilms], [1, 2, 2]);
-    // By kind and cause: the stitch is told to re-stitch, the assembled film to cut it again.
-    assert.match(body.message, said(R.stitchClipsGone));
-    assert.match(body.message, said(R.filmClipsGone));
+    assert.match(
+      body.message,
+      /2 films: they were kept without a list of their clips, so the films can’t be checked from them\./
+    );
   });
 
   it('backups: the Pictures backup and the backup JSON leave them out', async () => {
@@ -289,7 +319,7 @@ describe('every exit, on the server, from its own rows', () => {
       await POST(post('/api/storage/media-backup', { galleryEntryIds: ['good', 'old-stitch'] }))
     ).json()) as { adultHeldLeftOut: number; adultLegacyFilms?: number; message: string };
     assert.deepEqual([body.adultHeldLeftOut, body.adultLegacyFilms], [1, 1]);
-    assert.match(body.message, said(R.stitchClipsGone));
+    assert.match(body.message, said(R.noClipList));
     const kept = adultBackupGallery(GALLERY, adultHeldIndexForUser(null)) as ComfyGalleryEntry[];
     for (const id of HELD_FILMS) assert.ok(!kept.some(e => e.id === id), id);
     assert.ok(kept.some(e => e.id === 'good'));
@@ -299,7 +329,7 @@ describe('every exit, on the server, from its own rows', () => {
     const { POST } = await import('../../app/api/film/review/route');
     const made = await POST(post('/api/film/review', { entryId: 'old-stitch' }));
     assert.equal(made.status, 409);
-    assert.match(((await made.json()) as { error: string }).error, said(R.stitchClipsGone));
+    assert.match(((await made.json()) as { error: string }).error, said(R.noClipList));
     assert.equal(await adultHeldFilmRefusal(null, 'good', 'review link'), null);
     const { createFilmReview } = await import('../film/review-store');
     const review = createFilmReview({ entryId: 'old-assembled', ownerId: null, title: 'F' });
@@ -315,7 +345,7 @@ describe('every exit, on the server, from its own rows', () => {
     const request = new Request('http://castcut.test/api/fal/upload', { method: 'POST' });
     const refused = await refuseAdultHeldCloudUpload(request, { sourceUrl: media('old-stitch') });
     assert.equal(refused?.status, 409);
-    assert.match(((await refused!.json()) as { error: string }).error, said(R.stitchClipsGone));
+    assert.match(((await refused!.json()) as { error: string }).error, said(R.noClipList));
     assert.equal(await refuseAdultHeldCloudUpload(request, { sourceUrl: media('good') }), null);
     const png =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -396,7 +426,7 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
     const index = adultHeldIndexForUser(null);
     assert.equal(index.held({ entryId: 'day-film' }), false, 'its clips are this app’s own');
     assert.deepEqual(index.marks?.({ entryId: 'run-stitch' }).map(mark => mark.why), [R.stitchClipUnchecked]);
-    assert.deepEqual(index.marks?.({ entryId: 'lost-film' }).map(mark => mark.why), [R.filmClipsGone]);
+    assert.deepEqual(index.marks?.({ entryId: 'lost-film' }).map(mark => mark.why), [R.clipsGone]);
   });
 
   it('the server’s rows can’t be read: every exit refuses, saying so — and nothing empty is cached', async () => {
@@ -426,7 +456,7 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
     assert.ok(notice, 'a notice was written');
     assert.equal(notice!.title, "4 films can't be sent out: could not check");
     for (const id of HELD_FILMS) assert.match(notice!.body ?? '', new RegExp(id));
-    assert.match(notice!.body ?? '', new RegExp(`2 — ${R.filmClipsGone.replace(/[.;]/g, '.')}`));
+    assert.match(notice!.body ?? '', new RegExp(`2 — ${R.noClipList.replace(/[.;]/g, '.')}`));
     assert.doesNotMatch(notice!.body ?? '', /Stitched film|Assembled film/, 'no prompts');
   });
 
@@ -459,7 +489,7 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
       }),
       (error: Error) =>
         /can't leave the app: 1 shot/.test(error.message) &&
-        /1 film: its clips are no longer in the Gallery; re-stitch to send it out\./.test(error.message)
+        /1 film: it was kept without a list of its clips, so the film can’t be checked from them\./.test(error.message)
     );
     assert.deepEqual(fetched, [], 'nothing fetched, no .zip');
     // The server can't answer: refused, saying so (never a package built without asking).
@@ -492,7 +522,7 @@ describe('matching, fail closed, the admin notice, page-built files, unmarked cl
       serverMessage: body.message,
     });
     assert.match(note, /1 withheld item left out/);
-    assert.match(note, /1 film: its clips are no longer in the Gallery; cut it again to send it out\./);
+    assert.match(note, /1 film: some of its clips are no longer in the Gallery, so the film can’t be checked from them\./);
   });
 
   it('an unmarked clip on its own may leave under today’s rules (only a stitch of it is held)', async () => {
@@ -552,7 +582,7 @@ describe('round 2: every address asked about; a run clip held later holds its fi
         heldIndex: { size: 0, held: () => false, heldBy: () => null, state: () => null },
         fetcher,
       }),
-      /1 film: its clips are no longer in the Gallery; re-stitch to send it out\./
+      /1 film: it was kept without a list of its clips, so the film can’t be checked from them\./
     );
     assert.equal(packed, 0, 'nothing fetched, no .zip');
     // The route itself never answers for part of an ask: more than it takes is refused whole.

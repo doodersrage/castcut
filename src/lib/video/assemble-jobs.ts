@@ -17,14 +17,16 @@ import { randomUUID } from 'node:crypto';
 import { resolvePromptDataDir } from '../prompt/data-paths';
 import { MAX_SERVER_GALLERY_FILM_BYTES, type FilmPlaylistShot } from '../media/kind';
 import {
+  adultCutShortFilmMessage,
   adultFilmRefsOf,
+  adultRefsCutShort,
   normalizeAdultFilmRefs,
   type AdultFilmRefs,
 } from '../gallery/adult-check';
 import { titledShots } from '../adult/film-sounds';
 import {
   filmAsAsked,
-  inlinePictureContents,
+  filmContents,
   InlineSoundNotCheckedError,
   linkFilmToContents,
   soundContentHeld,
@@ -99,11 +101,6 @@ type InternalJob = FilmAssembleJob & {
   owner?: string;
   /** Its shots' media (adult-held-server.ts checks them again at each download). */
   adultRefs?: FilmAssembleAdultRefs;
-  /**
-   * sha256 of what it holds that no address names, for its Gallery copy. In memory only: never in
-   * the job's answer or its record.
-   */
-  contents?: string[];
   buffer?: Buffer;
   /** The stems .zip (in memory only, like a fresh film's buffer). */
   stemsZip?: Buffer;
@@ -222,7 +219,6 @@ function publicJob(job: InternalJob): FilmAssembleJob {
     stemsZip,
     owner: _owner,
     adultRefs: _adultRefs,
-    contents: _contents,
     dataDir: _dataDir,
     ...rest
   } = job;
@@ -385,19 +381,18 @@ type AskedFilm = Awaited<ReturnType<typeof filmAsAsked>>;
  * What is asked about as the film is downloaded. `left`: what the encode really left out isn't in
  * the film and doesn't hold it (a picture that is in it at another place is still listed there).
  */
-function filmRefsOf(
+async function filmRefsOf(
   asked: AskedFilm,
-  logo: string | null | undefined,
+  logoUrl: string | null | undefined,
   left?: FilmLeftOut
-): AdultFilmRefs {
+): Promise<AdultFilmRefs> {
   const gone = new Set(left?.overlays);
-  return adultFilmRefsOf(
-    titledShots(
-      asked.shots.map((shot, at) => (gone.has(at) ? { ...shot, pipUrl: undefined } : shot))
-    ),
-    left?.logo ? undefined : logo,
-    asked.sounds
+  const shots = asked.shots.map((shot, at) =>
+    gone.has(at) ? { ...shot, pipUrl: undefined } : shot
   );
+  const logo = left?.logo ? undefined : logoUrl;
+  const contents = await filmContents({ shots, logo: { url: logo } }, asked);
+  return adultFilmRefsOf(titledShots(shots), logo, asked.sounds, contents);
 }
 
 export async function startFilmAssembleJob(
@@ -445,7 +440,7 @@ export async function startFilmAssembleJob(
     throw new Error('ffmpeg is not available. Install ffmpeg or use browser Cut.');
   }
 
-  const contents = [...(await inlinePictureContents(input)), ...asked.clips];
+  const adultRefs = await filmRefsOf(asked, input.logo?.url);
   const id = randomUUID();
   const now = Date.now();
   const job: InternalJob = {
@@ -456,8 +451,7 @@ export async function startFilmAssembleJob(
     createdAt: now,
     updatedAt: now,
     ...(input.userId?.trim() ? { owner: input.userId.trim() } : {}),
-    adultRefs: filmRefsOf(asked, input.logo?.url),
-    ...(contents.length > 0 ? { contents } : {}),
+    adultRefs,
     dataDir: resolvePromptDataDir(),
   };
   jobs.set(id, job);
@@ -540,8 +534,8 @@ async function runJob(id: string, input: StartFilmAssembleInput, asked: AskedFil
     // Listed by what is in it: an overlay or logo the encode left out can't hold the film.
     const leftOutNote = filmLeftOutNote(result.leftOut);
     const encoded = jobs.get(id);
-    if (encoded?.adultRefs) {
-      encoded.adultRefs = filmRefsOf(asked, input.logo?.url, result.leftOut);
+    if (encoded?.adultRefs && result.leftOut) {
+      encoded.adultRefs = await filmRefsOf(asked, input.logo?.url, result.leftOut);
     }
 
     const relative = path.join('film-output', `${id}.${result.extension}`);
@@ -648,9 +642,10 @@ async function keepOnCast(
     // Linked to its shots before its copy is written, as keepFinishedFilm does.
     const refs = normalizeAdultFilmRefs(job.adultRefs);
     if (!refs) return { error: 'The film can’t be checked before it is kept.' };
+    if (adultRefsCutShort(refs)) return { error: adultCutShortFilmMessage('kept') };
     const { recordAdultKeptFilm } = await import('../sqlite/adult-held');
     recordAdultKeptFilm([job.owner, userId, ''], keep.entryId, refs);
-    await linkFilmToContents([job.owner, userId, ''], keep.entryId, job.contents ?? []);
+    await linkFilmToContents([job.owner, userId, ''], keep.entryId, refs.contents ?? []);
     job.ratio = 0.995;
     job.label = 'Keeping the film on the Cast…';
     job.updatedAt = Date.now();
@@ -716,11 +711,13 @@ export async function keepFinishedFilm(input: {
         'This film can’t be checked before it is kept (it was made by an earlier version). Cut it again to keep it.',
     };
   }
+  if (adultRefsCutShort(refs)) {
+    return { ok: false, status: 409, error: adultCutShortFilmMessage('kept') };
+  }
   const { recordAdultKeptFilm, isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
   try {
     recordAdultKeptFilm([owner, input.userId, ''], input.entryId, refs);
-    const contents = jobs.get(input.jobId.trim())?.contents ?? [];
-    await linkFilmToContents([owner, input.userId, ''], input.entryId, contents);
+    await linkFilmToContents([owner, input.userId, ''], input.entryId, refs.contents ?? []);
   } catch (error) {
     if (!isAdultRegisterUnreadable(error)) throw error;
     const { adultRegisterUnreadableSaveMessage } = await import('../gallery/adult-check');

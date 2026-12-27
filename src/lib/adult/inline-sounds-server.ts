@@ -81,10 +81,13 @@ export async function inlinePictureContents(film: {
   shots: readonly AdultShotLike[];
   logo?: { url?: string | null } | null;
 }): Promise<string[]> {
+  const inside = [...film.shots.flatMap(shot => [shot.url, shot.pipUrl]), film.logo?.url].filter(
+    isInlineAddress
+  );
+  if (inside.length === 0) return [];
   const { fetchFilmShotBytes } = await import('../video/shot-fetch');
   const found = new Set<string>();
-  for (const url of [...film.shots.flatMap(shot => [shot.url, shot.pipUrl]), film.logo?.url]) {
-    if (!isInlineAddress(url)) continue;
+  for (const url of inside) {
     try {
       found.add(sha256Hex((await fetchFilmShotBytes({ url })).buffer));
     } catch {
@@ -92,6 +95,14 @@ export async function inlinePictureContents(film: {
     }
   }
   return [...found];
+}
+
+/** Everything a film holds that was sent inside its request, for its list (AdultFilmRefs). */
+export async function filmContents(
+  film: Parameters<typeof inlinePictureContents>[0],
+  asked: Pick<FilmAsAsked<unknown>, 'clips'>
+): Promise<string[]> {
+  return [...(await inlinePictureContents(film)), ...asked.clips];
 }
 
 /**

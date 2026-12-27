@@ -614,8 +614,24 @@ export async function archive(who: Who, body: Record<string, unknown>): Promise<
   return Buffer.from(await got.arrayBuffer()).toString('latin1');
 }
 
-/** Which ways out let this address leave now: a ComfyUI file's, or a kept copy's (`kept`: its id). */
-export async function leavesBy(who: Who, url: string, kept?: string): Promise<string[]> {
+/**
+ * Which ways out let this address leave now: a ComfyUI file's, or a kept copy's (`kept`: its id).
+ * `mayFail`: one that says it could not read what it goes by (503, no archive) let nothing leave.
+ */
+export async function leavesBy(
+  who: Who,
+  url: string,
+  kept?: string,
+  mayFail = false
+): Promise<string[]> {
+  const archived = async (body: Record<string, unknown>) => {
+    try {
+      return await archive(who, body);
+    } catch (error) {
+      if (mayFail && (error as Error).message === 'an archive: 503') return '';
+      throw error;
+    }
+  };
   forgetMemos();
   const headers = { 'content-type': 'application/json', ...cookieOf(who) };
   const out: string[] = [];
@@ -668,8 +684,8 @@ export async function leavesBy(who: Who, url: string, kept?: string): Promise<st
   // The Pictures backup and a Cast bundle.
   const files = kept ? [] : [fileOf(url)];
   const name = kept ? `gallery-media/${kept}/` : `comfy/output/${fileOf(url).filename}`;
-  if ((await archive(who, { comfyFiles: files })).includes(name)) out.push('backup');
-  const bundle = await archive(who, {
+  if ((await archived({ comfyFiles: files })).includes(name)) out.push('backup');
+  const bundle = await archived({
     comfyFiles: files,
     galleryEntryIds: kept ? [kept] : [],
     castData: JSON.stringify({ kind: 'castcut-cast-bundle', character: { name: 'Made Up' } }),

@@ -9,7 +9,7 @@ import 'server-only';
 
 import { decideAdultGate, replyShowsNobody, type AdultGateReply } from './adult-appearance-gate';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
-import { gateFrameTimes, pictureFrameAt } from './nudity-classifier-server';
+import { gateFrameTimes, pictureFrameAt, type PictureInput } from './nudity-classifier-server';
 
 /** At most this many frames are put to the vision model for one clip. */
 export const CLIP_GATE_MAX_FRAMES = 3;
@@ -29,7 +29,7 @@ export function frameReplyPasses(reply: AdultGateReply | null): boolean {
  * Null when `bytes` is a still: the caller asks about it as one.
  */
 export async function askAboutClipFrames(
-  bytes: Buffer,
+  bytes: PictureInput,
   frames: unknown,
   ask: (imageDataUrl: string) => Promise<AdultGateVisionResult>
 ): Promise<AdultGateVisionResult | null> {

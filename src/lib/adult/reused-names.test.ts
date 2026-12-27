@@ -21,6 +21,7 @@ import {
   type Made,
   type Who,
 } from './copies-of-held-harness';
+import { forgetWorkedOutForTests } from '../sqlite/db-changes';
 import { SUGGESTIVE_COVERAGE_LINE } from '../wardrobe/clothed-coverage';
 
 setUpExits();
@@ -207,12 +208,29 @@ for (const mode of MODES) {
       assert.equal(m.untraced.gateNeededFor(KEY()), false);
       const db = m.db.getStudioDb();
       const prepare = db.prepare.bind(db);
+      forgetWorkedOutForTests();
       t.mock.method(db, 'prepare', (sql: string) => {
         if (sql.includes('key >= ?')) throw new Error('disk I/O error');
         return prepare(sql);
       });
       assert.equal(m.untraced.gateNeededFor(KEY()), true);
       assert.equal(m.verdicts.fileAskedAboutBareSkin(KEY()), true);
+    });
+    it('8 the further jobs, asked for before, not read now: the kept answer stands until a write', async t => {
+      await again(CLEAN, { rating: 'pg13' });
+      const needs = () => m.untraced.gateNeededFor(KEY());
+      assert.equal(needs(), false);
+      const db = m.db.getStudioDb();
+      const prepare = db.prepare.bind(db);
+      const failing = t.mock.method(db, 'prepare', (sql: string) => {
+        if (sql.includes('key >= ?')) throw new Error('disk I/O error');
+        return prepare(sql);
+      });
+      assert.equal(needs(), false, 'nothing was written');
+      db.exec("UPDATE kv SET updated_at = 2 WHERE key LIKE 'comfy-file-job:%'");
+      assert.equal(needs(), true, 'written, and not read');
+      failing.mock.restore();
+      assert.equal(needs(), false, 'read again');
     });
     it('a file on record for no job, then for one: the skin question is asked', async () => {
       const owner = who.userId ?? '';

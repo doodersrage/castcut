@@ -721,6 +721,44 @@ for (const [mode, { userId }] of MODES) {
   });
 }
 
+for (const [mode, { userId }] of MODES) {
+  describe(`what a tool makes is checked as its source must be (${mode})`, NEEDS_FFMPEG, () => {
+    for (const tool of TOOLS) {
+      it(`${mode}: ${tool.name}`, async () => {
+        const who = signedIn(mode, userId);
+        saves = tool.saves;
+        const submitted = await import('../sqlite/submitted-graphs');
+        const verdicts = await import('./server-verdict-server');
+        const source = { filename: tool.from, subfolder: '', type: 'output' };
+        /** The source's job has these words, and the full check passed the source. */
+        const words = async (text: string) => {
+          const graph = { '6': { class_type: 'CLIPTextEncode', inputs: { text } } };
+          submitted.recordSubmittedGraph({ promptId: 'job-of-the-source', graph });
+          const promptId = 'job-of-the-source';
+          m.owners.recordComfyFileOwner(source, userId ?? '', 'output', { promptId });
+          const sha256 = (await import('../gallery/adult-seal-server')).sha256Hex(
+            comfyFiles.get(tool.from)!
+          );
+          const key = verdicts.gateFileKey(source)!;
+          verdicts.writeGateVerdict(key, sha256, 'clear', ['age', 'bare', 'frames'], 'passed');
+        };
+        await words('a portrait in a garden');
+        const made = await asOwner(who, () => tool.run(who));
+        await m.untraced.untracedChecksIdle();
+        const ways = async () => {
+          await leavesBy(who, made);
+          await m.untraced.untracedChecksIdle();
+          return (await leavesBy(who, made)).length;
+        };
+        assert.ok((await ways()) >= 5, 'guard: an ordinary source, the picture read is enough');
+        await words('A nude woman, explicit.');
+        // The vision model gives no answer here.
+        assert.equal(await ways(), 0);
+      });
+    }
+  });
+}
+
 describe('a plate the page sends to have its face found', () => {
   for (const [mode, { userId }] of MODES) {
     it(`${mode}: its copy, and a take of the same content`, async () => {

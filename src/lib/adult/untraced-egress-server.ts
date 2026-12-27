@@ -17,13 +17,19 @@ import { apiError } from '@/lib/api/response';
 import {
   adultFileKey,
   adultHeldBlockedMessage,
+  adultMediaKeys,
+  adultRefKeys,
   adultUnreadShotMessage,
   type AdultMediaRef,
   type AdultShotLike,
 } from '@/lib/gallery/adult-check';
 import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
 import { comfyFileCheckCleared, comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
-import { adultFileLinkedInAny } from '@/lib/sqlite/adult-held';
+import {
+  adultEntryLinks,
+  adultFileLinkedInAny,
+  adultKeptCopySources,
+} from '@/lib/sqlite/adult-held';
 import {
   isOwnUploadAddress,
   ownedFileNeedsPictureCheck,
@@ -55,6 +61,7 @@ import {
   withPictureCheckState,
 } from './picture-check-ready-server';
 import {
+  SOURCE_WAITS_NOTE,
   TAKE_WAITS_TOGETHER_NOTE,
   UNTRACED_RETRY_AFTER_MS,
   untracedWaitingMessage,
@@ -201,6 +208,30 @@ export async function waitsOnAnotherOfItsTake(
   }
 }
 
+/**
+ * A picture held for the check: is another one's check waited for as well, that of something it was
+ * made from? For what an answer says; never throws (can't tell: no).
+ */
+export function waitsWithItsSource(url: string, userId: string | null): boolean {
+  try {
+    const own = new Set(adultRefKeys({ url }));
+    const kept = keptMediaOf(url);
+    if (kept && !kept.identity) {
+      const row = readGalleryEntryById(scopeOfUser(userId), kept.entryId);
+      if (row?.cutRecipe?.shots?.length || adultEntryLinks(userId, kept.entryId).film) return false;
+      // The files it is a copy of.
+      for (const key of row ? adultMediaKeys(row) : []) own.add(key);
+      for (const key of adultKeptCopySources(userId, kept.entryId)) own.add(key);
+    }
+    return (adultHeldIndexFor(userId).marks?.({ url }) ?? []).some(({ id, state }) => {
+      const key = /^untraced:(?:[^:]+:)?(f:[0-9a-f]{16})$/.exec(id)?.[1];
+      return state === 'pending' && key !== undefined && !own.has(key);
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** A refusal's words, with why a picture that is ready itself waits when one does. */
 export const withTakeNote = (message: string, another: boolean): string =>
   another ? `${message} ${TAKE_WAITS_TOGETHER_NOTE}` : message;
@@ -269,10 +300,11 @@ async function leavingVerdict(
     if (next === 'waiting') verdict = 'waiting';
   }
   if (isInline(url)) return inlineLeaving(url, who);
-  if (verdict !== 'go' || !isReadBeforeLeaving(url)) {
-    return verdict;
-  }
-  const { verdict: read, why } = await readToLeave(url, who);
+  if (!isReadBeforeLeaving(url)) return verdict;
+  const { verdict: read, why, sourceWaits } = await readToLeave(url, who);
+  if (sourceWaits && notes) notes.sourceWaits = true;
+  // Read all the same, so that the file's own check starts in this try too.
+  if (verdict !== 'go') return read === 'adult' ? 'adult' : verdict;
   if (why === 'source' && notes) notes.sourceUnread = true;
   // Not to be had (someone else's, gone, unreachable): the route's own read answers it. Withheld
   // is said here: one told only by its content is on no list by its name.
@@ -356,13 +388,21 @@ export async function untracedAddressLeaving(
 type LeavingNotes = {
   /** One waits because what it was made from couldn't be read just now. */
   sourceUnread?: boolean;
+  /** What one that waits was made from waits for its check as well. */
+  sourceWaits?: boolean;
 };
 
 /** Said when a file waits because what it was made from is out of reach. */
 export const SOURCE_UNREAD_NOTE =
   'What one was made from couldn’t be read just now, so it couldn’t be checked: try again when ComfyUI can be reached.';
-export const withSourceNote = (message: string, unread: boolean | undefined): string =>
-  unread ? `${message} ${SOURCE_UNREAD_NOTE}` : message;
+export const withSourceNote = (
+  message: string,
+  unread: boolean | undefined,
+  waits?: boolean
+): string =>
+  [message, unread ? SOURCE_UNREAD_NOTE : '', waits ? SOURCE_WAITS_NOTE : '']
+    .filter(Boolean)
+    .join(' ');
 
 /**
  * untracedAddressLeaving, with why where it matters: of 'unread', 'gone' (whoever keeps it doesn't
@@ -383,6 +423,8 @@ export async function readToLeave(
 ): Promise<{
   verdict: 'go' | 'waiting' | 'adult' | 'unread';
   why?: 'gone' | 'another' | 'source';
+  /** What it was made from waits for its check too. */
+  sourceWaits?: true;
 }> {
   try {
     const { buffer } = await fetchShotBytesAsStored({
@@ -402,7 +444,11 @@ export async function readToLeave(
     }
     if (isComfyFileRefused(error)) {
       if (error.reason === 'owner') return { verdict: 'unread', why: 'another' };
-      return { verdict: error.reason, ...(error.sourceUnread ? { why: 'source' } : {}) };
+      return {
+        verdict: error.reason,
+        ...(error.sourceUnread ? { why: 'source' } : {}),
+        ...(error.sourceWaits ? { sourceWaits: true } : {}),
+      };
     }
     return { verdict: 'unread', ...(error instanceof ShotGone ? { why: 'gone' } : {}) };
   }
@@ -429,6 +475,9 @@ async function judgeShots(
   another: boolean;
   /** One waits because what it was made from couldn't be read just now. */
   sourceUnread: boolean;
+  sourceWaits: boolean;
+  /** Of those that wait: the list withholds them, whatever their own check says. */
+  withheld: number;
   /** They need a check of their own, and their file can't be read for it. */
   unread: number;
   /** One of those is laid over a shot or the film. */
@@ -472,6 +521,8 @@ async function judgeShots(
     inline: 0,
     another: false,
     sourceUnread: false,
+    sourceWaits: false,
+    withheld: 0,
     unread: 0,
     unreadOver: false,
     stays: [] as string[],
@@ -481,6 +532,7 @@ async function judgeShots(
     const verdict = await leavingVerdict(url, entryId, who, false, found);
     if (verdict === 'waiting') {
       found.waiting += 1;
+      if (withheldByList(url, entryId, who)) found.withheld += 1;
       found.another ||= await waitsOnAnotherOfItsTake({ url, entryId }, who.userId ?? null);
       if (isInline(url)) found.inline += 1;
       else if (!entryId && isOwnUploadAddress(url)) found.uploaded += 1;
@@ -502,6 +554,17 @@ async function judgeShots(
     if (!held) found.stays.push(title);
   }
   return found;
+}
+
+/** Does this asker's list withhold it, not only hold it until a check? Never throws (no). */
+function withheldByList(url: string, entryId: string, who: Asker): boolean {
+  try {
+    const ref = { ...(url ? { url } : {}), ...(entryId ? { entryId } : {}) };
+    const marks = adultHeldIndexFor(who.userId ?? null).marks?.(ref) ?? [];
+    return marks.some(mark => mark.state === 'withheld');
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -563,6 +626,7 @@ export async function refuseUntracedWaitingShots(
 ): Promise<Response | null> {
   const found = await judgeShots(refs, who, everyShot);
   const { waiting, uploaded, imported, server, inline, another, sourceUnread, stays } = found;
+  const { sourceWaits } = found;
   const { unread, unreadOver } = found;
   const cannot =
     unread > 0 ? adultUnreadShotMessage(what, unreadOver ? 'file' : 'shot', unread) : '';
@@ -579,6 +643,14 @@ export async function refuseUntracedWaitingShots(
         return apiError(byVoice + (cannot && ` ${cannot}`), 409, { untracedWaiting: waiting });
       }
     }
+    if (found.withheld === waiting && !cannot) {
+      // None of them can go once checked: said as the list says it. (Refused either way.)
+      const { refuseAdultHeldShots } = await import('@/lib/gallery/adult-held-server');
+      const index = adultHeldIndexFor(who.userId ?? null);
+      const shots = refs as readonly AdultShotLike[];
+      const said = refuseAdultHeldShots(index, shots, what, [], undefined, who.userId, forOwner);
+      if (said) return said;
+    }
     await refreshPictureCheckReady();
     return apiError(
       withPictureCheckState(
@@ -587,7 +659,8 @@ export async function refuseUntracedWaitingShots(
             untracedWaitingMessage(waiting, what, 'shot', uploaded, imported, server, inline),
             another
           ),
-          sourceUnread
+          sourceUnread,
+          sourceWaits
         )
       ) + (cannot && ` ${cannot}`),
       409,
@@ -688,7 +761,9 @@ export function resetUntracedReviewAnswersForTests(): void {
  */
 export async function untracedWaitingAddresses(
   urls: readonly string[],
-  who: { userId?: string | null }
+  who: { userId?: string | null },
+  /** Given the addresses that wait with what they were made from. */
+  withSource?: Set<string>
 ): Promise<Map<string, 'waiting' | 'adult' | 'unread'>> {
   const staying = new Map<string, 'waiting' | 'adult' | 'unread'>();
   for (const url of urls) {
@@ -696,6 +771,7 @@ export async function untracedWaitingAddresses(
     const notes: LeavingNotes = {};
     const verdict = await leavingVerdict(url, '', who, true, notes);
     if (verdict !== 'go') staying.set(url, notes.sourceUnread ? 'unread' : verdict);
+    if (verdict === 'waiting' && notes.sourceWaits) withSource?.add(url);
   }
   return staying;
 }
