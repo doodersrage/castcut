@@ -9,6 +9,32 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.78.0] - 2026-12-27
+
+- Cut: a package with a picture or clip that hasn't been checked yet waits for its check and says so. Try again once the check has run.
+- Cut: a line read in a kept voice, and other sounds the app made, wait with the clip they were made from. The film says which line it is. Your own music and recordings leave as before.
+- Gallery: a ZIP is made without the takes that are held, still waiting for their check, or can't be checked just then, and says how many. They stay in the Gallery and aren't deleted by Archive & purge.
+- A picture or clip made before v4.28.0 gets its own check before it leaves the app, unless the server has checked it already. It stays visible, and your cuts open as before. A film, project, ZIP or backup that uses one says how many wait. A film or project also says how many couldn't be read. Most are checked in the background while the app is idle.
+- Heal & ready says apart how many pictures the background check couldn't read. They are tried again without a restart.
+- A film made without an overlay or the logo now says so, when the picture couldn't be read or the film is too long for a logo. A finished film with a file in it that was never checked and can't be read now says so instead of downloading. Its review link pauses too, and works again once the file is read and passes.
+- Rapid AIO couples: the prompt no longer asks for two different poses at once, and an outfit no longer reads "She wears still in …".
+- A run leaves out a take that the adult check withheld, gave no answer on, or couldn't be asked about, and says so in What it did. A take you kept by hand stays kept.
+- Script, Shot and Short: when a step of a run can't be added to the page, the page says so and tries again every few seconds.
+- Short and Shot: a take the adult check could not look at (no answer, or no vision model) stays hidden and is looked at again while Castcut is open. The scene isn't made again for it, and its card can be used meanwhile. Once it has passed, Castcut offers it; it never replaces your kept take by itself. A run on the server does the same.
+- Story: a clip the adult check holds is not played on its scene; the scene says why, and the clip is back once it passes.
+- Story: a still the adult check could not look at (no answer, or no vision model) stays hidden and is looked at again while Castcut is open. The scene isn't made again for it, and the card says "Not shown yet" and why.
+
+### Commits
+
+- Notes: the Rapid AIO couples change in plain words
+- Docs: what to do when a film's file is gone
+- Docs and notes: what waits for its check, and what a ZIP leaves out
+- A take the adult check gave no answer on waits, in Story, Short, Shot and runs
+- Older files get their own check; films, packages and ZIPs are asked about as a whole
+- Sounds the app makes are recorded with the clip they were made from
+- The rest of the Gallery is read again after a failure, and it is said
+- fix(rapid-duo): drop conflicting Moment clauses and strip leading outfit prepositions (#1006)
+
 ## [v4.77.0] - 2026-12-27
 
 - Cut: a clip whose picture check was still open when the app stopped during a render no longer keeps waiting. The check is asked again when the clip is next used, and the render can be lined up again once it has passed.

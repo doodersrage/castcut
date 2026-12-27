@@ -1,1 +1,0 @@
-- A run leaves out a take that the adult check withheld, gave no answer on, or couldn't be asked about, and says so in What it did. A take you kept by hand stays kept.

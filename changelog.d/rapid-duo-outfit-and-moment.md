@@ -1,1 +1,0 @@
-- Rapid AIO couples: the prompt no longer asks for two different poses at once, and an outfit no longer reads "She wears still in …".

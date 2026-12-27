@@ -1,1 +1,0 @@
-- Short and Shot: a take the adult check could not look at (no answer, or no vision model) stays hidden and is looked at again while Castcut is open. The scene isn't made again for it, and its card can be used meanwhile. Once it has passed, Castcut offers it; it never replaces your kept take by itself. A run on the server does the same.

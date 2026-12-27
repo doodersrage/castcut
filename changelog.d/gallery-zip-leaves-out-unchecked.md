@@ -1,1 +1,0 @@
-- Gallery: a ZIP is made without the takes that are held, still waiting for their check, or can't be checked just then, and says how many. They stay in the Gallery and aren't deleted by Archive & purge.

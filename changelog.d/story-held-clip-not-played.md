@@ -1,1 +1,0 @@
-- Story: a clip the adult check holds is not played on its scene; the scene says why, and the clip is back once it passes.
