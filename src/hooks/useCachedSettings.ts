@@ -345,7 +345,8 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
       }
 
       // Saving another Cast changes the Short's saved board: what was typed before goes onto its own.
-      if (toolKey === 'day' && 'activeCharacterId' in partial) flushPendingToolPersist();
+      if ((toolKey as string) === 'day' && 'activeCharacterId' in partial)
+        flushPendingToolPersist();
       setShared(previous => ({ ...previous, ...partial }));
       queueSharedPersist(partial);
     },
