@@ -166,28 +166,29 @@ for (const mode of MODES)
       row(who, FIRST, { cutRecipe: { version: 1, shots: [] } });
       keep(who, FIRST, mine);
       assert.equal((await save(who, FIRST)).status, 409);
+      // Its row says nothing of a film.
+      row(who, SECOND);
       m.register.recordAdultKeptFilm([who.userId, ''], SECOND, {
-        entryIds: [],
-        promptIds: [],
-        urls: [],
-      } as never);
+        shots: [{ url: '/api/comfyui/view?filename=shot-one.mp4&subfolder=&type=output' }],
+      });
       keep(who, SECOND, mine);
       assert.equal((await save(who, SECOND)).status, 409);
       assert.equal(same(kept(who, FIRST), mine) && same(kept(who, SECOND), mine), true);
     });
 
-    it('a film with no row here, or a held one: its copy stays all the same', async () => {
-      const who = userOf(mode);
-      const mine = picture('film one');
-      keep(who, FIRST, mine);
-      comfyHas(who, picture('film two'));
-      assert.equal((await save(who, FIRST)).status, 409);
-      film(who, SECOND);
-      keep(who, SECOND, mine);
-      m.gallery.holdGalleryEntryOnServer(who.userId ?? '', SECOND, Date.now());
-      assert.equal((await save(who, SECOND)).status, 409);
-      assert.equal(same(kept(who, FIRST), mine) && same(kept(who, SECOND), mine), true);
-    });
+    for (const state of ['no row here', 'a held row'])
+      it(`a film with ${state}: its copy stays all the same`, async () => {
+        const who = userOf(mode);
+        const mine = picture('film one');
+        // The server keeps only a stub of a held one.
+        if (state === 'a held row')
+          row(who, FIRST, { derivedKind: 'film', adultCheck: { state: 'pending', at: 1 } });
+        keep(who, FIRST, mine);
+        comfyHas(who, picture('film two'));
+        const answer = await save(who, FIRST);
+        assert.equal(same(kept(who, FIRST), mine), true, 'the copy that was there');
+        assert.equal(answer.status, 409);
+      });
 
     it('what the page says it is makes no difference', async () => {
       const who = userOf(mode);
