@@ -94,14 +94,18 @@ function* walkFiles(root: string, onUnread: () => void, rel = ''): Generator<str
   }
 }
 
-/** An open file's first `size` bytes. Returns whether they could all be read. */
+/** An open file's first `size` bytes; it stays open. Returns whether they could all be read. */
 async function* fileBytes(
   handle: fs.promises.FileHandle,
   size: number
 ): AsyncGenerator<Uint8Array, boolean> {
   let sent = 0;
   try {
-    for await (const chunk of handle.createReadStream({ start: 0, end: size - 1 })) {
+    for await (const chunk of handle.createReadStream({
+      start: 0,
+      end: size - 1,
+      autoClose: false,
+    })) {
       const bytes = chunk as Buffer;
       sent += bytes.length;
       yield bytes;
@@ -139,7 +143,7 @@ export type MediaBackupReport = {
   comfyUnread: number;
   /** Files kept on this server that couldn't be read or are empty: not in it. */
   keptUnread: number;
-  /** … that broke off while they were read: in it, but not whole, so not counted as saved. */
+  /** … that broke off or changed while they were read: in it, but damaged, so not counted as saved. */
   keptDamaged: number;
 };
 
@@ -193,7 +197,11 @@ async function readBackupComfyFile(
           unread = true;
         }
         // ComfyUI lost it (another install, a cleaned folder): the app's own copy.
-        if (!fetched) fetched = readComfyInputCopy(ref);
+        if (!fetched) {
+          const copy = readComfyInputCopy(ref);
+          // An empty copy holds no picture either.
+          if (copy?.length) fetched = copy;
+        }
         return fetched ? { bytes: fetched, modifiedMs, contentType } : null;
       }
     );
@@ -481,8 +489,12 @@ async function* backupTar(input: {
           continue;
         }
         yield tarFileHeader(`${section.prefix}/${rel}`, stat.size, stat.mtimeMs / 1000);
-        if (yield* fileBytes(handle, stat.size)) counts[section.key] += 1;
-        else keptDamaged += 1;
+        const whole = yield* fileBytes(handle, stat.size);
+        // Written over meanwhile: part of it can be the old file and part the new one.
+        const after = await handle.stat().catch(() => null);
+        if (whole && after?.size === stat.size && after.mtimeMs === stat.mtimeMs) {
+          counts[section.key] += 1;
+        } else keptDamaged += 1;
         yield tarPadding(stat.size);
       } finally {
         await handle?.close().catch(() => undefined);
@@ -592,7 +604,8 @@ export type MediaBackupSaid = {
 
 /**
  * What is in the finished file, and what isn't and why, each apart. `said`: the start's words on
- * what is left out, kept unless more than that was.
+ * what is left out, kept unless the archive's own numbers differ. (Fewer withheld is no reason: the
+ * start also counts what has no file here.)
  */
 export function mediaBackupResultMessage(
   report: MediaBackupReport,
@@ -602,10 +615,12 @@ export function mediaBackupResultMessage(
   const some = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
   const are = (count: number, one = 'is', many = 'are') => (count === 1 ? one : many);
   const gone = counts.comfyMissing - comfyUnread;
-  const more =
-    (counts.adultHeldLeftOut ?? 0) > (said?.held ?? 0) ||
-    (counts.couldNotCheckLeftOut ?? 0) > (said?.notChecked ?? 0) ||
-    (counts.untracedWaitingLeftOut ?? 0) > (said?.waiting ?? 0);
+  const { held, notChecked, waiting } = said ?? { held: 0, notChecked: 0, waiting: 0 };
+  const heldNow = Math.max(counts.adultHeldLeftOut ?? 0, held);
+  const differs =
+    heldNow !== held ||
+    (counts.couldNotCheckLeftOut ?? 0) !== notChecked ||
+    (counts.untracedWaitingLeftOut ?? 0) !== waiting;
   const saved = [
     some(counts.comfyFiles, 'ComfyUI picture'),
     some(counts.galleryFiles, 'Gallery file'),
@@ -614,7 +629,7 @@ export function mediaBackupResultMessage(
   return [
     `The server has written the file, with ${saved.join(', ')} in it. Let your browser finish saving it.`,
     gone
-      ? `${some(gone, 'ComfyUI picture')} ${are(gone)} not in it: gone from ComfyUI, or empty.`
+      ? `${some(gone, 'ComfyUI picture')} ${are(gone)} not in it: not found in ComfyUI for this account, or empty.`
       : '',
     comfyUnread
       ? `${some(comfyUnread, 'ComfyUI picture')} couldn’t be read, so ${are(comfyUnread, 'it is', 'they are')} not in it. Make the backup again once ComfyUI answers.`
@@ -623,10 +638,13 @@ export function mediaBackupResultMessage(
       ? `${some(keptUnread, 'file')} kept on this server ${are(keptUnread)} not in it: empty, or couldn’t be read.`
       : '',
     keptDamaged
-      ? `${some(keptDamaged, 'file')} kept on this server broke off while being read: ${are(keptDamaged, 'its copy', 'their copies')} in the backup ${are(keptDamaged)} damaged.`
+      ? `${some(keptDamaged, 'file')} kept on this server broke off or changed while being read: ${are(keptDamaged, 'its copy', 'their copies')} in the backup ${are(keptDamaged)} damaged.`
       : '',
-    more
-      ? [leftOutOfBackupMessage(counts), keptWithoutEntryMessage(counts.withoutGalleryEntry ?? 0)]
+    differs
+      ? [
+          leftOutOfBackupMessage({ ...counts, adultHeldLeftOut: heldNow }),
+          keptWithoutEntryMessage(counts.withoutGalleryEntry ?? 0),
+        ]
           .filter(Boolean)
           .join(' ')
       : (said?.message ?? ''),
@@ -657,7 +675,12 @@ export function mediaBackupDownload(
       keepResult(id, owner, result);
     }
   }
-  return Readable.toWeb(Readable.from(pieces())) as ReadableStream<Uint8Array>;
+  const stream = Readable.from(pieces());
+  // Cancelled before its first piece, `pieces` never ran.
+  stream.once('close', () => {
+    if (results.get(id)?.result.state === 'writing') keepResult(id, owner, { state: 'stopped' });
+  });
+  return Readable.toWeb(stream) as ReadableStream<Uint8Array>;
 }
 
 /** How this download came out; null: not known, or another account's. */

@@ -243,7 +243,7 @@ describe('media-backup-server', () => {
     assert.equal(fs.existsSync(path.join(dir, 'gallery-media/v/other')), false);
   });
 
-  it('a kept copy that is empty, unreadable or breaks off is not counted as saved', async t => {
+  it('a kept copy that is empty, unreadable, breaks off or changes meanwhile is not counted as saved', async t => {
     if (process.getuid?.() === 0) return t.skip('root reads everything');
     const big = 'B'.repeat(3 * 1024 * 1024);
     write('gallery-media/u/whole/original', 'WHOLE');
@@ -251,7 +251,8 @@ describe('media-backup-server', () => {
     write('gallery-media/u/locked/original', 'LOCKED');
     write('gallery-media/u/locked/thumb.webp', 'SMALL');
     write('gallery-media/u/broken/original', big);
-    for (const [id, bytes] of [['whole', 'WHOLE'], ['empty', ''], ['locked', 'LOCKED'], ['broken', big]]) {
+    write('gallery-media/u/changed/original', big);
+    for (const [id, bytes] of [['whole', 'WHOLE'], ['empty', ''], ['locked', 'LOCKED'], ['broken', big], ['changed', big],]) {
       await checkedKept('u', id!, bytes!);
     }
     const { mediaBackupResultMessage } = await import('./media-backup-server');
@@ -259,6 +260,7 @@ describe('media-backup-server', () => {
     let manifestCounts: unknown;
     const parts: Uint8Array[] = [];
     let cutOff = false;
+    let changed = false;
     for await (const part of mediaBackupTar({
       owner: 'u',
       reader: { kind: 'local' },
@@ -276,9 +278,14 @@ describe('media-backup-server', () => {
         cutOff = true;
         fs.truncateSync(path.join(dir, 'gallery-media/u/broken/original'), 1000);
       }
+      // The same size, written over in place.
+      if (!changed && Buffer.from(part.subarray(0, 100)).includes('changed/original')) {
+        changed = true;
+        fs.writeFileSync(path.join(dir, 'gallery-media/u/changed/original'), big.toLowerCase());
+      }
       fs.chmodSync(path.join(dir, 'gallery-media/u/locked/thumb.webp'), 0);
     }
-    assert.ok(cutOff);
+    assert.ok(cutOff && changed);
     const tar = Buffer.concat(parts).toString('latin1');
     assert.match(tar, /gallery-media\/whole\/original/);
     assert.doesNotMatch(tar, /gallery-media\/(?:empty\/|locked\/thumb)/);
@@ -287,11 +294,11 @@ describe('media-backup-server', () => {
       identityFiles: 0,
       comfyFiles: 0,
       comfyMissing: 0,
-      withoutGalleryEntry: 4,
+      withoutGalleryEntry: 5,
     });
     assert.match(said, /with 0 ComfyUI pictures, 2 Gallery files in it\./);
     assert.match(said, / 2 files kept on this server are not in it: empty, or couldn’t be read\./);
-    assert.match(said, / 1 file kept on this server broke off while being read: its copy in the backup is damaged\./);
+    assert.match(said, / 2 files kept on this server broke off or changed while being read: their copies in the backup are damaged\./);
     assert.doesNotMatch(said, /gone/);
   });
 

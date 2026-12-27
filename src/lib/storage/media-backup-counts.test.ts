@@ -127,7 +127,7 @@ for (const mode of MODES satisfies readonly Mode[]) {
       assert.equal(made.state, 'done');
       assert.equal(
         made.message,
-        `${SAYS}3 ComfyUI pictures, 0 Gallery files in it. Let your browser finish saving it. 2 ComfyUI pictures are not in it: gone from ComfyUI, or empty.`
+        `${SAYS}3 ComfyUI pictures, 0 Gallery files in it. Let your browser finish saving it. 2 ComfyUI pictures are not in it: not found in ComfyUI for this account, or empty.`
       );
     });
 
@@ -146,7 +146,56 @@ for (const mode of MODES satisfies readonly Mode[]) {
       assert.deepEqual(made.comfy.sort(), ['empty-copied.png', 'one.png']);
       assert.equal(made.files.get('comfy/output/empty-copied.png'), copy.length);
       assert.match(made.message!, /with 2 ComfyUI pictures, /);
-      assert.match(made.message!, / 1 ComfyUI picture is not in it: gone from ComfyUI, or empty\./);
+      assert.match(made.message!, / 1 ComfyUI picture is not in it: not found in ComfyUI for this account, or empty\./);
+    });
+
+    it('an empty saved copy is no picture either', async () => {
+      const who = userOf(mode);
+      const names = ['one.png', 'gone.png', 'empty.png'];
+      for (const name of names) comfyFiles.set(name, picture(name));
+      await own(who, names);
+      await passed(who, names);
+      const { comfyInputCopyPath } = await import('../comfyui/input-store-server');
+      for (const name of ['gone.png', 'empty.png']) {
+        await keepCopy(name, picture(name));
+        fs.writeFileSync(comfyInputCopyPath(ref(name) as never)!, '');
+      }
+      comfyFiles.delete('gone.png');
+      comfyFiles.set('empty.png', Buffer.alloc(0));
+
+      const made = await backup(who, names);
+      assert.deepEqual(made.comfy, ['one.png']);
+      assert.match(made.message!, /with 1 ComfyUI picture, .* 2 ComfyUI pictures are not in it: /);
+    });
+
+    it('a picture that passes its check after the start is in it, and not said to be left out', async () => {
+      const who = userOf(mode);
+      const names = ['passes.png', 'no.png'];
+      const { recordComfyFileOwner, writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
+      const { adultFileKey } = await import('../gallery/adult-check');
+      const { sha256Hex } = await import('../gallery/adult-seal-server');
+      for (const name of names) {
+        comfyFiles.set(name, picture(name));
+        recordComfyFileOwner(ref(name), who.userId ?? '', 'upload');
+      }
+      writeComfyFileCheck(adultFileKey(ref('no.png'))!, sha256Hex(picture('no.png')), 'withheld', 'answered');
+      const started = await start(who, names);
+      assert.match(started.message!, /^1 .* 1 /);
+      await pictureCheckAnswers();
+      const files = filesIn(Buffer.from(await (await get(who, started.url)).arrayBuffer()));
+      assert.deepEqual(
+        [...files.keys()].filter(name => name.startsWith('comfy/')),
+        ['comfy/output/passes.png']
+      );
+      const { message } = await result(who, started.url);
+      const { leftOutOfBackupMessage } = await server();
+      assert.ok(
+        message!.endsWith(
+          ` ${leftOutOfBackupMessage({ adultHeldLeftOut: 1 })}`
+        )
+      );
+      assert.match(message!, /with 1 ComfyUI picture, /);
+      assert.ok(!message!.includes(started.message!));
     });
 
     it('no answer, or an error, is said as not read and never as gone', async () => {
@@ -190,7 +239,7 @@ for (const mode of MODES satisfies readonly Mode[]) {
         const made = await backup(who, names);
         assert.deepEqual([how, made.comfy], [how, ['one.png']]);
         assert.match(made.message!, /with 1 ComfyUI picture, /);
-        assert.doesNotMatch(made.message!, /gone from ComfyUI|couldn’t be read/);
+        assert.doesNotMatch(made.message!, /not found in ComfyUI|couldn’t be read/);
         // The start's own words on both, as today.
         assert.match(made.started.message!, /^1 .* 1 /);
         assert.ok(made.message!.endsWith(made.started.message!));
@@ -254,6 +303,39 @@ describe('how a download came out', () => {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.deepEqual(readMediaBackupResult('stopped', '_global'), { state: 'stopped' });
+  });
+
+  it('a download cancelled before its first piece is stopped, not still being written', async () => {
+    userOf('sign-in off');
+    const { mediaBackupDownload, readMediaBackupResult } = await server();
+    await mediaBackupDownload('never read', {
+      owner: '_global',
+      comfyUrl: COMFY,
+      comfyFiles: [],
+      reader: { kind: 'local' },
+    }).cancel();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(readMediaBackupResult('never read', '_global'), { state: 'stopped' });
+  });
+
+  it('says what is left out by the finished file’s own numbers when they differ', async () => {
+    const { mediaBackupResultMessage, leftOutOfBackupMessage } = await server();
+    const kept = { galleryFiles: 0, identityFiles: 0, comfyFiles: 1, comfyMissing: 0 };
+    const said = { message: 'The start’s words.', held: 1, notChecked: 2, waiting: 0 };
+    const says = (counts: object) =>
+      mediaBackupResultMessage(
+        { counts: { ...kept, ...counts }, comfyUnread: 0, keptUnread: 0, keptDamaged: 0 },
+        said
+      );
+    assert.match(says({ adultHeldLeftOut: 1, couldNotCheckLeftOut: 2 }), / The start’s words\.$/);
+    // Fewer couldn't be checked: said as they are now, and the withheld one stays said.
+    for (const adultHeldLeftOut of [0, 1]) {
+      const now = says({ adultHeldLeftOut, couldNotCheckLeftOut: 1 });
+      assert.doesNotMatch(now, /The start’s words/);
+      assert.ok(
+        now.endsWith(leftOutOfBackupMessage({ adultHeldLeftOut: 1, couldNotCheckLeftOut: 1 }))
+      );
+    }
   });
 
   it('is kept for an hour, and only so many', async () => {
