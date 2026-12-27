@@ -17,15 +17,19 @@ import {
   studioDbInTransaction,
   studioDbStamp,
 } from '@/lib/sqlite/studio-db';
+import { isAuthEnabled } from '@/lib/auth/store';
+import { comfyFileOnlyAnothers, comfyFileSoleOwner } from '@/lib/sqlite/comfy-file-owners';
 import { readGalleryEntries } from '@/lib/sqlite/gallery';
 import {
   AdultRegisterUnreadable,
   adultHeldIndexAllOwners,
   adultOwnerScope,
+  markMayBeByNameOnly,
   recordAdultHeldPush,
   reportAdultRegisterUnreadable,
 } from '@/lib/sqlite/adult-held';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
+import { refusedContents } from '@/lib/adult/server-verdict-server';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   ADULT_REGISTER_UNREADABLE_ID,
@@ -299,18 +303,20 @@ export function resolveMissingSealOnRead(
   const sealCase = adultSealCase(entry, mtimeMs);
   if (sealCase !== 'sealed' && sealCase !== 'changed') return;
   const owner = ownerOfScope(missing.scope);
+  // Another account's file: the hold stays, by name.
+  const h = comfyFileOnlyAnothers(owner, file) ? null : sha256;
   if (sealCase === 'changed') {
     // Held for the owner's gate from now on: the server refuses it to anyone else meanwhile.
     // Held first: a register that can't be read throws here, and the file stays 'missing' (judged
     // again on its next read) instead of sealed with no hold.
     recordAdultHeldPush(owner, [
-      { id: missing.id, adultCheck: adultChangedCheck(null, sha256, now), images: [file] },
+      { id: missing.id, adultCheck: adultChangedCheck(null, h, now), images: [file] },
     ] as ComfyGalleryEntry[]);
   }
   inStudioWrite(() => {
     const store = readAdultSeals(owner);
     delete store.missing[key];
-    store.entries[missing.id] = { c: sealCase, h: sha256, t: now };
+    store.entries[missing.id] = { c: sealCase, ...(h ? { h } : {}), t: now };
     writeAdultSeals(missing.scope, store);
   });
 }
@@ -330,6 +336,42 @@ export function adultFileMarks(
   });
 }
 
+/**
+ * Of the marks found for these bytes, those of another account's hold that say only the name of
+ * this account's own file: found by the file's name and nothing else, the file on record for this
+ * account only (comfyFileSoleOwner), and its content not refused. They don't keep the file from its
+ * owner; it leaves once its own full check has passed. Sign-in off, bytes not known, or anything
+ * that can't be read: none.
+ */
+function marksByNameOnly(
+  userId: string | null | undefined,
+  ref: { file?: AdultSealFileRef | null; entryId?: string | null; sha256?: string | null },
+  marks: readonly AdultHeldMark[],
+  index: AdultHeldIndex
+): Set<AdultHeldMark> {
+  const none = new Set<AdultHeldMark>();
+  const account = userId?.trim();
+  const sha256 = normalizeAdultSha256(ref.sha256);
+  const key = ref.file ? adultFileKey(ref.file) : null;
+  if (!account || !sha256 || !key || !index.marksOf || !isAuthEnabled()) return none;
+  try {
+    const mine = adultOwnerScope(account);
+    const named = new Set(index.marksOf(key));
+    const otherwise = new Set([
+      ...index.marksOf(`h:${sha256}`),
+      ...(ref.entryId ? index.marksOf(`e:${ref.entryId.trim()}`) : []),
+    ]);
+    const found = marks.filter(
+      mark => named.has(mark) && !otherwise.has(mark) && markMayBeByNameOnly(mark, mine)
+    );
+    if (found.length === 0 || comfyFileSoleOwner(key) !== account) return none;
+    return refusedContents().has(sha256) ? none : new Set(found);
+  } catch (error) {
+    console.error('[adult-held] whose a held name is could not be read:', error);
+    return none;
+  }
+}
+
 /** A mark no requester's scope matches: whose the bytes are isn't known. */
 const UNKNOWN_OWNER = '\u0000unknown';
 
@@ -342,6 +384,9 @@ const UNKNOWN_OWNER = '\u0000unknown';
  * when the reader knows (a kept copy read from the requester's own folder: their user id, null
  * for the shared owner); unset, they are nobody's (refused) — a ComfyUI file read with sign-in
  * off passes `ownedBy: null`, the one local user owning every file.
+ *
+ * `byName`: another account's hold knows this account's own file by name only (marksByNameOnly);
+ * those marks are not among `marked`, and the file leaves on its own full check only.
  */
 export function adultFileVerdict(
   userId: string | null | undefined,
@@ -353,13 +398,18 @@ export function adultFileVerdict(
   },
   extra: readonly AdultHeldMark[] = [],
   index?: AdultHeldIndex
-): { verdict: 'serve' | 'refuse'; marked: boolean } {
+): { verdict: 'serve' | 'refuse'; marked: boolean; byName?: true } {
   let marks: AdultHeldMark[] = [];
+  let byName = false;
   try {
     // The seals too: a file sealed while missing is judged when it is read again — unknown, it
     // is held like the rest.
     missingFilesIndex();
-    marks = [...adultFileMarks(ref, index), ...extra];
+    const lists = index ?? adultHeldIndexAllOwners();
+    const found = adultFileMarks(ref, lists);
+    const named = marksByNameOnly(userId, ref, found, lists);
+    byName = named.size > 0;
+    marks = [...found.filter(mark => !named.has(mark)), ...extra];
   } catch (error) {
     reportAdultRegisterUnreadable(error, 'a file reader');
     marks = [
@@ -374,6 +424,7 @@ export function adultFileVerdict(
   return {
     verdict: adultServeVerdict(marks, kvScopeForUser(userId?.trim() === '_global' ? '' : userId)),
     marked: marks.length > 0,
+    ...(byName ? { byName: true as const } : {}),
   };
 }
 
@@ -480,6 +531,9 @@ export async function runAdultHashRollout(
       if (item.case === 'missing') {
         missing[adultFileKey(file)!] = { id: entry.id, m: adultSealMarkTime(entry) };
         results[entry.id] = { c: 'missing', t: now() };
+      } else if (comfyFileOnlyAnothers(owner, file)) {
+        // Another account's file: judged by its time, and its content isn't kept with this mark.
+        results[entry.id] = { c: item.case, t: now() };
       } else {
         let hashed: Awaited<ReturnType<typeof hashComfyFile>> = null;
         try {

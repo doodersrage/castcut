@@ -259,12 +259,19 @@ describe('what another account’s list holds', () => {
         { file: file('b'), ...(sha256 ? { sha256: sha(sha256) } : {}) },
         'withheld'
       );
+      const isIn = (got: string[]) => [has(got, '/b/'), has(got, 'comfy/output/b.png')];
+      // Its kept copy has other content than what was held: it goes the first time. Asking starts the
+      // file's own full check, and the kept copy waits for that from then on.
+      if (sha256 === 'another') {
+        assert.deepEqual(isIn(await names(who, ['a', 'b'])), [true, false]);
+      }
       const made: unknown[] = [];
       for (const during of [
         () => undefined,
         () => m.owners.writeComfyFileCheck('f:0000000000000003', sha('x'), 'clear', 'made up'),
       ]) {
         const got = await names(who, ['a', 'b'], '/a/', during);
+        assert.deepEqual(isIn(got), [false, false]);
         made.push([got.sort(), last!.counts]);
       }
       assert.deepEqual(made[1], made[0]);

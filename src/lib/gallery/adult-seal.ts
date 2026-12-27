@@ -282,9 +282,10 @@ export function applyAdultSeals<T extends AdultSealEntry>(
       changed = true;
       return { ...entry, adultCheck: adultSealedCheck(check, h) };
     }
-    if (seal.c === 'changed') {
+    // With no hash it is for the mark it was found for: a later one (this one's too) stands.
+    if (seal.c === 'changed' && (h || check.at < seal.t)) {
       changed = true;
-      return { ...entry, adultCheck: adultChangedCheck(check, h, now) };
+      return { ...entry, adultCheck: adultChangedCheck(check, h, h ? now : Math.max(now, seal.t)) };
     }
     return entry;
   });

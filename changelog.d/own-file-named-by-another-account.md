@@ -1,0 +1,1 @@
+- With sign-in on, a picture or clip that is on record as one account's alone goes by its own check. Files already on hold for what they show stay on hold.

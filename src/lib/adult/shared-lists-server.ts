@@ -24,6 +24,7 @@ import {
   type AdultMediaRef,
 } from '@/lib/gallery/adult-check';
 import { comfyFileContentsSeen } from '@/lib/sqlite/comfy-file-owners';
+import { keptMediaOf } from './kept-media-address';
 import { untracedAddressLeaving } from './untraced-egress-server';
 
 const nameOf = (ref: AdultMediaRef) => adultRefKeys(ref).join(' ');
@@ -41,6 +42,22 @@ function addressBook(refs: readonly AdultMediaRef[]): Map<string, string> {
   }
   return book;
 }
+
+/** The full check of the app's own copy of this file, where the ref names the entry it is kept for. */
+async function keptCheckOf(
+  userId: string | null | undefined,
+  ref: AdultMediaRef,
+  fileKey: string
+): Promise<'go' | 'waiting' | 'adult' | null> {
+  const media = keptMediaOf(ref.url ?? undefined);
+  const entryId = media && !media.identity ? media.entryId : ref.entryId?.trim();
+  if (!entryId) return null;
+  // At run time only: it asks these lists itself.
+  const { keptCopyOwnCheck } = await import('./kept-copy-server');
+  return keptCopyOwnCheck(userId ?? null, entryId, fileKey);
+}
+
+const same = (a: readonly string[], b: readonly string[]) => a.some(each => b.includes(each));
 
 /** What a record on another list says here: that it is held, never whose it is or why. */
 const HELD: AdultHeldMark = { id: 'held', state: 'withheld' };
@@ -70,6 +87,11 @@ export type KeptAsked = {
   contents: ReadonlyMap<string, () => string | null>;
   /** The refs whose file itself is sent as well. */
   sent?: readonly AdultMediaRef[];
+  /**
+   * The full check of the app's own copy of a file (by its key), on the copy's own bytes, started if
+   * it hasn't run; null: no kept original.
+   */
+  check?: (fileKey: string) => 'go' | 'waiting' | 'adult' | null;
 };
 
 /**
@@ -140,18 +162,33 @@ export async function withEveryList(
           // What leaves isn't the file itself, but a copy of it or made from it.
           const byContent = Boolean(kept && (copy || !own.has(file)));
           if (byContent && hashes.every(each => each.length > 0)) {
-            const same = (contents: readonly string[]) =>
-              hashes.flat().some(each => contents.includes(each));
             // What was read under the name earlier.
-            if (same(known) || (!copy && known.length === 0 && same(comfyFileContentsSeen(file)))) {
+            if (
+              same(hashes.flat(), known) ||
+              (!copy && known.length === 0 && same(hashes.flat(), comfyFileContentsSeen(file)))
+            ) {
               stays = HELD;
               break;
             }
             if (known.length > 0) continue;
           }
+          // Their own file, and the app's copy of it is what leaves: by the copy's own full check.
+          const checked =
+            copied && found.ownFiles.has(file) && !same(hashes.flat(), known)
+              ? kept?.check?.(file)
+              : null;
+          if (checked === 'go') continue;
+          if (checked) {
+            stays = checked === 'adult' ? HELD : NOT_CHECKED;
+            if (stays === HELD) break;
+            continue;
+          }
           const url = its.get(file) ?? all.get(file) ?? passed.get(file);
-          // Known by its key only: nothing to read, so it can't be told apart.
-          const read = url ? await readOnce(url) : 'adult';
+          // Known by its key only: nothing to read, so it can't be told apart. But their own file,
+          // reached from the kept copy of it, goes by the copy's own full check.
+          const read = url
+            ? await readOnce(url)
+            : (found.ownFiles.has(file) && (await keptCheckOf(userId, ref, file))) || 'adult';
           const nameOnly = byContent && (copy || hashes.some(each => each.length === 0));
           if (read === 'go' && (!nameOnly || known.includes(contents.get(url!) ?? ''))) continue;
           if (read === 'unread' || nameOnly) {

@@ -175,6 +175,21 @@ describe('a mark is about its content', () => {
     assert.equal(applyAdultSeals(gallery, {}), gallery);
   });
 
+  it('a changed result with no hash holds a mark once: a later answer stands', () => {
+    const seals = { b: { c: 'changed' as const, t: 50_000 } };
+    const marked = (at: number, state: GalleryAdultCheckState = 'withheld') => [
+      { ...entry('b', state), adultCheck: { state, at } },
+    ];
+    // (The page's clock may be behind the server's.)
+    for (const now of [60_000, 40_000]) {
+      const once = applyAdultSeals(marked(10_000), seals, now);
+      assert.equal(once[0]!.adultCheck?.state, 'pending');
+      assert.equal(applyAdultSeals(once, seals, now + 5) === once, true, 'nothing to change');
+    }
+    const later = marked(70_000);
+    assert.equal(applyAdultSeals(later, seals, 80_000) === later, true);
+  });
+
   it('who may read it: withheld nobody, held its owner, passed anyone', () => {
     const marks = (state: GalleryAdultCheckState, owner: string) => [{ id: 'x', state, owner }];
     assert.equal(adultServeVerdict(marks('withheld', 'user:alice'), 'user:alice'), 'refuse');

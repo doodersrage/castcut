@@ -20,6 +20,7 @@
  * Keys only — never a prompt or a picture. Older releases never read these tables.
  */
 
+import { isAuthEnabled } from '@/lib/auth/store';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { encodeJson, getSchemaMeta, getStudioDb, inStudioWrite, setSchemaMeta } from './studio-db';
@@ -572,6 +573,70 @@ export function comfyFileOwnersByKey(key: string): ComfyFileOwnerRow[] {
   return getStudioDb()
     .prepare('SELECT owner, origin FROM comfy_owned_files WHERE file_key = ?')
     .all(key) as ComfyFileOwnerRow[];
+}
+
+/** Is this job on record as one the app queued, for this account and no one else? */
+function queuedForOnly(promptId: string, owner: string): boolean {
+  return comfyJobSoleOwner(promptId) === owner;
+}
+
+/**
+ * The one account a job is on record for: the app queued it for them, and no one else has a row on
+ * it, one from saved data included. Null: anything else. Throws when it can't be read.
+ */
+export function comfyJobSoleOwner(promptId: string): string | null {
+  ensureComfyOwnerBackfill();
+  const rows = getStudioDb()
+    .prepare('SELECT owner, origin FROM comfy_owned_jobs WHERE prompt_id = ?')
+    .all(promptId) as ComfyFileOwnerRow[];
+  const [row] = rows;
+  if (rows.length !== 1 || !row!.owner || row!.owner === COMFY_OWNER_ADMIN) return null;
+  return row!.origin === 'queued' ? row!.owner : null;
+}
+
+/**
+ * The one account a file is on record for, by what the server recorded itself: an output or an
+ * upload of theirs, and no row of anyone else, one from saved data included. What saved data named
+ * is no proof (a file, or the only job an output is known by), unless a job the app queued for
+ * them alone wrote the file too. Null: anything else (the shared account and an untraced file
+ * too). Throws when it can't be read.
+ */
+export function comfyFileSoleOwner(key: string): string | null {
+  ensureComfyOwnerBackfill();
+  const rows = getStudioDb()
+    .prepare('SELECT owner, origin, prompt_id AS job FROM comfy_owned_files WHERE file_key = ?')
+    .all(key) as (ComfyFileOwnerRow & { job: string | null })[];
+  const [row] = rows;
+  if (rows.length !== 1 || !row!.owner || row!.owner === COMFY_OWNER_ADMIN) return null;
+  const { owner, origin, job } = row!;
+  if (origin === 'upload') return owner;
+  if (origin === 'output' && !(job && comfyJobFromSavedData(job, owner))) return owner;
+  if (origin !== 'output' && origin !== 'before') return null;
+  const jobs = [...(job ? [job] : []), ...furtherComfyFileJobs(key)];
+  return jobs.some(each => queuedForOnly(each, owner)) ? owner : null;
+}
+
+/**
+ * Is this file on record for another account only (comfyFileSoleOwner)? What the server reads of it
+ * is then never kept with a hold of `holder`'s. The shared and the administrator's lists are no
+ * account's: no. Sign-in off, or it can't be told: no, so it is as for any file.
+ */
+export function comfyFileOnlyAnothers(
+  holder: string | null | undefined,
+  file: ComfyFileRef
+): boolean {
+  const account = ownerOf(holder);
+  if (!account || account === '_global' || account === COMFY_OWNER_ADMIN || !isAuthEnabled()) {
+    return false;
+  }
+  try {
+    const key = adultFileKey(file);
+    const owner = key ? comfyFileSoleOwner(key) : null;
+    return owner !== null && owner !== account;
+  } catch (error) {
+    console.error('[file-owner] whose a file is could not be read:', error);
+    return false;
+  }
 }
 
 /**

@@ -57,7 +57,11 @@ import {
 } from '@/lib/gallery/media-store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { lastModifiedMs, sha256Hex } from '@/lib/gallery/adult-seal-server';
-import { readComfyFileCheck, type ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
+import {
+  comfyFileOnlyAnothers,
+  readComfyFileCheck,
+  type ComfyFileRef,
+} from '@/lib/sqlite/comfy-file-owners';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getStudioDb, inStudioWrite } from '@/lib/sqlite/studio-db';
 import { replyShowsNobody } from './adult-appearance-gate';
@@ -595,11 +599,16 @@ export async function judgeFile(
   return judgeSource({ gateKey, file, bytes, sha256, index: 0 }, need, [gateKey]);
 }
 
+/** Read from a file on record for another account only? (Never the app's own kept copy.) */
+const isAnothers = (owner: string, { file }: Source): boolean =>
+  file !== null && comfyFileOnlyAnothers(owner, file);
+
 /**
  * A take stays held: the hashes of its pictures, as just read, go with its hold (sealAdultHold). A
  * kept copy goes under the picture it is a copy of (else the take's first file). `hashed`: the
  * hold has a picture's hash; without one it takes the first picture's, when it was read from where
- * that picture is (`its`).
+ * that picture is (`its`). A file on record for another account only keeps its content out of this
+ * hold, unless it is the one the server's own check refused (`refused`).
  */
 async function keepPictures(
   owner: string,
@@ -607,20 +616,23 @@ async function keepPictures(
   pictures: readonly ComfyFileRef[],
   sources: readonly Source[],
   hashed: boolean,
-  its: (source: Source) => boolean
+  its: (source: Source) => boolean,
+  refused?: Source
 ): Promise<void> {
   const firstFile = pictures.find(file => adultFileKey(file));
   if (!firstFile) return;
   sealAdultHold(
     owner || null,
     id,
-    sources.map(source => ({
-      file:
-        source.file ??
-        (adultFileKey(pictures[source.index] ?? {}) ? pictures[source.index]! : firstFile),
-      sha256: source.sha256,
-      first: !hashed && source.file === firstFile && its(source),
-    }))
+    sources
+      .filter(source => source === refused || !isAnothers(owner, source))
+      .map(source => ({
+        file:
+          source.file ??
+          (adultFileKey(pictures[source.index] ?? {}) ? pictures[source.index]! : firstFile),
+        sha256: source.sha256,
+        first: !hashed && source.file === firstFile && its(source),
+      }))
   );
   await proveHoldReads(
     owner,
@@ -1000,7 +1012,9 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
     results.push(found);
     if (found.state === 'withheld') break;
   }
-  if (results.some(found => found.state === 'withheld')) {
+  const refusedAt = results.findIndex(found => found.state === 'withheld');
+  if (refusedAt >= 0) {
+    const refused = sources[refusedAt]!;
     raiseAdultHold(owner || null, recordId ?? entryId, {
       ...(row?.promptId ? { p: row.promptId } : record?.p ? { p: record.p } : {}),
       k: [
@@ -1008,9 +1022,10 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
         ...(row ? adultMediaKeys(row) : []),
         ...named.flatMap(file => adultFileKey(file) ?? []),
       ],
-      h: sources[0]!.sha256,
+      h: (isAnothers(owner, sources[0]!) ? refused : sources[0]!).sha256,
     });
-    if (!isClip) await keepPictures(owner, recordId ?? entryId, pictures, sources, true, its);
+    if (!isClip)
+      await keepPictures(owner, recordId ?? entryId, pictures, sources, true, its, refused);
     console.info(`[adult-release] a take was withheld by the server's own check`);
     if (results.some(found => found.why === GATE_BARE_PENDING_WHY))
       noticeBareReview(owner, entryId, 'withheld');
