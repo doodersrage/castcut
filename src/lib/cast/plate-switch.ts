@@ -24,7 +24,6 @@ import {
 import {
   keptOutfitHasPhoto,
   lookOutfitSwitchPatch,
-  slotsForOutfitPhoto,
   type KeptLookOutfit,
 } from '@/lib/fitting/outfit-handoff';
 import {
@@ -239,11 +238,8 @@ function applyLookOutfitSwitch(
       }),
     });
   } else if (dayPatch) {
-    saveToolSettings('day', {
-      ...day,
-      ...dayPatch,
-      slots: slotsForOutfitPhoto(day.slots ?? [], keptOutfitHasPhoto(dayPatch)),
-    });
+    // The cards are still the last Cast's: the Cast change dresses those the next one takes over.
+    saveToolSettings('day', { ...day, ...dayPatch });
   }
   const story = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   const storyPatch = lookOutfitSwitchPatch(story, previous, next);

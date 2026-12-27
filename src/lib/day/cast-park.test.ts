@@ -59,6 +59,56 @@ describe('each Cast keeps its own Day', () => {
     });
   }
 
+  const plan = (beat: string, more = {}) =>
+    ({ slots: [{ id: 'morning', label: 'Morning', sceneHints: beat, ...more }], stills: [] }) as DayToolCache;
+
+  it('parks a plan with no stills and no short: a place, a beat or a line', () => {
+    for (const text of [{ location: 'pier' }, { sceneHints: 'waits' }, { line: 'Hello.' }]) {
+      const parked = swapDayForCast(plan('', text), 'a', 'b').parkedDays;
+      assert.ok(parked?.a, Object.keys(text)[0]);
+    }
+    assert.equal(swapDayForCast(plan(''), 'a', 'b').parkedDays, undefined);
+    assert.equal(swapDayForCast(plan('waits'), '', 'b').parkedDays, undefined, 'nobody’s');
+  });
+
+  it('a plan never takes the place of a Day already parked for its Cast', () => {
+    for (const there of [plan('older'), { ...plan('older'), stills: [still('morning')] }]) {
+      const day = { ...plan('newer'), parkedDays: { a: { ...there, at: 1 } } } as DayToolCache;
+      assert.deepEqual(swapDayForCast(day, 'a', 'b').parkedDays?.a, { ...there, at: 1 });
+    }
+  });
+
+  it('keeps the plan of each of two Casts with the same one', () => {
+    const parkedDays = {
+      ada: { ...plan('waits'), at: 1 },
+      bea: { ...plan('waits'), at: 1 },
+      cy: { ...plan('leaves'), at: 1 },
+    };
+    let day = { parkedDays } as DayToolCache;
+    day = { ...day, ...swapDayForCast(day, '', 'ada', 2) };
+    day = { ...day, ...swapDayForCast(day, 'ada', 'cy', 3) };
+    assert.deepEqual(Object.keys(day.parkedDays ?? {}).sort(), ['ada', 'bea']);
+    assert.equal(swapDayForCast(day, 'cy', 'ada', 4).slots?.[0]?.sceneHints, 'waits');
+  });
+
+  it('a left-over plan whose clothes changed is stored once more: a copy, nothing else', () => {
+    let day: DayToolCache = { ...plan('waits'), parkedDays: { cy: { ...plan('own'), at: 1 } } };
+    day = { ...day, ...swapDayForCast(day, 'ada', 'bea', 2) };
+    const ada = day.parkedDays?.ada;
+    day = { ...day, slots: day.slots!.map(slot => ({ ...slot, wardrobeId: 'coat' })) };
+    const away = swapDayForCast(day, 'bea', 'cy', 3);
+    assert.deepEqual(away.parkedDays?.ada, ada, 'the one it came from is as it was');
+    assert.deepEqual(away.parkedDays?.bea?.slots?.map(slot => slot.sceneHints), ['waits']);
+    assert.equal(away.slots?.[0]?.sceneHints, 'own');
+  });
+
+  it('only a pose, only clothes picked by hand, only an event: kept too; clothes the app picked are not', () => {
+    const only = (more: object) => ({ slots: [{ id: 'morning', label: 'Morning', ...more }] }) as unknown as DayToolCache;
+    for (const day of [only({ poseLayout: 'sit' }), only({ wardrobeId: 'coat' }), { ...only({}), dayEvent: { kind: 'party' } as never }])
+      assert.ok(swapDayForCast(day, 'a', 'b').parkedDays?.a);
+    assert.equal(swapDayForCast(only({ wardrobeId: 'coat', wardrobeAuto: true }), 'a', 'b').parkedDays, undefined);
+  });
+
   it('parks a Short with its link, stills or not, and brings it back linked', () => {
     const link = { castId: 'nora', scriptId: 'script-n', fingerprint: 'f', syncedAt: 1 };
     const short: DayToolCache = {

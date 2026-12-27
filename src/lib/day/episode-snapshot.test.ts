@@ -5,6 +5,7 @@ import {
   dayEpisodeSnapshot,
   episodeDayRows,
   normalizeEpisodeDay,
+  OTHER_COPY,
   reopenEpisodeDayPatch,
 } from './episode-snapshot';
 import type { DayToolCache } from '../play/settings';
@@ -157,5 +158,39 @@ describe('opening an episode Day again', () => {
     assert.equal(patch.parkedDays?.mateo?.stills?.[0]?.imageUrl, '/m.png');
     assert.equal(patch.setAsideDay?.castId, 'mateo');
     assert.equal(patch.setAsideDay?.stills?.[0]?.imageUrl, '/t.png');
+  });
+
+  const wordsOnly = {
+    slots: [{ id: 'morning', label: 'Morning', partnerLine: 'Hello' }],
+    stills: [],
+    stillsCharacterId: 'nora',
+  } as unknown as DayToolCache;
+  const said = (day?: Partial<DayToolCache>) => day?.slots?.[0]?.partnerLine;
+
+  for (const reason of ['Season 1, episode 2', OTHER_COPY])
+    it(`brings back over a Short with only words, and back again (${reason})`, () => {
+      const day = { ...wordsOnly, setAsideDay: { ...liveDay, at: 1, castId: 'nora', reason, ownLink: true } };
+      const back = { ...day, ...bringBackSetAsideDayPatch(day, 2)! };
+      assert.deepEqual([back.stills?.[0]?.imageUrl, said(back.setAsideDay)], ['/now.png', 'Hello']);
+      const again = { ...back, ...bringBackSetAsideDayPatch(back, 3)! };
+      assert.deepEqual([said(again), again.setAsideDay?.stills?.[0]?.imageUrl], ['Hello', '/now.png']);
+      const third = bringBackSetAsideDayPatch(again, 4)!;
+      assert.deepEqual([third.stills?.[0]?.imageUrl, said(third.setAsideDay)], ['/now.png', 'Hello']);
+      const kept = reason === OTHER_COPY ? OTHER_COPY : 'the episode you opened';
+      assert.deepEqual([back, again, third].map(entry => entry.setAsideDay?.reason), [kept, kept, kept]);
+    });
+
+  for (const activeCastId of ['nora', 'mateo'])
+    it(`keeps a Short with only words aside, ${activeCastId === 'nora' ? 'open' : 'put away'}`, () => {
+      const day =
+        activeCastId === 'nora' ? wordsOnly : { ...liveDay, parkedDays: { nora: { ...wordsOnly, at: 1 } } };
+      const patch = reopenEpisodeDayPatch({ day, castId: 'nora', activeCastId, snapshot, label: 'S1E2' });
+      assert.deepEqual([said(patch.setAsideDay), patch.setAsideDay?.reason], ['Hello', 'S1E2']);
+    });
+
+  it('an empty board is not kept aside', () => {
+    const day = { ...wordsOnly, slots: [{ id: 'morning', label: 'Morning' }] } as DayToolCache;
+    const patch = reopenEpisodeDayPatch({ day, castId: 'nora', activeCastId: 'nora', snapshot, label: 'S1E2' });
+    assert.equal(patch.setAsideDay, undefined);
   });
 });
