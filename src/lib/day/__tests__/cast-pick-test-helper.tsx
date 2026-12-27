@@ -15,14 +15,14 @@ import {
   createBlankCharacter,
   getCharacter,
   saveCharacters,
-} from '../character/os';
-import { followCastOutfitInSessions } from '../cast/plate-switch';
-import { setGalleryCache } from '../gallery/db-store';
-import { DEFAULT_DAY_TOOL_CACHE } from '../play/settings';
-import type { ParkedDay } from './cast-park';
-import { SCENE_SCRIPTS_CHANGED_EVENT } from './scene-script-store';
-import { loadSceneScriptStore } from './scene-script-store-client';
-import { normalizeDayShortLink, saveDayAsShort } from './scene-links';
+} from '../../character/os';
+import { followCastOutfitInSessions } from '../../cast/plate-switch';
+import { setGalleryCache } from '../../gallery/db-store';
+import { DEFAULT_DAY_TOOL_CACHE } from '../../play/settings';
+import type { ParkedDay } from '../cast-park';
+import { SCENE_SCRIPTS_CHANGED_EVENT } from '../scene-script-store';
+import { loadSceneScriptStore } from '../scene-script-store-client';
+import { normalizeDayShortLink, saveDayAsShort } from '../scene-links';
 import {
   invalidateSettingsCache,
   loadSettingsCache,
@@ -30,10 +30,10 @@ import {
   saveSharedSettings,
   saveToolSettings,
   SETTINGS_CACHE_UPDATED_EVENT,
-} from '../settings/cache';
-import ShortScriptWatcher from '../../components/play/ShortScriptWatcher';
-import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
-import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
+} from '../../settings/cache';
+import ShortScriptWatcher from '../../../components/play/ShortScriptWatcher';
+import { useDayShortSync } from '../../../components/day-planner/useDayShortSync';
+import { flushBrowserStorageNow, resetBrowserStorageCache } from '../../storage/browser-storage';
 
 const router = { push() {}, replace() {}, prefetch() {} };
 mock.module('next/navigation', {
@@ -45,12 +45,12 @@ mock.module('next/navigation', {
 });
 
 type ShortHook =
-  typeof import('../../hooks/useDayPlannerToolOrchestration').useDayPlannerToolOrchestration;
+  typeof import('../../../hooks/useDayPlannerToolOrchestration').useDayPlannerToolOrchestration;
 export type Short = ReturnType<ShortHook>;
 let useShort: ShortHook;
 let createRoot: typeof import('react-dom/client').createRoot;
-let server: typeof import('../../app/api/storage/route');
-let sync: typeof import('../storage/auto-storage-sync');
+let server: typeof import('../../../app/api/storage/route');
+let sync: typeof import('../../storage/auto-storage-sync');
 let root: Root | null = null;
 let app: Root | null = null;
 export let short: Short | null = null;
@@ -172,7 +172,7 @@ export function withTheApp() {
     process.env.PROMPT_DATA_DIR = dataDir;
     installBrowser();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
-    server = await import('../../app/api/storage/route');
+    server = await import('../../../app/api/storage/route');
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost');
       const method = init?.method?.toUpperCase() ?? 'GET';
@@ -183,13 +183,13 @@ export function withTheApp() {
       }
       return Response.json({ ok: true });
     }) as typeof fetch;
-    await import('../play/features');
+    await import('../../play/features');
     ({ createRoot } = await import('react-dom/client'));
-    useShort = (await import('../../hooks/useDayPlannerToolOrchestration'))
+    useShort = (await import('../../../hooks/useDayPlannerToolOrchestration'))
       .useDayPlannerToolOrchestration;
-    sync = await import('../storage/auto-storage-sync');
+    sync = await import('../../storage/auto-storage-sync');
     // The app's start is over: only then does a Short get its first script.
-    (await import('../storage/sync-status')).noteStartupPull(true);
+    (await import('../../storage/sync-status')).noteStartupPull(true);
   });
 
   after(async () => {

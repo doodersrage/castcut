@@ -1,7 +1,7 @@
 /**
  * Another Cast picked on Short: what was changed on the cards and on the Shots of the one put away
  * is still there when it's opened again, and a link's clothes go to the opened one. The set-up is in
- * cast-pick-test-helper.tsx.
+ * __tests__/cast-pick-test-helper.tsx.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -14,7 +14,7 @@ import type { DaySlot } from './planner';
 import { applySceneScriptsPatch, loadSceneScriptStore } from './scene-script-store-client';
 import { loadSettingsCache, loadToolSettings, saveSettingsCache, saveToolSettings } from '../settings/cache';
 import { useCachedSettings } from '../../hooks/useCachedSettings';
-import { short, wait, leave, visit, onShort, castId, board, saveShared, picked, pickOnShort, made, writtenShort, held, openAndWhole, putAwayWhole, savedElsewhere, reload, goneQuiet, SETTLED, openOnBea, typed, ada, bea, cid, type Short, withTheApp } from './cast-pick-test-helper';
+import { short, wait, leave, visit, onShort, castId, board, saveShared, picked, pickOnShort, made, writtenShort, held, openAndWhole, putAwayWhole, savedElsewhere, reload, goneQuiet, SETTLED, openOnBea, typed, ada, bea, cid, type Short, withTheApp } from './__tests__/cast-pick-test-helper';
 
 describe('a Cast picked on Short, its Shots and links', () => {
   withTheApp();

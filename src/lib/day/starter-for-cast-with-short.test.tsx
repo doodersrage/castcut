@@ -21,7 +21,7 @@ import {
   loadSceneScriptStore,
   syncSceneScriptsWithServer,
 } from './scene-script-store-client';
-import { ada, bea, board, cid, goneQuiet, held, leave, made, onShort, openAndWhole, picture, pickOnShort, putAwayWhole, reload, short, withTheApp, writtenShort } from './cast-pick-test-helper';
+import { ada, bea, board, cid, goneQuiet, held, leave, made, onShort, openAndWhole, picture, pickOnShort, putAwayWhole, reload, short, withTheApp, writtenShort } from './__tests__/cast-pick-test-helper';
 
 const NAME = 'Bea';
 const NOTICE = `${NAME} already had a Short, so it was opened instead. The starter film was not made. To make one anyway, press Starter short on Film again. It asks before it replaces anything.`;

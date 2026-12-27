@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { act } from 'react';
-import { ada, bea, board, cid, goneQuiet, held, onShort, openAndWhole, picture, pickOnShort, putAwayWhole, reload, SETTLED, short, wait, withTheApp, writtenShort } from './cast-pick-test-helper';
+import { ada, bea, board, cid, goneQuiet, held, onShort, openAndWhole, picture, pickOnShort, putAwayWhole, reload, SETTLED, short, wait, withTheApp, writtenShort } from './__tests__/cast-pick-test-helper';
 
 describe('a Cast’s first Short, another Cast picked', () => {
   withTheApp();

@@ -11,7 +11,7 @@ import { applyCharacterRecord, applyCharacterRecordFresh, getCharacter } from '.
 import type { ParkedDay } from './cast-park';
 import { loadSettingsCache, saveToolSettings } from '../settings/cache';
 import { loadSceneScriptStore } from './scene-script-store-client';
-import { castId, leave, short, pictured, wait, onShort, board, saveShared, pickOnShort, made, picture, writtenShort, picturesIn, openAndWhole, putAwayWhole, savedElsewhere, takeLands, withLate, reload, SETTLED, countSaves, openOnBea, typed, type, ada, bea, cid, withTheApp } from './cast-pick-test-helper';
+import { castId, leave, short, pictured, wait, onShort, board, saveShared, pickOnShort, made, picture, writtenShort, picturesIn, openAndWhole, putAwayWhole, savedElsewhere, takeLands, withLate, reload, SETTLED, countSaves, openOnBea, typed, type, ada, bea, cid, withTheApp } from './__tests__/cast-pick-test-helper';
 
 describe('a Cast picked on Short', () => {
   withTheApp();

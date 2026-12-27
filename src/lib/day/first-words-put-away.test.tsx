@@ -10,7 +10,7 @@ import { applyCharacterRecord, getCharacter } from '../character/os';
 import { saveToolSettings } from '../settings/cache';
 import type { DaySlot } from './planner';
 import { loadSceneScriptStore } from './scene-script-store-client';
-import { ada, bea, board, castId, cid, goneQuiet, held, leave, onShort, openAndWhole, picked, pickOnShort, picture, putAwayWhole, reload, saveShared, SETTLED, short, wait, withTheApp, writtenShort } from './cast-pick-test-helper';
+import { ada, bea, board, castId, cid, goneQuiet, held, leave, onShort, openAndWhole, picked, pickOnShort, picture, putAwayWhole, reload, saveShared, SETTLED, short, wait, withTheApp, writtenShort } from './__tests__/cast-pick-test-helper';
 
 /** A Cast with no Short, besides {@link cid}. */
 const other = castId(0);
