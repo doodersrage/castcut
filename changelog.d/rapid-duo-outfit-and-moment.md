@@ -1,0 +1,1 @@
+- Fixed Rapid AIO duo recipe contradictions: omit the `Moment:` sentence when a pose guide overrides the blurb's layout (e.g. `bent` pose map on a `reverse cowgirl` blurb) or when a strap-on blurb lands on a cunnilingus/oral layout, and strip leading `still in` / `dressed in` / `wearing` / `in` prefixes in `outfitWords` so prompts never read `"She wears still in …"`.
