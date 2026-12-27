@@ -4,6 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import type { AdultGateReply } from './adult-appearance-gate';
@@ -259,6 +260,14 @@ for (const mode of MODES) {
       const who = await begin(mode);
       await pageAsks(who, NO, view(TAKE));
       comfyFiles.set(TAKE, picture('rendered again'));
+      // The first one's copy stays, so there is no new copy to leave.
+      assert.deepEqual(
+        await leaves(who),
+        EVERYWHERE.filter(way => way.startsWith('file: '))
+      );
+      // Once it is gone, the new bytes are kept, and leave.
+      const { keptGalleryFile } = await import('../gallery/kept-files');
+      fs.rmSync(keptGalleryFile({ userId: who.userId, entryId: 'the-result' })!.path);
       assert.deepEqual(await leaves(who), EVERYWHERE);
     });
 
