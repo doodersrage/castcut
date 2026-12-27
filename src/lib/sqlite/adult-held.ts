@@ -6,6 +6,7 @@
  * route that sends media out.
  */
 
+import { isAuthEnabled } from '../auth/store';
 import {
   ADULT_STATE_RANK,
   LINK_RECORD,
@@ -59,6 +60,8 @@ import { loadUsers } from './tables';
 import {
   COMFY_OWNER_ADMIN,
   comfyFileOwnersByKey,
+  comfyFileSoleOwner,
+  comfyJobSoleOwner,
   comfyJobFromSavedData,
   comfyJobRecords,
   readComfyInputSha,
@@ -1034,12 +1037,32 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   return base;
 }
 
+/**
+ * May this mark be one that says something of a file or a job by its name alone, where it was found
+ * by that name? A mark of another user's list, and not one file's own check: what the server found
+ * out about a picture is asked by its content.
+ */
+export function markMayBeByNameOnly(mark: AdultHeldMark, mine: string): boolean {
+  return (
+    mark.owner !== undefined &&
+    mark.owner !== mine &&
+    mark.owner !== 'global' &&
+    mark.owner !== ownerScope(COMFY_OWNER_ADMIN) &&
+    !/^(?:untraced|clip):/.test(mark.id)
+  );
+}
+
 /** What the other lists say of one reference (adultHeldElsewhere). */
 export type AdultHeldElsewhere = {
   /** It names the take itself. */
   entry: boolean;
   /** The files it names by key only: their bytes say whether they are meant. */
   files: Set<string>;
+  /**
+   * Of those, the files on record for this account only, that every such record knows by name only:
+   * each goes once its own full check has passed.
+   */
+  ownFiles: Set<string>;
   /** Per such file, the content hashes each record on it has for it (none: it knows the name). */
   hashes: Map<string, (readonly string[])[]>;
   /** Per file something was made from, the content hashes this account's links have for it. */
@@ -1078,10 +1101,23 @@ export function adultHeldElsewhere(
   // What a link of the operator's earlier list leads to is asked of this account's list and the
   // shared one too.
   const old = new Set(Object.values(lists.get(ownerScope(COMFY_OWNER_ADMIN)) ?? {}));
+  const account = mine.startsWith('user:') && isAuthEnabled() ? mine.slice(5) : null;
+  /** Is this file or job on record for this account only? Can't be told: no. */
+  const onlyTheirs = (key: string): boolean => {
+    try {
+      const owner = key.startsWith('f:')
+        ? comfyFileSoleOwner(key)
+        : comfyJobSoleOwner(key.slice(2));
+      return account !== null && owner === account;
+    } catch {
+      return false;
+    }
+  };
   return ref => {
     const found: AdultHeldElsewhere = {
       entry: false,
       files: new Set(),
+      ownFiles: new Set(),
       hashes: new Map(),
       madeFrom: new Map(),
       byName: false,
@@ -1100,12 +1136,17 @@ export function adultHeldElsewhere(
       for (const key of keys) {
         if (seen.has(key)) continue;
         seen.add(key);
+        let byNameOnly: boolean | null = null;
         for (const mark of marksOf(key)) {
           if (mark.owner === undefined) continue;
           if ((mark.owner === mine || mark.owner === 'global') && !throughOld.has(key)) continue;
           if (mark.state === 'passed') continue;
           const owner = mark.owner === 'global' ? '' : mark.owner.replace(/^user:/, '');
+          // A job the app queued for this account alone isn't another account's to name. (Its files
+          // are asked by their own names: ComfyUI gives a file's name out again.)
+          if (key.startsWith('p:') && markMayBeByNameOnly(mark, mine) && onlyTheirs(key)) continue;
           if (key.startsWith('f:')) {
+            byNameOnly = byNameOnly !== false && markMayBeByNameOnly(mark, mine) && onlyTheirs(key);
             found.files.add(key);
             found.hashes.set(key, [
               ...(found.hashes.get(key) ?? []),
@@ -1119,6 +1160,7 @@ export function adultHeldElsewhere(
           }
           found.records.push({ owner, id: mark.id, state: mark.state });
         }
+        if (byNameOnly) found.ownFiles.add(key);
         for (const link of sources.get(key) ?? []) {
           next.push(...link.src);
           if (old.has(link) || throughOld.has(key))
@@ -1406,8 +1448,13 @@ type OwedInMemory = {
   takes: Map<string, ComfyGalleryEntry>;
   store: (takes: ComfyGalleryEntry[]) => boolean;
 };
-const owedScope = globalThis as { __castcutHoldsOwed?: Map<string, OwedInMemory> };
+const owedScope = globalThis as {
+  __castcutHoldsOwed?: Map<string, OwedInMemory>;
+  __castcutHoldsOwedTimes?: number;
+};
 const owedInMemory = (owedScope.__castcutHoldsOwed ??= new Map<string, OwedInMemory>());
+/** Changes with the holds that wait in memory; studioDbStamp says it of what is stored. */
+export const holdsOwedInMemoryStamp = (): number => owedScope.__castcutHoldsOwedTimes ?? 0;
 export function oweInMemory(
   owner: string | null | undefined,
   takes: readonly ComfyGalleryEntry[],
@@ -1420,6 +1467,7 @@ export function oweInMemory(
     if (!had || isStricterAdultCheck(take.adultCheck, had.adultCheck)) known.set(take.id, take);
   }
   owedInMemory.set(key, { scope: ownerScope(owner), takes: known, store });
+  owedScope.__castcutHoldsOwedTimes = holdsOwedInMemoryStamp() + 1;
 }
 
 /** Write what is owed in memory, without waiting for a busy database. Throws while it can't be. */

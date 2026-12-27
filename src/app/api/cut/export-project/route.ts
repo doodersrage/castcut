@@ -61,15 +61,6 @@ async function handlePost(request: Request) {
       ];
     });
   if (shots.length === 0) return apiError('No shots to export.', 400);
-  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
-  // asked before the held list, so the refusal says why.
-  const waiting = await refuseUntracedWaitingShots(
-    shots,
-    { userId: user?.id ?? null, requestOrigin: new URL(request.url).origin },
-    'editor project',
-    { forOwner: true, everyShot: true }
-  );
-  if (waiting) return waiting;
   const music =
     body.music && typeof (body.music as { url?: unknown }).url === 'string'
       ? {
@@ -77,18 +68,30 @@ async function handlePost(request: Request) {
           fromSec: num((body.music as { fromSec?: unknown }).fromSec, 0, 36_000, 0),
         }
       : null;
-  // An editor project never carries a shot the adult check hasn't passed (adult-held-server.ts).
-  const held = await refuseHeldFilmFor(
-    user?.id ?? null,
-    { shots, audioBedUrl: music?.url },
-    'editor project',
-    true
-  );
-  if (held) return held;
+  // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
+  // asked before the held list, so the refusal says why. An editor project never carries a shot the
+  // adult check hasn't passed (adult-held-server.ts).
+  const refusal = async () =>
+    (await refuseUntracedWaitingShots(
+      shots,
+      { userId: user?.id ?? null, requestOrigin: new URL(request.url).origin },
+      'editor project',
+      { forOwner: true, everyShot: true }
+    )) ??
+    (await refuseHeldFilmFor(
+      user?.id ?? null,
+      { shots, audioBedUrl: music?.url },
+      'editor project',
+      true
+    ));
+  const refused = await refusal();
+  if (refused) return refused;
   const name =
     (typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '') || 'Castcut film';
+  let packed: Awaited<ReturnType<typeof packCutProject>> | null = null;
+  let sent = false;
   try {
-    const packed = await packCutProject({
+    packed = await packCutProject({
       name,
       width: num(body.width, 16, 8192, 1280),
       height: num(body.height, 16, 8192, 720),
@@ -101,12 +104,16 @@ async function handlePost(request: Request) {
     if (request.signal.aborted) {
       // Packed as the page went away: nothing will stream it, so it goes now (stopsWithPage
       // answers the empty 499).
-      await packed.cleanup();
       return apiError('The page went away.', 499);
     }
-    const stat = await fs.promises.stat(packed.zipPath);
-    const stream = fs.createReadStream(packed.zipPath);
-    stream.on('close', () => void packed.cleanup());
+    const { zipPath, cleanup } = packed;
+    const stat = await fs.promises.stat(zipPath);
+    // Both are asked before the packing and before the sending.
+    const refusedToSend = await refusal();
+    if (refusedToSend) return refusedToSend;
+    const stream = fs.createReadStream(zipPath);
+    stream.on('close', () => void cleanup());
+    sent = true;
     const filename = `${
       name
         .replace(/[^a-zA-Z0-9 _-]+/g, '')
@@ -122,6 +129,8 @@ async function handlePost(request: Request) {
     });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Could not export the project.', 502);
+  } finally {
+    if (!sent) await packed?.cleanup();
   }
 }
 

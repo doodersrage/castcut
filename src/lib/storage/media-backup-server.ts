@@ -17,7 +17,10 @@ import { type ComfyFileRef } from './media-backup-refs';
 import { askComfy, streamWithSourceReads, withSourceReads } from '../comfyui/source-reads-server';
 import { noteComfyUpload } from '../comfyui/file-owner-server';
 import { adultHoldAllIndex, type AdultHeldIndex } from '../gallery/adult-check';
-import { reportAdultRegisterUnreadable } from '../sqlite/adult-held';
+import { holdsOwedInMemoryStamp, reportAdultRegisterUnreadable } from '../sqlite/adult-held';
+import { studioDbStamp } from '../sqlite/studio-db';
+import { isAuthEnabled } from '../auth/store';
+import { givingWay } from '../server/give-way';
 import { mayBeUntracedAddress } from '../adult/untraced-egress-server';
 import { isOwnUploadAddress } from '../adult/tool-output-check';
 import {
@@ -43,6 +46,7 @@ import {
   comfyReaderForOwner,
   isComfyFileRefused,
   readComfyFileFor,
+  type ComfyFileLoaded,
   type ComfyReader,
 } from '../comfyui/file-read-server';
 import {
@@ -157,8 +161,15 @@ async function readBackupComfyFile(
   reader: ComfyReader,
   ref: ComfyFileRef,
   base: string,
-  fetchImpl: FetchLike
-): Promise<{ bytes: Uint8Array | null; verdict: LeavingVerdict; unread?: boolean }> {
+  fetchImpl: FetchLike,
+  /** What it read a moment ago: judged again, not asked for again. */
+  read?: ComfyFileLoaded | null
+): Promise<{
+  bytes: Uint8Array | null;
+  verdict: LeavingVerdict;
+  unread?: boolean;
+  read?: ComfyFileLoaded | null;
+}> {
   /** It didn't say that it has no such file. */
   let unread = false;
   const params = new URLSearchParams({
@@ -167,12 +178,13 @@ async function readBackupComfyFile(
     type: ref.type,
   });
   try {
-    const read = await readComfyFileFor(
+    const got = await readComfyFileFor(
       reader,
       ref,
       // Leaving the app: a file no one could be traced to waits for its picture check.
       { comfyUrl: base, fetchImpl: fetchImpl as typeof fetch, leaving: true },
-      async () => {
+      async (): Promise<ComfyFileLoaded | null> => {
+        if (read) return read;
         let fetched: Uint8Array | null = null;
         let modifiedMs: number | null = null;
         let contentType: string | null = null;
@@ -205,7 +217,7 @@ async function readBackupComfyFile(
         return fetched ? { bytes: fetched, modifiedMs, contentType } : null;
       }
     );
-    return { bytes: read?.bytes ?? null, verdict: 'go', unread: !read && unread };
+    return { bytes: got?.bytes ?? null, verdict: 'go', unread: !got && unread, read: got };
   } catch (error) {
     if (isComfyFileRefused(error) && (error.reason === 'adult' || error.reason === 'waiting')) {
       return { bytes: null, verdict: error.reason };
@@ -261,6 +273,8 @@ async function leavesOut(input: {
   heldIndex: AdultHeldIndex;
   reader: ComfyReader;
   fetchImpl?: FetchLike;
+  /** Aborted: no one waits for the answer, so it stops (throws). */
+  signal?: AbortSignal;
 }): Promise<{
   held: number;
   /** It couldn't be told whether these may leave. */
@@ -302,14 +316,16 @@ async function leavesOut(input: {
     entryIds: asked ?? entryIds,
     lock: !asked,
     comfyFiles: input.comfyFiles,
+    signal: input.signal,
   });
   left.again = Boolean(heldIndex.unreadFile);
-  let judged = 0;
+  const giveWay = givingWay();
   for (const entryId of entryIds) {
     if (asked && !asked.has(entryId)) continue;
     // Thousands of folders, and judging one hardly ever waits: the server's other requests get
     // their turn.
-    if ((judged += 1) % 20 === 0) await new Promise(resolve => setImmediate(resolve));
+    await giveWay();
+    input.signal?.throwIfAborted();
     const verdict = await keptCopyVerdict({ owner, entryId, index: heldIndex, comfyUrl });
     count(verdict);
     if (verdict === 'waiting') {
@@ -326,6 +342,8 @@ async function leavesOut(input: {
   const others = left.held + left.waiting + left.notChecked;
   const base = comfyUrl.replace(/\/+$/, '');
   for (const ref of input.comfyFiles) {
+    await giveWay();
+    input.signal?.throwIfAborted();
     const address = { url: comfyRefViewUrl(ref) };
     const held = heldIndex.held(address);
     if (onlyNotChecked(heldIndex, address)) count('not checked');
@@ -358,6 +376,7 @@ async function everyListOfBackup(
     entryIds: Iterable<string>;
     lock: boolean;
     comfyFiles: readonly ComfyFileRef[];
+    signal?: AbortSignal;
   }
 ): Promise<AdultHeldIndex> {
   try {
@@ -365,12 +384,54 @@ async function everyListOfBackup(
       entryIds: carries.entryIds,
       lock: carries.lock,
       refs: carries.comfyFiles.map(ref => ({ url: comfyRefViewUrl(ref) })),
+      signal: carries.signal,
     });
   } catch (error) {
+    // The page went away: that isn't a list that can't be read.
+    carries.signal?.throwIfAborted();
     reportAdultRegisterUnreadable(error, 'a backup');
     return adultHoldAllIndex();
   }
 }
+
+/**
+ * Changes with what the lists are made of: what any process writes to the database, the holds that
+ * wait in memory, and whether sign-in is on. Null: it can't be told.
+ */
+function decisionStamp(): string | null {
+  try {
+    return `${studioDbStamp()} ${holdsOwedInMemoryStamp()} ${isAuthEnabled()}`;
+  } catch (error) {
+    reportAdultRegisterUnreadable(error, 'a backup');
+    return null;
+  }
+}
+
+/** The file as it is on disk: another one there, or other contents, gives another text. */
+const fileMark = (stat: fs.BigIntStats): string =>
+  [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(' ');
+
+/** fileMark of each file in this entry's folder ('': `root` itself), by its path from `root`. */
+function entryFileMarks(root: string, entryId: string): Map<string, string> {
+  const marks = new Map<string, string>();
+  for (const rel of walkFiles(path.join(root, entryId), () => undefined)) {
+    try {
+      const stat = fs.statSync(path.join(root, entryId, rel), { bigint: true });
+      marks.set(entryId ? `${entryId}/${rel}` : rel, fileMark(stat));
+    } catch {
+      // Gone since: it isn't sent.
+    }
+  }
+  return marks;
+}
+
+type BackupVerdict = LeavingVerdict | 'not checked' | null;
+type JudgedTake = {
+  id: string;
+  stamp: string | null;
+  verdict: BackupVerdict;
+  files: Map<string, string>;
+};
 
 /** The whole Pictures backup as one tar stream. */
 export function mediaBackupTar(input: Parameters<typeof backupTar>[0]): AsyncGenerator<Uint8Array> {
@@ -386,7 +447,10 @@ async function* backupTar(input: {
   /** A Cast bundle's data file, written first. */
   castData?: string;
   fetchImpl?: FetchLike;
-  /** What may not leave (default: the owner's held list); such files are left out. */
+  /**
+   * What may not leave as it starts (default: the owner's held list); such files are left out. The
+   * lists are asked again as each file is written.
+   */
   heldIndex?: AdultHeldIndex;
   /**
    * Who the backup is for: each ComfyUI file is read as /api/comfyui/view would give it to them
@@ -398,16 +462,46 @@ async function* backupTar(input: {
   report?: (report: MediaBackupReport) => void;
 }): AsyncGenerator<Uint8Array> {
   const bundle = Array.isArray(input.galleryEntryIds);
-  const heldIndex = await everyListOfBackup(
-    input.heldIndex ??
-      (await import('../gallery/adult-held-server')).adultHeldIndexFor(input.owner),
-    {
-      owner: input.owner,
-      entryIds: input.galleryEntryIds ?? keptEntryIds(input.owner),
-      lock: !bundle,
-      comfyFiles: input.comfyFiles,
-    }
-  );
+  const { adultHeldIndexFor } = await import('../gallery/adult-held-server');
+  // Taken before the lists are read, so that it is theirs.
+  const startStamp = decisionStamp();
+  const startIndex = await everyListOfBackup(input.heldIndex ?? adultHeldIndexFor(input.owner), {
+    owner: input.owner,
+    entryIds: input.galleryEntryIds ?? keptEntryIds(input.owner),
+    lock: !bundle,
+    comfyFiles: input.comfyFiles,
+  });
+  /** The lists couldn't be read: the rest counts as not checked. */
+  let stopped = startStamp === null;
+  /** The held lists as they are now, for what is about to be judged. Null: they can't be read. */
+  const listsNow = async (
+    stamp: string | null,
+    what: { entryIds?: string[]; lock?: boolean; comfyFiles?: ComfyFileRef[] }
+  ): Promise<AdultHeldIndex | null> => {
+    if (stopped) return null;
+    if (stamp !== null && stamp === startStamp) return startIndex;
+    const index =
+      stamp === null
+        ? null
+        : await everyListOfBackup(adultHeldIndexFor(input.owner), {
+            owner: input.owner,
+            entryIds: what.entryIds ?? [],
+            lock: what.lock ?? false,
+            comfyFiles: what.comfyFiles ?? [],
+          });
+    if (index && !index.unreadable) return index;
+    stopped = true;
+    return null;
+  };
+  /** `judge` by the lists as they are now, and the stamp that was true before they were read. */
+  const judgeNow = async (
+    what: Parameters<typeof listsNow>[1],
+    judge: (index: AdultHeldIndex) => BackupVerdict | Promise<BackupVerdict>
+  ): Promise<{ stamp: string | null; verdict: BackupVerdict }> => {
+    const stamp = decisionStamp();
+    const index = await listsNow(stamp, what);
+    return { stamp, verdict: index ? await judge(index) : 'not checked' };
+  };
   let heldLeftOut = 0;
   /** Files it couldn't be told of. */
   let notChecked = 0;
@@ -422,19 +516,13 @@ async function* backupTar(input: {
   }
   const fetchImpl = input.fetchImpl ?? fetch;
   const base = input.comfyUrl.replace(/\/+$/, '');
-  const leaveOut = (verdict: LeavingVerdict | 'not checked' | null) => {
+  const leaveOut = (verdict: BackupVerdict) => {
     if (verdict === 'adult') heldLeftOut += 1;
     if (verdict === 'not checked') notChecked += 1;
     if (verdict === 'waiting') waitingLeftOut += 1;
   };
   const withoutEntry = withoutEntryCounter(input.owner);
   let withoutEntryKept = 0;
-  let judged: { id: string | null; verdict: LeavingVerdict | 'not checked' } = {
-    id: null,
-    verdict: 'go',
-  };
-  const lockVerdict = bundle ? null : identityLockVerdict(input.owner, heldIndex);
-  leaveOut(lockVerdict);
   const counts: MediaBackupCounts = {
     galleryFiles: 0,
     identityFiles: 0,
@@ -454,47 +542,89 @@ async function* backupTar(input: {
     { prefix: 'gallery-media', key: 'galleryFiles' },
     ...(bundle ? [] : [{ prefix: 'identity' as const, key: 'identityFiles' as const }]),
   ];
+  // Only between two files, never between a file's last look and its header.
+  const giveWay = givingWay();
   for (const section of sections) {
     const root = path.join(/* turbopackIgnore: true */ dataRoot(), section.prefix, input.owner);
-    for (const rel of walkFiles(root, onUnread)) {
-      if (section.prefix === 'gallery-media') {
-        const entryId = rel.split('/')[0] ?? '';
-        if (onlyEntries && !onlyEntries.has(entryId)) continue;
-        // A kept copy of a take the adult check hasn't passed never leaves (adult-check.ts), nor
-        // one waiting for its picture check (kept-copy-server.ts). Counted by take.
-        if (entryId !== judged.id) {
-          judged = {
-            id: entryId,
-            verdict: await keptCopyVerdict({
-              owner: input.owner,
-              entryId,
-              index: heldIndex,
-              comfyUrl: base,
-            }),
-          };
-          leaveOut(judged.verdict);
-          if (judged.verdict === 'go') withoutEntryKept += withoutEntry(entryId);
-        }
-        if (judged.verdict !== 'go') continue;
-      } else if (lockVerdict !== 'go') {
-        continue;
+    /** The take (or the identity lock, '') whose files are being written, as last judged. */
+    let judged = null as JudgedTake | null;
+    /** Of the take being written: its pictures counted as without an entry, and those written. */
+    let counted = 0;
+    let written = new Set<string>();
+    /** Judge what this file is of, as it is now; one that may not go stays out from here on. */
+    const judge = async (id: string): Promise<JudgedTake> => {
+      const files = entryFileMarks(root, id);
+      const said =
+        section.prefix === 'identity'
+          ? await judgeNow({ lock: true }, index => identityLockVerdict(input.owner, index))
+          : await judgeNow({ entryIds: [id] }, index =>
+              keptCopyVerdict({ owner: input.owner, entryId: id, index, comfyUrl: base })
+            );
+      const first = judged?.id !== id;
+      const now = { id, files, ...said };
+      judged = now;
+      if (section.prefix === 'gallery-media' && first) {
+        written = new Set();
+        counted = said.verdict === 'go' ? withoutEntry(id) : 0;
+        withoutEntryKept += counted;
       }
+      if (said.verdict !== 'go') stop(said.verdict);
+      return now;
+    };
+    /** It stays out from here on; of its pictures, only those written already are in it. */
+    const stop = (verdict: BackupVerdict) => {
+      leaveOut(verdict);
+      if (judged) judged = { ...judged, verdict };
+      if (counted) withoutEntryKept += written.size - counted;
+      counted = 0;
+    };
+    for (const rel of walkFiles(root, onUnread)) {
+      const id = section.prefix === 'identity' ? '' : (rel.split('/')[0] ?? '');
+      if (onlyEntries && !onlyEntries.has(id)) continue;
+      await giveWay();
+      // A kept copy of a take the adult check hasn't passed never leaves (adult-check.ts), nor
+      // one waiting for its picture check (kept-copy-server.ts). Counted by take.
+      const known: JudgedTake = judged?.id === id ? judged : await judge(id);
+      if (known.verdict !== 'go') continue;
       const filePath = path.join(root, rel);
       // Opened before its header is written: one that can't be read is left out, and said.
       const handle = await fs.promises.open(filePath, 'r').catch(() => null);
       try {
-        const stat = await handle?.stat().catch(() => null);
-        if (!handle || !stat || stat.size === 0) {
+        // Looked at without a pause: what is decided here is written straight away.
+        const statNow = () => {
+          try {
+            return handle && fs.fstatSync(handle.fd, { bigint: true });
+          } catch {
+            return null;
+          }
+        };
+        let found = statNow();
+        const stands = (by: JudgedTake) => found !== null && by.files.get(rel) === fileMark(found);
+        // Asked again as it is written, when the lists or the file have changed: once, as asking
+        // writes itself.
+        if (found && (known.stamp === null || decisionStamp() !== known.stamp || !stands(known))) {
+          const again = await judge(id);
+          if (again.verdict !== 'go') continue;
+          found = statNow();
+          if (!stands(again)) {
+            stop('not checked');
+            continue;
+          }
+        }
+        if (!handle || !found || found.size === BigInt(0)) {
           onUnread();
           continue;
         }
+        const stat = { size: Number(found.size), mtimeMs: Number(found.mtimeMs) };
         yield tarFileHeader(`${section.prefix}/${rel}`, stat.size, stat.mtimeMs / 1000);
         const whole = yield* fileBytes(handle, stat.size);
         // Written over meanwhile: part of it can be the old file and part the new one.
-        const after = await handle.stat().catch(() => null);
-        if (whole && after?.size === stat.size && after.mtimeMs === stat.mtimeMs) {
+        const after = await handle.stat({ bigint: true }).catch(() => null);
+        if (whole && after?.size === found.size && after.mtimeNs === found.mtimeNs) {
           counts[section.key] += 1;
         } else keptDamaged += 1;
+        const picture = /\/(?:original|thumb)(?:-(\d+))?(?:\.webp)?$/.exec(rel);
+        if (picture) written.add(picture[1] ?? '0');
         yield tarPadding(stat.size);
       } finally {
         await handle?.close().catch(() => undefined);
@@ -504,27 +634,29 @@ async function* backupTar(input: {
 
   const missing: string[] = [];
   for (const ref of input.comfyFiles) {
+    await giveWay();
     const address = { url: comfyRefViewUrl(ref) };
-    const held = heldIndex.held(address);
-    if (onlyNotChecked(heldIndex, address)) {
-      notChecked += 1;
+    const last: { read?: Awaited<ReturnType<typeof readBackupComfyFile>> } = {};
+    const judge = async (index: AdultHeldIndex): Promise<BackupVerdict> => {
+      if (onlyNotChecked(index, address)) return 'not checked';
+      const held = index.held(address);
+      if (held && !heldForPictureCheckOnly(index, address)) return 'adult';
+      const read = await readBackupComfyFile(input.reader, ref, base, fetchImpl, last.read?.read);
+      last.read = read;
+      // Held for its picture check: read all the same, so the check is asked for again.
+      return held && read.verdict === 'go' ? 'waiting' : read.verdict;
+    };
+    let { stamp, verdict } = await judgeNow({ comfyFiles: [ref] }, judge);
+    // ComfyUI can take long to answer: asked again as it is written, once, when the lists have
+    // changed.
+    if (verdict === 'go' && decisionStamp() !== stamp) {
+      ({ stamp, verdict } = await judgeNow({ comfyFiles: [ref] }, judge));
+    }
+    if (verdict !== 'go') {
+      leaveOut(verdict);
       continue;
     }
-    if (held && !heldForPictureCheckOnly(heldIndex, address)) {
-      heldLeftOut += 1;
-      continue;
-    }
-    const { bytes, verdict, unread } = await readBackupComfyFile(
-      input.reader,
-      ref,
-      base,
-      fetchImpl
-    );
-    // Held for its picture check: read above so the check is asked for again, left out this time.
-    if (held || verdict !== 'go') {
-      leaveOut(verdict === 'adult' ? 'adult' : 'waiting');
-      continue;
-    }
+    const { bytes = null, unread } = last.read ?? {};
     if (!bytes) {
       counts.comfyMissing += 1;
       if (unread) comfyUnread += 1;
@@ -544,7 +676,7 @@ async function* backupTar(input: {
     ...(notChecked ? { couldNotCheckLeftOut: notChecked } : {}),
     ...(waitingLeftOut ? { untracedWaitingLeftOut: waitingLeftOut } : {}),
     ...(withoutEntryKept ? { withoutGalleryEntry: withoutEntryKept } : {}),
-    ...(heldIndex.unreadable ? { adultRegisterUnreadable: true } : {}),
+    ...(startIndex.unreadable ? { adultRegisterUnreadable: true } : {}),
   };
   const manifest = new TextEncoder().encode(
     JSON.stringify(

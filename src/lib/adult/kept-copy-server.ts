@@ -1,4 +1,5 @@
 import 'server-only';
+import { givingWay } from '../server/give-way';
 
 /**
  * Pictures the app keeps its own copy of, on their way out of it (a Gallery ZIP, a Pictures
@@ -70,6 +71,7 @@ import {
 import { readGalleryEntryForCheck } from '../sqlite/gallery';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { keptFileRef, keptMediaOf } from './kept-media-address';
+import { nudityClassifierEnabled } from './nudity-classifier';
 import { mayBeUntracedAddress, readToLeave } from './untraced-egress-server';
 import { adultHeldIndexFor } from '../gallery/adult-held-server';
 import {
@@ -189,8 +191,71 @@ function rowFileRefs(row: KeptSource): AdultMediaRef[] {
 function keptEntryRefs(owner: string | null, entryId: string) {
   const row = readGalleryEntryForCheck(scopeOf(owner), entryId);
   return row && row !== 'unreadable'
-    ? { refs: galleryRowRefs(row), files: keptContentsOf(owner, row) }
-    : { refs: [{ entryId }], files: [] };
+    ? {
+        refs: galleryRowRefs(row),
+        files: keptContentsOf(owner, row),
+        copies: keptOriginalsOf(row),
+      }
+    : { refs: [{ entryId }], files: [], copies: new Map<string, KeptOriginal>() };
+}
+
+type KeptOriginal = { entryId: string; index: number; source: FileRef };
+
+/** Which of a row's pictures is a copy of each ComfyUI file it names, by the file's key. */
+function keptOriginalsOf(row: KeptSource & { id: string }): Map<string, KeptOriginal> {
+  const found = new Map<string, KeptOriginal>();
+  if (isOwnedEngineId(row.engineId?.trim() ?? '')) return found;
+  (row.images ?? []).forEach((image, index) => {
+    const source = {
+      filename: image?.filename?.trim() ?? '',
+      subfolder: image?.subfolder?.trim() ?? '',
+      type: image?.type?.trim() || 'output',
+    };
+    const key = adultFileKey(source);
+    if (key && !found.has(key)) found.set(key, { entryId: row.id, index, source });
+  });
+  return found;
+}
+
+/** keptOwnFullCheck of this entry's copy of a file; null: it keeps no original of it. */
+export function keptCopyOwnCheck(
+  owner: string | null,
+  entryId: string,
+  fileKey: string
+): LeavingVerdict | null {
+  const copy = keptEntryRefs(owner, entryId).copies.get(fileKey);
+  return copy ? keptOwnFullCheck(scopeOf(owner), [copy]) : null;
+}
+
+/**
+ * These kept originals by their own full check, bare skin asked too, each on its own bytes: started
+ * if it hasn't run. The strictest; null: one has no kept original. Can't be told: 'adult'.
+ */
+function keptOwnFullCheck(
+  owner: string,
+  copies: readonly KeptOriginal[]
+): 'go' | 'waiting' | 'adult' | null {
+  // (With no check to run, nothing can pass it.)
+  if (!nudityClassifierEnabled()) return 'waiting';
+  let verdict: LeavingVerdict = 'go';
+  for (const { entryId, index, source } of copies) {
+    if (!readGalleryOriginalFile({ userId: owner || null, entryId, index })) return null;
+    const checked = keptFileCheck({
+      owner,
+      entryId,
+      index,
+      source,
+      engineId: null,
+      link: false,
+      full: { bare: true },
+    });
+    const state = checked?.state;
+    verdict = stricter(
+      verdict,
+      state === 'clear' ? 'go' : state === 'pending' ? 'waiting' : 'adult'
+    );
+  }
+  return verdict;
 }
 
 /** The content of a row's kept originals, by the key of the file each is a copy of; read once. */
@@ -224,9 +289,21 @@ const identityLockAddress = (owner: string | null | undefined): AdultMediaRef =>
 export async function withEveryListOfKept(
   index: AdultHeldIndex,
   owner: string | null,
-  kept: { entryIds?: Iterable<string>; lock?: boolean; refs?: readonly AdultMediaRef[] }
+  kept: {
+    entryIds?: Iterable<string>;
+    lock?: boolean;
+    refs?: readonly AdultMediaRef[];
+    /** Aborted: no one waits for the answer, so it stops (throws). */
+    signal?: AbortSignal;
+  }
 ): Promise<AdultHeldIndex> {
-  const entries = [...(kept.entryIds ?? [])].map(entryId => keptEntryRefs(owner, entryId));
+  const entries: ReturnType<typeof keptEntryRefs>[] = [];
+  const giveWay = givingWay();
+  for (const entryId of kept.entryIds ?? []) {
+    await giveWay();
+    kept.signal?.throwIfAborted();
+    entries.push(keptEntryRefs(owner, entryId));
+  }
   const refs = entries.flatMap(entry => entry.refs);
   const named = new Set(refs.flatMap(adultRefKeys));
   return withEveryList(
@@ -235,6 +312,10 @@ export async function withEveryListOfKept(
     [...refs, ...(kept.lock ? [identityLockAddress(owner)] : []), ...(kept.refs ?? [])],
     {
       contents: new Map(entries.flatMap(entry => entry.files)),
+      check: fileKey => {
+        const at = entries.flatMap(entry => entry.copies.get(fileKey) ?? []);
+        return at.length > 0 ? keptOwnFullCheck(scopeOf(owner), at) : null;
+      },
       // (One that a kept copy is of, or was made from, is asked about as that: the stricter.)
       sent: (kept.refs ?? []).filter(ref => !adultRefKeys(ref).some(key => named.has(key))),
     }

@@ -1,3 +1,4 @@
+import { comfyFileOnlyAnothers } from '@/lib/sqlite/comfy-file-owners';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
@@ -110,6 +111,9 @@ export async function POST(request: Request) {
       },
       images: pictures.slice(0, 1),
     };
+    // A file on record for another account only is not read for this take: its content goes neither
+    // to the page nor on the hold, which stays by name.
+    const anothers = pictures.map(file => comfyFileOnlyAnothers(owner.userId, file));
     const furtherOnly = normalizeAdultSha256(item.adultCheck.sha256) !== null;
     if (furtherOnly && entry.adultCheck!.state === 'passed') continue;
     let baseUrl: string;
@@ -151,7 +155,9 @@ export async function POST(request: Request) {
           ...(small ? [{ file, sha256: sha256Hex(small.buffer), first: false }] : []),
         ]);
       };
-      if (furtherOnly) {
+      if (anothers[0]) {
+        // Nothing to read.
+      } else if (furtherOnly) {
         // The mark keeps its hash; this read goes with the hold.
         const ahead = isServerStorageEnabled()
           ? await holdReadAhead(owner.userId, entry.id, pictures[0] ?? {}, baseUrl)
@@ -169,6 +175,7 @@ export async function POST(request: Request) {
       }
       // The take's further pictures, by the same rule: they are held with it (sealAdultHold).
       for (let at = 1; at < pictures.length; at += 1) {
+        if (anothers[at]) continue;
         const further = await sealOneForPage(baseUrl, { ...entry, images: [pictures[at]!] });
         if (further) unchanged(further, at);
       }

@@ -17,6 +17,7 @@ import 'server-only';
  * scene run, a clip job) the owner it recorded. No one to read for, with sign-in on: refused.
  */
 
+import { nudityClassifierEnabled } from '@/lib/adult/nudity-classifier';
 import { apiError } from '@/lib/api/response';
 import { isAuthEnabled } from '@/lib/auth/store';
 import {
@@ -314,7 +315,14 @@ function comfyFileContentVerdict(
         // best-effort: judged on the next read
       }
     }
-    if (context.untraced) {
+    const userId = reader?.kind === 'user' ? reader.id : null;
+    // Another account's hold knows it by name only: its owner sees it, and it leaves on its own
+    // full check.
+    const fullOnly =
+      context.leaving && adultActive && adultFileVerdict(userId, { file, sha256 }).byName === true;
+    // (With no check to run, nothing can pass it.)
+    if (fullOnly && !nudityClassifierEnabled()) return 'waiting';
+    if (context.untraced || fullOnly) {
       const state = untracedFileState({
         file,
         sha256,
@@ -326,16 +334,16 @@ function comfyFileContentVerdict(
           return again.bytes;
         },
         ...(context.traced ? { traced: true } : {}),
-        ...(context.needsGate ? { needsGate: true } : {}),
-        ...(context.bare ? { bare: true } : {}),
+        ...(context.needsGate || fullOnly ? { needsGate: true } : {}),
+        ...(context.bare || fullOnly ? { bare: true } : {}),
       });
+      if (fullOnly && state === null) return 'adult';
       // Its hold couldn't be written, or its check couldn't start: not read until it can be.
       if (state === 'unheld') return 'adult';
       if (context.leaving && state === 'withheld') return 'adult';
       if (context.leaving && state === 'pending') return 'waiting';
     }
     if (!adultActive && !adultFileChecksActive()) return 'serve';
-    const userId = reader?.kind === 'user' ? reader.id : null;
     // Whose the file is when the adult record can't be read: sign-in off, the local user's.
     const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };
     const { verdict, marked } = adultFileVerdict(userId, { file, sha256, ...ownedBy });

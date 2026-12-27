@@ -1316,7 +1316,7 @@ describe('kept pictures no Gallery entry is left of', () => {
 
 describe('a backup of a big Gallery starting', () => {
   for (const mode of MODES) {
-    it(`${mode}: the server's other requests get their turn meanwhile`, async () => {
+    it(`${mode}: the server's other requests get their turn meanwhile`, async t => {
       const who = as(mode);
       for (let at = 0; at < 50; at += 1) {
         m.media.persistGalleryOriginalFile({
@@ -1325,6 +1325,9 @@ describe('a backup of a big Gallery starting', () => {
           buffer: Buffer.from(`plate ${at}`),
         });
       }
+      // Each take takes long.
+      let clock = 0;
+      t.mock.method(performance, 'now', () => (clock += 60));
       let turns = 0;
       let done = false;
       const other = () => {
@@ -1341,7 +1344,7 @@ describe('a backup of a big Gallery starting', () => {
         reader: who.userId ? { kind: 'user', id: who.userId } : { kind: 'local' },
       });
       done = true;
-      assert.ok(turns >= 2, String(turns));
+      assert.ok(turns >= 50, String(turns));
     });
   }
 });

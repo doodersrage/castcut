@@ -24,7 +24,7 @@ import {
   type Made,
   type Who,
 } from './copies-of-held-harness';
-import { NOT_CHECKED_WHY, UNTRACED_UNREAD_WHY } from './untraced-waiting';
+import { NOT_CHECKED_WHY, UNTRACED_UNREAD_WHY, UNTRACED_WAITING_WHY } from './untraced-waiting';
 
 mock.module('next/headers', { namedExports: { headers: async () => new Headers() } });
 setUpExits();
@@ -441,7 +441,9 @@ describe('what a page is told before it builds a file', () => {
     const result = await made(who);
     const { recordAdultHeldFile } = await import('../sqlite/adult-held');
     other();
-    // A record that knows a name only.
+    // A record that knows a name only, of a file on record for both accounts.
+    const { recordComfyFileOwner } = await import('../sqlite/comfy-file-owners');
+    recordComfyFileOwner(result.image, 'bob', 'output');
     recordAdultHeldFile('bob', 'a-record', { file: result.image }, 'withheld');
     await forget();
     const { url } = result;
@@ -457,6 +459,20 @@ describe('what a page is told before it builds a file', () => {
     const tally = new LeftOutTally();
     tally.add(reason);
     assert.equal(tally.message(), '1 item left out — it could not be checked.');
+  });
+
+  it('names a file of this account only until its own full check has passed', async () => {
+    const who = userOf('sign-in on');
+    const result = await made(who);
+    const { recordAdultHeldFile } = await import('../sqlite/adult-held');
+    other();
+    recordAdultHeldFile('bob', 'a-record', { file: result.image }, 'withheld');
+    await forget();
+    const urls = [result.url, KEPT];
+    const { body } = await pageAnswer(who, [result.url]);
+    assert.deepEqual(body.held, [{ url: result.url, why: UNTRACED_WAITING_WHY }]);
+    await pictureCheckAnswers();
+    assert.deepEqual((await pageAnswer(who, urls)).body, { held: [] });
   });
 
   it('is the same for another account’s picture', async () => {
