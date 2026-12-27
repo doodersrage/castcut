@@ -1,1 +1,0 @@
-- The Pictures backup and the Gallery ZIP say when a file is too large to go in (over 2 GB). It stays in the app.

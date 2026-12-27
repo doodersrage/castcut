@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.81.0] - 2026-12-27
+
+- If deleting a take can't be saved on the server, Settings says so and it is tried again.
+- The Pictures backup says how many pictures wait for their check, and how many files of takes that are no longer in the Gallery were left out. Those stay on your computer.
+- Some older takes are checked once more before they leave the app.
+- Restoring a Pictures backup or importing a Cast bundle keeps the pictures you have and says how many differ.
+- A Cast bundle no longer brings a face lock, and a Pictures backup brings one only where you have none.
+- The Pictures backup and the Gallery ZIP say when a file is too large to go in (over 2 GB). It stays in the app.
+
+### Commits
+
+- Backups, restore and Gallery files: keep what is there, and say what was left out
+
 ## [v4.80.0] - 2026-12-27
 
 - Pictures backup and Cast bundle: once the file is written, the page says how many ComfyUI pictures and Gallery files are really in it. Pictures not found in ComfyUI, files that couldn't be read or changed while being read, and what was left out are each said apart, and a download that stopped halfway is called not complete. Restoring a Pictures backup also says how many pictures the backup lacked.

@@ -1,1 +1,0 @@
-- The Pictures backup says how many pictures wait for their check, and how many files of takes that are no longer in the Gallery were left out. Those stay on your computer.
