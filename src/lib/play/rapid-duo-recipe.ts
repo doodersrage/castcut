@@ -577,7 +577,7 @@ const HER_CLOTHES_PUSHED_OPEN =
 
 /** Clothed sex ("clothes open"): name the outfit image, or Image 1's underwear plate wins. */
 function clothedLine(outfitImage: RecipeImage | null | undefined, outfit?: string | null): string {
-  const named = outfit?.trim();
+  const named = outfitWords(outfit);
   if (outfitImage) {
     return `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`;
   }
@@ -753,38 +753,52 @@ export function buildRapidDuoRecipe(input: {
     return null;
   }
   const room = recipeRoom(beat, surface, input.setting, input.timeOfDay);
+  const beatLayout = parseIntimateLayout(beat);
+  const momentContradictsLayout =
+    Boolean(input.layout && beatLayout && beatLayout !== input.layout) ||
+    ((layout === 'facesit' || layout === 'oral') &&
+      !twoWomen &&
+      !twoMen &&
+      /\bstrap[- ]?on\b/i.test(beat));
   return [
     RAPID_DUO_RECIPE_MARK,
     body,
     // "doggy" paints literal dogs on Qwen stacks; a 69 / face-sit beat renders as seated oral.
-    `Moment: ${calmSexLaughter(
-      twoWomen
-        ? layout === 'lift'
-          ? twoWomenLiftBeat(twoWomenBeat(beat))
-          : twoWomenBeat(beat)
-        : twoMen
-          ? layout === 'lift'
-            ? twoMenLiftBeat(twoMenBeat(beat))
-            : twoMenBeat(beat)
-          : beat
-    )
-      // "lips closed" fought "in her mouth" — the oral still came out as a kiss (live 2026-09-30).
-      .replace(
-        layout === 'oral' || layout === 'sixty_nine' || layout === 'facesit'
-          ? /amused, lips closed/g
-          : /$^/,
-        'eyes smiling'
-      )
-      .replace(/\bdoggy(?:[- ]?style)?\b/gi, 'from behind')
-      .replace(
-        layout === 'sixty_nine' || layout === 'facesit' ? RAPID_ORAL_FALLBACK_RE : /$^/,
-        'oral sex'
-      )
-      .replace(layout === 'scissors' && twoWomen ? RAPID_SCISSORS_FALLBACK_RE : /$^/, 'making love')
-      .replace(input.nude === false ? /$^/ : WORN_CLOTHES_CLAUSE_RE, '')
-      .replace(input.nude === false ? /$^/ : GARMENT_SLIPS_RE, '')
-      .replace(input.nude === false ? /$^/ : GARMENT_PULLED_RE, '$1 $2 close')
-      .replace(MEAL_TIME_RE, '')}.`,
+    // When a pose guide overrides the blurb's layout (or a strapon beat sits on a cunnilingus
+    // layout), drop Moment so the prompt never orders two conflicting poses at once.
+    momentContradictsLayout
+      ? null
+      : `Moment: ${calmSexLaughter(
+          twoWomen
+            ? layout === 'lift'
+              ? twoWomenLiftBeat(twoWomenBeat(beat))
+              : twoWomenBeat(beat)
+            : twoMen
+              ? layout === 'lift'
+                ? twoMenLiftBeat(twoMenBeat(beat))
+                : twoMenBeat(beat)
+              : beat
+        )
+          // "lips closed" fought "in her mouth" — the oral still came out as a kiss (live 2026-09-30).
+          .replace(
+            layout === 'oral' || layout === 'sixty_nine' || layout === 'facesit'
+              ? /amused, lips closed/g
+              : /$^/,
+            'eyes smiling'
+          )
+          .replace(/\bdoggy(?:[- ]?style)?\b/gi, 'from behind')
+          .replace(
+            layout === 'sixty_nine' || layout === 'facesit' ? RAPID_ORAL_FALLBACK_RE : /$^/,
+            'oral sex'
+          )
+          .replace(
+            layout === 'scissors' && twoWomen ? RAPID_SCISSORS_FALLBACK_RE : /$^/,
+            'making love'
+          )
+          .replace(input.nude === false ? /$^/ : WORN_CLOTHES_CLAUSE_RE, '')
+          .replace(input.nude === false ? /$^/ : GARMENT_SLIPS_RE, '')
+          .replace(input.nude === false ? /$^/ : GARMENT_PULLED_RE, '$1 $2 close')
+          .replace(MEAL_TIME_RE, '')}.`,
     room,
     input.nude === false
       ? twoMen
@@ -1642,7 +1656,7 @@ function vacationPlacement(beat: string): string | null {
 
 /** "outfit-relaxed-fit-fuchsia-wrap-dress" (a kit id when the label is not loaded) → words. */
 function outfitWords(outfit: string | null | undefined): string | null {
-  const text = outfit?.trim();
+  const text = outfit?.trim().replace(/^(?:still\s+in|dressed\s+in|wearing|in)\s+/i, '');
   if (!text) {
     return null;
   }
