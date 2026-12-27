@@ -84,12 +84,13 @@ function outOfReach(name: string): () => void {
   };
 }
 /** The picture check reads every picture as clean; the full check answers this, and is counted. */
-async function fullCheckSays(answer: 'yes' | 'no'): Promise<{ about: (hash: string) => boolean }> {
+async function fullCheckSays(answer: 'yes' | 'no' | null): Promise<{ about: (hash: string) => boolean }> {
   const asked = new Set<string>();
   (await load()).untraced.setUntracedCheckDepsForTests({
     classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
     ask: async image => {
       asked.add(sha(Buffer.from(image.split(',')[1]!, 'base64')));
+      if (!answer) return { available: false } as never;
       const youngestAge = answer === 'yes' ? 35 : 15;
       const reply = { answer, confidence: 90, people: 1, youngestAge, bare: 'no' };
       return { available: true, reply } as never;
@@ -299,7 +300,8 @@ for (const mode of MODES) {
           const check = await fullCheckSays('yes');
           assert.deepEqual(await inTheEnd(who, 'cut.png'), ALL);
           assert.equal(check.about(shaOf('wide.png')), true);
-          assert.equal(check.about(shaOf('cut.png')), false);
+          // Made from one that needs the full check, it has that check too.
+          assert.equal(check.about(shaOf('cut.png')), true);
         });
         it(`by its ${by}: two pictures, one name`, async () => {
           const who = await old(true);
@@ -307,9 +309,11 @@ for (const mode of MODES) {
           comfyFiles.set('wide.png', picture('another'));
           const { held } = await load();
           await needsFull('wide.png');
-          const check = await fullCheckSays('yes');
-          // The full check follows at the next try.
+          // Its own full check starts at the first try, and it waits for that.
+          const none = await fullCheckSays(null);
           assert.deepEqual(await inTheEnd(who, 'cut.png'), []);
+          assert.equal(none.about(shaOf('cut.png')), true);
+          const check = await fullCheckSays('yes');
           await tenMinutesLater();
           assert.deepEqual(await inTheEnd(who, 'cut.png'), ALL);
           assert.equal(check.about(shaOf('cut.png')), true);

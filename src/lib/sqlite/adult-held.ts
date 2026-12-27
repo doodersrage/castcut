@@ -11,6 +11,8 @@ import {
   LINK_RECORD,
   SERVER_RECORD_PREFIXES,
   adultEntryHoldId,
+  ADULT_COMPUTED_HOLD_REASONS,
+  ADULT_FILM_WAITS_REASONS,
   ADULT_REGISTER_UNREADABLE,
   adultFileKey,
   adultFilmLink,
@@ -71,6 +73,7 @@ import {
   studioDbInTransaction,
   studioDbStamp,
 } from './studio-db';
+import { linksRevision, noteNotRead, rememberNeed } from './db-changes';
 import {
   entryConfirmed,
   jobGraphRating,
@@ -351,7 +354,42 @@ function galleryRowsGeneration(): number {
   else if (changed) galleryRowsSeen = null;
   return galleryGeneration;
 }
-const legacyCache = new Map<string, { generation: number; register: AdultHeldRegister }>();
+type LegacyFilms = {
+  generation: number;
+  /** By the Gallery rows alone. */
+  register: AdultHeldRegister;
+  /** Of those, the films the server may check itself (filmOwnCheck). */
+  own: AdultLegacyFilmRow[];
+  /** `register` with what that check says now, and what it said. */
+  now?: { said: string; register: AdultHeldRegister };
+};
+const legacyCache = new Map<string, LegacyFilms>();
+
+/**
+ * The server's own check of a film whose clips left the Gallery (adult/film-own-check-server.ts
+ * registers it when it loads; until then such a film stays held): null: it passed, with every file
+ * in it; else why the film stays. Asked each time, as an answer about a file is no Gallery change.
+ */
+let filmOwnCheck: ((owner: string, film: AdultLegacyFilmRow) => string | null) | null = null;
+export function onFilmOwnCheck(says: typeof filmOwnCheck): void {
+  filmOwnCheck = says;
+}
+
+/** The held films of `known`, by what the server's own check of them says now. */
+function withFilmOwnChecks(owner: string, known: LegacyFilms): AdultHeldRegister {
+  if (known.own.length === 0 || !filmOwnCheck) return known.register;
+  const said = known.own.map(film => filmOwnCheck!(owner, film));
+  const all = JSON.stringify(said);
+  if (known.now?.said === all) return known.now.register;
+  const entries = { ...known.register.entries };
+  known.own.forEach((film, at) => {
+    const why = said[at];
+    if (why === null) delete entries[film.id!];
+    else entries[film.id!] = { ...entries[film.id!]!, r: why };
+  });
+  known.now = { said: all, register: { v: 1, entries } };
+  return known.now.register;
+}
 
 /** The Gallery rows changed (a push, a removal): what is held as "could not check" is redone. */
 export function noteGalleryRowsChanged(): void {
@@ -365,11 +403,32 @@ function galleryOwner(owner: string | null | undefined): string {
   return trimmed === '_global' ? '' : trimmed;
 }
 
+type RowsForHolds = {
+  rows: readonly AdultLegacyFilmRow[];
+  unread: readonly { id: string; promptId?: string }[];
+};
+/** The rows one ask reads more than once, by account. Gone when it ends, or anything is written. */
+let decodedRows: { stamp: string; of: Map<string, RowsForHolds> } | null = null;
+
 /** This owner's rows, and which of them can't be read. */
-function galleryRowsForHolds(owner: string): {
-  rows: AdultLegacyFilmRow[];
-  unread: { id: string; promptId?: string }[];
-} {
+function galleryRowsForHolds(owner: string): RowsForHolds {
+  if (studioDbInTransaction()) return readRowsForHolds(owner);
+  const stamp = studioDbStamp();
+  if (decodedRows?.stamp !== stamp) {
+    const now = { stamp, of: new Map<string, RowsForHolds>() };
+    decodedRows = now;
+    setImmediate(() => {
+      if (decodedRows === now) decodedRows = null;
+    });
+  }
+  const { of } = decodedRows!;
+  const found = of.get(owner) ?? readRowsForHolds(owner);
+  // (An ask is about one account and the shared rows. All accounts: one after another.)
+  if (of.size > 1 && !of.has(owner)) of.clear();
+  of.set(owner, found);
+  return found;
+}
+function readRowsForHolds(owner: string): RowsForHolds {
   const stored = getStudioDb()
     .prepare('SELECT id, prompt_id, json FROM gallery_entries WHERE owner = ?')
     .all(owner) as Array<{ id: string; prompt_id?: string | null; json?: string }>;
@@ -389,7 +448,7 @@ function galleryRowsForHolds(owner: string): {
 }
 
 /** The rows a film's rule can judge: one that can't be read is refused at its own exits. */
-function galleryRows(owner: string): AdultLegacyFilmRow[] {
+function galleryRows(owner: string): readonly AdultLegacyFilmRow[] {
   return galleryRowsForHolds(owner).rows;
 }
 
@@ -483,7 +542,13 @@ type AdultRowWords = { workflowJson?: string; tool?: string; adultTarget?: boole
  * wait for the picture read. `jobs`: the jobs those rows name, for what the server knows of them.
  * The page's word can only add the full check here. Throws when the rows can't be read.
  */
-export function galleryRowsOnFullCheck(fileKey: string): { needed: boolean; jobs: string[] } {
+export function galleryRowsOnFullCheck(fileKey: string): {
+  needed: boolean;
+  jobs: readonly string[];
+} {
+  return rememberNeed(`rows ${fileKey}`, () => readRowsOnFullCheck(fileKey));
+}
+function readRowsOnFullCheck(fileKey: string): { needed: boolean; jobs: string[] } {
   const db = getStudioDb();
   const owners = db.prepare('SELECT DISTINCT owner FROM gallery_entries').all() as {
     owner: string;
@@ -496,6 +561,21 @@ export function galleryRowsOnFullCheck(fileKey: string): { needed: boolean; jobs
     return stored ? rowReadsAdult(decodeJson(stored.json)) : false;
   });
   return { needed, jobs: [...new Set(rows.map(row => row.job).filter(Boolean))] };
+}
+
+/** The Gallery rows, any account's, that list this file as a picture of their own. May throw. */
+export function galleryRowsListing(fileKey: string): readonly { owner: string; id: string }[] {
+  return rememberNeed(`listing ${fileKey}`, () => readRowsListing(fileKey));
+}
+function readRowsListing(fileKey: string): { owner: string; id: string }[] {
+  const owners = getStudioDb().prepare('SELECT DISTINCT owner FROM gallery_entries').all() as {
+    owner: string;
+  }[];
+  return owners.flatMap(({ owner }) =>
+    rowsNamingFile(owner, fileKey)
+      .filter(row => row.listed)
+      .map(({ id }) => ({ owner, id }))
+  );
 }
 
 /**
@@ -553,29 +633,42 @@ export function adultLegacyFilmRegisterFor(owner: string | null | undefined): Ad
   const trimmed = owner?.trim() ?? '';
   const rowOwner = trimmed === '_global' ? '' : trimmed;
   const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${rowOwner}`;
-  let generation: number;
+  let films: LegacyFilms;
   let register: AdultHeldRegister;
   try {
-    generation = galleryRowsGeneration();
+    const generation = galleryRowsGeneration();
     const known = legacyCache.get(key);
-    if (known && known.generation === generation) return known.register;
+    if (known && known.generation === generation) {
+      const before = known.now?.register ?? known.register;
+      const now = withFilmOwnChecks(rowOwner, known);
+      if (now !== before) noticeComputedHolds(rowOwner, now);
+      return now;
+    }
     if (failNextLegacyRead) {
       failNextLegacyRead = false;
       throw new Error('test: the read failed');
     }
     const own = galleryRows(rowOwner);
-    const films = own.filter(entry => adultLegacyFilmKind(entry) !== null);
-    if (films.length === 0) {
+    const kept = own.filter(entry => adultLegacyFilmKind(entry) !== null);
+    if (kept.length === 0) {
       register = emptyAdultHeldRegister();
     } else {
       const present = rowOwner ? [...own, ...galleryRows('')] : own;
       const jobs = submittedJobIds();
-      register = adultLegacyFilmRegister(films, present, Date.now(), id => jobs.has(id));
+      register = adultLegacyFilmRegister(kept, present, Date.now(), id => jobs.has(id));
     }
+    // (Films cut from shots only.)
+    const byItself = kept.filter(
+      film =>
+        register.entries[film.id!]?.r === ADULT_COMPUTED_HOLD_REASONS.clipsGone &&
+        adultLegacyFilmKind(film) === 'assembled'
+    );
+    films = { generation, register, own: byItself };
+    register = withFilmOwnChecks(rowOwner, films);
   } catch (error) {
     throw new AdultRegisterUnreadable(ownerScope(rowOwner), 'query-failed', error);
   }
-  if (!studioDbInTransaction()) legacyCache.set(key, { generation, register });
+  if (!studioDbInTransaction()) legacyCache.set(key, films);
   noticeComputedHolds(rowOwner, register);
   return register;
 }
@@ -721,8 +814,8 @@ function adultComputedRegisterFor(owner: string | null | undefined): AdultHeldRe
   ) {
     return known.register;
   }
-  // An entry the legacy film hold already names keeps that hold and its reason (re-stitch, cut
-  // again): the unconfirmed-pass hold is for the rest.
+  // An entry the legacy film hold already names keeps that hold and its reason: the
+  // unconfirmed-pass hold is for the rest.
   const legacyKeys = new Set(Object.values(legacy.entries).flatMap(record => record.k));
   const extra = Object.entries(unconfirmed.entries).filter(
     ([, record]) => !legacyKeys.has(record.k[0] ?? '')
@@ -762,7 +855,10 @@ function adultComputedRegisterFor(owner: string | null | undefined): AdultHeldRe
  * prompts or files), in the feed every open page reads (ServerNoticeWatcher).
  */
 function noticeComputedHolds(owner: string, register: AdultHeldRegister): void {
-  const held = Object.entries(register.entries);
+  // One that is being checked isn't said to stay.
+  const held = Object.entries(register.entries).filter(
+    ([, record]) => !ADULT_FILM_WAITS_REASONS.has(record.r)
+  );
   if (held.length === 0) return;
   const byReason = new Map<string, string[]>();
   for (const [id, record] of held) {
@@ -804,6 +900,8 @@ let allOwners: {
   links: StoredList[];
   /** The files worked out for each list (adultJobFilesFor). */
   jobFiles: AdultHeldRegister[];
+  /** Each Gallery owner's films held by their clips (adultLegacyFilmRegisterFor). */
+  films: Map<string, AdultHeldRegister>;
   index: AdultHeldIndex;
 } | null = null;
 type StoredList = { scope: string; json?: unknown };
@@ -816,6 +914,17 @@ function sameJobFiles(known: { rows: StoredList[]; jobFiles: AdultHeldRegister[]
   try {
     return known.rows.every(
       (row, at) => adultJobFilesFor(ownerOfScope(row.scope)) === known.jobFiles[at]
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Are the films held by their clips the same? What can't be read: no. */
+function sameFilms(known: { films: Map<string, AdultHeldRegister> }): boolean {
+  try {
+    return [...known.films].every(
+      ([owner, register]) => adultLegacyFilmRegisterFor(owner) === register
     );
   } catch {
     return false;
@@ -836,7 +945,8 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
     const known =
       allOwners?.dir === dir &&
       allOwners.generation === generation &&
-      allOwners.verdicts === verdicts
+      allOwners.verdicts === verdicts &&
+      sameFilms(allOwners)
         ? allOwners
         : null;
     if (known?.stamp === stamp && unsettled.length === 0) return known.index;
@@ -887,9 +997,11 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   } catch (error) {
     throw new AdultRegisterUnreadable('*', 'query-failed', error);
   }
+  const films = new Map<string, AdultHeldRegister>();
   for (const { owner } of galleryOwners) {
     try {
       const register = adultComputedRegisterFor(owner);
+      films.set(owner, adultLegacyFilmRegisterFor(owner));
       if (Object.keys(register.entries).length) {
         owned.push({ owner: ownerScope(owner), register });
       }
@@ -917,7 +1029,7 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   const base = adultHeldIndex(...owned);
   if (unreadable.length > 0) return adultHoldAllIndex([...new Set(unreadable)], base);
   if (!studioDbInTransaction()) {
-    allOwners = { dir, generation, verdicts, stamp, rows, links, jobFiles, index: base };
+    allOwners = { dir, generation, verdicts, stamp, rows, links, jobFiles, films, index: base };
   }
   return base;
 }
@@ -1106,7 +1218,12 @@ const linksCache = new Map<string, { stamp: string; json: unknown; links: AdultD
 function adultDerivedLinksFor(owner: string | null | undefined): AdultDerivedLinks {
   const key = cacheKey(owner);
   const scope = ownerScope(owner);
-  const stamp = stampOf(scope);
+  let stamp: string;
+  try {
+    stamp = linksRevision();
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'query-failed', error);
+  }
   const known = linksCache.get(key);
   if (known?.stamp === stamp) return known.links;
   const row = readRowStrict(scope, ADULT_LINKS_KEY);
@@ -2367,7 +2484,7 @@ function recordAdultMadeCopyUnreported(
  */
 function linkListsFor(owner: string | null | undefined): Map<string, AdultDerivedLinks['links']> {
   const scopes = new Map([owner, '', COMFY_OWNER_ADMIN].map(of => [ownerScope(of), of]));
-  return new Map([...scopes].map(([scope, of]) => [scope, readAdultDerivedLinks(of).links]));
+  return new Map([...scopes].map(([scope, of]) => [scope, adultDerivedLinksFor(of).links]));
 }
 const linksFor = (owner: string | null | undefined) => [...linkListsFor(owner).values()];
 
@@ -2512,7 +2629,7 @@ export function adultFileLinkedFor(
   const key = adultFileKey(file);
   const sha = normalizeAdultSha256(sha256);
   if (!key || !sha) return false;
-  return readAdultDerivedLinks(owner).links[`file:${key}`]?.src.includes(`h:${sha}`) ?? false;
+  return adultDerivedLinksFor(owner).links[`file:${key}`]?.src.includes(`h:${sha}`) ?? false;
 }
 
 /**
@@ -2529,7 +2646,7 @@ export function adultFileLinkedInAny(
   const scopes = new Map([...owners, ''].map(of => [ownerScope(of), of]));
   for (const of of scopes.values()) {
     try {
-      if (readAdultDerivedLinks(of).links[`file:${key}`]) return true;
+      if (adultDerivedLinksFor(of).links[`file:${key}`]) return true;
     } catch {
       // Unreadable: not counted as linked.
     }
@@ -2781,6 +2898,7 @@ export function adultFileKeyNeedsFullCheck(fileKey: string): boolean {
   try {
     return kvKeyExists(ADULT_JOB_SOURCES_SCOPE, `${ADULT_FULL_CHECK_KEY}:${fileKey}`);
   } catch {
+    noteNotRead();
     return true;
   }
 }

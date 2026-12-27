@@ -22,7 +22,7 @@ import { jobOwnerRefusal } from '../auth/run-owner-server';
 import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
 import { titledShots } from '../adult/film-sounds';
-import { filmAsAsked } from '../adult/inline-sounds-server';
+import { filmAsAsked, filmContents } from '../adult/inline-sounds-server';
 import { adultFilmRefsOf, type AdultFilmRefs } from '../gallery/adult-check';
 import {
   filmAssembleBusy,
@@ -353,6 +353,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     }): Promise<CutRender> {
       const current = await load();
       const asked = await filmAsAsked(input.request, input.userId);
+      const contents = await filmContents(input.request, asked);
       const id = newCutRenderId(deps.now());
       await fs.mkdir(deps.dir(), { recursive: true });
       await fs.writeFile(requestFile(id), JSON.stringify(input.request));
@@ -366,7 +367,12 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         createdAt: deps.now(),
         userId: input.userId,
         ...(input.origin ? { origin: input.origin } : {}),
-        adultRefs: adultFilmRefsOf(titledShots(asked.shots), input.request.logo?.url, asked.sounds),
+        adultRefs: adultFilmRefsOf(
+          titledShots(asked.shots),
+          input.request.logo?.url,
+          asked.sounds,
+          contents
+        ),
       };
       list = [...(list ?? current), entry];
       await save();

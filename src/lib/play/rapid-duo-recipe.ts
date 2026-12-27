@@ -26,6 +26,7 @@ import {
   suggestiveBeatIsImpliedNudity,
   suggestiveCoverageLine,
 } from '../wardrobe/clothed-coverage';
+import { sceneWithoutPosition } from './scene-without-position';
 import { stripNegatedClauses } from '../prompt/negated-clauses';
 import { intimateSceneIsOffBed } from '../adult/intimate-prompt-clarify';
 import { poseSurfaces, sceneSurfaces, sceneVenue, surfaceFitsVenue } from '../scene/surface';
@@ -576,10 +577,18 @@ const HER_CLOTHES_PUSHED_OPEN =
   'Her clothes stay on, pushed open as the beat says — her bare breasts and bare vulva showing; he is completely nude, his bare chest and penis.';
 
 /** Clothed sex ("clothes open"): name the outfit image, or Image 1's underwear plate wins. */
-function clothedLine(outfitImage: RecipeImage | null | undefined, outfit?: string | null): string {
+function clothedLine(
+  outfitImage: RecipeImage | null | undefined,
+  outfit?: string | null,
+  /** The prompt already names the outfit in the scene's own words. */
+  outfitSaid = false
+): string {
   const named = outfitWords(outfit);
   if (outfitImage) {
     return `She wears the outfit from the ${outfitImage} image, pushed open: top pulled up over her bare breasts, bottoms pulled down around her thighs; his trousers open. Only that outfit — the first image's underwear is not worn.`;
+  }
+  if (outfitSaid) {
+    return 'Her clothes are pushed open or pulled aside for the act; his trousers open.';
   }
   return named
     ? `She wears ${named}, pushed open or pulled aside for the act; his trousers open.`
@@ -730,12 +739,12 @@ export function buildRapidDuoRecipe(input: {
   // the pose map (rapidAdultSkipsPoseGuide) gave real scissoring. Two women keep the side-by-side
   // missionary that tested clean (not re-tested); two men keep their kneeling recipe.
   const drawn: IntimateLayout = layout === 'scissors' && twoWomen ? 'missionary' : layout;
-  const place = (on: string | null, roomSeat: boolean) =>
+  const place = (on: string | null, roomSeat: boolean, pose: IntimateLayout = drawn) =>
     twoWomen
-      ? placementTwoWomen(drawn, beat, on)
+      ? placementTwoWomen(pose, beat, on)
       : twoMen
-        ? placementTwoMen(drawn, beat, on)
-        : placement(drawn, beat, on, roomSeat);
+        ? placementTwoMen(pose, beat, on)
+        : placement(pose, beat, on, roomSeat);
   // Only where the pose would land on a bed: a layout's own furniture from the beat's words ("on
   // the counter edge") stays.
   const roomSeat =
@@ -754,12 +763,42 @@ export function buildRapidDuoRecipe(input: {
   }
   const room = recipeRoom(beat, surface, input.setting, input.timeOfDay);
   const beatLayout = parseIntimateLayout(beat);
+  // The scene's own sentence asks for another pose than the one drawn: its layout, placed the same
+  // way, reads differently. 69 and face-sitting, or two women's scissors and missionary, are drawn
+  // as one pose and agree. A guide layout the recipe doesn't draw left the scene's own in place.
+  const beatDrawn = beatLayout === 'scissors' && twoWomen ? 'missionary' : beatLayout;
+  const strapOnContradicts =
+    (layout === 'facesit' || layout === 'oral') &&
+    !twoWomen &&
+    !twoMen &&
+    /\bstrap[- ]?on\b/i.test(beat);
   const momentContradictsLayout =
-    Boolean(input.layout && beatLayout && beatLayout !== input.layout) ||
-    ((layout === 'facesit' || layout === 'oral') &&
-      !twoWomen &&
-      !twoMen &&
-      /\bstrap[- ]?on\b/i.test(beat));
+    strapOnContradicts ||
+    Boolean(beatDrawn && beatDrawn !== drawn && place(surface, roomSeat, beatDrawn) !== body);
+  /** The pose, by the guide's name or the scene's (they can differ and still be drawn the same). */
+  const poses = (...names: IntimateLayout[]) =>
+    names.includes(layout) || Boolean(beatLayout && names.includes(beatLayout));
+  const pairBeat = twoWomen
+    ? layout === 'lift'
+      ? twoWomenLiftBeat(twoWomenBeat(beat))
+      : twoWomenBeat(beat)
+    : twoMen
+      ? layout === 'lift'
+        ? twoMenLiftBeat(twoMenBeat(beat))
+        : twoMenBeat(beat)
+      : beat;
+  // In a clothed scene only the position goes; the rest stays in the scene's words: clothes the
+  // scene names are never removed, and what the code can't tell is kept.
+  const besidesPose =
+    momentContradictsLayout && input.nude === false
+      ? sceneWithoutPosition(pairBeat, { strapOn: strapOnContradicts })
+      : null;
+  const outfitSaid = outfitWords(input.outfit)?.replace(/^(?:an?|the|her)\s+/i, '');
+  const clothed = clothedLine(
+    input.outfitImage,
+    input.outfit,
+    Boolean(outfitSaid && besidesPose?.toLowerCase().includes(outfitSaid.toLowerCase()))
+  );
   return [
     RAPID_DUO_RECIPE_MARK,
     body,
@@ -767,34 +806,17 @@ export function buildRapidDuoRecipe(input: {
     // When a pose guide overrides the blurb's layout (or a strapon beat sits on a cunnilingus
     // layout), drop Moment so the prompt never orders two conflicting poses at once.
     momentContradictsLayout
-      ? null
-      : `Moment: ${calmSexLaughter(
-          twoWomen
-            ? layout === 'lift'
-              ? twoWomenLiftBeat(twoWomenBeat(beat))
-              : twoWomenBeat(beat)
-            : twoMen
-              ? layout === 'lift'
-                ? twoMenLiftBeat(twoMenBeat(beat))
-                : twoMenBeat(beat)
-              : beat
-        )
+      ? besidesPose &&
+        `Also in the scene: ${calmSexLaughter(besidesPose).replace(MEAL_TIME_RE, '')}.`
+      : `Moment: ${calmSexLaughter(pairBeat)
           // "lips closed" fought "in her mouth" — the oral still came out as a kiss (live 2026-09-30).
           .replace(
-            layout === 'oral' || layout === 'sixty_nine' || layout === 'facesit'
-              ? /amused, lips closed/g
-              : /$^/,
+            poses('oral', 'sixty_nine', 'facesit') ? /amused, lips closed/g : /$^/,
             'eyes smiling'
           )
           .replace(/\bdoggy(?:[- ]?style)?\b/gi, 'from behind')
-          .replace(
-            layout === 'sixty_nine' || layout === 'facesit' ? RAPID_ORAL_FALLBACK_RE : /$^/,
-            'oral sex'
-          )
-          .replace(
-            layout === 'scissors' && twoWomen ? RAPID_SCISSORS_FALLBACK_RE : /$^/,
-            'making love'
-          )
+          .replace(poses('sixty_nine', 'facesit') ? RAPID_ORAL_FALLBACK_RE : /$^/, 'oral sex')
+          .replace(poses('scissors') && twoWomen ? RAPID_SCISSORS_FALLBACK_RE : /$^/, 'making love')
           .replace(input.nude === false ? /$^/ : WORN_CLOTHES_CLAUSE_RE, '')
           .replace(input.nude === false ? /$^/ : GARMENT_SLIPS_RE, '')
           .replace(input.nude === false ? /$^/ : GARMENT_PULLED_RE, '$1 $2 close')
@@ -804,13 +826,10 @@ export function buildRapidDuoRecipe(input: {
       ? twoMen
         ? 'Clothes pushed open as the beat says: both men with shirts open and trousers pulled down.'
         : twoWomen
-          ? clothedLine(input.outfitImage, input.outfit).replace(
-              /his trousers open/,
-              "her girlfriend's clothes pushed open too"
-            )
+          ? clothed.replace(/his trousers open/, "her girlfriend's clothes pushed open too")
           : input.clothedHerOnly
             ? HER_CLOTHES_PUSHED_OPEN
-            : clothedLine(input.outfitImage, input.outfit)
+            : clothed
       : twoWomen
         ? NUDE_TWO_WOMEN
         : twoMen

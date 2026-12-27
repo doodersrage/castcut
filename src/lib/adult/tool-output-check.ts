@@ -23,6 +23,7 @@ import {
 import { comfyFileCheckOpen, comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 import { gateWithheldFile } from './server-verdict-server';
 import { PAGE_MADE_INPUT_PREFIXES } from './page-made-names';
+import { fullCheckBySources } from './untraced-file-check-server';
 
 type FileRef = { filename?: string; subfolder?: string; type?: string };
 
@@ -165,8 +166,9 @@ export function isOwnUploadAddress(raw: string | null | undefined): boolean {
  * only a page's "passed", speaks for nothing, nor does a row added since. One such a row speaks for
  * goes by it — unless its check was asked for already, which is then seen through (else it would
  * wait with nothing to clear it), or the full check said "no" under its name: then it is read, and
- * other bytes there now get a check of their own. The background picture check asks here too.
- * Never throws: an answer that can't be had is yes.
+ * other bytes there now get a check of their own. One made from what needs the full check gets that
+ * too. The background picture check asks here too. Never throws: an answer that can't be had is
+ * yes.
  */
 export function queuedOutputNeedsLeaveCheck(
   file: FileRef,
@@ -178,10 +180,11 @@ export function queuedOutputNeedsLeaveCheck(
   try {
     const key = adultFileKey(file);
     if (!key || comfyFileCheckOpen(key) || gateWithheldFile(key)) return true;
-    return !galleryRowSpeaksForFile(
+    const spoken = galleryRowSpeaksForFile(
       before.map(row => row.owner),
       key
     );
+    return !spoken || fullCheckBySources(key).full;
   } catch {
     return true;
   }

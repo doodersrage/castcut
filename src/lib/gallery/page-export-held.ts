@@ -17,6 +17,7 @@ import {
 } from './adult-check';
 import {
   PICTURE_CHECK_NOT_READY_NOTE,
+  SOURCE_WAITS_NOTE,
   TAKE_WAITS_TOGETHER_NOTE,
   NOT_CHECKED_WHY,
   UNTRACED_UNREAD_WHY,
@@ -35,6 +36,8 @@ export type ServerHeldAnswer = {
   checkNotReady: boolean;
   /** One waits only because another picture of its take does. */
   takeWaits?: boolean;
+  /** One waits, and what it was made from does too. */
+  sourceWaits?: boolean;
 };
 
 /** Can the server tell anything about this address (an engine file or one of the app's copies)? */
@@ -83,9 +86,15 @@ export async function askServerHeld(
   const held = new Map<string, string | undefined>();
   let checkNotReady = false;
   let takeWaits = false;
+  let sourceWaits = false;
   for (let start = 0; start < asked.length; start += ADULT_HELD_ASK_MAX) {
     const batch = asked.slice(start, start + ADULT_HELD_ASK_MAX);
-    let body: { held?: unknown; pictureCheckNotReady?: unknown; takeWaitsTogether?: unknown };
+    let body: {
+      held?: unknown;
+      pictureCheckNotReady?: unknown;
+      takeWaitsTogether?: unknown;
+      sourceWaits?: unknown;
+    };
     try {
       const response = await fetcher('/api/adult-check/held', {
         method: 'POST',
@@ -105,8 +114,14 @@ export async function askServerHeld(
     }
     if (body.pictureCheckNotReady === true) checkNotReady = true;
     if (body.takeWaitsTogether === true) takeWaits = true;
+    if (body.sourceWaits === true) sourceWaits = true;
   }
-  return { held, checkNotReady, ...(takeWaits ? { takeWaits } : {}) };
+  return {
+    held,
+    checkNotReady,
+    ...(takeWaits ? { takeWaits } : {}),
+    ...(sourceWaits ? { sourceWaits } : {}),
+  };
 }
 
 /**
@@ -195,6 +210,7 @@ export class LeftOutTally {
   private readonly computed = new Map<string, number>();
   private checkNotReady = false;
   private takeWaits = false;
+  private sourceWaits = false;
 
   add(reason: HeldReason, count = 1): void {
     if (count <= 0) return;
@@ -211,6 +227,7 @@ export class LeftOutTally {
   noteAnswer(answer: ServerHeldAnswer): void {
     if (answer.checkNotReady) this.checkNotReady = true;
     if (answer.takeWaits) this.takeWaits = true;
+    if (answer.sourceWaits) this.sourceWaits = true;
   }
 
   get count(): number {
@@ -253,6 +270,7 @@ export class LeftOutTally {
       notCheckedLeftOutMessage(this.notChecked, nouns.waitingNoun ?? 'item'),
       waiting,
       waiting && this.takeWaits ? TAKE_WAITS_TOGETHER_NOTE : '',
+      waiting && this.sourceWaits ? SOURCE_WAITS_NOTE : '',
       waiting && this.checkNotReady ? PICTURE_CHECK_NOT_READY_NOTE : '',
     ]
       .filter(Boolean)

@@ -85,11 +85,14 @@ export class ComfyFileRefused extends Error {
   readonly reason: ComfyFileRefusal;
   /** 'waiting' because what it was made from couldn't be read just now. */
   readonly sourceUnread: boolean;
-  constructor(reason: ComfyFileRefusal, sourceUnread = false) {
+  /** 'waiting', and what it was made from waits for its check too. */
+  readonly sourceWaits: boolean;
+  constructor(reason: ComfyFileRefusal, sourceUnread = false, sourceWaits = false) {
     super('Not found.');
     this.name = 'ComfyFileRefused';
     this.reason = reason;
     this.sourceUnread = sourceUnread;
+    this.sourceWaits = sourceWaits;
   }
 }
 
@@ -177,6 +180,7 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
       : null;
   if (madeFrom?.verdict === 'adult') throw new ComfyFileRefused('adult');
   const own = madeFrom ?? options.madeFrom;
+  const sourceWaits = madeFrom?.verdict === 'waiting' && !madeFrom.unread;
   const judge = (read: ComfyFileContent) =>
     comfyFileContentVerdict(reader, ref, read, {
       // An app-queued job's output is checked like one, on its way out only (P3 ruling 5).
@@ -221,9 +225,11 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
   const sha256 = sha256Hex(bytes);
   if (reads && asSource) reads.known.set(asSource, { sha256, contentType, modifiedMs });
   const verdict = judge({ bytes, sha256, contentType, modifiedMs });
-  if (verdict !== 'serve') throw new ComfyFileRefused(verdict);
+  if (verdict !== 'serve') throw new ComfyFileRefused(verdict, false, sourceWaits);
   // Its own check is started above all the same, so that it doesn't wait twice.
-  if (madeFrom?.verdict === 'waiting') throw new ComfyFileRefused('waiting', madeFrom.unread);
+  if (madeFrom?.verdict === 'waiting') {
+    throw new ComfyFileRefused('waiting', madeFrom.unread, sourceWaits);
+  }
   return loaded;
 }
 
@@ -372,6 +378,8 @@ export function untracedFileState(input: {
   bare?: boolean;
   /** A kept picture: whose it is (ensureUntracedFileCheck `keptBy`). */
   keptBy?: string;
+  /** A kept picture checked as itself: its entry (ensureUntracedFileCheck `copyOf`). */
+  copyOf?: string;
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
   if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
   try {
@@ -388,6 +396,7 @@ export function untracedFileState(input: {
       ...(input.needsGate ? { needsGate: true } : {}),
       ...(input.bare ? { bare: true } : {}),
       ...(input.keptBy !== undefined ? { keptBy: input.keptBy } : {}),
+      ...(input.copyOf ? { copyOf: input.copyOf } : {}),
     });
   } catch (error) {
     if (!(error instanceof UntracedHoldFailed)) {

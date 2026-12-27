@@ -1790,6 +1790,11 @@ export type AdultFilmRefs = {
   shots: AdultFilmItem[];
   /** The logo over the film, when it had one. */
   logo?: string;
+  /**
+   * sha256 of each picture, clip and sound the film holds that was sent inside the request. None in
+   * a list written by an earlier version.
+   */
+  contents?: string[];
 };
 
 const REF_TEXT_MAX = 4000;
@@ -1799,6 +1804,21 @@ const refText = (value: unknown, max = REF_TEXT_MAX): string | undefined =>
 /** A long picture sent inside the request: it is asked about before the film is made. */
 export const isAdultRefCutShort = (url: string | null | undefined): boolean =>
   /^data:/i.test(url ?? '') && (url ?? '').length >= REF_TEXT_MAX;
+
+/** Is this a list written by an earlier version, by which the film can't be checked? */
+export const adultRefsCutShort = (refs: AdultFilmRefs): boolean =>
+  !refs.contents &&
+  [...refs.shots.flatMap(shot => [shot.url, shot.pipUrl]), refs.logo].some(isAdultRefCutShort);
+
+/** Why such a film stays, as it is about to be downloaded or kept. */
+export const adultCutShortFilmMessage = (how: 'downloaded' | 'kept'): string =>
+  `This film can’t be checked before it is ${how}: it was made by an earlier version. ` +
+  `Cut it again to ${how === 'kept' ? 'keep' : 'download'} it.`;
+
+/** Why a finished film or package stays: something sent with it needs a check, and none runs. */
+export const adultSentItemUncheckedMessage = (kind: 'film' | 'editor package'): string =>
+  `This ${kind} can’t be downloaded yet: something sent with it still needs the adult check. ` +
+  `${kind === 'film' ? 'Cut the film' : 'Make the package'} again to have it checked.`;
 
 /** A sound's address, as kept beside a film's shots; an inline one names no file. */
 const soundItem = (url: unknown, title?: string): AdultFilmItem[] => {
@@ -1831,7 +1851,8 @@ export const isAdultFilmSound = (item: AdultFilmItem): boolean =>
 export function adultFilmRefsOf(
   shots: readonly AdultShotLike[],
   logo?: string | null,
-  sounds: readonly AdultMediaRef[] = []
+  sounds: readonly AdultMediaRef[] = [],
+  contents: readonly string[] = []
 ): AdultFilmRefs {
   const kept = shots.flatMap(shot => {
     // What an inline picture was cut from is asked about too.
@@ -1857,18 +1878,24 @@ export function adultFilmRefsOf(
   return {
     shots: [...kept, ...sounds.flatMap(sound => soundItem(sound.url))],
     ...(refText(logo) ? { logo: refText(logo) } : {}),
+    ...(contents.length > 0 ? { contents: [...new Set(contents)] } : {}),
   };
 }
 
 /** Kept refs, read back; null when there are none to check (then the film may not leave). */
 export function normalizeAdultFilmRefs(value: unknown): AdultFilmRefs | null {
   if (!value || typeof value !== 'object') return null;
-  const raw = value as { shots?: unknown; logo?: unknown };
+  const raw = value as { shots?: unknown; logo?: unknown; contents?: unknown };
   if (!Array.isArray(raw.shots) || raw.shots.length === 0) return null;
   if (!raw.shots.every(shot => shot && typeof shot === 'object')) return null;
   const items = raw.shots as AdultFilmItem[];
+  // One that isn't a list of hashes can't be checked.
+  const contents = raw.contents ?? [];
+  if (!Array.isArray(contents) || !contents.every(each => /^[0-9a-f]{64}$/.test(String(each)))) {
+    return null;
+  }
   return {
-    ...adultFilmRefsOf([], refText(raw.logo)),
+    ...adultFilmRefsOf([], refText(raw.logo), [], contents as string[]),
     // The mark is read back here, from the server's own list only.
     shots: items.flatMap(item =>
       isAdultFilmSound(item)
@@ -1919,19 +1946,36 @@ export function adultHeldIndexFromEntries(entries: readonly AdultMarked[]): Adul
 /* ---- films whose clips the server can't follow ---- */
 
 /**
- * What the exits say of a film the server can't check from its clips (2026-12-09), by kind and
- * cause. Only a true stitch is told to re-stitch.
+ * What the exits say of a film the server can't check from its clips, by cause: only what is so,
+ * with no word on what would let it go.
  */
 export const ADULT_COMPUTED_HOLD_REASONS = {
-  /** An "Assembled film" with no clip list, or one naming a clip no longer in the Gallery. */
-  filmClipsGone: 'its clips are no longer in the Gallery; cut it again to send it out',
-  /** A stitch with no clip list, or one naming a clip no longer in the Gallery. */
-  stitchClipsGone: 'its clips are no longer in the Gallery; re-stitch to send it out',
+  /** It names a clip that is no longer in the Gallery. */
+  clipsGone:
+    'some of its clips are no longer in the Gallery, so the film can’t be checked from them',
+  /** It was kept with no clip list (made by an earlier version). */
+  noClipList: 'it was kept without a list of its clips, so the film can’t be checked from them',
   /** A stitch with a clip no check ever marked. */
-  stitchClipUnchecked: 'a clip in it has no check of its own; re-stitch to send it out',
+  stitchClipUnchecked:
+    'a clip in it has no check of its own, so the film can’t be checked from its clips',
+  /** clipsGone, and the server checks its files and the film itself (adult/film-own-check-server.ts). */
+  filmChecking:
+    'some of its clips are no longer in the Gallery, so the film itself is being checked: try again in a few minutes',
+  /** The same, while that check has given no answer it could go by, or can't run. */
+  filmNoAnswer:
+    'some of its clips are no longer in the Gallery, and the adult check has no answer about the film itself yet: try again later',
+  /** The same, for a file larger than the app can read. */
+  filmTooLarge:
+    'some of its clips are no longer in the Gallery, and the film is too large to be checked itself',
 } as const;
 
 const COMPUTED_HOLD_REASONS = new Set<string>(Object.values(ADULT_COMPUTED_HOLD_REASONS));
+
+/** Of those, the ones the film only waits with: the server's own check of it decides. */
+export const ADULT_FILM_WAITS_REASONS: ReadonlySet<string | undefined> = new Set([
+  ADULT_COMPUTED_HOLD_REASONS.filmChecking,
+  ADULT_COMPUTED_HOLD_REASONS.filmNoAnswer,
+]);
 
 /** What the legacy-film rule reads of a Gallery row (the server's copy). */
 export type AdultLegacyFilmRow = AdultMarked & {
@@ -1977,12 +2021,8 @@ export function adultLegacyFilmHeld(
   if (own?.state === 'passed' && !own.inherited) return null;
   // Held already by its own mark (the register has it): nothing to add.
   if (isGalleryEntryHidden(film)) return null;
-  const gone =
-    kind === 'stitch'
-      ? ADULT_COMPUTED_HOLD_REASONS.stitchClipsGone
-      : ADULT_COMPUTED_HOLD_REASONS.filmClipsGone;
   const shots = (film.cutRecipe?.shots ?? []) as readonly AdultShotLike[];
-  if (shots.length === 0) return gone;
+  if (shots.length === 0) return ADULT_COMPUTED_HOLD_REASONS.noClipList;
   for (const shot of shots) {
     const entryId = shot?.entryId?.trim();
     const keys = [
@@ -1996,7 +2036,7 @@ export function adultLegacyFilmHeld(
         if (kind === 'stitch') return ADULT_COMPUTED_HOLD_REASONS.stitchClipUnchecked;
         continue;
       }
-      return gone;
+      return ADULT_COMPUTED_HOLD_REASONS.clipsGone;
     }
     if (kind === 'stitch' && !clip.adultCheck)
       return ADULT_COMPUTED_HOLD_REASONS.stitchClipUnchecked;
@@ -2076,12 +2116,26 @@ export function adultLegacyFilmNote(index: AdultHeldIndex, refs: readonly AdultM
   return adultComputedHoldNote(adultComputedHoldCounts(index, refs));
 }
 
+/** A reason said of several films. */
+const computedReasonForMany = (why: string): string =>
+  why
+    .replace('it was kept', 'they were kept')
+    .replace('a clip in it has no check of its own', 'a clip in each has no check of its own')
+    .replace(/\bits clips\b/g, 'their clips')
+    .replace('the film can’t', 'the films can’t')
+    .replace('the film itself is', 'the films themselves are')
+    .replace('about the film itself', 'about the films themselves')
+    .replace(
+      'the film is too large to be checked itself',
+      'the films are too large to be checked themselves'
+    );
+
 /** adultLegacyFilmNote's sentence(s) from counts by reason (a page has the server's reasons). */
 export function adultComputedHoldNote(counts: ReadonlyMap<string, number>): string {
   return [...counts]
     .map(
       ([why, count]) =>
-        `${plural(count, 'film')}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`
+        `${plural(count, 'film')}: ${count === 1 ? why : computedReasonForMany(why)}.`
     )
     .join(' ');
 }

@@ -871,6 +871,8 @@ describe('what a kept copy with no entry is judged by', () => {
     it(`${mode}: something made from it waits with it`, async () => {
       const who = as(mode);
       keepWithoutEntry(who);
+      // With no row for its source, the result gets the full check itself.
+      gateSays = 'passes';
       // A tool's result, saved from the kept copy; its own row says so.
       m.media.persistGalleryOriginalFile({
         userId: who.userId,
@@ -884,7 +886,7 @@ describe('what a kept copy with no entry is judged by', () => {
       assert.equal(await leaving(who, 'made-9'), 'waiting');
       await checkPasses();
       assert.equal(await leaving(who, 'made-9'), 'go');
-      assert.equal(reads, 1, 'the source, by its kept copy');
+      assert.equal(reads, 2, 'the source, by its kept copy, and the result');
     });
 
     it(`${mode}: a file, a record or a link that can't be read keeps it in, and it can go once it can`, async () => {

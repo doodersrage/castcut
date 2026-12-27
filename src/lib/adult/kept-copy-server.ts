@@ -69,16 +69,16 @@ import {
 } from '../sqlite/adult-held';
 import { readGalleryEntryForCheck } from '../sqlite/gallery';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
-import { keptMediaOf } from './kept-media-address';
+import { keptFileRef, keptMediaOf } from './kept-media-address';
 import { mayBeUntracedAddress, readToLeave } from './untraced-egress-server';
 import { adultHeldIndexFor } from '../gallery/adult-held-server';
 import {
-  gateNeededFor,
+  fullCheckOf,
+  keptCopyFullCheck,
   untracedCheckKey,
   untracedHoldFailureCount,
 } from './untraced-file-check-server';
 import {
-  fileAskedAboutBareSkin,
   gateKeyOf,
   gatePassedFile,
   gateVerdictCovers,
@@ -122,7 +122,7 @@ type Asked = {
   /** What couldn't be read or written on the way. */
   failures: unknown[];
   /** Told to the caller: something waits because what it was made from couldn't be read just now. */
-  notes: { sourceUnread?: boolean };
+  notes: { sourceUnread?: boolean; sourceWaits?: boolean };
   /** Filled in, when set: which of the asked entry's own kept pictures wait. */
   waitingAt?: Set<number>;
 };
@@ -332,11 +332,12 @@ function gatePassed(key: string, sha256: string, bare: boolean): boolean {
 function passedThen(url: string, contents: Contents): boolean {
   return sourceKeys(url).some(({ key, checkKey }) => {
     const engine = checkKey === key ? null : 'another';
-    const bare = !engine && fileAskedAboutBareSkin(key);
+    const need = fullCheckOf(key, engine);
+    const { bare } = need;
     return [...contents].some(sha256 => {
       const full = gatePassed(key, sha256, bare);
       const read = readComfyFileCheck(checkKey, sha256)?.state;
-      return full ? read !== 'withheld' : read === 'clear' && !bare && !gateNeededFor(key, engine);
+      return full ? read !== 'withheld' : read === 'clear' && !bare && !need.full;
     });
   });
 }
@@ -350,8 +351,8 @@ function goneSource(keys: readonly string[], contents: Contents): SourceAnswer {
   for (const key of keys) {
     if (!key.startsWith('f:')) continue;
     if (contents.size === 0 && refusedFile(key)) return said('adult');
-    if (!gateNeededFor(key)) continue;
-    const bare = fileAskedAboutBareSkin(key);
+    const { full, bare } = fullCheckOf(key);
+    if (!full) continue;
     // Only a pass for the content the link knows.
     const passed =
       contents.size > 0
@@ -481,7 +482,9 @@ async function toolSourceLeaving(url: string, asked: Asked): Promise<MadeFromAns
       add(address ? await askFound(address, link.hashes, next) : goneSource([key], link.hashes));
     }
   }
-  if (answer.verdict === 'waiting' && answer.unread) asked.notes.sourceUnread = true;
+  if (answer.verdict === 'waiting') {
+    asked.notes[answer.unread ? 'sourceUnread' : 'sourceWaits'] = true;
+  }
   return answer;
 }
 
@@ -660,6 +663,7 @@ async function ownSaveLeaving(
         continue;
       }
       if (answer.unread) asked.notes.sourceUnread = true;
+      else if (each === 'waiting') asked.notes.sourceWaits = true;
       told = true;
       verdict = stricter(verdict, each);
     }
@@ -704,7 +708,7 @@ export function keptFileCheck(input: {
   requeue?: boolean;
   /** Its entry has no Gallery row: judged by the file it was linked to as a copy of, if any. */
   withoutRow?: boolean;
-  /** Only the full check lets it go: what its file was made from is gone, and needed that. */
+  /** Only the full check lets it go: what it, or its file, was made from needs that. */
   full?: { bare: boolean };
 }): { state: ReturnType<typeof untracedFileState>; file: FileRef; sha256: string } | undefined {
   const { entryId, index, source, engineId } = input;
@@ -718,11 +722,7 @@ export function keptFileCheck(input: {
   const checked =
     original && source
       ? source
-      : {
-          filename: original ? `original-${index}${extension}` : `thumb-${index}.webp`,
-          subfolder: `gallery-media/${owner || '_global'}/${entryId}`,
-          type: 'kept',
-        };
+      : keptFileRef(owner, entryId, index, original ? (original.filename ?? '') : null);
   const sha256 = sha256Hex(kept.buffer);
   const linked = input.withoutRow ? linkedSourceOf(owner, entryId, checked, sha256) : null;
   if (input.link !== false && !linked?.fileKey) {
@@ -740,6 +740,7 @@ export function keptFileCheck(input: {
       mislabelled ?? (!unknownType ? kept.contentType : source || extension ? null : 'image/png'),
     bytes: kept.buffer,
     keptBy: owner,
+    ...(checked === source ? {} : { copyOf: `e:${entryId}` }),
     load: async () => {
       const again = original ? readGalleryOriginalFile(where) : readGalleryThumbFile(where);
       if (!again) throw new Error('the file is gone');
@@ -783,9 +784,10 @@ function linkedSourceOf(
   const ownKey = adultFileKey(own);
   const sources = adultKeptCopySources(owner, entryId);
   const keys = sources.filter(key => key.startsWith('f:') && key !== ownKey);
+  const needs = keys.map(key => fullCheckOf(key));
   const gate = {
-    ...(keys.some(key => gateNeededFor(key)) ? { needsGate: true } : {}),
-    ...(keys.some(key => fileAskedAboutBareSkin(key)) ? { bare: true } : {}),
+    ...(needs.some(need => need.full) ? { needsGate: true } : {}),
+    ...(needs.some(need => need.bare) ? { bare: true } : {}),
   };
   const rank = { clear: 0, pending: 1, withheld: 2 };
   let found: { fileKey: string; engine?: string; rank: number } | null = null;
@@ -849,7 +851,7 @@ type KeptCopyAsked = {
   /** The entry as the page sent it, for one the server has no row of. */
   sent?: KeptSource & { promptId?: string };
   /** Told here: it waits because what it was made from couldn't be read just now. */
-  notes?: { sourceUnread?: boolean };
+  notes?: { sourceUnread?: boolean; sourceWaits?: boolean };
 };
 
 /** keptCopyLeaving, saying apart what stays only because it couldn't be told. */
@@ -970,15 +972,18 @@ async function entryLeaving(
    * Only its small copy left: checked as itself, not as the file it was made from.
    */
   const checked = new Set<number>();
+  // What the entry was made from counts for its copies too.
+  const need = keptCopyFullCheck(entryId);
   const check = (
     index: number,
     source: FileRef | null,
     engineId: string | null,
     link = true,
-    full?: { bare: boolean }
+    asks?: { bare: boolean }
   ): boolean => {
     if (source === null && checked.has(index)) return true;
     if (source === null) checked.add(index);
+    const full = asks || need.full ? { bare: asks?.bare === true || need.bare } : undefined;
     const state = keptFileCheckState({ owner, entryId, index, source, engineId, link, full });
     if (state === undefined) return false;
     if (state === 'withheld') verdict = 'adult';
@@ -1019,6 +1024,12 @@ async function entryLeaving(
         check(index, null, null, ownKind === 'nothing');
       }
     }
+    if (row && madeOf && need.full) {
+      // (Not linked to the file checked, as above.)
+      for (const index of new Set([...files.originals, ...files.thumbs])) {
+        check(index, null, null, false);
+      }
+    }
     const source: KeptSource | null = row ?? sent ?? null;
     const engine = source?.engineId?.trim() ?? '';
     const engineId = isOwnedEngineId(engine) ? engine : null;
@@ -1047,7 +1058,7 @@ async function entryLeaving(
         if (!isSource) asked.waitingAt?.add(index);
       }
       const full = made.full ? { bare: made.bare } : undefined;
-      if (!full && !(await untracedSource(owner, engineId, file, comfyUrl))) continue;
+      if (!full && !need.full && !(await untracedSource(owner, engineId, file, comfyUrl))) continue;
       if (check(index, file, engineId, true, full) || !isSource) continue;
       verdict = stricter(verdict, await addressLeaving(address, asked));
     }
@@ -1073,6 +1084,7 @@ async function entryLeaving(
           source: null,
           engineId: null,
           withoutRow: true,
+          ...(need.full ? { full: { bare: need.bare } } : {}),
         });
         if (state === 'withheld') verdict = 'adult';
         // Undefined: gone since it was listed.
@@ -1089,6 +1101,7 @@ async function entryLeaving(
             ? await addressLeaving(source.a, next)
             : await sourceLeaving(source.e ?? '', next);
           if (each !== 'unknown') verdict = stricter(verdict, each);
+          if (each === 'waiting') asked.notes.sourceWaits = true;
         }
       }
     }
