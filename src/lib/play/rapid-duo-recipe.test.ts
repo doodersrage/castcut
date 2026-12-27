@@ -281,6 +281,207 @@ describe('Rapid duo recipe', () => {
     assert.match(straponFacesit, /She wears glossy black leather corset/);
     assert.doesNotMatch(straponFacesit, /She wears still in/i);
   });
+
+  describe("the scene's own sentence beside a pose guide", () => {
+    const LAYOUTS = [
+      'missionary',
+      'mating_press',
+      'straddle',
+      'reverse_straddle',
+      'bent',
+      'prone',
+      'spoon',
+      'scissors',
+      'standing',
+      'wall',
+      'lift',
+      'oral',
+      'sixty_nine',
+      'facesit',
+      'kneeling',
+      'lap',
+    ] as const;
+    /** Who the lead and the partner are. */
+    const PAIRS = [
+      ['woman', 'man'],
+      ['man', 'woman'],
+      ['woman', 'woman'],
+      ['man', 'man'],
+    ] as const;
+    const recipe = async (
+      beat: string,
+      layout: string | null,
+      [lead, noun]: (typeof PAIRS)[number] = PAIRS[0],
+      more: { nude?: boolean; setting?: string; outfit?: string; keeps?: string[] } = {}
+    ) => {
+      const { buildRapidDuoRecipe } = await import('./rapid-duo-recipe');
+      return buildRapidDuoRecipe({
+        beat,
+        layout: layout as never,
+        poseGuide: Boolean(layout),
+        lead,
+        partner: { partner: { name: '', noun, descriptor: 'short dark hair' }, image: 'third' },
+        ...more,
+      })!;
+    };
+
+    for (const guide of ['generic', 'solo']) {
+      it(`a ${guide} guide keeps it: the pose comes from the scene`, async () => {
+        for (const pair of PAIRS) {
+          const beat = 'cowgirl astride a partner on the couch, candles lit';
+          assert.match(await recipe(beat, guide, pair), /Moment: [^.]*candles lit\./);
+          assert.equal(
+            await recipe(beat, guide, pair),
+            (await recipe(beat, null, pair)).replace(
+              /(?= Photorealistic photograph)/,
+              ' Match the two bodies in the second image (pose map).'
+            )
+          );
+        }
+      });
+    }
+
+    it('two layouts drawn as the same pose do not conflict', async () => {
+      for (const pair of PAIRS) {
+        for (const [beat, guide] of [
+          ['69 with a partner on the bed, candles lit', 'facesit'],
+          ['face-sitting with a partner on the bed, candles lit', 'sixty_nine'],
+        ]) {
+          const text = await recipe(beat!, guide!, pair);
+          assert.match(text, /Moment: oral sex[^.]*candles lit\./);
+          assert.doesNotMatch(text, /\b69\b|face-sitting/);
+        }
+      }
+      // Two women's scissors are drawn side by side, and the sentence says so.
+      const women = await recipe('scissoring with a partner, candles lit', 'missionary', PAIRS[2]);
+      assert.match(women, /Moment: making love[^.]*candles lit\./);
+      assert.doesNotMatch(women, /scissor/);
+    });
+
+    it('a real conflict drops the position and keeps the rest of a clothed scene', async () => {
+      const beat =
+        'reverse cowgirl on a partner, her green tartan skirt pushed up, a pearl necklace and black leather boots still on';
+      for (const pair of PAIRS) {
+        const text = await recipe(beat, 'bent', pair, { nude: false });
+        assert.doesNotMatch(text, /Moment:|cowgirl|facing away|riding/);
+        const kept = /Also in the scene: ([^.]*)\./.exec(text)?.[1] ?? '';
+        const twoMen = pair[0] === 'man' && pair[1] === 'man';
+        assert.equal(
+          kept,
+          twoMen
+            ? 'his green tartan shorts pushed up, a pearl necklace and black leather boots still on'
+            : 'her green tartan skirt pushed up, a pearl necklace and black leather boots still on'
+        );
+        // Nothing is said twice where the scene's own sentence stays.
+        assert.doesNotMatch(await recipe(beat, null, pair, { nude: false }), /Also in the scene/);
+      }
+      // A nude scene still says nothing is worn.
+      assert.doesNotMatch(await recipe(beat, 'bent'), /Moment:|Also in the scene|necklace/);
+    });
+
+    for (const [worn, beat] of [
+      ['a lampshade hat on', 'a lampshade hat on, reverse cowgirl on a partner'],
+      [
+        'grandmother\'s chatelaine at',
+        "she rides a partner in reverse cowgirl, her grandmother's chatelaine at her waist",
+      ],
+      ['in a tabard', 'reverse cowgirl on a partner in a tabard'],
+    ] as const) {
+      it(`keeps what no list knows: ${worn}`, async () => {
+        for (const pair of PAIRS) {
+          const text = await recipe(beat, 'bent', pair, { nude: false });
+          assert.equal(text.split(worn).length - 1, 1);
+          assert.doesNotMatch(text, /Moment:|cowgirl|\brid(?:es|ing)\b|facing away/);
+        }
+      });
+    }
+
+    it("keeps the partner's clothes on the partner", async () => {
+      for (const pair of PAIRS) {
+        const partner =
+          pair[0] !== pair[1] ? null : pair[0] === 'woman' ? 'her girlfriend' : 'his boyfriend';
+        const her = pair[0] === 'man' && pair[1] === 'man' ? 'his' : 'her';
+        for (const [beat, guide, want] of [
+          [
+            'Bent over the desk in her grey blazer, the partner behind her in a blue shirt',
+            'straddle',
+            `in ${her} grey blazer, ${partner ?? 'the partner'} in a blue shirt`,
+          ],
+          [
+            'reverse cowgirl on a partner in a tabard',
+            'bent',
+            `${partner ?? 'a partner'} in a tabard`,
+          ],
+          [
+            'pressed against the wall by a partner in a boiler suit',
+            'straddle',
+            `${partner ?? 'a partner'} in a boiler suit`,
+          ],
+        ] as const) {
+          const text = await recipe(beat, guide, pair, { nude: false });
+          assert.equal(/Also in the scene: ([^.]*)\./.exec(text)?.[1], want);
+        }
+      }
+    });
+
+    it('names an outfit once when the scene says it too', async () => {
+      const beat = 'reverse cowgirl on a partner, her green tartan skirt pushed up, a tabard over it';
+      const more = { nude: false, outfit: 'a green tartan skirt' };
+      const text = await recipe(beat, 'bent', PAIRS[0], more);
+      assert.equal(text.split('green tartan skirt').length - 1, 1);
+      assert.match(text, /a tabard over it\..* Her clothes are pushed open or pulled aside/);
+      // An outfit the scene doesn't name is still named.
+      assert.match(
+        await recipe(beat, 'bent', PAIRS[0], { nude: false, outfit: 'a red dress' }),
+        /She wears a red dress, pushed open/
+      );
+    });
+
+    it('a line added to the prompt comes after the whole pose, with and without the sentence', async () => {
+      const { withAdultAgeLine } = await import('../adult/adult-age-safeguard');
+      const AGE = 'Both are adults in their thirties, with mature adult faces and bodies.';
+      const scenes = [
+        'reverse cowgirl on a partner, her red dress pushed up',
+        'reverse cowgirl on a partner',
+        'bent over the desk, partner behind',
+      ];
+      const styles = [
+        {},
+        { keeps: ['heels'] },
+        { nude: false },
+        { nude: false, outfit: 'a red dress' },
+        { nude: false, clothedHerOnly: true },
+        { nude: false, outfitImage: 'second' as const },
+      ];
+      const places = [
+        {},
+        { setting: 'a small bedroom' },
+        { timeOfDay: 'night' },
+        { timeOfDay: 'morning' },
+      ];
+      let without = 0;
+      for (const pair of PAIRS) {
+        for (const layout of LAYOUTS) {
+          for (const scene of scenes) {
+            // The pose: what the prompt says before anything that differs by room or clothes.
+            const pose = (await recipe(scene, layout, pair)).split(
+              / (?:Moment:|Both (?:women |men )?are )/
+            )[0]!;
+            for (const style of styles) {
+              for (const place of places) {
+                const text = await recipe(scene, layout, pair, { ...style, ...place });
+                without += text.includes('Moment:') ? 0 : 1;
+                const aged = withAdultAgeLine(text, AGE);
+                assert.equal(aged.slice(0, pose.length + AGE.length + 1), `${pose} ${AGE}`);
+                assert.equal(aged.replace(` ${AGE}`, ''), text);
+              }
+            }
+          }
+        }
+      }
+      assert.ok(without > 0);
+    });
+  });
 });
 
 const SOLO_BEATS = [
