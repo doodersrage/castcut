@@ -7,7 +7,8 @@ import { dayLengthSlotIds } from './planner';
 import { createScene, type SavedScene } from './scenes';
 import { draftShots } from './script-shots';
 import { applyReimport, reconcileScript } from './script-reimport';
-import { shortCardsForScriptScenes, shortCardsOfRemovedScenes } from './short-cards';
+import { shortCardsForScriptScenes } from './short-cards';
+import { shortCardsOfRemovedScenes } from './short-cards-removed';
 import { shortMomentsOf } from './short-moments';
 
 const day = {

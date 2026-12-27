@@ -188,6 +188,11 @@ export function dayAsShort(input: {
    * Unknown (false): the script's text isn't taken for an edit, and the card's goes in.
    */
   scriptEditedSince?: boolean;
+  /**
+   * Moments that keep their Shots' kept takes, written anew or not: kept there since the board was
+   * put away (parkedMoments).
+   */
+  keepTakes?: readonly DaySlotId[];
 }): DayAsShort | null {
   const castId = input.castId.trim();
   // In the board's order (Step 5f): a new moment's scene goes after the card before it there.
@@ -470,12 +475,16 @@ export function dayAsShort(input: {
       // one isn't this moment's — it stays among the takes, unkept, and Make the short renders
       // the moment again. (Live 2026-11-07: a seaside day's kept stills stood in for an
       // old-town day written over it, and the run skipped seven of its twelve moments.)
-      const rewritten = momentRewritten(syncedSlotOf(before)!, scene.slot);
+      const rewritten =
+        !input.keepTakes?.includes(slot.id) && momentRewritten(syncedSlotOf(before)!, scene.slot);
+      // One kept on the Shot since the board was put away stays, before the card's new still.
+      const keptSince = input.keepTakes?.includes(slot.id) ? before.keptTakeId : undefined;
       // Else its kept take, or a still the Day made since (not one the Scene had: that could be
       // the take just unkept) — the card's shown take while two takes wait for the pick.
       const kept = rewritten
         ? undefined
-        : (newOnCard ??
+        : (keptSince ??
+          newOnCard ??
           before.keptTakeId ??
           (pendingPick(slot.id) && fromDay.some(take => take.id === pendingPick(slot.id))
             ? pendingPick(slot.id)
@@ -538,7 +547,9 @@ export function dayAsShort(input: {
       // moment's. They stay among the takes, unkept, so Render the short renders the shots again —
       // kept, the first shot's old picture and clip stood in every short after (live 2026-11-20:
       // a shower-stall morning's shot on a bathroom card rewritten twice since).
-      const momentAnew = Boolean(before && momentRewritten(syncedSlotOf(before)!, scene.slot));
+      const momentAnew =
+        !input.keepTakes?.includes(slot.id) &&
+        Boolean(before && momentRewritten(syncedSlotOf(before)!, scene.slot));
       for (const other of [...own.moment.shots.map(entry => entry.scene), ...own.moment.loose]) {
         if (!other || other.id === anchor.id || !other.fromScript) continue;
         const { keptTakeId: _kept, ...unkept } = other;
@@ -1149,7 +1160,7 @@ function withFieldsOf(slot: DaySlot, from: DaySlot, fields: readonly MomentField
 }
 
 /** A Scene's mood fields, as a pending edit carries them. */
-function sceneMoodOf(
+export function sceneMoodOf(
   scene: SavedScene
 ): Pick<
   SavedScene,

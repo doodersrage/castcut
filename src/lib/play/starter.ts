@@ -16,7 +16,10 @@ import {
   normalizeDaySlots,
   type DaySlot,
 } from '../day/planner';
+import { pushSystemTrayMessage } from '../app/system-tray-messages';
+import { hasOwnPlan } from '../day/cast-park';
 import { loadDayBoard } from '../day/day-board-client';
+import { madeIn } from '../day/made-in';
 import {
   isAppWrittenDayNote,
   NEW_DAY_NOTE,
@@ -246,6 +249,32 @@ function starterSlots(): DaySlot[] {
   }).slots;
 }
 
+/** A Cast you have already, not the open one, whose own Short is put away: opening them opens it. */
+export function starterOpensTheirShort(existingCharacterId?: string): boolean {
+  const id = existingCharacterId?.trim();
+  if (!id || !getCharacter(id)) return false;
+  if (id === loadSettingsCache().shared.activeCharacterId?.trim()) return false;
+  return Boolean(loadDayBoard().parkedDays?.[id]);
+}
+
+/**
+ * The question before their put-away Short is opened: only for something made with no Cast open.
+ * A Cast's own board is put away when another opens (cast-park.ts); nobody's is replaced.
+ */
+export function openTheirShortQuestion(existingCharacterId?: string) {
+  const day = loadDayBoard();
+  if (loadSettingsCache().shared.activeCharacterId?.trim() || day.stillsCharacterId?.trim())
+    return null;
+  const { stills, shortLink, parkedDays = {} } = day;
+  if (!madeIn({ stills, shortLink }).length && !hasOwnPlan(day, parkedDays)) return null;
+  const open = `Open ${getCharacter(existingCharacterId?.trim())?.name}’s Short`;
+  return {
+    title: `${open}?`,
+    body: 'What you made with no Cast open will be replaced. This can’t be undone. Pictures in the Gallery stay.',
+    confirmLabel: open,
+  };
+}
+
 /** Seed a starter film campaign and return the Day deep link (auto-queue). */
 export function startStarterPlayFilm(input?: {
   name?: string;
@@ -255,6 +284,22 @@ export function startStarterPlayFilm(input?: {
 }): PlayStarterResult {
   const existingId = input?.existingCharacterId?.trim();
   let record = existingId ? getCharacter(existingId) : undefined;
+  const newLead = !record;
+  if (record && starterOpensTheirShort(record.id)) {
+    // Opened as any Cast is, and nothing else: the starter's Look alone (from=look) would write
+    // over their moments, and its address would ask for stills and a film (#777).
+    saveSharedSettings({
+      ...loadSettingsCache().shared,
+      ...applyCharacterRecordFresh(record),
+    });
+    pushSystemTrayMessage({
+      text: `${record.name} already had a Short, so it was opened instead. The starter film was not made. To make one anyway, press Starter short on Film again. It asks before it replaces anything.`,
+      ttlMs: 12_000,
+      always: true,
+    });
+    const href = `/day?${new URLSearchParams({ character: record.id })}`;
+    return { characterId: record.id, characterName: record.name, href };
+  }
   if (!record) {
     const name = input?.name?.trim() || 'Nova';
     const blank = createBlankCharacter(name);
@@ -288,20 +333,26 @@ export function startStarterPlayFilm(input?: {
     slots: starterSlots(),
     // Clear prior Day stills/clips so auto-cut cannot reuse the last run's film.
     stills: [],
-    stillsCharacterId: undefined,
+    // The lead's: opened after this, it isn't put away as the last Cast's.
+    stillsCharacterId: record.id,
     // A starter board is no short's: left on it, the old short's link had the board's write-
     // through put the starter's moments into that short's script (report 2026-12-10).
     shortLink: undefined,
     notes: STARTER_DAY_NOTE,
     lookNotesWaiting: undefined,
   };
+  const leadPatch = applyCharacterRecordFresh(record);
+  const openLead = () =>
+    saveSharedSettings({
+      ...loadSettingsCache().shared,
+      ...leadPatch,
+    });
+  // Opening a Cast puts the board away as the last Cast's Short. A new lead is opened first, so
+  // that is their own one, not the starter's moments (#690). A lead you already have has no Short
+  // put away here (above) and is opened after: the board the question named is the one replaced.
+  if (newLead) openLead();
   saveToolSettings('day', dayCache);
-
-  const patch = applyCharacterRecordFresh(record);
-  saveSharedSettings({
-    ...loadSettingsCache().shared,
-    ...patch,
-  });
+  if (!newLead) openLead();
 
   // Jump straight to Day — Look/Outfit are optional polish after the first film.
   savePlayCampaignState({

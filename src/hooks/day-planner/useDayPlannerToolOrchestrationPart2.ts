@@ -75,6 +75,7 @@ import {
   daySlotDefaultLabel,
   type DaySlot,
   type DaySlotId,
+  type DaySlotStill,
   normalizeDayMood,
 } from '@/lib/day/planner';
 import { buildDaySlotClipPrompt, defaultDayClipDirection } from '@/lib/day/clip-direction';
@@ -125,6 +126,7 @@ import {
   saveSharedSettings,
 } from '@/lib/settings/cache';
 
+import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings';
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { filmResolutionForCutOptions } from '@/lib/video/resolution';
 import {
@@ -135,6 +137,23 @@ import {
   type TakeEnd,
 } from '@/lib/day/pressed-board';
 import { filmEncodeLabel } from '@/lib/video/encode-label';
+
+/** The board's stills or its plate are another Cast's (or nobody's, from before they were named). */
+function holdsAnotherCasts(
+  day: DayToolCache,
+  stills: readonly DaySlotStill[],
+  castId: string
+): boolean {
+  const owner = day.stillsCharacterId?.trim() || '';
+  if (stills.length > 0 && !dayStillsBelongToCharacter(owner, castId)) return true;
+  const hasPlate = Boolean(
+    day.plateImageUrl?.trim() || day.plateImageFilename?.trim() || day.plateIsolateSourceKey?.trim()
+  );
+  // The plate's own owner first (stamped when it was isolated); the stills' owner covers
+  // plates from before that stamp existed.
+  const plateOwner = day.plateCharacterId?.trim() || owner;
+  return hasPlate && (plateOwner ? plateOwner !== castId : Boolean(castId));
+}
 
 export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestrationCore) {
   const {
@@ -150,6 +169,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     shared,
     toolSettings,
     updateShared,
+    rereadToolSettings,
     updateToolSettings,
     setError,
     setFilmGuideHref,
@@ -201,7 +221,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     const nextId = shared.activeCharacterId?.trim() || '';
     const owner = toolSettings.stillsCharacterId?.trim() || '';
     const prevId = prevCharacterIdRef.current;
-    const clearStills = () => {
+    const clearStills = (day: DayToolCache, dayOwner: string) => {
       // Park this Day under the Cast it belongs to; the active Cast's parked Day comes back.
       // Scene: the open scene is saved and the Cast's newest scene opens (day/scenes.ts).
       const swapped = sceneMode
@@ -212,7 +232,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             adultWaitingIds(loadComfyGallery())
           )
         : // A Short parked as its short has it, with its link (cast-park.ts, 2026-11-13).
-          swapDayForCast(shortBoardOf(toolSettings), owner, nextId);
+          swapDayForCast(shortBoardOf(day), dayOwner, nextId);
       stillsRef.current = swapped.stills ?? [];
       updateToolSettings({
         ...swapped,
@@ -225,11 +245,6 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         plateOriginalUrl: undefined,
         plateOriginalFilename: undefined,
       });
-      assembledFilmRef.current = null;
-      setFirstCutCelebrate(false);
-      setFilmStatus(null);
-      autoCutRef.current = false;
-      pendingAutoCutRef.current = false;
     };
 
     // Clear only what belongs to another Cast. A change of the active Cast is not enough: on a
@@ -240,28 +255,51 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       // (A link that opens its own Cast asks for that one's.)
       const linked = new URLSearchParams(window.location.search).get('character')?.trim();
       if (prevId && linked !== nextId) dropAutoCut();
-      // Returning to Day after Cast changed off-page (or legacy unowned stills/plates).
-      const hasStalePlate = Boolean(
-        toolSettings.plateImageUrl?.trim() ||
-        toolSettings.plateImageFilename?.trim() ||
-        toolSettings.plateIsolateSourceKey?.trim()
-      );
-      const stillsMismatch =
-        stillsRef.current.length > 0 && !dayStillsBelongToCharacter(owner, nextId);
-      // The plate's own owner first (stamped when it was isolated); the stills' owner covers
-      // plates from before that stamp existed.
-      const plateOwner = toolSettings.plateCharacterId?.trim() || owner;
-      const plateMismatch =
-        hasStalePlate &&
-        ((plateOwner && plateOwner !== nextId) || (!plateOwner && Boolean(nextId)));
-      if (stillsMismatch || plateMismatch) {
-        clearStills();
+      const forAnother = holdsAnotherCasts(toolSettings, stillsRef.current, nextId);
+      if (forAnother) {
+        assembledFilmRef.current = null;
+        setFirstCutCelebrate(false);
+        setFilmStatus(null);
+        autoCutRef.current = false;
+        pendingAutoCutRef.current = false;
+      }
+      if (sceneMode) {
+        if (forAnother) clearStills(toolSettings, owner);
+      } else if (forAnother || prevId !== undefined) {
+        // Saving the Cast change puts the last Cast's Short away and opens this one's
+        // (cast-change.ts). The page shows what was saved: changing it over again here, from the
+        // page's own copy, put older copies back over every put-away Short.
+        // Until it's read, only pictures known to be this Cast's.
+        const saved = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+        stillsRef.current = dayStillsBelongToCharacter(saved.stillsCharacterId, nextId)
+          ? normalizeDaySlotStills(saved.stills)
+          : [];
+        // The Cast change is saved in the same way, just before.
+        scheduleAfterCommit(() => {
+          // Another Cast was picked since: that one's is read.
+          if (
+            prevCharacterIdRef.current !== nextId ||
+            (loadSettingsCache().shared.activeCharacterId?.trim() || '') !== nextId
+          )
+            return;
+          const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+          // Older data: the saved board is still another Cast's. (As saved: a moment with no picture
+          // reads as an empty one, which is nobody's.)
+          if (holdsAnotherCasts(day, day.stills ?? [], nextId)) {
+            clearStills(day, day.stillsCharacterId?.trim() || '');
+            return;
+          }
+          stillsRef.current = normalizeDaySlotStills(day.stills);
+          // On the page at once: a link's stills are asked for as soon as its Cast is open.
+          flushSync(() => rereadToolSettings());
+        });
       }
     }
   }, [
     assembledFilmRef,
     dropAutoCut,
     mounted,
+    rereadToolSettings,
     sceneMode,
     setFilmStatus,
     shared.activeCharacterId,

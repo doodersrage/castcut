@@ -1,3 +1,4 @@
+import type { SharedToolSettings, ToolSettingsCache } from '../settings/cache';
 import { CAST_SETTINGS_FIELDS } from '../settings/cast-fields';
 import { withMergedToolRecords } from './tool-record-merge';
 
@@ -336,6 +337,43 @@ function withoutCleared(
   return next;
 }
 
+/** Settings as one side of a start has them. */
+export type SettingsSide = { shared?: Partial<SharedToolSettings>; tools?: ToolSettingsCache };
+
+/**
+ * Puts what this page saved during a start's wait beside the server's (day/short-start.ts):
+ * registered, as storage never imports a feature. `onlyFirst`: only where this browser had none.
+ * `last`: the server's copy that an earlier start on this page joined; what is here was made from it.
+ */
+export type StartJoin = (
+  merged: SettingsSide,
+  sides: Record<'before' | 'page' | 'server', SettingsSide> & { last?: SettingsSide },
+  onlyFirst?: boolean
+) => ToolSettingsCache | undefined;
+
+let startJoin: StartJoin = merged => merged.tools;
+export const registerStartJoin = (join: StartJoin): void => void (startJoin = join);
+
+let joined = 0;
+let last: SettingsSide | undefined;
+let cleared = false;
+/** This browser's data was cleared (`reset`): what it holds next isn't made from what was here. */
+export const forgetLastStart = (reset = false): void => {
+  last = undefined;
+  cleared = reset;
+};
+const joinAtStart: StartJoin = (merged, sides, onlyFirst) => {
+  joined += 1;
+  const withLast = { ...sides, ...(cleared ? { before: {} } : {}), last };
+  last = sides.server;
+  cleared = false;
+  return startJoin(merged, withLast, onlyFirst);
+};
+/** Counts the answers joined: a page drawn before the last one is behind what is stored. */
+export const startsJoined = (): number => joined;
+/** A save from such a page: `before` is what it had drawn, so only its own change counts. */
+export const joinLateSave: StartJoin = (...sides) => startJoin(...sides);
+
 /**
  * A fresh profile's startup pull of the server's settings: the server's fields win and local
  * tools win — except shared fields changed on this page while the pull was in flight (a toggle
@@ -391,13 +429,14 @@ export function mergeStartupServerSettings<
     const strengths = edited[STRENGTHS_KEY] as Record<string, object>;
     edited[STRENGTHS_KEY] = withoutCleared(strengths, stored.shared ?? {}, latestShared);
   }
-  return {
+  const settings = {
     ...merged,
     shared: withOpenModelStrengths({ ...merged.shared, ...edited }, [
       latestShared,
       server.shared ?? {},
     ]),
   };
+  return { ...settings, tools: joinAtStart(settings, { before: stored, page: latest, server }) };
 }
 
 export function mergeSettingsCache<
@@ -407,7 +446,7 @@ export function mergeSettingsCache<
     tools?: object;
     installedPlugins?: Array<{ id: string; updatedAt?: number } & Record<string, unknown>>;
   },
->(local: T, server: T, options: { beforeWait?: Record<string, unknown> } = {}): T {
+>(local: T, server: T, options: { beforeWait?: T } = {}): T {
   const localTime = local.updatedAt ?? 0;
   const serverTime = server.updatedAt ?? 0;
   const preferLocal = localTime >= serverTime;
@@ -453,7 +492,7 @@ export function mergeSettingsCache<
   const joined = { ...strengthsOf(loserShared), ...strengthsOf(winnerShared) };
   const [localShared, serverShared] = [local.shared ?? {}, server.shared ?? {}];
   const strengths = options.beforeWait
-    ? withStrengthsOfWait(joined, options.beforeWait, localShared, serverShared)
+    ? withStrengthsOfWait(joined, options.beforeWait.shared ?? {}, localShared, serverShared)
     : joined;
   if (options.beforeWait || Object.keys(strengths).length > 0) {
     sharedMaps[STRENGTHS_KEY] = strengths;
@@ -469,7 +508,7 @@ export function mergeSettingsCache<
     }
   }
 
-  return {
+  const merged = {
     ...loser,
     ...winner,
     updatedAt: Math.max(localTime, serverTime) || undefined,
@@ -480,4 +519,7 @@ export function mergeSettingsCache<
     tools: withMergedToolRecords({ ...(loser.tools ?? {}), ...(winner.tools ?? {}) }, loser.tools),
     ...(installedPlugins ? { installedPlugins } : {}),
   } as T;
+  if (!options.beforeWait) return merged;
+  const sides = { before: options.beforeWait, page: local, server };
+  return { ...merged, tools: joinAtStart(merged, sides, true) };
 }

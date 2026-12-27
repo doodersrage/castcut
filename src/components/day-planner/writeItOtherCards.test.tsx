@@ -247,6 +247,8 @@ describe('"Write it" while the cards are typed on', () => {
       );
     }) as typeof fetch;
     await import('@/lib/play/features');
+    // No server to start from: the start is over.
+    (await import('@/lib/storage/sync-status')).noteStartupPull(true);
     ({ createRoot } = await import('react-dom/client'));
     useShort = (await import('@/hooks/useDayPlannerToolOrchestration'))
       .useDayPlannerToolOrchestration;

@@ -52,6 +52,7 @@ let sync: typeof import('../storage/auto-storage-sync');
 let root: Root | null = null;
 let short: Short | null = null;
 let dataDir = '';
+let jobsWait = false;
 const previousDataDir = process.env.PROMPT_DATA_DIR;
 
 function ShortPage() {
@@ -167,6 +168,8 @@ before(async () => {
       const { body, headers } = init!;
       return server[method](new Request(url, { method, body, headers }));
     }
+    // Jobs go out and stay out: no picture comes, and none is refused.
+    if (jobsWait && !/premise|llm/.test(url.pathname)) return new Promise(() => undefined);
     return Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
@@ -305,22 +308,27 @@ async function reload() {
   invalidateSettingsCache();
 }
 
+function startEmpty() {
+  // A server with nothing saved yet.
+  process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
+  installBrowser();
+  saveCharacters(
+    Array.from({ length: 21 }, (_, index) => ({
+      ...createBlankCharacter(`Lead ${index}`),
+      id: castId(index),
+    }))
+  );
+}
+
+async function stopAll() {
+  jobsWait = false;
+  await leave();
+  sync.cancelScheduledAutoPush();
+}
+
 describe('opening another Cast keeps every Short put away (#690)', () => {
-  beforeEach(() => {
-    // A server with nothing saved yet.
-    process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
-    installBrowser();
-    saveCharacters(
-      Array.from({ length: 21 }, (_, index) => ({
-        ...createBlankCharacter(`Lead ${index}`),
-        id: castId(index),
-      }))
-    );
-  });
-  afterEach(async () => {
-    await leave();
-    sync.cancelScheduledAutoPush();
-  });
+  beforeEach(startEmpty);
+  afterEach(stopAll);
 
   for (const [name, way] of Object.entries(WAYS)) {
     for (const count of [7, 8, 20]) {
@@ -382,4 +390,213 @@ describe('opening another Cast keeps every Short put away (#690)', () => {
       assertAllThere(count, 'after another Cast in that browser');
     });
   }
+});
+
+/** The words on a board, in its order. */
+const wordsOf = (day: Partial<DayToolCache> | undefined) => JSON.stringify(holds(day).words);
+const awayWords = (id: string) => wordsOf(board().parkedDays?.[id]);
+
+/** Types a first moment on Short; nothing is rendered and no short is saved. */
+async function type(words: string) {
+  const page = await onShort();
+  await act(async () =>
+    page.updateSlot(page.slots[0]!.id, { location: 'pier', sceneHints: words })
+  );
+  assert.ok(wordsOf(board()).includes(words));
+}
+
+const planOf = (words: string) => ({
+  slots: [{ id: 'morning', label: 'Morning', location: 'pier', sceneHints: words }] as never,
+  dayLength: 1,
+});
+
+/** A plan with only words on the board, each way it gets there. Returns its Cast. */
+const PLANS: Record<string, () => Promise<string>> = {
+  'a typed plan': async () => {
+    await openOnCastPage(castId(5));
+    await type('waits for the ferry');
+    return castId(5);
+  },
+  'Next short': async () => {
+    await pickOnShort(castId(0));
+    const before = wordsOf(board());
+    jobsWait = true;
+    await act(async () => void (await short!.startTomorrow()));
+    assert.notEqual(wordsOf(board()), before);
+    return castId(0);
+  },
+  'a Cast file’s plan': async () => {
+    const { importCastData } = await import('../cast/transfer-client');
+    const { character } = await importCastData({
+      kind: 'castcut-cast',
+      version: 1,
+      exportedAt: 1,
+      character: { ...createBlankCharacter('Away'), id: 'from-file' },
+      stories: [],
+      day: planOf('sells flowers'),
+    } as never);
+    await openOnCastPage(character.id);
+    assert.ok(wordsOf(board()).includes('sells flowers'));
+    return character.id;
+  },
+};
+
+describe('a plan with only words is put away too (#690)', () => {
+  beforeEach(startEmpty);
+  afterEach(stopAll);
+
+  for (const [plan, make] of Object.entries(PLANS)) {
+    for (const wait of ['at once', 'after a reload']) {
+      for (const from of ['the Cast list on Short', 'the Cast page']) {
+        for (const [next, id] of [
+          ['with a Short', castId(1)],
+          ['without one', castId(9)],
+        ] as const) {
+          it(`${plan}, left ${wait} from ${from} for a Cast ${next}`, async () => {
+            await makeShorts(2);
+            const owner = await make();
+            const words = wordsOf(board());
+            assert.notEqual(board().shortLink?.castId, owner);
+            assert.equal(board().stills?.length ?? 0, 0, 'only words');
+            if (wait === 'after a reload') await reload();
+            await WAYS[from]!(id);
+            assert.equal(openCast(), id);
+            assert.equal(awayWords(owner), words, 'put away');
+            if (id === castId(1)) assert.deepEqual(holds(board()), holds(shortOf(1)));
+            await reload();
+            await WAYS[from]!(owner);
+            assert.equal(wordsOf(board()), words, 'back on the board');
+            if (from !== 'the Cast page') assert.equal(wordsOf(short!.toolSettings), words);
+            const one = openCast() === castId(1) ? board() : board().parkedDays?.[castId(1)];
+            assert.deepEqual(holds(one), holds(shortOf(1)));
+          });
+        }
+      }
+    }
+  }
+
+  for (const [name, way] of Object.entries(WAYS)) {
+    for (const count of [7, 8, 20]) {
+      it(`${name}: ${count} Casts with only a typed plan`, async () => {
+        for (let index = 0; index < count; index += 1) {
+          await way(castId(index));
+          await type(`beat of ${castId(index)}.`);
+        }
+        await reload();
+        for (let index = 0; index < count; index += 1) {
+          await way(castId(index));
+          for (let other = 0; other < count; other += 1) {
+            const words = other === index ? wordsOf(board()) : awayWords(castId(other));
+            assert.ok(words.includes(`beat of ${castId(other)}.`), `${castId(other)} at ${index}`);
+          }
+        }
+      });
+    }
+  }
+
+  it('an open Short page shows the picked Cast’s plan, and the next edit is theirs', async () => {
+    await openOnCastPage(castId(1));
+    await type('first plan');
+    await pickOnShort(castId(2));
+    await type('second plan');
+    const second = wordsOf(board());
+    await pickOnShort(castId(1));
+    assert.ok(wordsOf(short!.toolSettings).includes('first plan'));
+    await type('first plan, changed');
+    assert.equal(awayWords(castId(2)), second);
+    await pickOnShort(castId(2));
+    assert.equal(wordsOf(short!.toolSettings), second);
+    assert.ok(awayWords(castId(1)).includes('first plan, changed'));
+  });
+
+  it('words left over from another Cast are not put away as this one’s, until edited', async () => {
+    await makeShorts(1);
+    await openOnCastPage(castId(1));
+    await type('waits');
+    await pickOnShort(castId(2));
+    assert.ok(wordsOf(board()).includes('waits'), 'still on the board, as before');
+    await pickOnShort(castId(3));
+    await pickOnShort(castId(0));
+    assert.deepEqual(Object.keys(board().parkedDays ?? {}), [castId(1)]);
+    await pickOnShort(castId(2));
+    await type('leaves');
+    await pickOnShort(castId(0));
+    assert.ok(awayWords(castId(1)).includes('waits'));
+    assert.ok(awayWords(castId(2)).includes('leaves'));
+  });
+
+  it('a Cast with no plan leaves nothing behind', async () => {
+    await openOnCastPage(castId(1));
+    await onShort();
+    await pickOnShort(castId(2));
+    await openOnCastPage(castId(3));
+    assert.equal(board().parkedDays, undefined);
+  });
+
+  it('a starter film with a new Cast: the open Cast’s plan is put away, not the starter’s', async () => {
+    const { startStarterPlayFilm } = await import('../play/starter');
+    await makeShorts(1);
+    for (const only of ['a Short', 'words']) {
+      if (only === 'words') {
+        await openOnCastPage(castId(5));
+        await type('waits');
+      }
+      const last = openCast()!;
+      const words = wordsOf(board());
+      await leave();
+      const lead = startStarterPlayFilm({ name: 'Nova' }).characterId;
+      const starter = wordsOf(board());
+      assert.equal(awayWords(last), words, only);
+      assert.notEqual(starter, words);
+      await openOnCastPage(last);
+      assert.equal(wordsOf(board()), words);
+      assert.equal(awayWords(lead), starter);
+    }
+  });
+
+  it('a starter film with a Cast you have already: its moments are not put away as the last Cast’s', async () => {
+    const { startStarterPlayFilm } = await import('../play/starter');
+    await makeShorts(1);
+    await openOnCastPage(castId(5));
+    await type('waits');
+    await leave();
+    startStarterPlayFilm({ existingCharacterId: castId(6) });
+    const starter = wordsOf(board());
+    assert.equal(openCast(), castId(6));
+    assert.notEqual(awayWords(castId(5)), starter);
+    await openOnCastPage(castId(0));
+    assert.deepEqual(holds(board()), holds(shortOf(0)));
+    assert.equal(awayWords(castId(6)), starter);
+  });
+
+  it('the server: a second browser gets them, and what it puts away comes back', async () => {
+    await makeShorts(2);
+    await openOnCastPage(castId(5));
+    await type('waits');
+    const waits = wordsOf(board());
+    await act(async () => void (await sync.autoPullStorageIfEmpty()));
+    await pickOnShort(castId(0));
+    await sync.autoPushStorageDebounced();
+    sync.cancelScheduledAutoPush();
+
+    await leave();
+    installBrowser();
+    await act(async () => void (await sync.autoPullStorageIfEmpty()));
+    assert.equal(awayWords(castId(5)), waits);
+    await openOnCastPage(castId(6));
+    await type('leaves');
+    const leaves = wordsOf(board());
+    await pickOnShort(castId(5));
+    assert.equal(wordsOf(board()), waits);
+    await sync.autoPushStorageDebounced();
+    sync.cancelScheduledAutoPush();
+
+    await leave();
+    installBrowser();
+    await act(async () => void (await sync.autoPullStorageIfEmpty()));
+    assert.equal(wordsOf(board()), waits);
+    assert.equal(awayWords(castId(6)), leaves);
+    for (const index of [0, 1])
+      assert.deepEqual(holds(board().parkedDays?.[castId(index)]), holds(shortOf(index)));
+  });
 });
