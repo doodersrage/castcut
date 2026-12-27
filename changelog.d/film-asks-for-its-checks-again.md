@@ -1,1 +1,0 @@
-- When a finished film waits for the adult check, downloading it or making its review link now has that check tried again. It is tried at most every 10 minutes, and once an hour after three tries with no answer.

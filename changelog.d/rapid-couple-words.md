@@ -1,1 +1,0 @@
-- Rapid AIO couples: when the pose guide and the scene's words disagree, only the position is left out of the prompt. Everything else the scene says stays, clothes and accessories included, and each person keeps their own clothes. When they agree, the scene's own sentence is no longer left out.

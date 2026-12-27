@@ -9,6 +9,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.79.0] - 2026-12-27
+
+- Film: a framed still, a text card or a logo in a film is part of its check when the film, a Cut render or an editor package is downloaded, also after a restart. If one of them is held, the message says so.
+- Some films made by an earlier version have to be cut again before they can be downloaded or kept. The message says so.
+- When a finished film waits for the adult check, downloading it or making its review link now has that check tried again. It is tried at most every 10 minutes, and once an hour after three tries with no answer.
+- A film that can't be sent out because it can't be checked from its clips now says just that: some of its clips are no longer in the Gallery, it was kept without a list of them, or a clip in it has no check of its own. It no longer tells you to cut or stitch it again, which didn't always help.
+- Film: a film whose clips are no longer in the Gallery can be checked by itself. Ask for its link, ZIP or backup once and the check starts; it goes once the film and every file in it have passed. The message says whether it is being checked, has no answer yet, or is too large to be checked.
+- Preparing a large backup takes somewhat longer than before.
+- Rapid AIO couples: when the pose guide and the scene's words disagree, only the position is left out of the prompt. Everything else the scene says stays, clothes and accessories included, and each person keeps their own clothes. When they agree, the scene's own sentence is no longer left out.
+- When a picture or clip waits for the adult check and what it was made from waits too, the message says so. The checks for both now start at the same time.
+- Some older pictures and clips made from other pictures get one more check before they leave the app.
+
+### Commits
+
+- fix(film): films whose clips are gone can be checked by themselves, and waiting checks are tried again
+- Rapid AIO couples: keep the scene's own words beside a pose guide
+
 ## [v4.78.0] - 2026-12-27
 
 - Cut: a package with a picture or clip that hasn't been checked yet waits for its check and says so. Try again once the check has run.

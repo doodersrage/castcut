@@ -1,2 +1,0 @@
-- When a picture or clip waits for the adult check and what it was made from waits too, the message says so. The checks for both now start at the same time.
-- Some older pictures and clips made from other pictures get one more check before they leave the app.
