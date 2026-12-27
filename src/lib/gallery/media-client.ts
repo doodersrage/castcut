@@ -66,6 +66,7 @@ type PersistResponse = {
   path?: string;
   originalPath?: string;
   error?: string;
+  filmCopy?: string;
 };
 
 async function readPersistResponse(response: Response): Promise<PersistResponse | null> {
@@ -86,6 +87,10 @@ export type GalleryMediaCopyResult =
   | { status: 'off' }
   /** Too many requests: after `retryAfterMs`, when the server named it. */
   | { status: 'refused'; retryAfterMs?: number }
+  /** Another film's file has this one's name now: this film keeps the copy it had (its path). */
+  | { status: 'film-stays'; originalPath: string }
+  /** The same, and this film has no copy: nothing was kept. */
+  | { status: 'film-taken' }
   /**
    * `again`: it may work later (ComfyUI or the server not answering, signed out, or a 404: with
    * sign-in on the server also says that for a moment, until the file's owner is recorded).
@@ -126,6 +131,13 @@ export async function postGalleryMediaCopy(
       return seconds > 0 && Number.isFinite(seconds)
         ? { status: 'refused', retryAfterMs: seconds * 1000 }
         : { status: 'refused' };
+    }
+    if (response.status === 409) {
+      const said = (await response.json().catch(() => null)) as PersistResponse | null;
+      if (said?.filmCopy === 'kept' && said.originalPath) {
+        return { status: 'film-stays', originalPath: said.originalPath };
+      }
+      if (said?.filmCopy === 'anothers') return { status: 'film-taken' };
     }
     if (!response.ok) {
       const { status } = response;

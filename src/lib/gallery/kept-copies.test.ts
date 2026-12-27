@@ -385,6 +385,38 @@ describe('kept copies of finished takes', () => {
     assert.equal((await stored('upload'))?.durableOriginalPath, 'kept/upload');
   });
 
+  for (const [filmCopy, now, says] of [
+    ['kept', 'kept/film/original', /^“film-0\.png”.*different file now.*keeps the copy it had/],
+    ['anothers', undefined, /^“film-0\.png”.*belongs to another film.*couldn't keep a copy/],
+  ] as const) {
+    it(`a film whose file’s name another took (${filmCopy}): said once, and not tried again`, async () => {
+      const entry = take('film');
+      await hold(entry);
+      answer = () => ({ status: 409, body: { error: 'no', filmCopy, originalPath: now } });
+      await land(entry);
+      await pass(5 * MINUTE);
+      assert.equal(sent.length, 1);
+      assert.equal((await stored('film'))?.durableOriginalPath, now);
+      const said = await notices();
+      assert.equal(said.length, 1);
+      assert.match(said[0]!.text, says);
+      assert.equal(said[0]!.actionLabel, 'Show in Gallery');
+      assert.deepEqual(waiting(), {});
+    });
+  }
+
+  it('a film that has its copy here is told too that its file is another one now', async () => {
+    const entry = { ...take('film'), durableOriginalPath: 'kept/film/original' };
+    await hold(entry);
+    answer = () => ({
+      status: 409,
+      body: { error: 'no', filmCopy: 'kept', originalPath: 'kept/film/original' },
+    });
+    await land(entry);
+    await pass(MINUTE);
+    assert.equal((await notices()).length, 1);
+  });
+
   it('reads a list from storage, dropping what it cannot read and what is a week old', async () => {
     const { normalizeWaitingCopies } = await import('./kept-copies');
     const now = Date.now();
