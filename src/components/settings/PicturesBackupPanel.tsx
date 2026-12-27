@@ -1,5 +1,6 @@
 'use client';
 
+import { collectBrowserGalleryMediaIds } from '@/lib/gallery/media-cleanup-client';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
@@ -47,7 +48,9 @@ export default function PicturesBackupPanel() {
     waiting.current?.abort();
     const { signal } = (waiting.current = new AbortController());
     try {
-      const { comfyFiles, message, url } = await downloadPicturesBackup();
+      const { comfyFiles, message, url } = await downloadPicturesBackup(
+        await collectBrowserGalleryMediaIds().catch(() => undefined)
+      );
       setMade(
         `Download started: Gallery copies plus up to ${comfyFiles} ComfyUI pictures from the Cast and plates. A large Gallery takes a while — let it finish. ${BACKUP_KEEP_OPEN}${message ? ` ${message}` : ''}`
       );

@@ -73,10 +73,11 @@ function olderWithRow(m: Loaded, who: Who, extra: Row = {}) {
   m.owners.recordComfyJobOwner('job-of-the-row', who.userId ?? '', { origin: 'before' });
   older(m, who);
 }
-/** The server confirmed that row then: it speaks for its files. */
+/** The server confirmed that row then, with this content: it speaks for that. */
 async function confirmed(who: Who) {
   const { markEntryConfirmed } = await import('./server-verdict-server');
-  markEntryConfirmed(who.userId, 'a-take', 'a'.repeat(64));
+  const { sha256Hex } = await import('../gallery/adult-seal-server');
+  markEntryConfirmed(who.userId, 'a-take', sha256Hex(comfyFiles.get(OLD)!));
 }
 const graphOf = (m: Loaded, promptId: string, text: string) =>
   assert.ok(

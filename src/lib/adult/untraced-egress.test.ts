@@ -1041,6 +1041,13 @@ describe('the exports themselves, with the addresses they build, answered by the
       const who = as(mode);
       // Kept on the server, and its check passed; then ComfyUI stops answering for the file. The
       // server's ZIP packs the kept copy without reading the engine file: the page does too.
+      const kept = {
+        ...comfyTake,
+        id: 'take-kept',
+        promptId: 'p-take-kept',
+        durableOriginalPath: 'gallery-media/x/take-kept/original-0.png',
+      } as Entry;
+      m.gallery.upsertGalleryEntries(who.userId ?? '', [kept as never]);
       comfyFiles[COMFY_STILL] = 'untraced still';
       const persisted = await m.persist.POST(
         req('/api/gallery/media/persist', who.headers, {
@@ -1053,12 +1060,6 @@ describe('the exports themselves, with the addresses they build, answered by the
       assert.equal(persisted.status, 200, JSON.stringify(await bodyOf(persisted)));
       await checkPasses();
       delete comfyFiles[COMFY_STILL];
-      const kept = {
-        ...comfyTake,
-        id: 'take-kept',
-        promptId: 'p-take-kept',
-        durableOriginalPath: 'gallery-media/x/take-kept/original-0.png',
-      } as Entry;
       const net = pageNetwork(who);
       const undo = domStubs();
       try {

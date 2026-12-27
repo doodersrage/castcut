@@ -16,19 +16,28 @@ import {
 import {
   adultLegacyFilmKind,
   adultMediaKeys,
+  adultRefKeys,
+  adultShotRefs,
   normalizeAdultDerivedLinks,
   onlyWaitsForPictureRead,
   type AdultDerivedLink,
+  type AdultShotLike,
 } from '../gallery/adult-check';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { ownSaveMadeOf } from '../gallery/own-saves';
-import { ADULT_LINKS_KEY, galleryRowsListing, galleryRowsOnFullCheck } from '../sqlite/adult-held';
+import {
+  ADULT_LINKS_KEY,
+  adultFileKeyNeedsFullCheck,
+  galleryRowsListing,
+  galleryRowsOnFullCheck,
+} from '../sqlite/adult-held';
 import {
   comfyFileOwnersByKey,
   ensureComfyOwnerBackfill,
   readComfyInputSha,
 } from '../sqlite/comfy-file-owners';
 import { adultCheckSignals } from './adult-check-needed';
+import { entryMarkKey } from './kept-file-marks-server';
 import {
   gateKeptKey,
   gateKeyOf,
@@ -339,6 +348,11 @@ class Walk {
       ? []
       : this.entrySources(entryId, rows, true).filter(need => need.full);
     const found = { full: needs.length > 0, bare: needs.some(asksSkin) };
+    if (rows.length === 0 && adultFileKeyNeedsFullCheck(entryMarkKey(entryId))) {
+      // Deleted (needsOfTakes): about skin too when a file it is a copy of is asked that.
+      found.full = true;
+      found.bare ||= this.entrySources(entryId, rows).some(need => need.bare === true);
+    }
     this.copies.set(entryId, found);
     return found;
   }
@@ -352,26 +366,51 @@ class Walk {
     );
   }
 
+  /** Its mark, its words or its job ask for the full check. */
+  private rowSays(row: Row): boolean {
+    return (
+      (Boolean(row.adultCheck?.state) && !onlyWaitsForPictureRead(row.adultCheck)) ||
+      adultCheckSignals({
+        prompt: row.prompt,
+        graph: row.workflowJson,
+        tool: row.tool,
+        adultTarget: (row as { adultTarget?: boolean }).adultTarget,
+      }).length > 0 ||
+      (Boolean(row.promptId?.trim()) && this.own.job(row.promptId!.trim()))
+    );
+  }
+
+  /** What a take's own files need while its row is there, a film's by its shots too. */
+  take(entryId: string): TakeNeed {
+    const rows = this.rowsOf(entryId);
+    const named = rows.flatMap(({ row }) => adultMediaKeys(row));
+    const says = rows.some(({ row }) => this.rowSays(row) || this.parentOf(row).length > 0);
+    const shots = rows.flatMap(({ row }) => (isFilm(row) ? (row.cutRecipe?.shots ?? []) : []));
+    const keys = shots.flatMap(shot => adultShotRefs(shot as AdultShotLike).flatMap(adultRefKeys));
+    const full =
+      says ||
+      this.entry(entryId)?.full === true ||
+      keys.some(key => !key.startsWith('h:') && this.named(key)?.full === true);
+    const filesOf = (all: readonly string[]) =>
+      [...new Set(all)].filter(key => key.startsWith('f:'));
+    return { full, says, files: filesOf(named), shots: filesOf(keys) };
+  }
+
   private entry(entryId: string): Need | null {
     return this.once(`e:${entryId}`, () => {
       const rows = this.rowsOf(entryId);
       const film = rows.some(({ row }) => isFilm(row));
       const sources = film ? [] : this.entrySources(entryId, rows);
-      if (rows.length === 0 && sources.length === 0) return null;
+      if (rows.length === 0) {
+        // Deleted: what it asked for then (needsOfTakes), and on skin what its files say.
+        const asked = adultFileKeyNeedsFullCheck(entryMarkKey(entryId));
+        if (asked) return { full: true, bare: sources.length > 0 ? skinFrom(sources) : null };
+        if (sources.length === 0) return null;
+      }
       const files = rows.flatMap(({ row }) =>
         adultMediaKeys(row).flatMap(key => this.file(key) ?? [])
       );
-      const says = rows.some(
-        ({ row }) =>
-          (Boolean(row.adultCheck?.state) && !onlyWaitsForPictureRead(row.adultCheck)) ||
-          adultCheckSignals({
-            prompt: row.prompt,
-            graph: row.workflowJson,
-            tool: row.tool,
-            adultTarget: (row as { adultTarget?: boolean }).adultTarget,
-          }).length > 0 ||
-          (Boolean(row.promptId?.trim()) && this.own.job(row.promptId!.trim()))
-      );
+      const says = rows.some(({ row }) => this.rowSays(row));
       const told = files.filter(need => need.bare !== null);
       const bare = [...files, ...sources].some(need => need.full && asksSkin(need))
         ? true
@@ -453,6 +492,30 @@ const onWalk = <T>(own: OwnNeeds, ask: (at: Walk) => T): T => {
   ensureComfyOwnerBackfill();
   return whileWorkedOut('walk', () => ask(walk(own)));
 };
+
+/**
+ * What a take's own files need: `says`: by its row or the parent that names, so without the row it
+ * is gone. `files`: the files its row names; `shots`: those a film's shots name.
+ */
+export type TakeNeed = { full: boolean; says: boolean; files: string[]; shots: string[] };
+
+/** That of each of these takes. One that can't be read: the full check. */
+export function needsOfTakes(entryIds: readonly string[], own: OwnNeeds): Map<string, TakeNeed> {
+  return onWalk(
+    own,
+    at =>
+      new Map(
+        entryIds.map((id): [string, TakeNeed] => {
+          at.steps = 0;
+          try {
+            return [id, at.take(id)];
+          } catch {
+            return [id, { full: true, says: true, files: [], shots: [] }];
+          }
+        })
+      )
+  );
+}
 
 export type SourcesNeed = {
   /** Its sources ask for the full check, and with the skin question. */

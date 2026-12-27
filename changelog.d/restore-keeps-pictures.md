@@ -1,0 +1,2 @@
+- Restoring a Pictures backup or importing a Cast bundle keeps the pictures you have and says how many differ.
+- A Cast bundle no longer brings a face lock, and a Pictures backup brings one only where you have none.

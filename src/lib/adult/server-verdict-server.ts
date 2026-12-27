@@ -211,11 +211,11 @@ export function refusedFile(fileKey: string, checkKey = fileKey): boolean {
 }
 
 /** The gate's answers under this file's name, for each content it had. May throw. */
-export function gateAnswersOnFile(fileKey: string): GateVerdict[] {
+export function gateAnswersOnFile(fileKey: string): (GateVerdict & { sha256: string })[] {
   const rows = getStudioDb()
     .prepare('SELECT sha256, state, reason, at FROM comfy_file_checks WHERE file_key = ?')
-    .all(gateKeyOf(fileKey)) as unknown as ComfyFileCheck[];
-  return rows.map(gateVerdictOf);
+    .all(gateKeyOf(fileKey)) as unknown as (ComfyFileCheck & { sha256: string })[];
+  return rows.map(row => ({ ...gateVerdictOf(row), sha256: row.sha256 }));
 }
 
 /** Was a content that passed under this file's name refused since, under any name? May throw. */
@@ -238,17 +238,20 @@ export function readAsCleanFile(fileKey: string): boolean {
   return rows.length > 0 && rows.every(row => isCleanReadReason(row.reason));
 }
 
-/** Did the gate pass this file's name on these questions? May throw. */
-export function gatePassedFile(fileKey: string, bare: boolean): boolean {
+/**
+ * Did the gate pass this file's name on these questions, for each content it had? `now`: the content
+ * it has, where that is known: a pass of that one is enough, unless an answer about another isn't
+ * one at all. May throw.
+ */
+export function gatePassedFile(fileKey: string, bare: boolean, now?: string | null): boolean {
   const answers = gateAnswersOnFile(fileKey);
-  return (
-    answers.length > 0 &&
-    answers.every(
-      each =>
-        gateVerdictCovers(each, { clip: true, bare: false }) ||
-        gateVerdictCovers(each, { clip: false, bare })
-    )
+  const passed = answers.filter(
+    each =>
+      gateVerdictCovers(each, { clip: true, bare: false }) ||
+      gateVerdictCovers(each, { clip: false, bare })
   );
+  if (answers.length > 0 && passed.length === answers.length) return true;
+  return passed.some(each => each.sha256 === now) && answers.every(each => each.state === 'clear');
 }
 
 /**

@@ -46,6 +46,16 @@ describe('what a backup left out reaches the page', () => {
     assert.deepEqual(clicked, ['/api/storage/media-backup?ticket=t']);
   });
 
+  it('the server is told which kept copies this browser uses', async () => {
+    let sent: { browserIds?: string[] } = {};
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return Response.json({ url: '/x' });
+    }) as typeof fetch;
+    await downloadPicturesBackup(['made-up-id']);
+    assert.deepEqual(sent.browserIds, ['made-up-id']);
+  });
+
   it('a Cast file says it when pictures only wait, with none withheld', () => {
     const note = castBundleDoneNote({
       entries: 1,

@@ -48,6 +48,8 @@ const load = async () => ({
 let m: Awaited<ReturnType<typeof load>>;
 
 const FILM = 'the-film';
+/** A picture the app itself keeps with no row (gallery/files-without-a-row.ts). */
+const PLATE = 'cast-plate-char-0f8fad5b-d9cb-469f-a165-70867728950e';
 const FILM_AT = `/api/gallery/media/${FILM}?variant=original`;
 const media = (id: string) => `/api/gallery/media/${id}?variant=original`;
 const MIN = 60_000;
@@ -361,6 +363,7 @@ for (const mode of MODES)
         const its = comfyFiles.get(name)!;
         save(who, row('asked', [name]));
         if (kept) keep(who, 'asked', its, name);
+        const base64 = its.toString('base64');
         m.untraced.setUntracedCheckDepsForTests({
           classify: async bytes => {
             if (!Buffer.from(bytes).equals(its)) return { flag: 'clean', score: 0.01 };
@@ -369,14 +372,15 @@ for (const mode of MODES)
             if (read === 'none') throw new Error('not now');
             return read === 'clean' ? { flag: 'clean', score: 0.01 } : { flag: 'adult', score: 0.99 };
           },
-          ask: async () => {
+          ask: async image => {
+            // (The kept still with no row is asked about too.)
+            if (!image.includes(base64)) return reply('yes');
             toModel += 1;
             return said;
           },
           askClip: async () => null,
           log: () => undefined,
         });
-        const base64 = its.toString('base64');
         m.verdict.setServerGateAskForTests(async ({ imageDataUrl }) => {
           if (!imageDataUrl.includes(base64)) return reply(ofFilm);
           toModel += 1;
@@ -643,14 +647,13 @@ for (const mode of MODES)
 
     it('a kept still gets the check of its file: the film waits for it', async () => {
       const who = userOf(mode);
-      await checked(who);
-      assert.equal(why(who), null);
-      const { markAdultFileFullCheck, recordAdultKeptCopy } = await import('../sqlite/adult-held');
+      const still = picture('a plate');
+      keep(who, PLATE, still, 'plate.png');
+      await checked(who, { shots: [{ url: media(PLATE) }] });
+      assert.equal(why(who), null, 'the control: a plate needs no more');
+      const { recordAdultKeptCopy } = await import('../sqlite/adult-held');
       const source = { filename: 'its-source.png', subfolder: '', type: 'output' };
-      const sha256 = sha(picture('a still whose row is gone'));
-      recordAdultKeptCopy(who.userId, 'gone', { file: source, sha256 });
-      assert.equal(why(who), null, 'the control: the source needs no more');
-      markAdultFileFullCheck(source);
+      recordAdultKeptCopy(who.userId, PLATE, { file: source, sha256: sha(still) });
       assert.equal(why(who) === null, false);
     });
 
@@ -669,6 +672,123 @@ for (const mode of MODES)
       why(who);
       await settled();
       assert.equal(why(who), null);
+    });
+
+    for (const then of ['yes', 'no'] as const)
+      it(`a kept file in it with no row waits for the full check, and the film with it: ${then}`, async () => {
+        const who = userOf(mode);
+        ofRest = null;
+        await checked(who);
+        assert.deepEqual([opened, framesAsked], [0, 0], 'not before that file passed');
+        ofRest = then;
+        passes(11 * MIN);
+        await goesBy(who);
+        assert.deepEqual((await goesBy(who)).sort(), then === 'yes' ? [...ALL].sort() : []);
+      });
+
+    describe('a take in it whose file has new content: an older pass on fewer questions', () => {
+      const older = () => picture('the older file');
+      const comfyRef = (filename: string) => ({ filename, subfolder: '', type: 'output' });
+      const newer = () => picture('the newer file');
+      /** `was`: what the server's answer about the older content says. */
+      const renewed = async (who: Who, was: 'too little' | 'no' | 'waits', comfy: 'gone' | 'older') => {
+        const { gateKeyOf, writeGateVerdict, GATE_BARE_PENDING_WHY } = m.verdict;
+        made(who, 'swap.png');
+        comfyFiles.set('swap.png', older());
+        save(who, row('swap', ['swap.png'], { prompt: 'A nude woman, explicit.' }));
+        const key = gateKeyOf(m.check.adultFileKey(comfyRef('swap.png'))!);
+        const answers = {
+          'too little': ['clear', ['age'], 'passed'],
+          no: ['withheld', ['age'], 'no'],
+          waits: ['pending', ['age', 'bare'], GATE_BARE_PENDING_WHY],
+        } as const;
+        const [state, asked, why_] = answers[was];
+        writeGateVerdict(key, sha(older()), state, asked, why_);
+        if (comfy === 'gone') comfyFiles.delete('swap.png');
+        keep(who, 'swap', newer(), 'swap.png');
+        filmOf(who, { shots: [...shotsOf(who), { url: media('swap'), entryId: 'swap' }] });
+        for (let tries = 0; tries < 3; tries += 1) {
+          await goesBy(who);
+          passes(11 * MIN);
+        }
+      };
+      for (const comfy of ['gone', 'older'] as const) {
+        it(`the newer one passed in full: the film goes (ComfyUI’s file: ${comfy})`, async () => {
+          const who = userOf(mode);
+          await renewed(who, 'too little', comfy);
+          assert.equal(why(who), null);
+          assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+        });
+        for (const was of ['no', 'waits'] as const)
+          it(`the older answer is one that stands (${was}): the film stays (${comfy})`, async () => {
+            const who = userOf(mode);
+            await renewed(who, was, comfy);
+            assert.deepEqual(await goesBy(who), []);
+          });
+      }
+      it('no copy is kept, and ComfyUI has the newer one: the film goes', async () => {
+        const who = userOf(mode);
+        made(who, 'swap.png');
+        save(who, row('swap', ['swap.png'], { prompt: 'A nude woman, explicit.' }));
+        const key = m.verdict.gateKeyOf(m.check.adultFileKey(comfyRef('swap.png'))!);
+        m.verdict.writeGateVerdict(key, sha(older()), 'clear', ['age'], 'passed');
+        filmOf(who, { shots: [...shotsOf(who), { url: view('swap.png'), entryId: 'swap' }] });
+        for (let tries = 0; tries < 3; tries += 1) {
+          await goesBy(who);
+          passes(11 * MIN);
+        }
+        assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+      });
+      it('marked as new content: an older pass isn’t enough, the newer one’s own is', async () => {
+        const who = userOf(mode);
+        filmOf(who);
+        for (let tries = 0; tries < 2; tries += 1) await goesBy(who);
+        assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+        const { keptFileMarkKey } = await import('./kept-file-marks-server');
+        const key = keptFileMarkKey(who.userId, 'by-row', 0, 'original');
+        m.register.markKeptFileContent(who.userId, key, false);
+        keep(who, 'by-row', newer(), 'by-row.png');
+        assert.notEqual(why(who), null);
+        for (let tries = 0; tries < 3; tries += 1) {
+          await goesBy(who);
+          passes(11 * MIN);
+        }
+        assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+        const file = m.check.adultFileKey(comfyRef('by-row.png'))!;
+        assert.equal(m.owners.readComfyFileCheck(file, sha(newer()))?.state, 'clear');
+      });
+      it('named by its address in ComfyUI: the file there is what counts, not the kept copy', async () => {
+        const who = userOf(mode);
+        made(who, 'swap.png');
+        save(who, row('swap', ['swap.png'], { prompt: 'A nude woman, explicit.' }));
+        const key = m.verdict.gateKeyOf(m.check.adultFileKey(comfyRef('swap.png'))!);
+        m.verdict.writeGateVerdict(key, sha(older()), 'clear', ['age', 'bare'], 'passed');
+        m.verdict.writeGateVerdict(key, sha(newer()), 'clear', ['age'], 'passed');
+        keep(who, 'swap', older(), 'swap.png');
+        comfyFiles.set('swap.png', newer());
+        filmOf(who, { shots: [...shotsOf(who), { url: view('swap.png'), entryId: 'swap' }] });
+        assert.deepEqual(await goesBy(who), []);
+        for (let tries = 0; tries < 3; tries += 1) {
+          await goesBy(who);
+          passes(11 * MIN);
+        }
+        assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+        const now = m.verdict.readGateVerdict(key, sha(newer()));
+        assert.equal(now?.asked.has('bare'), true, 'the one in ComfyUI was asked about in full');
+      });
+      it('the newer one didn’t pass: the film stays', async () => {
+        const who = userOf(mode);
+        ofRest = null;
+        m.verdict.setServerGateAskForTests(async () => reply(null));
+        await renewed(who, 'too little', 'gone');
+        assert.deepEqual(await goesBy(who), []);
+      });
+      it('the film’s own file didn’t pass: it stays', async () => {
+        const who = userOf(mode);
+        ofFilm = 'no';
+        await renewed(who, 'too little', 'gone');
+        assert.deepEqual(await goesBy(who), []);
+      });
     });
 
     it('a clip made from a picture with the full check: the film is checked by its frames', async () => {
@@ -728,7 +848,7 @@ for (const mode of MODES)
     for (const [seen, goes] of [['no skin', true], ['skin', false], ['no answer', false]] as const)
       it(`a kept still in the film, read as adult, is asked about age and skin: ${seen}`, async () => {
         const who = userOf(mode);
-        shotsOf(who);
+        keep(who, PLATE, picture('a plate'), 'plate.png');
         m.untraced.setUntracedCheckDepsForTests({
           classify: async () => ({ flag: 'adult', score: 0.99, why: 'stand-in' }) as never,
           ask: async () => reply('yes'),
@@ -747,12 +867,12 @@ for (const mode of MODES)
             reply: { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare },
           } as never;
         });
-        const own = async () => (await leavesBy(who, media('gone'), 'gone')).sort();
+        const own = async () => (await leavesBy(who, media(PLATE), PLATE)).sort();
         await own();
         await settled();
         const before = await own();
         assert.equal(before.length, 7);
-        filmOf(who, { shots: [{ url: media('gone'), entryId: 'gone' }] });
+        filmOf(who, { shots: [{ url: media(PLATE) }] });
         const tryAgain = async () => {
           passes(11 * MIN);
           why(who);
@@ -772,9 +892,10 @@ for (const mode of MODES)
 
     it('a kept still made from such a picture: the same', async () => {
       const who = userOf(mode);
-      await checked(who);
+      keep(who, PLATE, picture('a plate'), 'plate.png');
+      await checked(who, { shots: [{ url: media(PLATE) }] });
       assert.equal(why(who), null, 'the control');
-      madeFromAdult(who, { entryId: 'gone' });
+      madeFromAdult(who, { entryId: PLATE });
       ofRest = null;
       assert.equal(why(who) === null, false);
       assert.deepEqual(await goesBy(who), []);

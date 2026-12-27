@@ -1,0 +1,1 @@
+- If deleting a take can't be saved on the server, Settings says so and it is tried again.

@@ -79,6 +79,7 @@ import {
 import { linksRevision, noteNotRead, rememberNeed } from './db-changes';
 import {
   entryConfirmed,
+  entryConfirmedWith,
   jobGraphRating,
   serverVerdictGeneration,
 } from '@/lib/adult/server-verdict-server';
@@ -519,13 +520,20 @@ function rowsListingFile(
  * a picture of its own, and whose job was in the saved data then: a row from later says nothing of
  * an older file. A held row (a stub with no file names) speaks for nothing. Throws when the rows
  * can't be read.
+ * `sha256`: it speaks for these bytes only when they are the ones the server confirmed. Unset: by
+ * its name alone, for a file whose bytes aren't there to be compared.
  */
 export function galleryRowSpeaksForFile(
   owners: readonly (string | null | undefined)[],
-  fileKey: string
+  fileKey: string,
+  sha256?: string
 ): boolean {
   return rowsListingFile(owners, fileKey).some(
-    row => entryConfirmed(row.owner, row.id) && comfyJobFromSavedData(row.job, row.owner)
+    row =>
+      (sha256 === undefined
+        ? entryConfirmed(row.owner, row.id)
+        : entryConfirmedWith(row.owner, row.id, sha256)) &&
+      comfyJobFromSavedData(row.job, row.owner)
   );
 }
 
@@ -2923,9 +2931,11 @@ export function adultFileNeedsOwnCheck(file: {
   type?: string;
 }): boolean {
   const key = adultFileKey(file);
-  if (!key) return false;
+  return key ? adultFileKeyNeedsOwnCheck(key) : false;
+}
+export function adultFileKeyNeedsOwnCheck(fileKey: string): boolean {
   try {
-    return kvKeyExists(ADULT_JOB_SOURCES_SCOPE, `${ADULT_OWN_CHECK_KEY}:${key}`);
+    return kvKeyExists(ADULT_JOB_SOURCES_SCOPE, `${ADULT_OWN_CHECK_KEY}:${fileKey}`);
   } catch {
     return true;
   }
@@ -2934,12 +2944,76 @@ export function adultFileNeedsOwnCheck(file: {
 /** A file that only the full check lets go: one shared row per file, `adult-full-check:<file key>`. */
 export const ADULT_FULL_CHECK_KEY = 'adult-full-check';
 
+/**
+ * Another content is about to take the place of one of the app's own kept files (`key`:
+ * kept-file-marks-server.ts): that gets a check of its own, `full` the full one. Written before the
+ * file is. Throws when it can't be: the file then stays as it was.
+ */
+export const markKeptFileContent = reported(
+  'a kept file',
+  (owner: string | null | undefined, key: string, full: boolean): void => {
+    try {
+      if (full) markFileKeyFullCheck(key);
+      markAdultFileOwnCheck(key);
+    } catch (error) {
+      throw new AdultRegisterUnreadable(ownerScope(owner), 'query-failed', error);
+    }
+  }
+);
+
+/** When these files were marked for a check of their own, each mark. Throws when it can't be read. */
+export function fileCheckMarksAt(keys: readonly string[]): string {
+  const asked = getStudioDb().prepare('SELECT json FROM kv WHERE scope = ? AND key = ?');
+  return keys
+    .flatMap(key => [ADULT_OWN_CHECK_KEY, ADULT_FULL_CHECK_KEY].map(kind => `${kind}:${key}`))
+    .map(key => (asked.get(ADULT_JOB_SOURCES_SCOPE, key) as { json: string } | undefined)?.json)
+    .join('|');
+}
+
 /** This file gets the full check, not the picture read alone. Throws when not written. */
 export function markAdultFileFullCheck(file: AdultFileName): void {
   const key = adultFileKey(file);
   if (!key) throw new Error('A file to check must have a name.');
+  markFileKeyFullCheck(key);
+}
+function markFileKeyFullCheck(key: string): void {
   writeKv(ADULT_JOB_SOURCES_SCOPE, `${ADULT_FULL_CHECK_KEY}:${key}`, { t: Date.now() });
 }
+
+/**
+ * What takes about to leave the Gallery ask for, written in that same write: these files get the full check
+ * from now on, and each take stays linked to the files it listed. Throws when it can't be written:
+ * the takes then stay.
+ */
+export const keepNeedsOfGoing = reported(
+  'a deleted take',
+  (
+    owner: string | null | undefined,
+    needs: readonly { entryId: string; files: readonly string[]; marks: readonly string[] }[]
+  ): void => {
+    if (needs.length === 0) return;
+    oneWrite(owner, () => {
+      try {
+        for (const key of new Set(needs.flatMap(need => need.marks))) markFileKeyFullCheck(key);
+      } catch (error) {
+        throw new AdultRegisterUnreadable(ownerScope(owner), 'query-failed', error);
+      }
+      const known = readAdultDerivedLinks(owner);
+      const added: AdultDerivedLinks['links'] = {};
+      for (const { entryId, files } of needs) {
+        const before = known.links[`kept:${entryId}`]?.src ?? [];
+        const src = [...new Set([...before, ...files])];
+        if (src.length > before.length)
+          added[`kept:${entryId}`] = { k: [`e:${entryId}`], src, t: Date.now() };
+      }
+      if (Object.keys(added).length === 0) return;
+      const links: AdultDerivedLinks = { v: 1, links: { ...known.links, ...added } };
+      writeAdultDerivedLinks(owner, links);
+      const previous = readAdultHeldRegister(owner);
+      writeAdultHeldRegister(owner, previous, previous, links);
+    });
+  }
+);
 
 /** Never throws: an answer that can't be had is yes. */
 export function adultFileKeyNeedsFullCheck(fileKey: string): boolean {

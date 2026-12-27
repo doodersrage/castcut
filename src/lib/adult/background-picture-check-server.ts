@@ -374,7 +374,9 @@ export async function listPictureCheckWaiting(
         if (!key || hasVerdict.get(key)) return false;
         if (oldPass) return true;
         const known = owners.comfyFileOwners(file);
-        if (!rule.queuedOutputNeedsLeaveCheck(file, known)) return false;
+        // (One its confirmed row names is compared when it is asked for, not read here each time.)
+        if (!rule.queuedOutputNeedsLeaveCheck(file, known) || rule.goesByItsRow(file, known))
+          return false;
         return known.some(owner => owner.origin === 'output') || !gateNeededFor(key);
       });
       if (unchecked.length === 0) continue;

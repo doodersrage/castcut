@@ -128,6 +128,7 @@ type Read = { flag: 'clean' } | { flag: 'adult' } | { flag: 'unknown' };
 /** The picture check's reads: held open until answered, or answered at once with `answer`. */
 let waitingReads: Array<(read: Read) => void> = [];
 let answer: Read | null = null;
+const YES = { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'no' };
 let gateSays: 'passes' | 'fails' | 'cannot run' = 'cannot run';
 
 function standIns() {
@@ -146,7 +147,7 @@ function standIns() {
     ask: async () =>
       (gateSays === 'cannot run'
         ? { available: false, reply: null }
-        : { available: true, reply: { answer: gateSays === 'passes' ? 'yes' : 'no' } }) as never,
+        : { available: true, reply: gateSays === 'passes' ? { ...YES } : { answer: 'no' } }) as never,
     askClip: async () => null,
     passes: () => gateSays === 'passes',
     log: () => {},
@@ -166,7 +167,11 @@ async function checkAnswers(read: Read) {
   await m.untraced.untracedChecksIdle();
   refresh();
 }
-const checkPasses = () => checkAnswers({ flag: 'clean' });
+/** The picture check reads it as clean, and the vision model says yes where it is asked. */
+const checkPasses = () => {
+  gateSays = 'passes';
+  return checkAnswers({ flag: 'clean' });
+};
 
 function resetStores() {
   m.db.closeStudioDb();
@@ -1442,7 +1447,7 @@ describe('a kept take whose content is on a list its own account asks', () => {
   });
 
   for (const mode of ['sign-in on', 'sign-in off'] as const) {
-    it(`${mode}: with no content hash on any list, no kept file is read`, async () => {
+    it(`${mode}: with no content hash on any list, a kept file is read once, to compare it`, async () => {
       const who = person(mode);
       take(who, 'before');
       const reads = async () => {
@@ -1459,11 +1464,11 @@ describe('a kept take whose content is on a list its own account asks', () => {
         }
         return count;
       };
-      // Held by name only: nothing to compare content with.
+      // Held by name only: no list has a content. (Compared with what the server confirmed.)
       mark(who.userId, 'withheld', undefined, OTHER);
-      assert.equal(await reads(), 0);
-      mark(who.userId, 'withheld', m.seal.sha256Hex(Buffer.from('an older one')), OTHER);
       assert.equal(await reads(), 1);
+      mark(who.userId, 'withheld', m.seal.sha256Hex(Buffer.from('an older one')), OTHER);
+      assert.equal(await reads(), 2);
     });
   }
 });

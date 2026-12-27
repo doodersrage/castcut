@@ -93,8 +93,12 @@ async function fromSavedData(who: Who): Promise<Who> {
   const file = fileOf(TAKE);
   assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file)), true);
   const { markEntryConfirmed } = await verdictsOf();
-  markEntryConfirmed(who.userId, 'the-result', sha(comfyFiles.get(TAKE)!));
-  assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file)), false);
+  const confirmed = sha(comfyFiles.get(TAKE)!);
+  markEntryConfirmed(who.userId, 'the-result', confirmed);
+  assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file), confirmed), false);
+  // Only for those bytes; not read yet: it is read.
+  assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file), sha(Buffer.from('x'))), true);
+  assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file)), true);
   assert.deepEqual(await leaves(who), EVERYWHERE);
   return who;
 }

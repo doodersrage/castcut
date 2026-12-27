@@ -33,6 +33,7 @@ import {
 import {
   isOwnUploadAddress,
   ownedFileNeedsPictureCheck,
+  goesByItsRow,
   queuedOutputNeedsLeaveCheck,
 } from './tool-output-check';
 import {
@@ -70,6 +71,7 @@ import {
 import { refusedContents } from './server-verdict-server';
 import { storedFilePassStands, untracedCheckKey } from './untraced-file-check-server';
 import { isAuthEnabled } from '../auth/store';
+import { keptContentStamp } from './kept-file-content-server';
 import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
 
 /**
@@ -77,7 +79,11 @@ import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
  * record; a ComfyUI view whose file has none, or only the untraced one.) Cheap: the owner tables
  * only. An address that can't be read is not a file of either kind (false). Never throws.
  */
-export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
+export function mayBeUntracedAddress(
+  raw: string | null | undefined,
+  /** The content it has, where it was read already (queuedOutputNeedsLeaveCheck). */
+  sha256?: string
+): boolean {
   const trimmed = raw?.trim();
   if (!trimmed || trimmed.startsWith('data:')) return false;
   let url: URL;
@@ -102,7 +108,9 @@ export function mayBeUntracedAddress(raw: string | null | undefined): boolean {
       // An own upload, a tool's result with no link to its source, or a Phantom shot
       // (tool-output-check.ts); an app-queued job's output, or one from saved data that no Gallery
       // row names, until its check let it go (P3).
-      return ownedFileNeedsPictureCheck(file, rows) || queuedOutputNeedsLeaveCheck(file, rows);
+      return (
+        ownedFileNeedsPictureCheck(file, rows) || queuedOutputNeedsLeaveCheck(file, rows, sha256)
+      );
     }
   } catch {
     // The owner tables can't be read: read it (below), where the check fails closed.
@@ -344,7 +352,8 @@ async function cannotBeChecked(
     if (!made && !theirs) return false;
     // (With an owner row, or the untraced one: the app's own rule for what is read first.)
     if (!mayBeUntracedAddress(url)) return false;
-    return (await untracedAddressLeaving(url, who)) === 'unread';
+    // (Nothing of it to compare: a row the server confirmed says enough of one that isn't sent.)
+    return (await untracedAddressLeaving(url, who)) === 'unread' && !goesByItsRow(file, known);
   } catch (error) {
     console.error('[file-owner] a shot could not be asked about:', error);
     return made;
@@ -692,11 +701,13 @@ export async function untracedFilmShareRefusal(
 ): Promise<Response | null> {
   let logo = '';
   let shots: readonly AdultShotLike[] = [];
+  let renewed = false;
   try {
     const owner = userId?.trim() && userId !== '_global' ? userId.trim() : '';
     const film = readEntry(owner, entryId) ?? (owner ? readEntry('', entryId) : null);
     shots = film?.cutRecipe?.shots ?? [];
     logo = film?.cutRecipe?.logo?.url?.trim() ?? '';
+    renewed = keptFilesStamp(owner, entryId) !== '';
   } catch (error) {
     // The film can't be read: what it holds can't be told, so it isn't shared (fail closed).
     console.error('[file-owner] a film to share could not be read:', error);
@@ -707,10 +718,17 @@ export async function untracedFilmShareRefusal(
   }
   // What goes is the film's own kept copy: judged by its shots, or by itself when it has none.
   if (shots.length === 0) shots = [{ entryId }];
+  // One with new content: its shots don't say what it is.
+  else if (renewed) shots = [...shots, { entryId }];
   return refuseUntracedWaitingShots(filmMadeRefs(shots, logo), { userId: userId ?? null }, what, {
     forOwner,
     everyShot: 'made',
   });
+}
+
+/** keptContentStamp, under this account or no one's. */
+function keptFilesStamp(owner: string, entryId: string): string {
+  return [...new Set([owner, ''])].map(each => keptContentStamp(each, entryId)).join('');
 }
 
 /** How long a review link's answer is kept (its film's shots are read to give it). */
@@ -729,7 +747,14 @@ export async function untracedReviewRefusal(
   entryId: string,
   now = Date.now()
 ): Promise<Response | null> {
-  const key = `${ownerId ?? ''}\u0000${entryId}`;
+  let stamp = '';
+  try {
+    stamp = keptFilesStamp(scopeOfUser(ownerId), entryId);
+  } catch {
+    // Asked anew, which says that the film can't be read.
+    stamp = `${now}`;
+  }
+  const key = `${ownerId ?? ''}\u0000${entryId}\u0000${stamp}`;
   const known = reviewAnswers.get(key);
   if (known && now - known.at < REVIEW_SHARE_ANSWER_MS) return known.refused?.clone() ?? null;
   let refused = await untracedFilmShareRefusal(ownerId, entryId);

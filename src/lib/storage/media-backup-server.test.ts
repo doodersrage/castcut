@@ -40,17 +40,16 @@ async function checkedUpload(
   );
 }
 
-/** A kept picture with no Gallery entry, its own check already passed (else it waits for it). */
+/** A kept picture with no Gallery entry, passed by the full check already (else it waits for it). */
 async function checkedKept(owner: string, entryId: string, bytes: string) {
   const { adultFileKey } = await import('../gallery/adult-check');
   const { sha256Hex } = await import('../gallery/adult-seal-server');
+  const { gateKeyOf, writeGateVerdict } = await import('../adult/server-verdict-server');
   const subfolder = `gallery-media/${owner}/${entryId}`;
-  writeComfyFileCheck(
-    adultFileKey({ filename: 'original-0', subfolder, type: 'kept' })!,
-    sha256Hex(new TextEncoder().encode(bytes)),
-    'clear',
-    'passed'
-  );
+  const key = adultFileKey({ filename: 'original-0', subfolder, type: 'kept' })!;
+  const sha256 = sha256Hex(new TextEncoder().encode(bytes));
+  writeComfyFileCheck(key, sha256, 'clear', 'passed');
+  writeGateVerdict(gateKeyOf(key), sha256, 'clear', ['age', 'bare'], 'passed');
 }
 
 let dir = '';
