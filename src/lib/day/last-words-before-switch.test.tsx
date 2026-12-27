@@ -25,6 +25,7 @@ import type { ParkedDay } from './cast-park';
 import type { DaySlot } from './planner';
 import { keepSceneTake, type SavedScene } from './scenes';
 import { normalizeDayShortLink, saveDayAsShort } from './scene-links';
+import type { PlannedShot } from './script-shots';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from './scene-script-store';
 import { loadSceneScriptStore } from './scene-script-store-client';
 import {
@@ -808,13 +809,23 @@ describe('the last words typed before another Cast is opened', () => {
     saveToolSettings('day', { ...board(), stillsCharacterId: bea });
     await saveShots(scene => ({ ...scene, takes: TAKES, keptTakeId: undefined }));
   };
-  /** A second Shot of its morning, as Shot adds one. */
+  /** A second Shot of its morning, planned in the script. */
   const secondShot = () =>
     act(async () => {
       const tool = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
       const { fromDaySlot: _card, ...card } = shotOf(bea);
       const other = { ...card, id: 'other-shot', fromScript: { ...card.fromScript!, shotId: 'other' } };
       saveToolSettings('scene', { ...tool, scenes: [...tool.scenes!, other as SavedScene] });
+      const { applySceneScriptsPatch } = await import('./scene-script-store-client');
+      const planned = (shots: PlannedShot[] = []) => [
+        ...shots,
+        { ...shots[0]!, id: 'other', madeSceneId: other.id },
+      ];
+      applySceneScriptsPatch({
+        scripts: loadSceneScriptStore().scripts.map(entry =>
+          entry.castId === bea ? { ...entry, shots: planned(entry.shots) } : entry
+        ),
+      });
     });
   const ANEW = 'cooking dinner on a roof';
   const waitsWithTakeKept = (words: string, card: boolean, when: string) => {
@@ -909,6 +920,26 @@ describe('the last words typed before another Cast is opened', () => {
     assert.equal(shotOf(bea).takes.length, 2);
     assert.equal(shotOf(bea).pendingEdit, undefined);
   });
+
+  for (const byHand of [true, false])
+    it(`a picture lands on the put-away card${byHand ? ' after a take was kept by hand on its Shot: that one' : ', no take kept on its Shot: the picture'} is the kept one`, async () => {
+      await withTakes();
+      await openOnCastPage(ada);
+      await wait(20);
+      if (byHand) await keepByHand(isCard);
+      await land(bea, LANDS['a take']!);
+      await wait(SETTLED);
+      const kept = (when: string) => {
+        const { takes, keptTakeId } = shotOf(bea);
+        assert.equal(takes.length, 3, `the picture is a take of the Shot, ${when}`);
+        const url = takes.find(take => take.id === keptTakeId)?.imageUrl;
+        assert.equal(url, byHand ? '/view/one.png' : '/view/late.png', when);
+      };
+      kept('put away');
+      await pickOnShort(bea);
+      await wait(SETTLED);
+      kept('opened');
+    });
 
   it('a small change of wording, then a take kept: both, nothing to choose', async () => {
     await withTakes();

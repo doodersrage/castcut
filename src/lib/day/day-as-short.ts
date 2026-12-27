@@ -477,11 +477,14 @@ export function dayAsShort(input: {
       // old-town day written over it, and the run skipped seven of its twelve moments.)
       const rewritten =
         !input.keepTakes?.includes(slot.id) && momentRewritten(syncedSlotOf(before)!, scene.slot);
+      // One kept on the Shot since the board was put away stays, before the card's new still.
+      const keptSince = input.keepTakes?.includes(slot.id) ? before.keptTakeId : undefined;
       // Else its kept take, or a still the Day made since (not one the Scene had: that could be
       // the take just unkept) — the card's shown take while two takes wait for the pick.
       const kept = rewritten
         ? undefined
-        : (newOnCard ??
+        : (keptSince ??
+          newOnCard ??
           before.keptTakeId ??
           (pendingPick(slot.id) && fromDay.some(take => take.id === pendingPick(slot.id))
             ? pendingPick(slot.id)
