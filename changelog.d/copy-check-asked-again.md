@@ -1,1 +1,0 @@
-- Cut: a clip whose picture check was still open when the app stopped during a render no longer keeps waiting. The check is asked again when the clip is next used, and the render can be lined up again once it has passed.

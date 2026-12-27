@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.77.0] - 2026-12-27
+
+- Cut: a clip whose picture check was still open when the app stopped during a render no longer keeps waiting. The check is asked again when the clip is next used, and the render can be lined up again once it has passed.
+- Added optional `qwen-image-2.1-nsfw-edit-lora` installer entry (`Qwen-Image-2.1 NSFW Image Edit.safetensors`, HuggingFace URL, SHA-256) to the ComfyUI asset catalog and automatically apply it at strength `0.7` on nude/NSFW Qwen-Image 2.1 renders when installed (skipped on Noct-Q and never duplicated if already active in the user's LoRA stack).
+- Improved Qwen-Image 2.1 explicit duo prompts in `withDuoPlacementFirst`: strips conflicting `Moment:` clauses that fight `POSE FIRST:` placement (e.g. `bent`), and upgrades `spooning` to the live-verified horizontal side-view placement with separated legs.
+- Qwen-Image 2.1: a spooning pose with two women, with two men, or on something other than a bed keeps its own description.
+
+### Commits
+
+- Qwen-Image 2.1: a spooning pose keeps the pair and the place the scene names
+- Qwen-Image 2.1: NSFW Image Edit LoRA default, installer entry, and duo prompt cleanup (#1003)
+- A copy's picture check is asked again when the clip is used
+
 ## [v4.76.0] - 2026-12-26
 
 - The adult check is more consistent across exports, backups and downloads.
