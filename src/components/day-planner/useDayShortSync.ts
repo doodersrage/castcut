@@ -8,7 +8,8 @@ import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { normalizeSavedScenes, upsertScene } from '@/lib/day/scenes';
 import { addScriptPatch } from '@/lib/day/scene-scripts';
 import { scriptsCacheOf } from '@/lib/day/scene-script-store';
-import { shortCardsForScriptScenes, shortCardsOfRemovedScenes } from '@/lib/day/short-cards';
+import { shortCardsForScriptScenes } from '@/lib/day/short-cards';
+import { shortCardsOfRemovedScenes } from '@/lib/day/short-cards-removed';
 import {
   DAY_LENGTH_MAX,
   dayStillsCachePatch,
@@ -30,7 +31,7 @@ import {
 import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { storedDayStills } from '@/lib/day/day-board-store';
-import { shortPageSyncing } from '@/lib/day/short-write-through';
+import { shortPageSyncing } from '@/lib/day/short-page-syncing';
 import { withMoodFlavor } from '@/lib/day/mood-flavor';
 import { boardArrived } from '@/lib/day/short-start';
 import { startPhase, subscribeSyncStatus } from '@/lib/storage/sync-status';

@@ -18,7 +18,7 @@ import {
   withPendingEdit,
   type SavedScene,
 } from './scenes';
-import type { ShortCardsCleared } from './short-cards';
+import type { ShortCardsCleared } from './short-cards-removed';
 
 type Field = keyof DaySlot;
 

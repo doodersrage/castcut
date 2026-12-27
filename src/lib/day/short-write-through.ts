@@ -19,7 +19,8 @@ import { parkedMoments, withParkedEditsWaiting } from './parked-moments';
 import { normalizeSavedScenes, settleWorking } from './scenes';
 import { saveDayAsShort, type DayShortLink } from './scene-links';
 import { loadSceneScriptStore } from './scene-script-store-client';
-import { shortCardsOfRemovedScenes } from './short-cards';
+import { shortCardsOfRemovedScenes } from './short-cards-removed';
+import { isShortPageSyncing } from './short-page-syncing';
 
 /**
  * Its short is here (the scripts arrive from their own store after the page on a browser that
@@ -35,16 +36,6 @@ function linkedShort(link: DayShortLink, castId: string) {
   return loadSceneScriptStore().scripts.find(
     script => script.id === link.scriptId && script.castId === castId
   );
-}
-
-let shortPagesSyncing = 0;
-
-/** Short's own sync is on this page (from mount to unmount): this leaves the board to it. */
-export function shortPageSyncing(): () => void {
-  shortPagesSyncing += 1;
-  return () => {
-    shortPagesSyncing = Math.max(0, shortPagesSyncing - 1);
-  };
 }
 
 export type BoardWriteThrough =
@@ -131,7 +122,7 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
 
 /** The stored board into its short, when it is ahead of it. */
 export function writeBoardIntoShort(): BoardWriteThrough {
-  if (shortPagesSyncing > 0) return { wrote: false, why: 'short open' };
+  if (isShortPageSyncing()) return { wrote: false, why: 'short open' };
   const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
   const link = day.shortLink;
   const castId = link?.castId?.trim() ?? '';

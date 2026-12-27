@@ -42,7 +42,7 @@ mock.module('./day-as-short', {
 mock.module('./day-board-merge', {
   namedExports: { isSlimSlot: (slot: object | undefined) => Object.keys(slot ?? {}).join() === 'id' },
 });
-mock.module('./short-cards', { namedExports: { shortCardsOfRemovedScenes: () => null } });
+mock.module('./short-cards-removed', { namedExports: { shortCardsOfRemovedScenes: () => null } });
 mock.module('./scene-script-store-client', {
   namedExports: { loadSceneScriptStore: () => ({ scripts }) },
 });
