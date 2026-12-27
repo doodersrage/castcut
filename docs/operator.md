@@ -247,6 +247,12 @@ desktop or `npm` install, the same backups and checks apply around installing th
    _Nothing went down_ and exit code 0 is the pass. Then open a shot with takes, Cut (the shots
    play, **Versions** lists yours), Film Director and Queue.
 
+After an upgrade, older pictures and clips that have no check of their own are read by the picture
+check in the background, while the app is idle and ComfyUI can be reached. **Heal & ready** says how
+far it is (_Pictures checked since the update: N of M_) and how many couldn't be read. Those are
+tried again without a restart. One that needs the adult check gets it when it is about to leave the
+app, so keep the vision model available for that. Everything stays visible meanwhile.
+
 **Rolling back**, when a count went down or something is wrong:
 
 ```bash

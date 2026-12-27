@@ -1,0 +1,1 @@
+- Script, Shot and Short: when a step of a run can't be added to the page, the page says so and tries again every few seconds.
