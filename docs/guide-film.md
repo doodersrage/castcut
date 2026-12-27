@@ -525,7 +525,8 @@ On the **Cast page → Film & media → Films**, under each film:
 | **Share for review**     | A read-only link that expires — anyone can watch it without an account   |
 
 A review link pauses while a file in the film that was never checked can't be read, for example
-while ComfyUI is off. It works again once that file is read and passes its check.
+while ComfyUI is off. It works again once that file is read and passes its check. If ComfyUI
+no longer has the file and Castcut kept no original, cut the film again without it.
 
 Re-cut keeps the shots, their trims, framing and levels, and the music. It leaves out some of the
 edit, such as subtitles, narration, clip speed and overlays, and says so before it starts. To keep
