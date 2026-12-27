@@ -1,0 +1,1 @@
+- Pictures backup and Cast bundle: once the file is written, the page says how many ComfyUI pictures and Gallery files are really in it. Pictures that were gone from ComfyUI, files that couldn't be read, and what was left out are each said apart, and a download that stopped halfway is called not complete. Restoring a Pictures backup also says how many pictures the backup lacked.

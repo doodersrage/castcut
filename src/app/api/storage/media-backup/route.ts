@@ -16,7 +16,8 @@ import {
 import {
   createMediaBackupTicket,
   mediaBackupLeavesOut,
-  mediaBackupWebStream,
+  mediaBackupDownload,
+  readMediaBackupResult,
   takeMediaBackupTicket,
 } from '@/lib/storage/media-backup-server';
 import { keptWithoutEntryMessage, untracedLeftOutMessage } from '@/lib/adult/untraced-waiting';
@@ -109,6 +110,24 @@ export async function POST(request: Request) {
     typeof body.filename === 'string'
       ? body.filename.replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 120)
       : undefined;
+  if (leftOut.waiting > 0) await refreshPictureCheckReady();
+  const message = [
+    leftOut.held > 0 ? adultHeldLeftOutMessage(leftOut.held, 'item') : '',
+    couldNotCheckLeftOutMessage(leftOut.notChecked, leftOut.again),
+    adultLegacyFilmNote(heldIndex, leftOutRefs),
+    withPictureCheckState(
+      untracedLeftOutMessage(
+        leftOut.waiting,
+        'item',
+        leftOut.uploaded,
+        leftOut.imported,
+        leftOut.server
+      )
+    ),
+    keptWithoutEntryMessage(leftOut.withoutEntry),
+  ]
+    .filter(Boolean)
+    .join(' ');
   const ticket = createMediaBackupTicket({
     owner,
     comfyUrl: typeof body.comfyUrl === 'string' ? body.comfyUrl : undefined,
@@ -116,8 +135,13 @@ export async function POST(request: Request) {
     ...(askedIds ? { galleryEntryIds: askedIds } : {}),
     ...(castData ? { castData } : {}),
     ...(filename ? { filename } : {}),
+    said: {
+      message,
+      held: leftOut.held,
+      notChecked: leftOut.notChecked,
+      waiting: leftOut.waiting,
+    },
   });
-  if (leftOut.waiting > 0) await refreshPictureCheckReady();
   return apiJson({
     url: `/api/storage/media-backup?ticket=${ticket}`,
     comfyFiles: askedFiles.length - leftOut.comfyFiles,
@@ -126,42 +150,28 @@ export async function POST(request: Request) {
     ...(leftOut.notChecked > 0 ? { couldNotCheckLeftOut: leftOut.notChecked } : {}),
     ...(leftOut.waiting > 0 ? { untracedWaitingLeftOut: leftOut.waiting } : {}),
     ...(leftOut.withoutEntry > 0 ? { withoutGalleryEntry: leftOut.withoutEntry } : {}),
-    ...(leftOut.held + leftOut.notChecked + leftOut.waiting + leftOut.withoutEntry > 0
-      ? {
-          message: [
-            leftOut.held > 0 ? adultHeldLeftOutMessage(leftOut.held, 'item') : '',
-            couldNotCheckLeftOutMessage(leftOut.notChecked, leftOut.again),
-            adultLegacyFilmNote(heldIndex, leftOutRefs),
-            withPictureCheckState(
-              untracedLeftOutMessage(
-                leftOut.waiting,
-                'item',
-                leftOut.uploaded,
-                leftOut.imported,
-                leftOut.server
-              )
-            ),
-            keptWithoutEntryMessage(leftOut.withoutEntry),
-          ]
-            .filter(Boolean)
-            .join(' '),
-        }
-      : {}),
+    ...(message ? { message } : {}),
     ...(legacyFilms ? { adultLegacyFilms: legacyFilms } : {}),
   });
 }
 
-/** GET ?ticket=… → the .tar, streamed. */
+/**
+ * GET ?ticket=… → the .tar, streamed. With &result=1: how that download came out, and what is
+ * really in the file (known only once it is written).
+ */
 export async function GET(request: Request) {
   const owner = mediaBackupRequestOwner(request);
   if (!owner) return apiError('Sign in required.', 401);
+  const params = new URL(request.url).searchParams;
+  const id = params.get('ticket') ?? '';
+  if (params.get('result')) {
+    const result = readMediaBackupResult(id, owner);
+    return result ? apiJson(result) : apiError('How that backup came out isn’t known.', 404);
+  }
   // Asked again as it is downloaded (the ticket is kept for a try once it can be read).
   const heldIndex = await adultHeldIndexForShots(owner, []);
   if (heldIndex.unreadable) return unreadableBackup();
-  const ticket = takeMediaBackupTicket(
-    new URL(request.url).searchParams.get('ticket') ?? '',
-    owner
-  );
+  const ticket = takeMediaBackupTicket(id, owner);
   if (!ticket) return apiError('This download link has expired. Start the backup again.', 410);
   let comfyUrl: string;
   try {
@@ -170,17 +180,21 @@ export async function GET(request: Request) {
     return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
   }
   const day = localDateStamp();
-  const stream = mediaBackupWebStream({
-    owner,
-    comfyUrl,
-    comfyFiles: ticket.comfyFiles,
-    galleryEntryIds: ticket.galleryEntryIds,
-    castData: ticket.castData,
-    heldIndex,
-    // Each ComfyUI file as /api/comfyui/view gives it to this account (file-read-server.ts):
-    // someone else's is left out, and so is one the adult verdict refuses.
-    reader: comfyReaderOf(request),
-  });
+  const stream = mediaBackupDownload(
+    id,
+    {
+      owner,
+      comfyUrl,
+      comfyFiles: ticket.comfyFiles,
+      galleryEntryIds: ticket.galleryEntryIds,
+      castData: ticket.castData,
+      heldIndex,
+      // Each ComfyUI file as /api/comfyui/view gives it to this account (file-read-server.ts):
+      // someone else's is left out, and so is one the adult verdict refuses.
+      reader: comfyReaderOf(request),
+    },
+    ticket.said
+  );
   return new Response(stream, {
     headers: {
       'Content-Type': 'application/x-tar',

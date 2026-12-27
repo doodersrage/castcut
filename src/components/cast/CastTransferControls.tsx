@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { characterHomeHref } from '@/lib/character/os';
@@ -62,6 +62,9 @@ function CastBundleExport({
   const [busy, setBusy] = useState(false);
   const [includeStills, setIncludeStills] = useState(false);
   const [counts, setCounts] = useState<{ films: number; stills: number } | null>(null);
+  /** The wait for what is in the last bundle: ended by the next one, or by leaving. */
+  const waiting = useRef<AbortController | null>(null);
+  useEffect(() => () => waiting.current?.abort(), []);
   if (!open) {
     return (
       <Button
@@ -100,13 +103,16 @@ function CastBundleExport({
         onClick={() => {
           setBusy(true);
           onNote(null);
+          waiting.current?.abort();
+          const { signal } = (waiting.current = new AbortController());
           void import('@/lib/cast/bundle-client')
-            .then(async ({ downloadCastBundle, castBundleDoneNote }) =>
-              castBundleDoneNote(await downloadCastBundle(characterId, { includeStills }))
-            )
-            .then(note => {
-              onNote(note);
+            .then(async ({ downloadCastBundle, castBundleDoneNote, castBundleResult }) => {
+              const done = await downloadCastBundle(characterId, { includeStills });
+              onNote(castBundleDoneNote(done));
               setOpen(false);
+              void castBundleResult(done, { signal }).then(note => {
+                if (note) onNote(note);
+              });
             })
             .catch(err => onNote(err instanceof Error ? err.message : 'Could not export.'))
             .finally(() => setBusy(false));

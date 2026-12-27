@@ -67,11 +67,49 @@ function wait(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const RESULT_ASK_MS = 3000;
+/** This many asks in a row without an answer: it can't be told any more. */
+const RESULT_ASKS_LOST = 20;
+/** What the page says while the file is being written. */
+export const BACKUP_KEEP_OPEN =
+  'Keep this page open: it says here what is in the file once it is written.';
+
 /**
- * Start the download; resolves with how many ComfyUI pictures it will carry, and what the server
- * left out and why.
+ * What is really in a backup whose download just started (`url`: its link): asked for until the
+ * server has written the file. Null when `signal` ended the wait.
  */
-export async function downloadPicturesBackup(): Promise<{ comfyFiles: number; message?: string }> {
+export async function waitForBackupResult(
+  url: string,
+  options: { signal?: AbortSignal; askMs?: number } = {}
+): Promise<string | null> {
+  let lost = 0;
+  while (lost < RESULT_ASKS_LOST) {
+    await wait(options.askMs ?? RESULT_ASK_MS);
+    if (options.signal?.aborted) return null;
+    const response = await fetch(`${url}&result=1`).catch(() => null);
+    const result = response?.ok
+      ? ((await response.json().catch(() => null)) as { state?: string; message?: string } | null)
+      : null;
+    if (options.signal?.aborted) return null;
+    if (response?.status === 404) break;
+    if (result?.state === 'done' && result.message) return result.message;
+    if (result?.state === 'stopped') {
+      return 'The download stopped before the end, so that file is not complete. Start the backup again.';
+    }
+    lost = result ? 0 : lost + 1;
+  }
+  return 'It can’t be told how that download ended, or what is in the file. Start the backup again.';
+}
+
+/**
+ * Start the download; resolves with how many ComfyUI pictures it will carry at most, what the
+ * server left out and why, and its link, to ask how it came out (waitForBackupResult).
+ */
+export async function downloadPicturesBackup(): Promise<{
+  comfyFiles: number;
+  message?: string;
+  url: string;
+}> {
   const comfyFiles = collectComfyFileRefs(exportStudioBackup());
   const response = await fetch('/api/storage/media-backup', {
     method: 'POST',
@@ -93,7 +131,7 @@ export async function downloadPicturesBackup(): Promise<{ comfyFiles: number; me
   document.body.appendChild(link);
   link.click();
   link.remove();
-  return { comfyFiles: carried ?? comfyFiles.length, message };
+  return { comfyFiles: carried ?? comfyFiles.length, message, url };
 }
 
 async function putChunk(id: string, offset: number, chunk: Blob): Promise<number> {
