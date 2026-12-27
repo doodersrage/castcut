@@ -168,7 +168,8 @@ function markListedLate(
   markFilesListedLate(
     entries.filter(
       entry => !isGalleryEntryHidden(entry) && (allowDeleted || !tombstoned.get(owner, entry.id))
-    )
+    ),
+    owner
   );
 }
 
@@ -421,6 +422,18 @@ export function readGalleryPromptByPromptId(owner: string, promptId: string): Ga
   )[0];
   const prompt = newest?.prompt?.trim();
   return prompt ? { prompt: newest!.prompt } : { why: 'missing' };
+}
+
+/**
+ * Did a check pass this job's take itself: its row here says so, and no other row of it says no. A
+ * pass taken over from the picture it was made from (`inherited`) says nothing of this one.
+ */
+export function galleryTakePassed(owner: string, promptId: string): boolean {
+  const marks = getStudioDb()
+    .prepare(`SELECT json FROM gallery_entries WHERE prompt_id = ? AND owner IN (?, '')`)
+    .all(promptId, owner)
+    .map(row => decodeJson<ComfyGalleryEntry>((row as { json: string }).json)?.adultCheck);
+  return marks.length > 0 && marks.every(mark => mark?.state === 'passed' && !mark.inherited);
 }
 
 export function isGalleryEntryIdHidden(owner: string, id: string): boolean {

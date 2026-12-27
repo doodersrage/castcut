@@ -11,6 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl } from '../comfyui/comfy-utility-graph-server';
+import { madeFromSound } from './sound-source-server';
 import { fetchFilmShotBytes } from '../video/shot-fetch';
 import { comfyReaderFor, readComfyFileFor } from '../comfyui/file-read-server';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
@@ -142,7 +143,15 @@ export async function fitLineToClip(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ out)),
       filename: 'castcut-line-fit.wav',
       mimeType: 'audio/wav',
-      madeFrom: 'sound only',
+      // The clip only gives the time it speaks at; the sound is the reading's.
+      madeFrom: await madeFromSound(
+        {
+          filename: view.get('filename') ?? '',
+          subfolder: view.get('subfolder') ?? '',
+          type: 'input',
+        },
+        read
+      ),
       keepCopy: true,
     });
     const params = new URLSearchParams({

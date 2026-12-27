@@ -11,6 +11,7 @@ import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { knownSoundSources } from './sound-source-server';
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
 import { comfyBaseUrl, type ComfyImageRef } from '../comfyui/comfy-utility-graph-server';
 import { requireComfyModels, runHeavyComfyGraph } from '../server/heavy-graph-server';
@@ -179,6 +180,9 @@ export async function lipSyncStill(input: {
       { folder: 'text_encoders', file: LIP_SYNC_MODELS.clip },
       { folder: 'vae', file: LIP_SYNC_MODELS.vae },
     ]);
+    // One of the app's own sounds (a read line, a kept voice) is known by its content.
+    const said = await knownSoundSources(input.audio);
+    const saidSecond = input.secondAudio ? await knownSoundSources(input.secondAudio) : [];
     const [audio, image] = await Promise.all([
       uploadComfyInputContent({
         baseUrl,
@@ -186,7 +190,7 @@ export async function lipSyncStill(input: {
         filename: 'castcut-lipsync.wav',
         mimeType: 'audio/wav',
         // It may have come out of a clip.
-        madeFrom: { sources: { bytes: input.audio } },
+        madeFrom: { sources: said },
       }),
       uploadComfyInputContent({
         baseUrl,
@@ -218,7 +222,7 @@ export async function lipSyncStill(input: {
           bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ secondWav)),
           filename: 'castcut-lipsync-2.wav',
           mimeType: 'audio/wav',
-          madeFrom: { sources: { bytes: input.secondAudio } },
+          madeFrom: { sources: saidSecond },
         }),
         uploadComfyInputContent({
           baseUrl,
@@ -271,11 +275,7 @@ export async function lipSyncStill(input: {
     linkToolJobOutput(
       input.userId,
       promptId,
-      [
-        { url: input.stillUrl, bytes: still.buffer },
-        { bytes: input.audio },
-        ...(input.secondAudio ? [{ bytes: input.secondAudio }] : []),
-      ],
+      [{ url: input.stillUrl, bytes: still.buffer }, ...said, ...saidSecond],
       [clip]
     );
     return `/api/comfyui/view?${new URLSearchParams({

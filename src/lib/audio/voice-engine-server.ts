@@ -10,6 +10,7 @@
  */
 
 import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { madeFromSound } from './sound-source-server';
 
 export const VOICE_ENGINE_DEFAULT_URL = 'http://127.0.0.1:8191';
 const HEALTH_TTL_MS = 30_000;
@@ -81,7 +82,8 @@ export async function readLineWithVoiceEngine(input: {
   const params = new URLSearchParams({ filename: input.voiceSample, type: 'input' });
   const sample = await fetchImpl(`${input.baseUrl}/view?${params.toString()}`);
   if (!sample.ok) throw new Error('That voice sample is gone from ComfyUI — keep a voice again.');
-  const ref = Buffer.from(await sample.arrayBuffer()).toString('base64');
+  const sampleBytes = new Uint8Array(await sample.arrayBuffer());
+  const ref = Buffer.from(sampleBytes).toString('base64');
   const response = await fetchImpl(`${voiceEngineUrl()}/speak`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -110,7 +112,8 @@ export async function readLineWithVoiceEngine(input: {
     bytes,
     filename: 'castcut-line.wav',
     mimeType: 'audio/wav',
-    madeFrom: 'sound only',
+    // Read in that voice: held while what the sample was cut from is.
+    madeFrom: await madeFromSound({ filename: input.voiceSample, type: 'input' }, sampleBytes),
     keepCopy: true,
     fetchImpl,
   });

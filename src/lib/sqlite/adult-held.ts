@@ -55,6 +55,7 @@ import { addServerNotice } from './server-notices';
 import { engineOfViewPath } from '@/lib/engine/engine-view-type';
 import { loadUsers } from './tables';
 import {
+  COMFY_OWNER_ADMIN,
   comfyFileOwnersByKey,
   comfyJobFromSavedData,
   comfyJobRecords,
@@ -451,15 +452,19 @@ function rowsListingFile(
 
 /**
  * Does a Gallery row of one of these owners (or a shared one) speak for this file, whose owner was
- * taken from saved data? Only one that lists it as a picture of its own, and whose job was in the
- * saved data then: a row from later says nothing of an older file. A held row (a stub with no
- * file names) speaks for nothing. Throws when the rows can't be read.
+ * taken from saved data? Only one the server itself confirmed (its release step read and passed
+ * every picture of it): no mark, or a page's "passed", says nothing. And only one that lists it as
+ * a picture of its own, and whose job was in the saved data then: a row from later says nothing of
+ * an older file. A held row (a stub with no file names) speaks for nothing. Throws when the rows
+ * can't be read.
  */
 export function galleryRowSpeaksForFile(
   owners: readonly (string | null | undefined)[],
   fileKey: string
 ): boolean {
-  return rowsListingFile(owners, fileKey).some(row => comfyJobFromSavedData(row.job, row.owner));
+  return rowsListingFile(owners, fileKey).some(
+    row => entryConfirmed(row.owner, row.id) && comfyJobFromSavedData(row.job, row.owner)
+  );
 }
 
 /** The words, graph and tool of a row say it is adult. */
@@ -496,10 +501,15 @@ export function galleryRowsOnFullCheck(fileKey: string): { needed: boolean; jobs
 /**
  * These rows are about to be saved (inside that save's transaction, before any is written): a file
  * from saved data that no row listed until now gets its own check from here on, whatever the row
- * says; the full one when the row reads as adult or carries an adult mark. Throws when it can't be
+ * says; the full one when the row reads as adult or carries an adult mark. So does one that a row
+ * the server confirmed starts to list: it was confirmed without it. Throws when it can't be
  * written: the rows are then not saved.
  */
-export function markFilesListedLate(rows: readonly (AdultLegacyFilmRow & AdultRowWords)[]): void {
+export function markFilesListedLate(
+  rows: readonly (AdultLegacyFilmRow & AdultRowWords)[],
+  owner: string
+): void {
+  const rowOwner = galleryOwner(owner);
   for (const row of rows) {
     for (const image of row.images ?? []) {
       const key = adultFileKey(image);
@@ -507,7 +517,9 @@ export function markFilesListedLate(rows: readonly (AdultLegacyFilmRow & AdultRo
       const before = comfyFileOwnersByKey(key).filter(each => each.origin === 'before');
       if (before.length === 0) continue;
       const owners = before.map(each => each.owner);
-      if (rowsListingFile(owners, key).length > 0) continue;
+      const listing = rowsListingFile(owners, key);
+      const already = listing.some(each => each.id === row.id && each.owner === rowOwner);
+      if (already || (listing.length > 0 && !entryConfirmed(rowOwner, row.id!))) continue;
       markAdultFileOwnCheck(key);
       const marked = row.adultCheck?.state && !onlyWaitsForPictureRead(row.adultCheck);
       if (marked || rowReadsAdult(row)) markAdultFileFullCheck(image);
@@ -945,11 +957,15 @@ export function adultHeldElsewhere(
   if (everyone.size === 0 || !marksOf) return () => null;
   const mine = ownerScope(userId);
   const sources = new Map<string, AdultDerivedLinks['links'][string][]>();
-  for (const links of linksFor(userId)) {
+  const lists = linkListsFor(userId);
+  for (const links of lists.values()) {
     for (const link of Object.values(links)) {
       for (const key of link.k) sources.set(key, [...(sources.get(key) ?? []), link]);
     }
   }
+  // What a link of the operator's earlier list leads to is asked of this account's list and the
+  // shared one too.
+  const old = new Set(Object.values(lists.get(ownerScope(COMFY_OWNER_ADMIN)) ?? {}));
   return ref => {
     const found: AdultHeldElsewhere = {
       entry: false,
@@ -964,6 +980,7 @@ export function adultHeldElsewhere(
     const ofTakes = new Set<string>();
     let exact = false;
     const seen = new Set<string>();
+    const throughOld = new Set<string>();
     let keys = adultRefKeys(ref);
     // Each key is asked once, so a loop ends.
     while (keys.length > 0) {
@@ -972,9 +989,10 @@ export function adultHeldElsewhere(
         if (seen.has(key)) continue;
         seen.add(key);
         for (const mark of marksOf(key)) {
-          if (mark.owner === undefined || mark.owner === mine || mark.owner === 'global') continue;
+          if (mark.owner === undefined) continue;
+          if ((mark.owner === mine || mark.owner === 'global') && !throughOld.has(key)) continue;
           if (mark.state === 'passed') continue;
-          const owner = mark.owner.replace(/^user:/, '');
+          const owner = mark.owner === 'global' ? '' : mark.owner.replace(/^user:/, '');
           if (key.startsWith('f:')) {
             found.files.add(key);
             found.hashes.set(key, [
@@ -991,6 +1009,8 @@ export function adultHeldElsewhere(
         }
         for (const link of sources.get(key) ?? []) {
           next.push(...link.src);
+          if (old.has(link) || throughOld.has(key))
+            for (const each of link.src) throughOld.add(each);
           for (const source of link.from ?? []) if (source.a) found.addresses.push(source.a);
           const files = link.src.filter(each => each.startsWith('f:'));
           const contents = link.src.filter(each => each.startsWith('h:'));
@@ -2341,11 +2361,15 @@ function recordAdultMadeCopyUnreported(
   writeAdultHeldRegister(owner, previous, previous, links);
 }
 
-/** The links of this owner's list and the shared one. Throws AdultRegisterUnreadable. */
-function linksFor(owner: string | null | undefined): AdultDerivedLinks['links'][] {
-  const scopes = new Map([owner, ''].map(of => [ownerScope(of), of]));
-  return [...scopes.values()].map(of => readAdultDerivedLinks(of).links);
+/**
+ * The links of this owner's list, the shared one, and the one the operator's own work was linked in
+ * before it went to the shared list (read only). Throws AdultRegisterUnreadable.
+ */
+function linkListsFor(owner: string | null | undefined): Map<string, AdultDerivedLinks['links']> {
+  const scopes = new Map([owner, '', COMFY_OWNER_ADMIN].map(of => [ownerScope(of), of]));
+  return new Map([...scopes].map(([scope, of]) => [scope, readAdultDerivedLinks(of).links]));
 }
+const linksFor = (owner: string | null | undefined) => [...linkListsFor(owner).values()];
 
 /**
  * The links the server itself wrote for an entry, in this owner's list or the shared one: `kept`
@@ -2399,9 +2423,13 @@ export function adultFileSources(
 ): AdultFileSources[] {
   const own = adultRefKeys({ url }).filter(key => key.startsWith('f:'));
   if (own.length === 0) return [];
-  return [...new Set([galleryOwner(owner), ''])].flatMap(of => {
+  // (The operator's earlier list too, as linksFor: its rows are the shared Gallery's.)
+  return [...new Set([galleryOwner(owner), '', '@admin'])].flatMap(of => {
     const links = adultDerivedLinksFor(of).links;
-    return own.flatMap(key => links[`file:${key}`] ?? []).map(link => sourcesOfLink(of, own, link));
+    const rows = of === '@admin' ? '' : of;
+    return own
+      .flatMap(key => links[`file:${key}`] ?? [])
+      .map(link => sourcesOfLink(rows, own, link));
   });
 }
 

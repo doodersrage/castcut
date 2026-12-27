@@ -1267,11 +1267,18 @@ export function adultRegisterUnreadableMessage(what = 'film'): string {
   );
 }
 
-/** A film, package or ZIP with something in it that can't be read just now, so can't be checked. */
-export function adultUnreadShotMessage(what = 'film', noun = 'shot'): string {
+/**
+ * A film, package or ZIP with something in it (`count`) that can't be read just now, so can't be
+ * checked. `noun` "file": not only shots (a film's overlays and logo too).
+ */
+export function adultUnreadShotMessage(what = 'film', noun = 'shot', count = 1): string {
+  const files =
+    noun === 'file'
+      ? `the file${count > 1 ? 's' : ''}`
+      : `the ${noun}${count > 1 ? "s' files" : "'s file"}`;
   return (
-    `This ${what} can't leave the app just now: a ${noun} in it couldn't be checked. ` +
-    `Try again in a minute. If this keeps happening, the ${noun}'s file may be gone from ComfyUI.`
+    `This ${what} can't leave the app just now: ${count > 1 ? `${count} ${noun}s` : `a ${noun}`} in it couldn't be checked. ` +
+    `Try again in a minute. If this keeps happening, ${files} may be gone from ComfyUI.`
   );
 }
 
@@ -1572,12 +1579,26 @@ export function adultFilmLink(
     })) {
       src.add(key);
     }
-    if (shot.pipUrl) for (const key of adultRefKeys({ url: shot.pipUrl })) src.add(key);
+    for (const url of [shot.pipUrl, shot.narrationUrl]) {
+      if (url) for (const key of adultRefKeys({ url })) src.add(key);
+    }
     const still = shot.stillEntryId?.trim();
     if (still) {
       src.add(`p:${still}`);
       src.add(`e:${still}`);
     }
+  }
+  // The sounds under it (adult/film-sounds.ts filmSoundRefs): one with no record holds nothing.
+  const under = entry.cutRecipe as {
+    audioBedUrl?: string | null;
+    sound?: { ambienceUrl?: string; effects?: readonly { url?: string }[] } | null;
+  };
+  for (const url of [
+    under.audioBedUrl,
+    under.sound?.ambienceUrl,
+    ...(under.sound?.effects ?? []).map(effect => effect?.url),
+  ]) {
+    if (url) for (const key of adultRefKeys({ url })) src.add(key);
   }
   const k = [
     `e:${entry.id}`,
@@ -1751,45 +1772,90 @@ export type AdultShotLike = {
    * own to inherit the still's mark from).
    */
   stillEntryId?: string | null;
+  /** The line laid over it (a sound): asked about by its record alone, never checked as a picture. */
+  narrationUrl?: string | null;
 };
+
+/**
+ * One item of a film's kept list: a shot, or with `sound` (isAdultFilmSound) a line or another sound
+ * under them. Only the server sets it, as it writes the list.
+ */
+export type AdultFilmItem = AdultShotLike & { sound?: true };
 
 /**
  * What a finished film was made of, kept with it (a film job, a Cut render) so its download can be
  * checked again: a shot withheld after the encode holds the film.
  */
 export type AdultFilmRefs = {
-  shots: AdultShotLike[];
+  shots: AdultFilmItem[];
   /** The logo over the film, when it had one. */
   logo?: string;
 };
 
-const refText = (value: unknown, max = 4000): string | undefined =>
+const REF_TEXT_MAX = 4000;
+const refText = (value: unknown, max = REF_TEXT_MAX): string | undefined =>
   typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
 
-/** A film's shots and logo, as kept for the check at download. */
+/** A long picture sent inside the request: it is asked about before the film is made. */
+export const isAdultRefCutShort = (url: string | null | undefined): boolean =>
+  /^data:/i.test(url ?? '') && (url ?? '').length >= REF_TEXT_MAX;
+
+/** A sound's address, as kept beside a film's shots; an inline one names no file. */
+const soundItem = (url: unknown, title?: string): AdultFilmItem[] => {
+  const address = refText(url);
+  return address && !address.startsWith('data:')
+    ? [{ url: address, ...(title ? { title } : {}), sound: true }]
+    : [];
+};
+
+/**
+ * Is this item of a kept list a sound? By the server's mark alone, and only on an address with at
+ * most a title: anything that names an entry, a job or a picture over it is a shot.
+ */
+export const isAdultFilmSound = (item: AdultFilmItem): boolean =>
+  item.sound === true &&
+  Boolean(refText(item.url)) &&
+  !item.entryId &&
+  !item.promptId &&
+  !item.stillEntryId &&
+  !item.pipUrl &&
+  !item.cutFrom &&
+  !item.narrationUrl;
+
+/**
+ * A film's shots and logo, as kept for the check at download. A sound is kept as one more item in
+ * `shots`, which every version asks about, marked `sound`: a shot's line right after it, the film's
+ * own (`sounds`) last, with no title (adult/film-sounds.ts reads them back apart). Of the shots only
+ * the fields named here are kept.
+ */
 export function adultFilmRefsOf(
   shots: readonly AdultShotLike[],
-  logo?: string | null
+  logo?: string | null,
+  sounds: readonly AdultMediaRef[] = []
 ): AdultFilmRefs {
-  return {
-    shots: shots.map(shot => {
-      // What an inline picture was cut from is asked about too.
-      const inline = shot.url?.trim().startsWith('data:');
-      const url = (inline ? refText(shot.cutFrom) : undefined) ?? refText(shot.url);
-      const entryId = refText(shot.entryId, 200);
-      const promptId = refText(shot.promptId, 200);
-      const stillEntryId = refText(shot.stillEntryId, 200);
-      const pipUrl = refText(shot.pipUrl);
-      const title = refText(shot.title, 200);
-      return {
+  const kept = shots.flatMap(shot => {
+    // What an inline picture was cut from is asked about too.
+    const inline = shot.url?.trim().startsWith('data:');
+    const url = (inline ? refText(shot.cutFrom) : undefined) ?? refText(shot.url);
+    const entryId = refText(shot.entryId, 200);
+    const promptId = refText(shot.promptId, 200);
+    const stillEntryId = refText(shot.stillEntryId, 200);
+    const pipUrl = refText(shot.pipUrl);
+    const title = refText(shot.title, 200);
+    return [
+      {
         ...(url ? { url } : {}),
         ...(entryId ? { entryId } : {}),
         ...(promptId ? { promptId } : {}),
         ...(stillEntryId ? { stillEntryId } : {}),
         ...(pipUrl ? { pipUrl } : {}),
         ...(title ? { title } : {}),
-      };
-    }),
+      },
+      ...soundItem(shot.narrationUrl, title),
+    ];
+  });
+  return {
+    shots: [...kept, ...sounds.flatMap(sound => soundItem(sound.url))],
     ...(refText(logo) ? { logo: refText(logo) } : {}),
   };
 }
@@ -1800,7 +1866,16 @@ export function normalizeAdultFilmRefs(value: unknown): AdultFilmRefs | null {
   const raw = value as { shots?: unknown; logo?: unknown };
   if (!Array.isArray(raw.shots) || raw.shots.length === 0) return null;
   if (!raw.shots.every(shot => shot && typeof shot === 'object')) return null;
-  return adultFilmRefsOf(raw.shots as AdultShotLike[], refText(raw.logo));
+  const items = raw.shots as AdultFilmItem[];
+  return {
+    ...adultFilmRefsOf([], refText(raw.logo)),
+    // The mark is read back here, from the server's own list only.
+    shots: items.flatMap(item =>
+      isAdultFilmSound(item)
+        ? soundItem(item.url, refText(item.title, 200))
+        : adultFilmRefsOf([item]).shots
+    ),
+  };
 }
 
 /**
@@ -1815,6 +1890,7 @@ export function adultShotRefs(shot: AdultShotLike): AdultMediaRef[] {
     ...(shot.cutFrom ? [{ url: shot.cutFrom }] : []),
     ...(shot.pipUrl ? [{ url: shot.pipUrl }] : []),
     ...(still ? [{ promptId: still, entryId: still }] : []),
+    ...(shot.narrationUrl ? [{ url: shot.narrationUrl }] : []),
   ];
 }
 
@@ -2023,9 +2099,9 @@ export function adultHeldLeftOutMessage(count: number, noun = 'picture'): string
  * What a backup or an export was made without because it couldn't be told; '' for none. `again`: a
  * file couldn't be read, so another try can help.
  */
-export function couldNotCheckLeftOutMessage(count: number, again = false): string {
+export function couldNotCheckLeftOutMessage(count: number, again = false, noun = ''): string {
   if (count <= 0) return '';
-  return `${count} could not be checked, so ${count === 1 ? 'it was' : 'they were'} left out.${again ? ' Try again later.' : ''}`;
+  return `${noun ? plural(count, noun) : count} could not be checked, so ${count === 1 ? 'it was' : 'they were'} left out.${again ? ' Try again later.' : ''}`;
 }
 
 /**

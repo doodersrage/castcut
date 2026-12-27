@@ -16,6 +16,11 @@ import {
 } from '../comfyui/comfy-utility-graph-server';
 import { sceneLineSound } from '../audio/scene-line-sound';
 import {
+  assertReadRecorded,
+  LineNotRecordedError,
+  madeFromSound,
+} from '../audio/sound-source-server';
+import {
   forgetVoiceEngineHealth,
   readLineWithVoiceEngine,
   voiceEngineReady,
@@ -113,6 +118,8 @@ export async function renderNarration(input: {
         ...(lineSoundsCut(line, read.lineSeconds) ? { cutShort: true } : {}),
       };
     } catch (error) {
+      // Read, but not kept: another read would not be either.
+      if (error instanceof LineNotRecordedError) throw error;
       engineError = error;
       forgetVoiceEngineHealth();
       console.warn('[narration] voice engine failed:', error);
@@ -153,6 +160,9 @@ export async function renderNarration(input: {
   });
   const track = run.result;
   if (!track) throw new Error('The narration finished without audio — check the ComfyUI log.');
+  if (voiceSample) {
+    await assertReadRecorded({ filename: voiceSample, subfolder: '', type: 'input' }, track);
+  }
   const params = new URLSearchParams({
     filename: track.filename,
     subfolder: track.subfolder ?? '',
@@ -162,13 +172,14 @@ export async function renderNarration(input: {
     // LTX's read, given the scene's sound too and kept beside the engine's lines.
     const response = await fetch(`${baseUrl}/view?${params.toString()}`);
     if (response.ok) {
-      const shaped = await sceneLineSound(new Uint8Array(await response.arrayBuffer()));
+      const said = new Uint8Array(await response.arrayBuffer());
+      const shaped = await sceneLineSound(said);
       const uploaded = await uploadComfyInputContent({
         baseUrl,
         bytes: shaped.bytes,
         filename: 'castcut-line.wav',
         mimeType: 'audio/wav',
-        madeFrom: 'sound only',
+        madeFrom: await madeFromSound(track, said),
         keepCopy: true,
       });
       const view = new URLSearchParams({
