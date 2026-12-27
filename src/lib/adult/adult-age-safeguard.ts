@@ -15,6 +15,7 @@
 
 import type { CharacterAgeBand } from '@/lib/character/appearance';
 import { stripLocksAndConditions } from '@/lib/prompt/negated-clauses';
+import { RAPID_DUO_RECIPE_MARK } from '@/lib/prompt/recipe-mark';
 
 export type AgePersonNoun = 'woman' | 'man' | 'person';
 
@@ -162,6 +163,13 @@ export function adultAgeLineIn(text: string | null | undefined): string | null {
 const RECIPE_MARK_RE =
   /(?:Explicit sex photo:|Explicit solo photo:|Suggestive photo:|Vacation photo:|Day photo:)/;
 
+/**
+ * What follows the pose in a couple recipe that leaves its "Moment:" out (rapid-duo-recipe.ts):
+ * what else the scene says, the room or the light, or the clothes line. The pose itself is several sentences.
+ */
+const AFTER_COUPLE_POSE_RE =
+  /\s(?:Moment:|Also in the scene:|Room:|Night-time, lamp light\.|[A-Z][\w' -]{0,40} light\.|Both (?:women |men )?are (?:completely )?nude\b|Clothes pushed open\b|Her clothes (?:stay on|are pushed open)\b|She wears\b)/;
+
 /** The end of the first sentence at or after `from` (index just after its full stop), or -1. */
 function sentenceEnd(text: string, from: number): number {
   const re = /[.!?](?=\s+[A-Z"(])/g;
@@ -184,7 +192,9 @@ export function withAdultAgeLine(prompt: string, line: string): string {
   const recipeIndex = lines.findIndex(entry => RECIPE_MARK_RE.test(entry));
   if (recipeIndex >= 0) {
     const recipe = lines[recipeIndex]!;
-    const moment = recipe.search(/\sMoment:/);
+    const moment = recipe.search(
+      recipe.includes(RAPID_DUO_RECIPE_MARK) ? AFTER_COUPLE_POSE_RE : /\sMoment:/
+    );
     let at = moment;
     if (at < 0) {
       // No "Moment:" — after the sentence that follows the mark (the pose sentence).
