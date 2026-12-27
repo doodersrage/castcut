@@ -1,4 +1,5 @@
 import 'server-only';
+import { givingWay } from '../server/give-way';
 
 /**
  * Pictures the app keeps its own copy of, on their way out of it (a Gallery ZIP, a Pictures
@@ -224,9 +225,21 @@ const identityLockAddress = (owner: string | null | undefined): AdultMediaRef =>
 export async function withEveryListOfKept(
   index: AdultHeldIndex,
   owner: string | null,
-  kept: { entryIds?: Iterable<string>; lock?: boolean; refs?: readonly AdultMediaRef[] }
+  kept: {
+    entryIds?: Iterable<string>;
+    lock?: boolean;
+    refs?: readonly AdultMediaRef[];
+    /** Aborted: no one waits for the answer, so it stops (throws). */
+    signal?: AbortSignal;
+  }
 ): Promise<AdultHeldIndex> {
-  const entries = [...(kept.entryIds ?? [])].map(entryId => keptEntryRefs(owner, entryId));
+  const entries: ReturnType<typeof keptEntryRefs>[] = [];
+  const giveWay = givingWay();
+  for (const entryId of kept.entryIds ?? []) {
+    await giveWay();
+    kept.signal?.throwIfAborted();
+    entries.push(keptEntryRefs(owner, entryId));
+  }
   const refs = entries.flatMap(entry => entry.refs);
   const named = new Set(refs.flatMap(adultRefKeys));
   return withEveryList(

@@ -27,6 +27,7 @@ import {
 } from '@/lib/adult/picture-check-ready-server';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
+import { PAGE_GONE_STATUS } from '@/lib/server/request-abort';
 import { localDateStamp } from '@/lib/app/local-date';
 
 export const runtime = 'nodejs';
@@ -89,6 +90,7 @@ export async function POST(request: Request) {
   }
   // Left out and said: what the adult check hasn't passed, and what waits for its picture check.
   // The link keeps the whole list, so the archive judges, counts and records each again.
+  const page = request.signal;
   const leftOut = await mediaBackupLeavesOut({
     owner,
     comfyUrl,
@@ -96,7 +98,13 @@ export async function POST(request: Request) {
     ...(askedIds ? { galleryEntryIds: askedIds } : {}),
     heldIndex,
     reader: comfyReaderOf(request),
+    signal: page,
+  }).catch(error => {
+    if (page.aborted) return null;
+    throw error;
   });
+  // The page went away while it was prepared: no download for no one.
+  if (!leftOut || page.aborted) return new Response(null, { status: PAGE_GONE_STATUS });
   // Films the server can't check from their clips: said apart, with how many.
   const leftOutRefs = (askedIds ?? [])
     .filter(id => heldIndex.held({ entryId: id }))
@@ -188,7 +196,6 @@ export async function GET(request: Request) {
       comfyFiles: ticket.comfyFiles,
       galleryEntryIds: ticket.galleryEntryIds,
       castData: ticket.castData,
-      heldIndex,
       // Each ComfyUI file as /api/comfyui/view gives it to this account (file-read-server.ts):
       // someone else's is left out, and so is one the adult verdict refuses.
       reader: comfyReaderOf(request),

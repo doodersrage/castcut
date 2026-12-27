@@ -1406,8 +1406,13 @@ type OwedInMemory = {
   takes: Map<string, ComfyGalleryEntry>;
   store: (takes: ComfyGalleryEntry[]) => boolean;
 };
-const owedScope = globalThis as { __castcutHoldsOwed?: Map<string, OwedInMemory> };
+const owedScope = globalThis as {
+  __castcutHoldsOwed?: Map<string, OwedInMemory>;
+  __castcutHoldsOwedTimes?: number;
+};
 const owedInMemory = (owedScope.__castcutHoldsOwed ??= new Map<string, OwedInMemory>());
+/** Changes with the holds that wait in memory; studioDbStamp says it of what is stored. */
+export const holdsOwedInMemoryStamp = (): number => owedScope.__castcutHoldsOwedTimes ?? 0;
 export function oweInMemory(
   owner: string | null | undefined,
   takes: readonly ComfyGalleryEntry[],
@@ -1420,6 +1425,7 @@ export function oweInMemory(
     if (!had || isStricterAdultCheck(take.adultCheck, had.adultCheck)) known.set(take.id, take);
   }
   owedInMemory.set(key, { scope: ownerScope(owner), takes: known, store });
+  owedScope.__castcutHoldsOwedTimes = holdsOwedInMemoryStamp() + 1;
 }
 
 /** Write what is owed in memory, without waiting for a busy database. Throws while it can't be. */

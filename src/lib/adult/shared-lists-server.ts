@@ -1,4 +1,5 @@
 import 'server-only';
+import { givingWay } from '../server/give-way';
 
 /**
  * The held list for media about to leave the app: this account's own and the shared one, with what
@@ -95,7 +96,7 @@ export async function withEveryList(
     const sent = new Set(kept?.sent?.map(nameOf));
     const reader = isAuthEnabled() ? comfyReaderForOwner(userId) : undefined;
     let everyAddress: Map<string, string> | undefined;
-    let looked = 0;
+    const giveWay = givingWay();
     const readOnce = async (url: string) => {
       const known = reads.get(url);
       if (known) return known;
@@ -112,7 +113,7 @@ export async function withEveryList(
       if (!name || asked.has(name) || index.held(ref)) continue;
       asked.add(name);
       // Thousands of rows, and most need no read: the server's other requests get their turn.
-      if ((looked += 1) % 20 === 0) await new Promise(resolve => setImmediate(resolve));
+      await giveWay();
       const found = elsewhere(ref);
       if (!found) continue;
       // Its own check is asked for, as for a record of this account's.

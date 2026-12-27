@@ -147,7 +147,9 @@ for (const mode of MODES) {
           const at = gateFileKey(ref('elsewhere.png'))!;
           writeGateVerdict(at, sum(comfyFiles.get('source.png')!), 'withheld', ['age'], 'no');
         };
-        assert.deepEqual((await send(who, files)).sent, ['f0.png', 'f1.png']);
+        // (A backup asks again as each file is written.)
+        const sent = exit === 'backup' ? ['f0.png'] : ['f0.png', 'f1.png'];
+        assert.deepEqual((await send(who, files)).sent, sent);
         assert.equal(asked('source.png') <= WORKS[exit], true);
       });
 
