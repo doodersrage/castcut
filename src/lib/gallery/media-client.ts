@@ -66,7 +66,7 @@ type PersistResponse = {
   path?: string;
   originalPath?: string;
   error?: string;
-  filmCopy?: string;
+  copyRefused?: string;
 };
 
 async function readPersistResponse(response: Response): Promise<PersistResponse | null> {
@@ -87,9 +87,9 @@ export type GalleryMediaCopyResult =
   | { status: 'off' }
   /** Too many requests: after `retryAfterMs`, when the server named it. */
   | { status: 'refused'; retryAfterMs?: number }
-  /** Another film's file has this one's name now: this film keeps the copy it had (its path). */
-  | { status: 'film-stays'; originalPath: string }
-  /** The same, and this film has no copy: nothing was kept. */
+  /** ComfyUI used the file's name again: the film or take keeps the copy it had (its paths). */
+  | { status: 'copy-stays'; film: boolean; thumbPath: string | null; originalPath: string }
+  /** The file is another film's now, and this film has no copy: nothing was kept. */
   | { status: 'film-taken' }
   /**
    * `again`: it may work later (ComfyUI or the server not answering, signed out, or a 404: with
@@ -134,10 +134,12 @@ export async function postGalleryMediaCopy(
     }
     if (response.status === 409) {
       const said = (await response.json().catch(() => null)) as PersistResponse | null;
-      if (said?.filmCopy === 'kept' && said.originalPath) {
-        return { status: 'film-stays', originalPath: said.originalPath };
+      const why = said?.copyRefused;
+      if ((why === 'film' || why === 'take') && said?.originalPath) {
+        const { path = null, originalPath } = said;
+        return { status: 'copy-stays', film: why === 'film', thumbPath: path, originalPath };
       }
-      if (said?.filmCopy === 'anothers') return { status: 'film-taken' };
+      if (why === 'anothers') return { status: 'film-taken' };
     }
     if (!response.ok) {
       const { status } = response;

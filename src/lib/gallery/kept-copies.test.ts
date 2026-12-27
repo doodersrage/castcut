@@ -385,14 +385,14 @@ describe('kept copies of finished takes', () => {
     assert.equal((await stored('upload'))?.durableOriginalPath, 'kept/upload');
   });
 
-  for (const [filmCopy, now, says] of [
-    ['kept', 'kept/film/original', /^“film-0\.png”.*different file now.*keeps the copy it had/],
+  for (const [copyRefused, now, says] of [
+    ['film', 'kept/film/original', /^“film-0\.png”.*different file now.*keeps the copy it had/],
     ['anothers', undefined, /^“film-0\.png”.*belongs to another film.*couldn't keep a copy/],
   ] as const) {
-    it(`a film whose file’s name another took (${filmCopy}): said once, and not tried again`, async () => {
+    it(`a film whose file’s name another took (${copyRefused}): said once, and not tried again`, async () => {
       const entry = take('film');
       await hold(entry);
-      answer = () => ({ status: 409, body: { error: 'no', filmCopy, originalPath: now } });
+      answer = () => ({ status: 409, body: { error: 'no', copyRefused, originalPath: now } });
       await land(entry);
       await pass(5 * MINUTE);
       assert.equal(sent.length, 1);
@@ -410,11 +410,62 @@ describe('kept copies of finished takes', () => {
     await hold(entry);
     answer = () => ({
       status: 409,
-      body: { error: 'no', filmCopy: 'kept', originalPath: 'kept/film/original' },
+      body: { error: 'no', copyRefused: 'film', originalPath: 'kept/film/original' },
     });
     await land(entry);
     await pass(MINUTE);
     assert.equal((await notices()).length, 1);
+  });
+
+  const usedAgain = (sent: Sent): Answer => ({
+    status: 409,
+    body: {
+      ...{ error: 'no', copyRefused: 'take', path: `here/${sent.id}/thumb-${sent.index}` },
+      originalPath: `here/${sent.id}/original-${sent.index}`,
+    },
+  });
+
+  it('takes whose files’ names were used again: one notice with their number', async () => {
+    const entries = Array.from({ length: 40 }, (_, index) => take(`used-${index}`, 2));
+    await hold(...entries);
+    answer = usedAgain;
+    await land(...entries);
+    await pass(5 * MINUTE);
+    assert.equal(sent.length, 80, 'each picture asked once');
+    assert.deepEqual(
+      (await notices()).map(message => message.text),
+      [
+        "ComfyUI has different files under the names of 40 takes now. The Gallery didn't save them, and keeps the copies it had.",
+      ]
+    );
+    const one = await stored('used-7');
+    assert.deepEqual(one?.durableOriginalPaths, ['here/used-7/original-0', 'here/used-7/original-1']);
+    assert.deepEqual(one?.durableThumbPaths, ['here/used-7/thumb-0', 'here/used-7/thumb-1']);
+    assert.deepEqual(waiting(), {});
+  });
+
+  it('one more take while that notice shows is added to it; after it was closed, counted anew', async () => {
+    const [first, second, third] = [take('one'), take('two'), take('three')];
+    await hold(first, second, third);
+    answer = usedAgain;
+    await land(first);
+    await pass(MINUTE);
+    const [alone] = await notices();
+    assert.match(alone!.text, /under the name of 1 take now/);
+    assert.equal(alone!.href, '/gallery?focus=one');
+    await land(second);
+    await pass(MINUTE);
+    const both = await notices();
+    assert.equal(both.length, 1);
+    assert.match(both[0]!.text, /names of 2 takes now/);
+    const { dismissSystemTrayMessage } = await import('../app/system-tray-messages');
+    dismissSystemTrayMessage(both[0]!.id);
+    await land(third);
+    await pass(MINUTE);
+    assert.deepEqual(
+      (await notices()).map(message => message.href),
+      ['/gallery?focus=three']
+    );
   });
 
   it('reads a list from storage, dropping what it cannot read and what is a week old', async () => {

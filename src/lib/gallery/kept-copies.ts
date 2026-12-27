@@ -3,7 +3,11 @@ import { loadComfyGallery, updateComfyGalleryEntryById } from './comfyui-gallery
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { isGalleryEntryAwaitingRecheck, isGalleryEntryHidden } from './adult-check';
 import { loadSettingsCache } from '../settings/cache';
-import { dismissSystemTrayMessage, pushSystemTrayMessage } from '../app/system-tray-messages';
+import {
+  dismissSystemTrayMessage,
+  getSystemTrayMessages,
+  pushSystemTrayMessage,
+} from '../app/system-tray-messages';
 
 /**
  * The kept copies of finished takes, made a few at a time (#635). Many takes landing together used
@@ -111,11 +115,22 @@ export function filmCopyNotice(name: string, stays: boolean): string {
     : `“${name}” in ComfyUI now belongs to another film, so the Gallery couldn't keep a copy of this one. If you downloaded this film, keep that file.`;
 }
 
+/** Takes whose files' names ComfyUI used again: often many at once, so they are counted. */
+export function takeCopiesStayNotice(count: number): string {
+  return count === 1
+    ? "ComfyUI has a different file under the name of 1 take now. The Gallery didn't save it, and keeps the copy it had."
+    : `ComfyUI has different files under the names of ${count} takes now. The Gallery didn't save them, and keeps the copies it had.`;
+}
+
 export function createKeptCopies() {
   const takes = new Map<string, Take>();
   const failed = new Set<string>();
   /** Of those, the ones no later page tries: listed only until the notice has said so. */
   const givenUp = new Set<string>();
+  /** Takes that kept the copy they had: the ones to say, and those in the notice that shows. */
+  let stayed = new Set<string>();
+  let stayedSaid = new Set<string>();
+  let stayedNoticeId: string | null = null;
   let tasks: Task[] = [];
   let active = 0;
   let pausedUntil = 0;
@@ -233,12 +248,13 @@ export function createKeptCopies() {
       if (!hasCopy(storedEntry(take.entry.id), index)) {
         take.failed = { again: result.again && take.failed?.again !== false };
       }
-    } else if (result.status === 'film-stays' || result.status === 'film-taken') {
+    } else if (result.status === 'copy-stays' || result.status === 'film-taken') {
       // Trying again asks for the same file: said once, not with the ones to try again.
-      const stays = result.status === 'film-stays';
-      if (stays) take.kept.set(index, { thumbPath: null, originalPath: result.originalPath });
+      const stays = result.status === 'copy-stays';
+      if (stays) take.kept.set(index, result);
       const stored = storedEntry(take.entry.id);
-      if (stored && !isGalleryEntryHidden(stored)) {
+      if (stays && !result.film) stayed.add(take.entry.id);
+      else if (stored && !isGalleryEntryHidden(stored)) {
         pushSystemTrayMessage({
           text: filmCopyNotice(image.filename, stays),
           tone: 'warning',
@@ -279,6 +295,29 @@ export function createKeptCopies() {
     givenUp.clear();
   };
 
+  /** One notice for them all; more of them later are added to it while it shows. */
+  const sayStayed = () => {
+    const shown = stayedNoticeId;
+    const showing = getSystemTrayMessages().some(message => message.id === shown);
+    const ids = [...new Set([...(showing ? stayedSaid : []), ...stayed])].filter(id => {
+      const entry = storedEntry(id);
+      return entry && !isGalleryEntryHidden(entry);
+    });
+    stayed = new Set();
+    if (ids.length === 0) return;
+    if (showing) dismissSystemTrayMessage(shown!);
+    stayedSaid = new Set(ids);
+    stayedNoticeId = pushSystemTrayMessage({
+      text: takeCopiesStayNotice(ids.length),
+      tone: 'warning',
+      ttlMs: 0,
+      always: true,
+      ...(ids.length === 1
+        ? { href: `/gallery?focus=${encodeURIComponent(ids[0]!)}`, actionLabel: 'Show in Gallery' }
+        : {}),
+    });
+  };
+
   /** The failed takes last looked at for the notice: by id, so one mended as another fails shows. */
   let failedSaid = '';
   const pump = () => {
@@ -307,6 +346,7 @@ export function createKeptCopies() {
     if (renew) clearInterval(renew);
     renew = null;
     // Once everything has had its turn: one notice for all of them.
+    if (stayed.size > 0) sayStayed();
     const failing = [...failed].sort().join('\n');
     if (failing !== failedSaid) {
       failedSaid = failing;
