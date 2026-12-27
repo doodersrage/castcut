@@ -80,16 +80,17 @@ export function writeParkedBoardsIntoShorts(): BoardWriteThrough[] {
       const sceneCache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
       const scenes = normalizeSavedScenes(settleWorking(sceneCache).scenes ?? sceneCache.scenes);
       const removed = shortCardsOfRemovedScenes({ day: asBoard, script, scenes, castId });
-      const { slots, waiting } = parkedMoments({
+      const { slots, waiting, keepTakes } = parkedMoments({
         board: asBoard,
         putAwayAt: board.at,
         scenes,
         link,
+        script,
         removed,
       });
       const whole = { ...asBoard, slots, stills: removed?.stills ?? asBoard.stills };
       const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
-      const result = saveDayAsShort({ day: whole, castId, leadName, link });
+      const result = saveDayAsShort({ day: whole, castId, leadName, link, keepTakes });
       if ('error' in result) {
         out.push({ wrote: false, why: 'error', error: result.error });
         continue;

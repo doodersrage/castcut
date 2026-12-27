@@ -23,6 +23,7 @@ import {
 } from '../play/settings';
 import type { ParkedDay } from './cast-park';
 import type { DaySlot } from './planner';
+import { keepSceneTake, type SavedScene } from './scenes';
 import { normalizeDayShortLink, saveDayAsShort } from './scene-links';
 import { SCENE_SCRIPTS_CHANGED_EVENT } from './scene-script-store';
 import { loadSceneScriptStore } from './scene-script-store-client';
@@ -767,6 +768,159 @@ describe('the last words typed before another Cast is opened', () => {
       assert.equal(shotOf(bea).pendingEdit?.slot.sceneHints, 'bea walks off');
     });
   }
+
+  const TAKES = ['one', 'two'].map(id => ({
+    id,
+    imageUrl: `/view/${id}.png`,
+    createdAt: 1,
+    status: 'completed',
+  })) as never;
+  /** The Shots of its morning, saved as Shot saves them; `quiet`: nothing in the app hears of it. */
+  const saveShots = async (change: (scene: SavedScene) => SavedScene, quiet = false) => {
+    const tool = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+    const scenes = tool.scenes!.map(scene =>
+      scene.castId === bea && scene.fromScript?.sceneId === shotOf(bea).fromScript!.sceneId
+        ? change(scene)
+        : scene
+    );
+    const save = () => saveToolSettings('scene', { ...tool, scenes }, { notify: !quiet });
+    await act(async () => save());
+  };
+  const keepByHand = (which: (scene: SavedScene) => boolean, quiet?: boolean) =>
+    saveShots(
+      scene => (which(scene) ? keepSceneTake(scene, 'one', Date.now(), 'hand') : scene),
+      quiet
+    );
+  const isCard = (scene: SavedScene) => Boolean(scene.fromDaySlot);
+  const keptOn = (card: boolean) =>
+    loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+      .scenes!.filter(
+        scene =>
+          scene.castId === bea &&
+          scene.fromScript?.sceneId === shotOf(bea).fromScript!.sceneId &&
+          isCard(scene) === card
+      )
+      .map(scene => [scene.keptTakeId, scene.keptBy?.by]);
+  /** Two Shorts, the open one's morning with two takes and none kept. */
+  const withTakes = async () => {
+    await writtenShort(ada);
+    await writtenShort(bea);
+    saveToolSettings('day', { ...board(), stillsCharacterId: bea });
+    await saveShots(scene => ({ ...scene, takes: TAKES, keptTakeId: undefined }));
+  };
+  /** A second Shot of its morning, as Shot adds one. */
+  const secondShot = () =>
+    act(async () => {
+      const tool = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      const { fromDaySlot: _card, ...card } = shotOf(bea);
+      const other = { ...card, id: 'other-shot', fromScript: { ...card.fromScript!, shotId: 'other' } };
+      saveToolSettings('scene', { ...tool, scenes: [...tool.scenes!, other as SavedScene] });
+    });
+  const ANEW = 'cooking dinner on a roof';
+  const waitsWithTakeKept = (words: string, card: boolean, when: string) => {
+    assert.deepEqual(keptOn(card), [['one', 'hand']], `still kept, ${when}`);
+    assert.equal(shotOf(bea).slot.sceneHints, words, `the Shot’s words, ${when}`);
+    assert.equal(shotOf(bea).pendingEdit?.slot.sceneHints, ANEW, `waits, ${when}`);
+    assert.equal(shotsOf(bea).length, 2, `no other Shot, ${when}`);
+  };
+  const again = async () => {
+    const { writeParkedBoardsIntoShorts } = await import('./short-write-through');
+    assert.ok(
+      writeParkedBoardsIntoShorts().every(result => !result.wrote),
+      'a second pass writes nothing'
+    );
+  };
+
+  for (const quiet of [false, true])
+    for (const card of [true, false])
+      for (const [on, open] of Object.entries(openAgain))
+        it(`words written anew, then a take kept by hand on ${card ? 'its Shot' : 'another Shot of the moment'}${quiet ? ', unannounced' : ''}, opened again on ${on}: the take stays kept, the words wait`, async () => {
+          await withTakes();
+          if (!card) await secondShot();
+          await typeOnShort(0, ANEW);
+          await openOnCastPage(ada);
+          await wait(20);
+          const words = shotOf(bea).slot.sceneHints!;
+          await keepByHand(scene => isCard(scene) === card, quiet);
+          await wait(SETTLED);
+          if (quiet) await saveShared({});
+          await wait(SETTLED);
+          waitsWithTakeKept(words, card, 'put away');
+          await again();
+          waitsWithTakeKept(words, card, 'written again');
+          await open(bea);
+          await wait(SETTLED);
+          waitsWithTakeKept(words, card, 'opened');
+        });
+
+  it('the first new words on the Shot already, a take kept there, the last ones not: it stays kept', async () => {
+    await withTakes();
+    await typeOnShort(0, 'dancing alone in heavy rain');
+    await wait(400);
+    await typeOnShort(0, ANEW);
+    await openOnCastPage(ada);
+    await wait(20);
+    const words = shotOf(bea).slot.sceneHints!;
+    await keepByHand(isCard);
+    await wait(SETTLED);
+    if (words === ANEW) {
+      assert.deepEqual(keptOn(true), [['one', 'hand']]);
+      assert.equal(shotOf(bea).pendingEdit, undefined);
+    } else waitsWithTakeKept(words, true, 'put away');
+  });
+
+  it('the new words on the Shot already, a take kept there: it stays kept, nothing to choose', async () => {
+    await withTakes();
+    await typeOnShort(0, ANEW);
+    await wait(400);
+    assert.equal(shotOf(bea).slot.sceneHints, ANEW);
+    await openOnCastPage(ada);
+    await wait(20);
+    await keepByHand(isCard);
+    await wait(SETTLED);
+    assert.deepEqual(keptOn(true), [['one', 'hand']]);
+    assert.equal(shotOf(bea).pendingEdit, undefined);
+    assert.ok(loadSceneScriptStore().scripts.find(e => e.castId === bea)!.source.includes(ANEW));
+  });
+
+  it('an older put-away Short ahead of its script, a take kept since: at the start of the app it waits', async () => {
+    await withTakes();
+    await typeOnShort(0, ANEW);
+    await openOnCastPage(ada);
+    await act(async () => app!.unmount());
+    const words = shotOf(bea).slot.sceneHints!;
+    await land(bea, ({ at: _at, ...entry }) => entry as ParkedDay);
+    await keepByHand(isCard);
+    app = newRoot();
+    await act(async () => app!.render(createElement(ShortScriptWatcher)));
+    await wait(SETTLED);
+    waitsWithTakeKept(words, true, 'at the start');
+  });
+
+  it('a take kept before the words were written anew is let go, as with its Short open', async () => {
+    await withTakes();
+    await keepByHand(isCard);
+    await wait(20);
+    await typeOnShort(0, ANEW);
+    await openOnCastPage(ada);
+    await wait(SETTLED);
+    assert.deepEqual(keptOn(true), [[undefined, undefined]]);
+    assert.equal(shotOf(bea).slot.sceneHints, ANEW);
+    assert.equal(shotOf(bea).takes.length, 2);
+    assert.equal(shotOf(bea).pendingEdit, undefined);
+  });
+
+  it('a small change of wording, then a take kept: both, nothing to choose', async () => {
+    await withTakes();
+    await typeOnShort(0, `${bea} in the morning light`);
+    await openOnCastPage(ada);
+    await wait(20);
+    await keepByHand(isCard);
+    await wait(SETTLED);
+    assert.deepEqual(keptOn(true), [['one', 'hand']]);
+    assert.equal(shotOf(bea).slot.sceneHints, `${bea} in the morning light`);
+    assert.equal(shotOf(bea).pendingEdit, undefined);
+  });
 
   it('a moment removed on Script isn’t written back because another one was edited', async () => {
     const { applySceneScriptsPatch } = await import('./scene-script-store-client');

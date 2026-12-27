@@ -330,6 +330,8 @@ export function saveDayAsShort(input: {
    * since, elsewhere, while the card changed too is a clash (dayAsShort `cardBase`).
    */
   inStep?: DayToolCache | null;
+  /** Moments that keep their Shots' kept takes, written anew or not (dayAsShort). */
+  keepTakes?: readonly DaySlotId[];
 }): { scriptId: string; runId?: string; link: DayShortLink } | { error: string } {
   const castId = input.castId.trim();
   // One run at a time on Scene: one going (or paused, or listed) is never replaced.

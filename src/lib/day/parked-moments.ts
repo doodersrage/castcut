@@ -6,9 +6,9 @@
  * stays and the board's moment waits on it, to be chosen on Shot. Pure.
  */
 import type { DayToolCache } from '../play/settings';
-import { dayMomentsFromShort, sceneMoodOf, syncedSlotOf } from './day-as-short';
+import { dayMomentsFromShort, momentRewritten, sceneMoodOf, syncedSlotOf } from './day-as-short';
 import { isSlimSlot } from './day-board-merge';
-import { normalizeDaySlots, type DaySlot } from './planner';
+import { normalizeDaySlots, type DaySlot, type DaySlotId } from './planner';
 import type { DayShortLink } from './scene-links';
 import {
   sceneFromDaySlot,
@@ -18,7 +18,9 @@ import {
   withPendingEdit,
   type SavedScene,
 } from './scenes';
+import type { SavedScript } from './scene-scripts';
 import type { ShortCardsCleared } from './short-cards-removed';
+import { shortMomentsOf } from './short-moments';
 
 type Field = keyof DaySlot;
 
@@ -101,6 +103,8 @@ export type ParkedMoments = {
   slots: DayToolCache['slots'];
   /** The board's own of a moment changed on its Shot too: waits there to be chosen. */
   waiting: DaySlot[];
+  /** The moments with a take kept on a Shot since: no Shot of theirs lets go of its kept take. */
+  keepTakes: DaySlotId[];
 };
 
 export function parkedMoments(input: {
@@ -109,13 +113,27 @@ export function parkedMoments(input: {
   putAwayAt: number | undefined;
   scenes: readonly SavedScene[];
   link: DayShortLink;
+  /** Its short. */
+  script: SavedScript;
   /** Its moments whose scene was removed on Script (shortCardsOfRemovedScenes). */
   removed: ShortCardsCleared | null;
 }): ParkedMoments {
   const { board, link, removed, putAwayAt } = input;
   const waiting: DaySlot[] = [];
   const held = dayMomentsFromShort(board, input.scenes, link);
-  if (!held && !removed) return { slots: board.slots, waiting };
+  // A take kept on a Shot of the moment, the Shot changed since the board was put away (not known
+  // when: taken as so): chosen knowing the Shot, not these words.
+  const keptSince = new Set(
+    input.scenes.filter(scene => scene.keptTakeId && scene.updatedAt > (putAwayAt ?? 0))
+  );
+  const keepTakes = (keptSince.size ? shortMomentsOf(input.script, input.scenes) : []).flatMap(
+    ({ daySlot, shots, loose }) =>
+      daySlot &&
+      [...shots.map(entry => entry.scene), ...loose].some(scene => scene && keptSince.has(scene))
+        ? [daySlot]
+        : []
+  );
+  if (!held && !removed) return { slots: board.slots, waiting, keepTakes };
   const own = normalizeDaySlots(board.slots, board.dayLength);
   // The Shots as the script last took them: a board edit Short wrote into one isn't the Shot's.
   const taken = input.scenes.map(scene => ({ ...scene, slot: syncedSlotOf(scene)! }));
@@ -144,8 +162,8 @@ export function parkedMoments(input: {
     }
     // Changed since it was put away (not known when: taken as so): not by Short, so what is on the
     // Shot isn't an earlier edit of it.
-    const shotAt = momentShot(input.scenes, link, shot.id)?.updatedAt ?? 0;
-    const byShort = shotAt <= (putAwayAt ?? 0);
+    const scene = momentShot(input.scenes, link, shot.id);
+    const byShort = (scene?.updatedAt ?? 0) <= (putAwayAt ?? 0);
     const last = (byShort && byId(synced, shot.id)) || shot;
     const merged = { ...shot } as Record<string, unknown>;
     let both = false;
@@ -153,10 +171,14 @@ export function parkedMoments(input: {
       if (!differ(last, was, group).length) for (const field of group) merged[field] = slot[field];
       else if (differ(slot, last, group).length) both = true;
     }
-    if (both) waiting.push(slot);
-    return merged as DaySlot;
+    // Written anew it would let go of that kept take: the board's waits whole instead.
+    const letsGo =
+      keepTakes.includes(shot.id) &&
+      momentRewritten(syncedSlotOf(scene) ?? shot, merged as DaySlot);
+    if (both || letsGo) waiting.push(slot);
+    return letsGo ? shot : (merged as DaySlot);
   });
-  return { slots, waiting };
+  return { slots, waiting, keepTakes };
 }
 
 /** A moment's first Shot, as the board reads it. */
