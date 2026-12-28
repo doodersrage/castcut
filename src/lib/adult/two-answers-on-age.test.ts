@@ -540,6 +540,31 @@ for (const mode of MODES) {
       assert.deepEqual([...asked].sort(), ['alone', 'together']);
     });
 
+    it('a sound taken from a clip of it stays too, by its content', async () => {
+      const who = userOf(mode);
+      const owner = who.userId ?? '';
+      await words();
+      const { soundContentHeld } = await import('./inline-sounds-server');
+      const { linkToolOutput } = await import('./tool-output-server');
+      const { owners } = await all();
+      // As the app links a tool's output: by the address and the bytes it was made from.
+      const [clip, sound] = ['a-clip.mp4', 'a-sound.wav'];
+      comfyFiles.set(clip, Buffer.from('a made-up clip'));
+      for (const [name, from] of [
+        [clip, TAKE],
+        [sound, clip],
+      ] as const) {
+        owners.recordComfyFileOwner(refOf(name), owner, 'output', { promptId: `job-of-${name}` });
+        linkToolOutput(who.userId, { url: view(from), bytes: comfyFiles.get(from)! }, [refOf(name)]);
+      }
+      const sounds = [{ url: view(sound), sound: true as const }];
+      const asksFor = () => soundContentHeld(who.userId, { shots: [], sounds });
+      assert.equal(await asksFor(), false);
+      await waitsFor(who, made());
+      assert.equal(await asksFor(), true);
+      assert.equal((await holds()).withheld ?? 0, 0);
+    });
+
     for (const known of ['the kept links', 'the job that made it'] as const)
       it(`a picture with no row, a take tried first, known by ${known}`, async () => {
         const who = userOf(mode);
