@@ -4,4 +4,5 @@
   download, backup, review link or cloud upload. A picture that is read as under 20, or that doesn't
   pass either time, is withheld as before.
 - A new picture of this kind may stay hidden on its card for now. It isn't refused or deleted.
+- A mask can't be painted over such a take for now. Over your own upload it can.
 - This doesn't bring back pictures that were withheld before this version.
