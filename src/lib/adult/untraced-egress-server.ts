@@ -68,7 +68,7 @@ import {
   untracedWaitingMessage,
   waitsForServerCheck,
 } from './untraced-waiting';
-import { refusedContents } from './server-verdict-server';
+import { contentsThatStay } from './server-verdict-server';
 import { storedFilePassStands, untracedCheckKey } from './untraced-file-check-server';
 import { isAuthEnabled } from '../auth/store';
 import { keptContentStamp } from './kept-file-content-server';
@@ -129,12 +129,12 @@ function isMarkableEngineAddress(raw: string): boolean {
   }
 }
 
-/** A ComfyUI file while any picture has a stored "no": only its content tells whether it is that one. */
+/** A ComfyUI file while any picture was stopped by a stored answer: only its content tells whether it is that one. */
 function mayBeRefusedContent(raw: string): boolean {
   try {
     const url = new URL(raw, 'http://castcut.local');
     if (engineOfViewPath(url.pathname) || !/\/view\/?$/.test(url.pathname)) return false;
-    return Boolean(url.searchParams.get('filename')?.trim()) && refusedContents().size > 0;
+    return Boolean(url.searchParams.get('filename')?.trim()) && contentsThatStay().size > 0;
   } catch {
     // Not known here: the read decides.
     return true;

@@ -10,7 +10,7 @@ import {
 } from '../gallery/adult-check';
 import { ADULT_LINKS_KEY, adultHeldIndexAllOwners } from '../sqlite/adult-held';
 import { decodeJson, getStudioDb } from '../sqlite/studio-db';
-import { refusedContents } from './server-verdict-server';
+import { contentsThatStay } from './server-verdict-server';
 
 type Links = ReturnType<typeof normalizeAdultDerivedLinks>['links'];
 
@@ -37,15 +37,15 @@ function everyList(): { links: Links[]; sources: ReadonlyMap<string, readonly st
 }
 
 /**
- * Is any of these made from content a stored check said "no" about, by the links that say what
- * each is made from, or such content itself (`contents`, sha256)? What can't be read is yes.
+ * Is any of these made from content a stored check stopped (contentsThatStay), by the links that
+ * say what each is made from, or such content itself (`contents`, sha256)? What can't be read is yes.
  */
 export function fromRefusedContent(
   refs: readonly AdultMediaRef[],
   contents: readonly string[] = []
 ): boolean {
   try {
-    const refused = refusedContents();
+    const refused = contentsThatStay();
     if (refused.size === 0) return false;
     const waiting = [...refs.flatMap(adultRefKeys), ...contents.map(sha256 => `h:${sha256}`)];
     if (waiting.length === 0) return false;

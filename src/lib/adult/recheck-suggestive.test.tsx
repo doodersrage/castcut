@@ -299,6 +299,30 @@ for (const signedIn of [false, true]) {
       m.gallery.saveComfyGallery([{ ...m.gallery.loadComfyGallery()[0]!, adultCheck: mark }]);
       assert.deepEqual(await look(), KEPT_IN);
     });
+    it('two answers about age that differ: it waits, and later rounds ask and say nothing', async () => {
+      take({ rating: 'suggestive' });
+      m.verdicts.setServerGateAskForTests(async ({ clothed }) => {
+        asked.push(clothed);
+        const reply = { answer: 'yes', confidence: 95, people: 1, youngestAge: 32 };
+        const no = { answer: 'no', confidence: 90, people: 1, youngestAge: 24, bare: 'no' };
+        return { available: true, reply: clothed ? no : reply } as never;
+      });
+      const tray = await import('../app/system-tray-messages');
+      const said = tray.getSystemTrayMessages().length;
+      const before = m.gallery.loadComfyGallery()[0]!.adultCheck;
+      for (let round = 0; round < 3; round += 1) {
+        assert.equal((await look()).state, 'pending');
+        assert.deepEqual(asked, [true, false]);
+        await act(async () => root?.unmount());
+        root = null;
+        later = [];
+        // The app starts again.
+        if (round === 1) m.db.closeStudioDb();
+      }
+      assert.deepEqual(m.gallery.loadComfyGallery()[0]!.adultCheck, before);
+      assert.equal(tray.getSystemTrayMessages().length, said);
+      assert.equal(m.verdicts.unsettledContents().size, 1);
+    });
     it("a page's own word still makes it stricter", async () => {
       take({ rating: 'sultry' });
       await fetch('/api/adult-check', {

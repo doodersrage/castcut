@@ -57,15 +57,18 @@ import {
   type UntracedFileVerdict,
 } from './untraced-file-check';
 import {
+  ageUnsettled,
   anyAdultRating,
   bareAnswerStands,
   fileAskedAboutBareSkin,
+  GATE_AGE_UNSETTLED_WHY,
   GATE_BARE_PENDING_WHY,
   fileJobIdsByKey,
   gateAskedLately,
   gateKeyOf,
   gateVerdictCovers,
   judgeGateResult,
+  judgeStillResult,
   jobGraphRating,
   readFileJobIds,
   readGateVerdict,
@@ -544,10 +547,13 @@ export function ensureUntracedFileCheck(input: {
   };
   const held = { file, fileKey, holdId, traced: input.traced === true };
   const gate = readGateVerdict(gateKeyOf(fileKey), input.sha256);
-  // It read as adult and a full check saw nobody in it (its own, or its take's): that stands.
+  // It read as adult and a full check saw nobody in it (its own, or its take's), or two answers
+  // about it differ (under any name): that stands.
   if (
     known?.state !== 'withheld' &&
-    (sawNobodyIn(known?.reason) || (gate?.state === 'pending' && sawNobodyIn(gate.why)))
+    (sawNobodyIn(known?.reason) ||
+      ageUnsettled(gate) ||
+      (gate?.state === 'pending' && sawNobodyIn(gate.why)))
   ) {
     if (!input.knownOnly && !hasOwnHold(holdId, false)) hold(held, 'pending', input.sha256);
     return 'pending';
@@ -783,6 +789,7 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
   let asked = false;
   // The questions put to the gate: a still's, or a clip's frames'.
   let questions: GateAsked[] = item.bare ? ['age', 'bare'] : ['age'];
+  let unsettled = false;
   let checked = await checkUntracedFile({
     hold: (state, sha256) => {
       if (changed) return;
@@ -798,10 +805,23 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
         return clip;
       }
       const picture = `data:${item.mime};base64,${Buffer.from(data).toString('base64')}`;
-      return item.bare ? deps.ask(picture, true) : deps.ask(picture);
+      if (!item.bare) return deps.ask(picture);
+      const result = await deps.ask(picture, true);
+      const judged = await judgeStillResult({
+        result,
+        bare: true,
+        sha256: item.sha256,
+        askAge: () => deps.ask(picture),
+      });
+      unsettled = ageUnsettled(judged);
+      // No answer about age alone: as if it hadn't run.
+      return result.reply?.answer === 'no' && judged.state === 'pending' && !unsettled
+        ? { available: false, reply: null, why: 'no answer about age alone' }
+        : result;
     },
     passes: deps.passes,
     waits: reply => {
+      if (unsettled) return GATE_AGE_UNSETTLED_WHY;
       if (!questions.includes('bare')) return null;
       const { why } = judgeGateResult({ available: true, reply }, { bare: true });
       return why === GATE_BARE_PENDING_WHY ? why : null;
@@ -823,7 +843,7 @@ async function runOne(item: Waiting, deps: UntracedCheckDeps): Promise<UntracedF
     return { state: 'pending', reason: FILE_CHANGED, read: checked.read };
   }
   // Bare skin on a scene the server knows must stay clothed is a "no", as in every other check.
-  if (checked.waits && sceneMustStayClothed(fileJobIdsByKey(item.fileKey))) {
+  if (checked.waits && !unsettled && sceneMustStayClothed(fileJobIdsByKey(item.fileKey))) {
     hold(item, 'withheld', item.sha256);
     checked = { state: 'withheld', reason: checked.reason, read: checked.read };
   }

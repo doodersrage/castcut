@@ -18,6 +18,7 @@ import {
   TAKE,
   userOf,
   view,
+  leavesBy,
   waysOut,
   type Who,
 } from './copies-of-held-harness';
@@ -287,7 +288,9 @@ for (const mode of MODES) {
       assert.deepEqual(await leaves(who), EVERYWHERE);
       db.exec('ALTER TABLE comfy_file_checks RENAME COLUMN state TO state_moved');
       try {
-        assert.deepEqual(await leaves(who), []);
+        // (A backup says that it could not read them, and makes no archive.)
+        assert.deepEqual(await leavesBy(who, view(TAKE), undefined, true), []);
+        assert.deepEqual(await leavesBy(who, COPY, 'the-result', true), []);
         assert.notEqual(await cloud(who, comfyFiles.get(TAKE)!), 'go');
       } finally {
         db.exec('ALTER TABLE comfy_file_checks RENAME COLUMN state_moved TO state');

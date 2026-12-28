@@ -58,7 +58,9 @@ import { isCleanReadReason } from './nudity-classifier';
 import type { PictureFile } from './nudity-classifier-server';
 import { pictureCheckNotReady } from './picture-check-ready-server';
 import {
+  ageUnsettled,
   bareAnswerStands,
+  contentsThatStay,
   gateAnswersOnFile,
   gateKeyOf,
   gatePassedFile,
@@ -270,7 +272,7 @@ function filePassed(owner: string, file: FilmFile): boolean {
     );
   }
   const sha256 = contentAt(asItself.path);
-  if (!sha256 || refusedContents().has(sha256)) return false;
+  if (!sha256 || contentsThatStay().has(sha256)) return false;
   // Its check may be kept under another of its names (kept-copy-server.ts).
   const sources = adultKeptCopySources(owner, kept.entryId);
   return [key, ...(sources.includes(`h:${sha256}`) ? copyOf(owner, key, kept.entryId) : [])].some(
@@ -282,8 +284,9 @@ function filePassed(owner: string, file: FilmFile): boolean {
 }
 
 const contentCleared = (name: string, sha256: string): boolean =>
-  readComfyFileCheck(name, sha256)?.state === 'clear' ||
-  readGateVerdict(gateKeyOf(name), sha256)?.state === 'clear';
+  !contentsThatStay().has(sha256) &&
+  (readComfyFileCheck(name, sha256)?.state === 'clear' ||
+    readGateVerdict(gateKeyOf(name), sha256)?.state === 'clear');
 
 /** needOfContent, of the kept file that goes in this one's place. */
 const ownContentNeed = (owner: string, { kept, asItself }: Partial<FilmFile>) =>
@@ -328,7 +331,7 @@ function needOf(
 /** Has a check seen this file and said something that another try won't change? */
 function answeredNo({ key, asItself }: FilmFile): boolean {
   if (gateWithheldFile(key)) return true;
-  if (asItself && refusedContents().has(contentAt(asItself.path) ?? '')) return true;
+  if (asItself && contentsThatStay().has(contentAt(asItself.path) ?? '')) return true;
   const rows = getStudioDb()
     .prepare(
       `SELECT file_key AS key, sha256, state, reason, at FROM comfy_file_checks
@@ -348,7 +351,8 @@ function stands(row: ComfyFileCheck & { key: string }): boolean {
   const answer = verdictOf(row);
   return (
     answer.state === 'withheld' ||
-    (answer.state === 'pending' && (sawNobodyIn(answer.why) || bareAnswerStands(answer)))
+    (answer.state === 'pending' &&
+      (sawNobodyIn(answer.why) || bareAnswerStands(answer) || ageUnsettled(answer)))
   );
 }
 

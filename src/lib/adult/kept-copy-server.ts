@@ -89,6 +89,7 @@ import {
   readGateVerdict,
   refusedContents,
   refusedFile,
+  unsettledContents,
 } from './server-verdict-server';
 import { engineOfViewPath } from '../engine/engine-view-type';
 import { heldForPictureCheckOnly } from './untraced-waiting';
@@ -426,6 +427,7 @@ function passedThen(url: string, contents: Contents): boolean {
     const need = fullCheckOf(key, engine);
     const { bare } = need;
     return [...contents].some(sha256 => {
+      if (unsettledContents().has(sha256)) return false;
       const full = gatePassed(key, sha256, bare);
       const read = readComfyFileCheck(checkKey, sha256)?.state;
       return full ? read !== 'withheld' : read === 'clear' && !bare && !need.full;
@@ -570,6 +572,7 @@ async function toolSourceLeaving(url: string, asked: Asked): Promise<MadeFromAns
     // An answer on record about what it was made from.
     const refused = link.hashes.size > 0 ? refusedContents() : null;
     if (refused && [...link.hashes].some(hash => refused.has(hash))) return said('adult');
+    if ([...link.hashes].some(hash => unsettledContents().has(hash))) add(said('waiting'));
     const next = { ...asked, path: [...asked.path, name] };
     for (const address of link.addresses) {
       add(await askAddress(address, next, { contents: link.hashes }));
@@ -1114,7 +1117,8 @@ export function keptContentLeaving(
   try {
     const elsewhere = adultHeldContentElsewhere(owner);
     const refused = refusedContents();
-    if (!elsewhere && !index.hashes && refused.size === 0) return 'go';
+    const unsettled = unsettledContents();
+    if (!elsewhere && !index.hashes && refused.size + unsettled.size === 0) return 'go';
     let verdict: LeavingVerdict = 'go';
     const where = { userId: owner || null, entryId };
     const kept = keptGalleryFileIndexes(where);
@@ -1129,7 +1133,7 @@ export function keptContentLeaving(
         const own = sha256 ? heldVerdict(index, { sha256 }) : 'waiting';
         const other = sha256 ? elsewhere?.(sha256) : null;
         if (own === 'adult' || other === 'withheld') return 'adult';
-        if (own === 'waiting' || other) {
+        if (own === 'waiting' || other || (sha256 && unsettled.has(sha256))) {
           verdict = 'waiting';
           waitingAt?.add(at);
         }

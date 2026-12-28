@@ -24,7 +24,11 @@ import {
   reportAdultRegisterUnreadable,
 } from '../sqlite/adult-held';
 import { inStudioWrite } from '../sqlite/studio-db';
-import { keepServerRunVerdict, refusedContents } from '@/lib/adult/server-verdict-server';
+import {
+  keepServerRunVerdict,
+  refusedContents,
+  unsettledContents,
+} from '@/lib/adult/server-verdict-server';
 import { comfyRefFromViewUrl } from '../storage/media-backup-refs';
 import {
   REFUSED_BEFORE_WHY,
@@ -68,7 +72,8 @@ export function serverTakeHold(
 
 /**
  * A take its run passed: its hold comes off, unless a check refused the content of one of its
- * files: then it stays, as withheld ('withheld'). Every file is read before any is let go, and all
+ * files: then it stays, as withheld ('withheld'). With one whose answers differ
+ * (GATE_AGE_UNSETTLED_WHY) it stays too, waiting. Every file is read before any is let go, and all
  * are, or none. Throws when one or the answers can't be read, or a hold can't be written: all
  * stand.
  */
@@ -84,8 +89,9 @@ export async function serverTakePassed(
   return inStudioWrite(() => {
     const no = refusedContents();
     const refused = contents.some(sha256 => no.has(sha256));
+    const waits = contents.some(sha256 => unsettledContents().has(sha256)) ? 'pending' : null;
     for (const imageUrl of imageUrls) {
-      serverTakeHold(owner, { promptId, imageUrl }, refused ? 'withheld' : null);
+      serverTakeHold(owner, { promptId, imageUrl }, refused ? 'withheld' : waits);
     }
     return refused ? 'withheld' : undefined;
   });
