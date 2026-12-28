@@ -64,7 +64,7 @@ beforeEach(() => {
 });
 
 /** A tool keeps the plate it cut out, as its hook does. */
-async function keepPlate(slot: 'day' | 'story', who: string): Promise<string> {
+async function keepPlate(slot: 'day' | 'story' | 'fitting', who: string): Promise<string> {
   const { persistOwnedPlateImage, sessionPlateMediaId } = await import('./media-client');
   inputs.set(`${who}-cutout.png`, `cut-out of ${who}`);
   const url = await persistOwnedPlateImage({
@@ -169,11 +169,13 @@ it('two pictures of one Cast: each renders its own', async () => {
   assert.equal(await rendersFrom(second, 'mara-in-red-cutout.png'), 'cut-out of mara-in-red');
 });
 
-for (const slot of ['day', 'story'] as const)
+for (const slot of ['day', 'story', 'fitting'] as const)
   it(`${slot}: its file is gone from ComfyUI, or was never named: it stops and says so`, async () => {
     const { PLATE_FILE_GONE, PLATE_OWNER_UNKNOWN } = await import('./shared-plate');
     const address = await keepPlate(slot, 'mara');
     await keepPlate(slot, 'nora');
+    assert.equal(await rendersFrom(address, 'mara-cutout.png'), 'cut-out of mara');
+    sentToEngine = [];
     inputs.delete('mara-cutout.png');
     assert.equal(await rendersFrom(address, 'mara-cutout.png'), `stopped: ${PLATE_FILE_GONE}`);
     assert.equal(await rendersFrom(address), `stopped: ${PLATE_OWNER_UNKNOWN}`);
@@ -229,7 +231,10 @@ it('a Cast made from such a Story, now or before, has its own picture', async ()
     ...{ id: 'mara', name: 'Mara', version: 1, updatedAt: 1 },
     reference: { isolatedUrl: imageUrl, isolatedFilename: 'mara-cutout.png', isolated: true },
   } as CharacterRecord;
+  const { castPictureUrl } = await import('../cast/transfer-client');
   for (const cast of [made, before]) {
+    const copied = await fetch(castPictureUrl(cast));
+    assert.equal(await copied.text(), 'cut-out of mara', 'in a Cast file too');
     const plate = resolveFittingPlateFromCharacter(cast);
     assert.equal(await queued(plate), 'cut-out of mara');
   }
@@ -252,4 +257,26 @@ it('what is saved keeps its address, and is shown from its own file or not at al
   }
   for (const old of ['https://home.example/api/gallery/media/session-plate-day?v=3', 'session-plate-day'])
     assert.equal(isSharedPlateUrl(old), old.startsWith('https'));
+});
+
+it('a scan and a size are not read from an address that could be another Cast’s', async () => {
+  const { resolveStillFileForVisionScan } = await import('../vision/scan-still');
+  const { probeImageUrlDimensions } = await import('../storage/browser-image-dimensions');
+  const { PLATE_OWNER_UNKNOWN } = await import('./shared-plate');
+  const address = await keepPlate('story', 'mara');
+  await assert.rejects(resolveStillFileForVisionScan({ urls: [address] }), {
+    message: PLATE_OWNER_UNKNOWN,
+  });
+  const loads = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = (async (...input: Parameters<typeof fetch>) => {
+    asked += 1;
+    return loads(...input);
+  }) as typeof fetch;
+  try {
+    assert.equal(await probeImageUrlDimensions(address), null);
+  } finally {
+    globalThis.fetch = loads;
+  }
+  assert.equal(asked, 0);
 });

@@ -3,6 +3,7 @@
 /**
  * Export a Cast to a file and import one (cast-transfer.ts holds the file format).
  */
+import { shownPictures } from '@/lib/gallery/shared-plate';
 import {
   activeLook,
   getCharacter,
@@ -41,26 +42,14 @@ import { loadDayBoard } from '../day/day-board-client';
 
 /** The Cast's own picture: its face lock, else its reference photo. */
 export function castPictureUrl(character: CharacterRecord): string {
-  const look = activeLook(character);
-  return (
-    look.ipAdapter?.imageUrl?.trim() ||
-    character.ipAdapter?.imageUrl?.trim() ||
-    look.reference?.isolatedUrl?.trim() ||
-    look.reference?.originalUrl?.trim() ||
-    character.reference?.isolatedUrl?.trim() ||
-    character.reference?.originalUrl?.trim() ||
-    ''
-  );
+  const [look, own] = [shownPictures(activeLook(character)), shownPictures(character)];
+  return look.face || own.face || look.plate || own.plate;
 }
 
 /** One look's picture: its plate, else its face lock. */
 function lookPictureUrl(look: CharacterLook): string {
-  return (
-    look.reference?.isolatedUrl?.trim() ||
-    look.reference?.originalUrl?.trim() ||
-    look.ipAdapter?.imageUrl?.trim() ||
-    ''
-  );
+  const { plate, face } = shownPictures(look);
+  return plate || face;
 }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {

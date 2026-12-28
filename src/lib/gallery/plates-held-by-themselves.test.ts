@@ -195,7 +195,8 @@ for (const mode of MODES)
       withholdTake(who, true);
       const sent = await send(who, file);
       assert.equal(sent.name, undefined);
-      assert.ok(sent.error);
+      const { PLATE_FILE_GONE } = await import('./shared-plate');
+      assert.equal(sent.error?.message, PLATE_FILE_GONE);
     });
 
     it('its own file is fine: it goes, whatever the old address follows', async () => {

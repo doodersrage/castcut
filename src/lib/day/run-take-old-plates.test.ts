@@ -16,11 +16,14 @@ process.env.CASTCUT_INPUT_STORE_DIR = path.join(scratch, 'comfy-inputs');
 process.env.PROMPT_DATA_DIR = scratch;
 process.env.LLM_API_BASE_URL = 'http://127.0.0.1:9/v1';
 
-const COMFY = 'http://127.0.0.1:8188';
+/** The install's ComfyUI: not at the address the app starts with. */
+const COMFY = 'http://127.0.0.1:8190';
+process.env.COMFYUI_API_URL = COMFY;
 const OLD_ADDRESS = '/api/gallery/media/session-plate-day?variant=original&v=5';
 /** ComfyUI's input folder. */
 const inputs = new Map<string, Buffer>();
 let uploads: Buffer[] = [];
+const askedOf = new Set<string>();
 let queued = 0;
 const plain = (background: string) =>
   sharp({ create: { width: 64, height: 96, channels: 3, background } }).png().toBuffer();
@@ -32,6 +35,7 @@ const original = globalThis.fetch;
 const comfy = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(String(input instanceof Request ? input.url : input), 'http://app');
   if (url.pathname === '/view') {
+    askedOf.add(url.origin);
     const file = inputs.get(url.searchParams.get('filename') ?? '');
     return file
       ? new Response(init?.method === 'HEAD' ? null : new Uint8Array(file), {
@@ -156,6 +160,7 @@ it('it renders the Shot’s own Cast, and each of two pictures of that Cast is i
     assert.equal(result.error, null);
     assert.ok(queued > 0);
     assert.deepEqual([sent(own), sent(other), sent(nora)], [true, false, false], kept);
+    assert.deepEqual([...askedOf], [COMFY]);
   }
 });
 
