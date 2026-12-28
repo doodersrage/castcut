@@ -193,6 +193,8 @@ export function useRoleplayToolOrchestration() {
 
   const bioFlow = useRoleplayBioFlow({
     storyRef,
+    activeCharacterId: shared.activeCharacterId,
+    bio: toolSettings.bio,
     updateToolSettings,
     requestBody,
     commitStill: beatQueue.commitStill,

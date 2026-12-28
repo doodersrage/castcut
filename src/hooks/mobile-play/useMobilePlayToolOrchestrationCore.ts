@@ -394,6 +394,8 @@ export function useMobilePlayToolOrchestrationCore() {
   // The bible flow desk Story uses: same guards, same still write (and its clip-only mode).
   const bioFlow = useRoleplayBioFlow({
     storyRef,
+    activeCharacterId: shared.activeCharacterId,
+    bio: toolSettings.bio,
     updateToolSettings,
     requestBody,
     commitStill,

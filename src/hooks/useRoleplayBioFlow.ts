@@ -2,11 +2,19 @@
 
 import {
   useCallback,
+  useEffect,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+import {
+  captureStoryBibleTarget,
+  saveFinishedStoryBible,
+  storyBibleTargetUnchanged,
+} from '@/lib/story/story-bible-write';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import {
   buildRoleplayRequestBody,
@@ -31,6 +39,8 @@ const TOOL_ID = 'roleplay';
 
 type UseRoleplayBioFlowOptions = {
   storyRef: MutableRefObject<RoleplayStoryBeat[]>;
+  activeCharacterId?: string;
+  bio?: RoleplayBio;
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
   requestBody: (
     action: 'bio' | 'scenes' | 'prompt',
@@ -60,14 +70,16 @@ type UseRoleplayBioFlowOptions = {
   /** Phone Story plays From photo only: a story it opens is a From photo story. */
   photoOnly?: boolean;
   /**
-   * The session Story is on now (useStorySessionGuard). A bible written for a lead who is no
-   * longer the one playing is not started — it would open in the new lead's session.
+   * The session Story is on now (useStorySessionGuard). A completed bible for a previous
+   * session is saved to its Cast without opening a story in the current session.
    */
   sessionRef?: MutableRefObject<string | undefined>;
 };
 
 export function useRoleplayBioFlow({
   storyRef,
+  activeCharacterId,
+  bio,
   updateToolSettings,
   requestBody,
   commitStill,
@@ -84,6 +96,10 @@ export function useRoleplayBioFlow({
   sessionRef,
 }: UseRoleplayBioFlowOptions) {
   const [bioLoading, setBioLoading] = useState(false);
+  const bioRef = useRef(bio);
+  useEffect(() => {
+    bioRef.current = bio;
+  }, [bio]);
 
   const beginStoryFromBio = useCallback(
     async (nextBio: RoleplayBio) => {
@@ -193,6 +209,8 @@ export function useRoleplayBioFlow({
       setBioLoading(true);
       setError(null);
       const writtenFor = sessionRef?.current;
+      const target = captureStoryBibleTarget(writtenFor, activeCharacterId);
+      const originalBio = JSON.stringify(bioRef.current);
       try {
         const response = await fetch('/api/roleplay', {
           method: 'POST',
@@ -206,7 +224,25 @@ export function useRoleplayBioFlow({
           throw new Error(data.error ?? 'Could not write a bio.');
         }
         if (sessionRef && sessionRef.current !== writtenFor) {
-          // The Cast changed while it was written: this bible is the previous lead's.
+          const result = saveFinishedStoryBible(target, data.bio);
+          pushSystemTrayMessage({
+            always: true,
+            text:
+              result === 'saved'
+                ? 'The new bible was saved on the original Cast. Your current story was left as it was.'
+                : result === 'changed'
+                  ? 'The original Cast’s bible changed while writing. The new bible was not saved.'
+                  : 'The original Cast is no longer available. The new bible was not saved.',
+            tone: result === 'saved' ? 'success' : 'warning',
+            ttlMs: 0,
+          });
+          return;
+        }
+        if (
+          (target && !storyBibleTargetUnchanged(target)) ||
+          JSON.stringify(bioRef.current) !== originalBio
+        ) {
+          setError('The bible changed while writing. The new bible was not saved.');
           return;
         }
         await beginStoryFromBio(data.bio);
@@ -217,6 +253,7 @@ export function useRoleplayBioFlow({
       }
     },
     [
+      activeCharacterId,
       beginStoryFromBio,
       hasReferenceImage,
       playAsResolved,
