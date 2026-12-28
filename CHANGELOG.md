@@ -9,6 +9,19 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.85.0] - 2026-12-28
+
+- Before the ordinary stills Castcut makes can leave it, they now get the adult check, which needs a vision model. Without one, your stills stay in Castcut: you can use them there, but not download, share or export them, and backups leave them out and say how many. Set up a vision model before you update if you don't have one. There is no way yet to release them by hand.
+- The answer is kept, so the same picture isn't asked about again.
+- Older pictures are asked about ahead of time, while ComfyUI has been idle for 10 minutes. The Gallery shows how far it has got.
+- Your first backup after this update leaves out older stills that haven't been asked about yet, and says how many. Before you update, close Castcut and copy its whole data folder to another disk. Don't use a Pictures backup for this. Castcut asks about the rest while ComfyUI is idle, so make another one later and look at how many it still leaves out.
+- A picture you changed with Fix an area or Fix the face is also checked before it leaves. It may look ready in the app and then be refused when you download, share or export it; you can still see and use it in Castcut. The picture it was made from is treated as before.
+- The saved face picture follows the same rule as your stills: until it has been checked, you can use it in Castcut, but it isn't downloaded, shared or backed up.
+
+### Commits
+
+- Ask about ordinary stills before they leave
+
 ## [v4.84.0] - 2026-12-28
 
 - Story, Shot and Outfit: each cut-out photo is now kept by itself. Before, the newest one took the place of the one before, and a photo that waited for its check could keep another Cast's takes waiting too. One saved before is read from its own file in ComfyUI. If that file is no longer there, the render stops and asks you to pick the picture again.
