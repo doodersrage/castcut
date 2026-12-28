@@ -229,6 +229,17 @@ describe('Rapid duo recipe', () => {
       }),
       null
     );
+    const qwen21 = buildStoryRapidDuoRecipe({
+      model: 'qwen-image-2.1-edit-turbo-8',
+      blurb: 'reverse cowgirl on the bed',
+      omitGarment: true,
+      hasGarmentImage: false,
+      hasPoseGuide: true,
+      guideLayout: 'bent',
+    })!;
+    assert.match(qwen21, /^Explicit sex photo:/);
+    assert.match(qwen21, /Reverse cowgirl/);
+    assert.doesNotMatch(qwen21, /pose map|bent forward/i);
   });
 
   it("Story: places the bodies the pose map draws, not the blurb's other layout", async () => {
