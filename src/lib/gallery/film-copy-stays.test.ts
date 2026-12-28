@@ -99,6 +99,35 @@ for (const mode of MODES)
       assert.deepEqual(m.register.adultEntryLinks(who.userId, FIRST), marks, 'nothing recorded');
     });
 
+    it('a plate kept by its content: never in a film’s way, nor refused itself', async () => {
+      const who = userOf(mode);
+      const [mine, plate, next] = ['film one', 'a plate', 'the next plate'].map(picture) as [Buffer, Buffer, Buffer];
+      const keepPlate = async (bytes: Buffer) => {
+        const form = new FormData();
+        form.append('kind', 'original');
+        form.append('galleryEntryId', 'session-plate-story');
+        form.append('file', new File([new Uint8Array(bytes)], NAME, { type: 'image/png' }));
+        const answer = await m.persist.POST(
+          new Request('http://castcut.test/api/gallery/media/persist', {
+            ...{ method: 'POST', body: form, headers: headersOf(who) },
+          })
+        );
+        const { originalUrl } = (await answer.json()) as { originalUrl: string };
+        return { status: answer.status, id: /media\/([^?]+)/.exec(originalUrl)![1]! };
+      };
+      const [first, second] = [await keepPlate(plate), await keepPlate(next)];
+      assert.deepEqual([first.status, second.status, first.id === second.id], [200, 200, false]);
+      film(who, FIRST);
+      keep(who, FIRST, mine);
+      film(who, SECOND);
+      comfyHas(who, plate);
+      const refused = await save(who, FIRST);
+      assert.deepEqual([refused.status, refused.why], [409, 'film']);
+      assert.equal((await save(who, SECOND)).status, 200, 'the plate is no other film');
+      for (const [id, bytes] of [[FIRST, mine], [SECOND, plate], [first.id, plate], [second.id, next]] as const)
+        assert.equal(same(kept(who, id), bytes), true, id);
+    });
+
     it('the refused save changes nothing about where the film may go', async () => {
       const who = userOf(mode);
       film(who, FIRST);
