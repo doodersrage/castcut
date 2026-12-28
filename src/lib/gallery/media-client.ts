@@ -260,7 +260,10 @@ export function castPlateMediaId(characterId: string, lookId?: string): string |
   return id;
 }
 
-/** Session plate for one tool. Separate from the face-lock file and from Cast plates. */
+/**
+ * A plate made in one tool, as it is sent: the server adds its content's hash to the name and
+ * answers with that address (files-without-a-row.ts plateNameByContent).
+ */
 export function sessionPlateMediaId(slot: 'fitting' | 'day' | 'story'): string {
   return `session-plate-${slot}`;
 }

@@ -11,9 +11,10 @@ const ID = `(?:${UUID}|[0-9a-z]{7,9}-[0-9a-z]{1,6})`;
 const CAST = `char-(?:${ID}|rp-(?:roleplay-${UUID}|cast-char-${ID}))`;
 
 const SHAPES = [
-  // gallery/media-client.ts castPlateMediaId, sessionPlateMediaId
+  // gallery/media-client.ts castPlateMediaId
   `cast-plate-${CAST}(?:-look-${ID})?`,
-  'session-plate-(?:fitting|day|story)',
+  // One a tool made: plateNameByContent below; without the hash, from before 2026-12-27
+  'session-plate-(?:fitting|day|story)(?:-[0-9a-f]{32})?',
   // mobile/MobileCaptureTool.tsx: a photo taken there, and its cut-out
   `capture-(?:${UUID}|plate-\\d{13}-[0-9a-z]{1,6})-(?:original|isolated)`,
   // film/cut-package.ts packageMediaEntryId
@@ -22,4 +23,14 @@ const SHAPES = [
 
 export function isOwnFileWithoutRow(entryId: string): boolean {
   return SHAPES.some(shape => shape.test(entryId));
+}
+
+/**
+ * A tool's plate is kept by its content: `session-plate-story-<hash>`. All Casts' plates of a tool
+ * had one name, so each new one took the place, and the links, of the one before. Null: another
+ * kind of file, kept under the name it was sent with.
+ */
+export function plateNameByContent(entryId: string, sha256: string): string | null {
+  const slot = /^(session-plate-(?:fitting|day|story))(?:-[0-9a-f]{32})?$/.exec(entryId)?.[1];
+  return slot ? `${slot}-${sha256.slice(0, 32)}` : null;
 }
