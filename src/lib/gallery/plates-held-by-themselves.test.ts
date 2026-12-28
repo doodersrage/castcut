@@ -140,3 +140,82 @@ for (const mode of MODES)
       assert.equal((await keptBytes(who, url))?.equals(old), true);
     });
   });
+
+for (const mode of MODES)
+  describe(`a plate saved with the address all had goes by its own file (${mode})`, () => {
+    const OLD_ADDRESS = '/api/gallery/media/session-plate-day?variant=original&v=5';
+    /** Mara's plate, made from the take, and Nora's: the old address gives the one saved last. */
+    const savedBefore = async (last: 'maras' | 'noras') => {
+      const who = userOf(mode);
+      await pictureCheckAnswers();
+      const file = await upload(who, 'mara-cutout.png', picture('maras plate'), view(TAKE));
+      const own = await upload(who, 'nora-cutout.png', picture('noras plate'));
+      const { recordAdultMadeCopy } = await import('../sqlite/adult-held');
+      const { persistGalleryOriginalFile } = await import('./media-store');
+      if (last === 'maras')
+        recordAdultMadeCopy(who.userId ?? '', 'session-plate-day', { url: view(TAKE) });
+      persistGalleryOriginalFile({
+        ...{ userId: who.userId, entryId: 'session-plate-day', index: 0 },
+        ...{ buffer: picture(`${last} plate`), contentType: 'image/png', filename: 'plate.png' },
+      });
+      return { who, file, own };
+    };
+    /** The page queues it: its own steps, on the real routes. */
+    const send = async (who: Who, filename: string) => {
+      const routes = globalThis.fetch;
+      const { GET } = await import('../../app/api/comfyui/view/route');
+      const { POST } = await import('../../app/api/comfyui/upload/route');
+      const headers: Record<string, string> = who.cookie ? { cookie: who.cookie } : {};
+      const loaded: string[] = [];
+      globalThis.fetch = (async (input: string, init?: RequestInit) => {
+        const url = String(input);
+        if (!url.startsWith('/')) return routes(input, init);
+        const request = new Request(`http://castcut.test${url}`, { ...init, headers });
+        if (url.startsWith('/api/comfyui/view?')) {
+          loaded.push(new URL(request.url).searchParams.get('filename')!);
+          return GET(request);
+        }
+        if (url.startsWith('/api/gallery/media/'))
+          return new Response(new Uint8Array((await keptBytes(who, url))!));
+        return POST(request);
+      }) as typeof fetch;
+      try {
+        const { resolveQueueInputImageFilename } = await import('../queue/input-image');
+        const name = await resolveQueueInputImageFilename({ imageUrl: OLD_ADDRESS, filename });
+        return { name, loaded };
+      } catch (error) {
+        return { error: error as Error, loaded };
+      } finally {
+        globalThis.fetch = routes;
+      }
+    };
+
+    it('its own file was refused: it isn’t used, whatever the old address gives now', async () => {
+      const { who, file } = await savedBefore('noras');
+      withholdTake(who, true);
+      const sent = await send(who, file);
+      assert.equal(sent.name, undefined);
+      assert.ok(sent.error);
+    });
+
+    it('its own file is fine: it goes, whatever the old address follows', async () => {
+      const { who, own } = await savedBefore('maras');
+      withholdTake(who, true);
+      const sent = await send(who, own);
+      assert.equal(sent.error, undefined);
+      assert.deepEqual(sent.loaded, [own]);
+      const made = await SENDERS['the queue'](who, sent.name!);
+      assert.equal(loadedBy(made!), sent.name);
+      assert.deepEqual(await waysOut(who, made!), EVERYWHERE);
+    });
+
+    it('refused after it was sent: what was made from it is held', async () => {
+      const { who, file } = await savedBefore('noras');
+      const sent = await send(who, file);
+      assert.deepEqual(sent.loaded, [file]);
+      const made = await SENDERS['the queue'](who, sent.name!);
+      assert.deepEqual(await waysOut(who, made!), EVERYWHERE);
+      withholdTake(who, true);
+      assert.deepEqual(await waysOut(who, made!), []);
+    });
+  });

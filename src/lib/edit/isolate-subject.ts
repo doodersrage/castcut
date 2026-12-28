@@ -1,3 +1,11 @@
+import {
+  isComfyInputUrl,
+  isSharedPlateUrl,
+  PLATE_FILE_GONE,
+  PlateNotFound,
+  plateUrl,
+  refuseSharedPlate,
+} from '../gallery/shared-plate';
 import { madeFrom } from '../media/file-source';
 import { IDENTITY_MEDIA_URL } from '../gallery/media-client';
 import { stampedUploadName } from '../storage/upload-name';
@@ -97,6 +105,10 @@ export function collectIsolateSourceUrls(input: {
     }
     urls.push(trimmed);
   };
+  if (isSharedPlateUrl(input.imageUrl)) {
+    // Its own file, and nothing else of that name.
+    return [plateUrl(input.imageUrl, input.filename, input.comfyUrl)];
+  }
   push(input.imageUrl);
   const filename = input.filename?.trim();
   const foldered = filename ? viewInSubfolder(input.imageUrl, filename) : null;
@@ -129,10 +141,14 @@ export async function loadImageBlobFromUrls(
     if (!trimmed) {
       continue;
     }
+    refuseSharedPlate(trimmed);
     try {
       const response = await fetch(trimmed);
       if (!response.ok) {
-        lastError = new Error(`Could not load that photo to isolate (HTTP ${response.status}).`);
+        lastError =
+          urls.length === 1 && isComfyInputUrl(trimmed)
+            ? new PlateNotFound(PLATE_FILE_GONE)
+            : new Error(`Could not load that photo to isolate (HTTP ${response.status}).`);
         continue;
       }
       const blob = await response.blob();

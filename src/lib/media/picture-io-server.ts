@@ -3,6 +3,12 @@
  * /view (else the app's kept copy, as /api/comfyui/view answers) or the app's own origin, uploaded
  * as /api/comfyui/upload does (named by content, a copy kept), looked for with HEAD /view.
  */
+import {
+  isComfyInputUrl,
+  PLATE_FILE_GONE,
+  PlateNotFound,
+  refuseSharedPlate,
+} from '@/lib/gallery/shared-plate';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { configuredEngineAddresses } from '@/lib/server/engine-addresses';
 import { pinnedFetch } from '@/lib/server/url-safety-server';
@@ -90,6 +96,7 @@ export async function loadPictureAsStored(
   const fetchImpl = options.fetchImpl ?? fetch;
   const trimmed = url.trim();
   if (!trimmed) return null;
+  refuseSharedPlate(trimmed);
   if (/^data:/i.test(trimmed)) {
     const response = await fetchImpl(trimmed).catch(() => null);
     return response?.ok ? response.blob() : null;
@@ -285,6 +292,7 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
   return {
     loadBlob: async urls => {
       for (const url of urls) {
+        refuseSharedPlate(url);
         const stored = await loadPictureAsStored(url, options).catch(() => null);
         if (!stored?.size) continue;
         const bytes = new Uint8Array(await stored.arrayBuffer());
@@ -294,6 +302,7 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
         for (const from of sourcesOf(blob)) readHere.set(from, sha256Hex(bytes));
         return blob;
       }
+      if (urls.length === 1 && isComfyInputUrl(urls[0]!)) throw new PlateNotFound(PLATE_FILE_GONE);
       throw new Error('Could not load the picture.');
     },
     upload: async file => {

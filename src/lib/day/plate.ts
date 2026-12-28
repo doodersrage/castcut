@@ -1,3 +1,4 @@
+import { isSharedPlateUrl, plateUrl, shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { activeLook, type CharacterRecord } from '@/lib/character/os';
 import {
   galleryEntryDownloadUrls,
@@ -394,9 +395,13 @@ export function resolveDayPlateForIsolate(input: {
   ) {
     return {
       ...base,
-      imageUrl: overrideUrl || base.imageUrl,
-      filename: overrideFilename || base.filename,
-      originalUrl: input.cache.plateOriginalUrl?.trim() || base.originalUrl || base.imageUrl,
+      imageUrl: plateUrl(overrideUrl, overrideFilename) || base.imageUrl,
+      // (An address that could be another Cast's takes no other picture's name: it is refused.)
+      filename: overrideFilename || (isSharedPlateUrl(overrideUrl) ? undefined : base.filename),
+      originalUrl:
+        shownPlateUrl(plateUrl(input.cache.plateOriginalUrl, input.cache.plateOriginalFilename)) ||
+        base.originalUrl ||
+        base.imageUrl,
       originalFilename:
         input.cache.plateOriginalFilename?.trim() || base.originalFilename || base.filename,
       isolated: true,

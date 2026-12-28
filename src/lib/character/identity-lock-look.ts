@@ -12,6 +12,7 @@
  * Pure: no store access, so character-os can use it without an import cycle.
  */
 
+import { isSharedPlateUrl, plateUrl } from '../gallery/shared-plate';
 import type { CharacterLook } from './os';
 import type { SharedToolSettings } from '../settings/cache';
 
@@ -95,7 +96,7 @@ function lookPictureSets(look: LookPictures): { names: Set<string>; urls: Set<st
     if (value) names.add(value);
   }
   for (const url of [ip?.imageUrl, look.reference?.isolatedUrl, look.reference?.originalUrl]) {
-    const value = comparableUrl(url);
+    const value = isSharedPlateUrl(url) ? '' : comparableUrl(url);
     if (value) urls.add(value);
   }
   return { names, urls };
@@ -210,7 +211,9 @@ export function lookFace(look: LookPictures | null | undefined): LookFace | null
   }
   const ref = look.reference;
   const filename = text(ref?.isolatedFilename) || text(ref?.originalFilename);
-  const imageUrl = text(ref?.isolatedUrl) || text(ref?.originalUrl);
+  const imageUrl =
+    plateUrl(ref?.isolatedUrl, ref?.isolatedFilename) ||
+    plateUrl(ref?.originalUrl, ref?.originalFilename);
   if (!filename && !imageUrl) {
     return null;
   }

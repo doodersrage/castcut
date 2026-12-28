@@ -4,6 +4,7 @@
  * app does not, so the shared code never imports Play.
  */
 
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import { openClipRestyle } from '../clip/restyle-open';
 import { openClipBackground } from '../clip/background-open';
 import { openMotionBrush } from '../clip/motion-open';
@@ -208,7 +209,7 @@ registerReferenceHealthItems(dayPartnerReferenceHealth);
 // LoRA "Check on Cast" compares against Day's session plate (the plate Day stills go out with).
 registerFaceCheckReference(() => {
   const day = loadSettingsCache().tools.day;
-  const url = day?.plateImageUrl?.trim();
+  const url = plateUrl(day?.plateImageUrl, day?.plateImageFilename);
   if (url?.includes('/api/comfyui/view?')) return url;
   return comfyInputViewUrl(day?.plateImageFilename);
 });

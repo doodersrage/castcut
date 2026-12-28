@@ -1,3 +1,10 @@
+import {
+  isComfyInputUrl,
+  PLATE_FILE_GONE,
+  PlateNotFound,
+  plateUrl,
+  refuseSharedPlate,
+} from '../gallery/shared-plate';
 import type { ComfyImageModel } from '../comfy-models/client';
 import { uploadComfyInputImage } from '../comfyui/image-upload';
 import { isPageMadeInputName } from '../adult/page-made-names';
@@ -71,8 +78,11 @@ export async function resolveQueueInputImage(
   }
 
   if (options.imageUrl?.trim()) {
-    const response = await fetch(options.imageUrl);
+    const imageUrl = plateUrl(options.imageUrl, options.filename);
+    refuseSharedPlate(imageUrl);
+    const response = await fetch(imageUrl);
     if (!response.ok) {
+      if (isComfyInputUrl(imageUrl)) throw new PlateNotFound(PLATE_FILE_GONE);
       throw new Error(`Could not fetch image for ComfyUI upload (HTTP ${response.status}).`);
     }
     const blob = await response.blob();
@@ -84,7 +94,7 @@ export async function resolveQueueInputImage(
       comfyUrl: options.comfyUrl,
       kind: options.kind,
       originalRef: options.originalRef,
-      sourceUrl: options.imageUrl,
+      sourceUrl: imageUrl,
       tool: options.tool,
     });
     return {

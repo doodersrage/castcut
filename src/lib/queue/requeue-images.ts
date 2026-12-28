@@ -1,3 +1,4 @@
+import { isSharedPlateUrl } from '@/lib/gallery/shared-plate';
 import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import type { WorkflowParamValues } from '../comfyui/config';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
@@ -140,7 +141,8 @@ export async function refreshQueueImageParamsForRequeue(input: {
         figurePixelSize = { width: uploaded.width, height: uploaded.height };
       }
     } catch (error) {
-      if (error instanceof UploadSourceRefused) throw error;
+      if (error instanceof UploadSourceRefused || isSharedPlateUrl(input.sourceImageUrl))
+        throw error;
       // Keep stale filename; ComfyUI may reject it.
     }
     if (!figurePixelSize && input.sourceImageUrl?.trim()) {

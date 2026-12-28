@@ -1,5 +1,6 @@
 'use client';
 
+import { shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
@@ -103,7 +104,7 @@ export function useDayPlateIsolate(input: {
     cache: isolateCache,
   });
   const hasPlate = Boolean(plate?.filename?.trim() || plate?.imageUrl?.trim());
-  const displayUrl = previewUrl || plate?.imageUrl?.trim() || null;
+  const displayUrl = previewUrl || shownPlateUrl(plate?.imageUrl?.trim() ?? '') || null;
 
   const clearPreview = useCallback(() => {
     setPreviewUrl(previous => {
