@@ -297,8 +297,8 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
       for (const url of urls) {
         refuseSharedPlate(url);
         const stored = await loadPictureAsStored(url, options).catch(error => {
-          // Another account's file is said to be unreadable, no more.
-          withheld ||= isComfyFileRefused(error) && error.reason !== 'owner';
+          // Anything else (another account's file, one that waits) is said to be unreadable, no more.
+          withheld ||= isComfyFileRefused(error) && error.reason === 'adult';
           return null;
         });
         if (!stored?.size) continue;

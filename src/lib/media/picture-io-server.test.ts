@@ -76,6 +76,24 @@ describe('kept pictures on the server', () => {
     assert.equal(fetched.length, 1);
   });
 
+  it('only what the adult check refused is said to be; one that waits, or isn’t yours, isn’t', async () => {
+    const { serverPictureIo } = await import('./picture-io-server');
+    const { ComfyFileRefused } = await import('../comfyui/file-read-server');
+    const { PLATE_FILE_GONE, PLATE_NOT_LET_THROUGH } = await import('../gallery/shared-plate');
+    const said = async (reason: 'adult' | 'waiting' | 'owner') => {
+      const refused = Object.assign(new Response('x'), {
+        arrayBuffer: () => Promise.reject(new ComfyFileRefused(reason)),
+      });
+      const io = serverPictureIo({ fetchImpl: (async () => refused) as typeof fetch });
+      return io
+        .loadBlob(['/api/comfyui/view?filename=a.png&type=input'])
+        .then(() => 'read', (error: Error) => error.message);
+    };
+    assert.equal(await said('adult'), PLATE_NOT_LET_THROUGH);
+    assert.equal(await said('waiting'), PLATE_FILE_GONE);
+    assert.equal(await said('owner'), PLATE_FILE_GONE);
+  });
+
   it('server storage off: fetched from the app as before', async () => {
     storage = false;
     const { loadPictureOnServer } = await import('./picture-io-server');
