@@ -79,7 +79,7 @@ async function save(who: Who, galleryEntryId: string, more: Record<string, unkno
     })
   );
   const body = (await answer.json()) as Record<string, unknown>;
-  return { status: answer.status, why: body.filmCopy, error: body.error, body };
+  return { status: answer.status, why: body.copyRefused, error: body.error, body };
 }
 
 for (const mode of MODES)
@@ -93,7 +93,7 @@ for (const mode of MODES)
       const marks = m.register.adultEntryLinks(who.userId, FIRST);
       const answer = await save(who, FIRST);
       assert.equal(same(kept(who, FIRST), mine), true, 'the copy that was there');
-      assert.deepEqual([answer.status, answer.why], [409, 'kept']);
+      assert.deepEqual([answer.status, answer.why], [409, 'film']);
       assert.match(String(answer.error), /wasn’t replaced/);
       assert.equal(typeof answer.body.originalPath, 'string', 'the page learns that it has one');
       assert.deepEqual(m.register.adultEntryLinks(who.userId, FIRST), marks, 'nothing recorded');
@@ -314,17 +314,4 @@ for (const mode of MODES)
       assert.equal((await save(who, SECOND)).status, 200);
       assert.equal(same(kept(who, FIRST), next) && same(kept(who, SECOND), next), true);
     });
-
-    for (const kind of ['a single take', 'a clip'])
-      it(`${kind} is as before: a file under the same name takes the place of its copy`, async () => {
-        const who = userOf(mode);
-        const next = picture('take two');
-        const filename = kind === 'a clip' ? NAME : 'rosa.png';
-        const images = [{ filename, subfolder: '', type: 'output' }];
-        row(who, FIRST, kind === 'a clip' ? { mediaKind: 'video', images } : { images });
-        keep(who, FIRST, picture('take one'));
-        comfyHas(who, next, filename);
-        assert.equal((await save(who, FIRST, { filename })).status, 200);
-        assert.equal(same(kept(who, FIRST), next), true);
-      });
   });

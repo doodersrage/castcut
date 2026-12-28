@@ -18,12 +18,13 @@ import {
 } from '@/lib/comfyui/outputs';
 import { durableGalleryOriginalUrl, durableGalleryThumbUrl } from '@/lib/gallery/media-client';
 import {
+  durableThumbRelativePath,
   persistGalleryThumbFile,
   persistIdentityFile,
   persistGalleryOriginalFile,
 } from '@/lib/gallery/media-store';
-import { FILM_COPY_REFUSED, filmCopyRefusal } from '@/lib/gallery/film-copy-server';
-import { mediaOwner, originalFileName } from '@/lib/gallery/kept-files';
+import { COPY_REFUSED, keptCopyRefusal } from '@/lib/gallery/film-copy-server';
+import { keptGalleryFileIndexes, mediaOwner, originalFileName } from '@/lib/gallery/kept-files';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { holdGalleryEntryOnServer } from '@/lib/sqlite/gallery';
 import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
@@ -232,6 +233,41 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
 }
 
 /**
+ * A take whose file's name ComfyUI used again: its copy stays, and nothing is recorded. The page is
+ * told where that copy is. Null: go on with the save.
+ */
+function refuseOverKeptCopy(
+  at: { userId: string | null; entryId: string; index: number; filename: string },
+  bytes: Buffer
+): NextResponse | null {
+  const { userId, entryId, index } = at;
+  try {
+    const why = keptCopyRefusal(at, bytes);
+    if (!why) return null;
+    if (why === 'later') return apiError(COPY_REFUSED[why], 503, { copyRefused: why });
+    const folder = `gallery-media/${mediaOwner(userId)}/${entryId}`;
+    return apiError(COPY_REFUSED[why], 409, {
+      copyRefused: why,
+      ...(why === 'anothers' ? {} : { originalPath: `${folder}/${originalFileName(index)}` }),
+      ...(keptGalleryFileIndexes({ userId, entryId }).thumbs.includes(index)
+        ? { path: durableThumbRelativePath(mediaOwner(userId), entryId, index) }
+        : {}),
+    });
+  } catch (error) {
+    if (isAdultRegisterUnreadable(error)) {
+      return apiError(adultRegisterUnreadableSaveMessage('Gallery copy', false), 503, {
+        adultRegisterUnreadable: true,
+      });
+    }
+    console.error('[gallery] a file was not compared with the copy that is kept:', error);
+    return apiError(
+      'The Gallery copy that is kept couldn’t be read, so nothing was saved over it. Check the disk Castcut keeps its data on.',
+      503
+    );
+  }
+}
+
+/**
  * Auto-persist path: called best-effort right after a job completes, for any
  * engine. Always stores the full-resolution original (image or video/audio/
  * mesh); additionally encodes a small webp thumb for stills, since sharp
@@ -278,19 +314,9 @@ async function persistAutoFromViewParams(
   const sourceEngine = isOwnedEngineId(readEngine) ? readEngine : 'comfyui';
   const sourceUrl = `/api/${sourceEngine}/view?${new URLSearchParams({ filename, subfolder, type })}`;
   const sha256 = sha256Hex(fetched.buffer);
+  const refused = refuseOverKeptCopy({ userId, entryId, index, filename }, fetched.buffer);
+  if (refused) return refused;
   try {
-    // A film whose file's name another one took: its copy stays, and nothing is recorded.
-    const filmCopy = filmCopyRefusal({ userId, entryId, index }, fetched.buffer);
-    if (filmCopy) {
-      return apiError(FILM_COPY_REFUSED[filmCopy], 409, {
-        filmCopy,
-        ...(filmCopy === 'kept'
-          ? {
-              originalPath: `gallery-media/${mediaOwner(userId)}/${entryId}/${originalFileName(index)}`,
-            }
-          : {}),
-      });
-    }
     if (mayBeUntracedAddress(sourceUrl, sha256)) {
       recordAdultKeptCopy(userId ?? '', entryId, {
         file: { filename, subfolder, type: engineFileType(sourceEngine, type) },

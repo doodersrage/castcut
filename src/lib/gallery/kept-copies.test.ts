@@ -385,14 +385,14 @@ describe('kept copies of finished takes', () => {
     assert.equal((await stored('upload'))?.durableOriginalPath, 'kept/upload');
   });
 
-  for (const [filmCopy, now, says] of [
-    ['kept', 'kept/film/original', /^“film-0\.png”.*different file now.*keeps the copy it had/],
+  for (const [copyRefused, now, says] of [
+    ['film', 'kept/film/original', /^“film-0\.png”.*different file now.*keeps the copy it had/],
     ['anothers', undefined, /^“film-0\.png”.*belongs to another film.*couldn't keep a copy/],
   ] as const) {
-    it(`a film whose file’s name another took (${filmCopy}): said once, and not tried again`, async () => {
+    it(`a film whose file’s name another took (${copyRefused}): said once, and not tried again`, async () => {
       const entry = take('film');
       await hold(entry);
-      answer = () => ({ status: 409, body: { error: 'no', filmCopy, originalPath: now } });
+      answer = () => ({ status: 409, body: { error: 'no', copyRefused, originalPath: now } });
       await land(entry);
       await pass(5 * MINUTE);
       assert.equal(sent.length, 1);
@@ -410,11 +410,132 @@ describe('kept copies of finished takes', () => {
     await hold(entry);
     answer = () => ({
       status: 409,
-      body: { error: 'no', filmCopy: 'kept', originalPath: 'kept/film/original' },
+      body: { error: 'no', copyRefused: 'film', originalPath: 'kept/film/original' },
     });
     await land(entry);
     await pass(MINUTE);
     assert.equal((await notices()).length, 1);
+  });
+
+  const usedAgain = (sent: Sent): Answer => ({
+    status: 409,
+    body: {
+      ...{ error: 'no', copyRefused: 'take', path: `here/${sent.id}/thumb-${sent.index}` },
+      originalPath: `here/${sent.id}/original-${sent.index}`,
+    },
+  });
+
+  it('takes whose files’ names were used again: one notice with their number', async () => {
+    const entries = Array.from({ length: 40 }, (_, index) => take(`used-${index}`, 2));
+    await hold(...entries);
+    answer = usedAgain;
+    await land(...entries);
+    await pass(5 * MINUTE);
+    assert.equal(sent.length, 80, 'each picture asked once');
+    assert.deepEqual(
+      (await notices()).map(message => message.text),
+      [
+        "ComfyUI has different files under the names of 40 takes now. The Gallery didn't save them, and keeps the copies it had.",
+      ]
+    );
+    const one = await stored('used-7');
+    assert.deepEqual(one?.durableOriginalPaths, ['here/used-7/original-0', 'here/used-7/original-1']);
+    assert.deepEqual(one?.durableThumbPaths, ['here/used-7/thumb-0', 'here/used-7/thumb-1']);
+    assert.deepEqual(waiting(), {});
+  });
+
+  it('one more take while that notice shows is added to it; after it was closed, counted anew', async () => {
+    const [first, second, third] = [take('one'), take('two'), take('three')];
+    await hold(first, second, third);
+    answer = usedAgain;
+    await land(first);
+    await pass(MINUTE);
+    const [alone] = await notices();
+    assert.match(alone!.text, /under the name of 1 take now/);
+    assert.equal(alone!.href, '/gallery?focus=one');
+    await land(second);
+    await pass(MINUTE);
+    const both = await notices();
+    assert.equal(both.length, 1);
+    assert.match(both[0]!.text, /names of 2 takes now/);
+    const { dismissSystemTrayMessage } = await import('../app/system-tray-messages');
+    dismissSystemTrayMessage(both[0]!.id);
+    await land(third);
+    await pass(MINUTE);
+    assert.deepEqual(
+      (await notices()).map(message => message.href),
+      ['/gallery?focus=three']
+    );
+  });
+
+  describe('a take that has an old copy, and the server doesn’t know its new file yet', () => {
+    const OLD = ['old/new-file/original-0', 'old/new-file/original-1'];
+    const notYet: Answer = { status: 503, body: { error: 'no', copyRefused: 'later' } };
+    /** Its second picture is the new one; the first one's copy is right. */
+    const landed = async () => {
+      const entry = {
+        ...take('new-file', 2),
+        ...{ durableOriginalPath: OLD[0], durableOriginalPaths: OLD },
+      } as ComfyGalleryEntry;
+      await hold(entry);
+      answer = call => (call.index === 1 ? notYet : kept(call));
+      await land(entry);
+      await pass(2 * MINUTE);
+      return (await notices()).map(message => message.text);
+    };
+    const SAID =
+      "The Gallery couldn't keep its own copy of 1 take. If ComfyUI deletes its file, the take is gone.";
+    const asked = () => sent.filter(call => call.index === 1).length;
+
+    it('the tries run out: one notice, still listed, and Try again asks and saves it', async () => {
+      assert.deepEqual(await landed(), [SAID]);
+      assert.equal(asked(), 3);
+      assert.deepEqual(Object.keys(waiting()), ['new-file']);
+      assert.equal((await stored('new-file'))?.durableOriginalPaths?.[1], OLD[1]);
+
+      // Again and again without a change: asked each time, said each time, never off the list.
+      for (const round of [2, 3, 4]) {
+        const [notice] = await notices();
+        assert.equal(notice!.actionLabel, 'Try again');
+        const { dismissSystemTrayMessage } = await import('../app/system-tray-messages');
+        dismissSystemTrayMessage(notice!.id);
+        notice!.onAction!();
+        await pass(2 * MINUTE);
+        assert.equal(asked(), 3 * round);
+        assert.deepEqual(
+          (await notices()).map(message => message.text),
+          [SAID]
+        );
+        assert.deepEqual(Object.keys(waiting()), ['new-file']);
+      }
+
+      answer = kept;
+      (await notices())[0]!.onAction!();
+      await pass(MINUTE);
+      assert.equal(
+        (await stored('new-file'))?.durableOriginalPaths?.[1],
+        'kept/new-file/original-1'
+      );
+      assert.deepEqual(waiting(), {});
+    });
+
+    it('the next page load asks for it, and saves it once the server knows the file', async () => {
+      await landed();
+      const before = asked();
+      const { createKeptCopies } = await import('./kept-copies');
+      createKeptCopies().resume();
+      await pass(2 * MINUTE);
+      assert.equal(asked() - before, 3);
+      assert.deepEqual(Object.keys(waiting()), ['new-file']);
+      answer = kept;
+      createKeptCopies().resume();
+      await pass(MINUTE);
+      assert.equal(
+        (await stored('new-file'))?.durableOriginalPaths?.[1],
+        'kept/new-file/original-1'
+      );
+      assert.deepEqual(waiting(), {});
+    });
   });
 
   it('reads a list from storage, dropping what it cannot read and what is a week old', async () => {
