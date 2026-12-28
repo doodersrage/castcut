@@ -68,7 +68,7 @@ async function sound(who: Who, kind: string, from?: { url: string; bytes: Buffer
   await own(who, name, 'input');
   if (from) {
     const { linkToolOutput } = await import('./tool-output-server');
-    linkToolOutput(who.userId, from, [{ filename: name, subfolder: '', type: 'input' }]);
+    linkToolOutput(who.userId, { ...from, readFrom: null }, [{ filename: name, subfolder: '', type: 'input' }]);
   }
   return { url: view(name, 'input'), bytes };
 }

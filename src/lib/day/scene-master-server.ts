@@ -4,6 +4,7 @@ import 'server-only';
 import { renderSeed } from '../comfyui/test-seed';
 
 import { randomInt } from 'node:crypto';
+import type { ReadFrom } from '../adult/read-from-server';
 import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import {
   sha256Hex,
@@ -70,7 +71,7 @@ export async function cutShotFromMaster(input: {
    * fail or the page go away — so the caller links it to its master's adult hold whatever happens
    * next. `master`: the content hash of the master as read. A throw stops the cut.
    */
-  onOutput?: (image: ComfyImageRef, master: { sha256: string }) => void;
+  onOutput?: (image: ComfyImageRef, master: { sha256: string; readFrom: ReadFrom | null }) => void;
   /** Told each ComfyUI job it queues (the crop, the detail pass), as soon as it is queued. */
   onQueued?: (promptId: string) => void;
 }): Promise<MasterCutResult> {
@@ -83,7 +84,8 @@ export async function cutShotFromMaster(input: {
   }).catch(() => null);
   if (!fetched?.buffer.byteLength)
     return { available: false, reason: 'The master could not be read.' };
-  const master = { sha256: sha256Hex(new Uint8Array(fetched.buffer)) };
+  const { readFrom } = fetched;
+  const master = { sha256: sha256Hex(new Uint8Array(fetched.buffer)), readFrom };
   // Held while the master is, and so is the cut made from either copy.
   const madeFromMaster: UploadMadeFrom = {
     link: (file: UploadedFile) => {
@@ -91,6 +93,7 @@ export async function cutShotFromMaster(input: {
         url: input.masterUrl,
         entryId: input.masterEntryId,
         bytes: fetched.buffer,
+        readFrom,
       };
       try {
         linkToolOutput(input.userId, source, [file]);

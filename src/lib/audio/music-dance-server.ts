@@ -117,7 +117,9 @@ export async function danceToMusic(input: {
         bytes: new Uint8Array(still.buffer),
         filename: 'castcut-dance-still.png',
         mimeType: still.contentType || 'image/png',
-        madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer } },
+        madeFrom: {
+          sources: { url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom },
+        },
       }),
     ]);
     input.job?.progress({ total: 2, done: 1, note: 'Dancing on ComfyUI' });
@@ -154,7 +156,7 @@ export async function danceToMusic(input: {
     linkToolJobOutput(
       input.userId,
       promptId,
-      [{ url: input.stillUrl, bytes: still.buffer }, ...heard],
+      [{ url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom }, ...heard],
       [clip]
     );
     return `/api/comfyui/view?${new URLSearchParams({

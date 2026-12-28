@@ -319,10 +319,15 @@ async function leavingVerdict(
   // Read all the same, so that the file's own check starts in this try too.
   if (verdict !== 'go') return read === 'adult' ? 'adult' : verdict;
   if (why === 'source' && notes) notes.sourceUnread = true;
+  if (read === 'unread' && why !== 'gone' && notes) notes.away = true;
   // Not to be had (someone else's, gone, unreachable): the route's own read answers it. Withheld
   // is said here: one told only by its content is on no list by its name.
   return read === 'unread' && !pageAsk ? 'go' : read;
 }
+
+const keepsOriginal = (entryId: string, who: Asker): boolean =>
+  Boolean(entryId) &&
+  keptGalleryFileIndexes({ userId: who.userId ?? null, entryId }).originals.length > 0;
 
 /**
  * Must this file have its own check before it leaves, and can't it be read for it? (Its entry has
@@ -342,8 +347,7 @@ async function cannotBeChecked(
     const key = file && adultFileKey(file);
     if (!file || !key) return false;
     const userId = who.userId ?? null;
-    const kept = () =>
-      Boolean(entryId) && keptGalleryFileIndexes({ userId, entryId }).originals.length > 0;
+    const kept = () => keepsOriginal(entryId, who);
     const known = comfyFileOwners(file);
     const theirs = known.some(({ owner }) => !owner || owner === scopeOfUser(userId));
     // (An untraced row is no record of whose it is.)
@@ -404,6 +408,8 @@ type LeavingNotes = {
   sourceUnread?: boolean;
   /** What one that waits was made from waits for its check as well. */
   sourceWaits?: boolean;
+  /** It couldn't be read, and isn't known to be gone. */
+  away?: boolean;
 };
 
 /** Said when a file waits because what it was made from is out of reach. */
@@ -478,7 +484,7 @@ async function judgeShots(
   refs: readonly (AdultShotLike | AdultMediaRef)[],
   who: Asker,
   /** Count the shots that can't be read for the check they need (`made`: cannotBeChecked). */
-  countUnread: boolean | 'made' = false
+  countUnread: boolean | 'made' | 'packed' = false
 ): Promise<{
   waiting: number;
   uploaded: number;
@@ -543,7 +549,10 @@ async function judgeShots(
   };
   const { isGalleryImportEntry } = await import('./kept-copy-server');
   for (const { url, entryId, title, own, over } of asked.values()) {
-    const verdict = await leavingVerdict(url, entryId, who, false, found);
+    const notes: LeavingNotes = {};
+    const verdict = await leavingVerdict(url, entryId, who, false, notes);
+    found.sourceUnread ||= notes.sourceUnread === true;
+    found.sourceWaits ||= notes.sourceWaits === true;
     if (verdict === 'waiting') {
       found.waiting += 1;
       if (withheldByList(url, entryId, who)) found.withheld += 1;
@@ -557,7 +566,8 @@ async function judgeShots(
       countUnread &&
       own &&
       verdict === 'go' &&
-      (await cannotBeChecked(url, entryId, who, countUnread === 'made'))
+      ((countUnread === 'packed' && notes.away && !keepsOriginal(entryId, who)) ||
+        (await cannotBeChecked(url, entryId, who, countUnread !== true)))
     ) {
       found.unread += 1;
       found.unreadOver ||= over === true;
@@ -633,9 +643,10 @@ export async function refuseUntracedWaitingShots(
     forOwner?: boolean;
     /**
      * Each shot counts: it can't be made with one gone (not an editor package). 'made': the film is
-     * made already, with each of them in it (filmMadeRefs).
+     * made already, with each of them in it (filmMadeRefs). 'packed': the same of an editor package,
+     * and one that can't be reached counts though it passed before.
      */
-    everyShot?: boolean | 'made';
+    everyShot?: boolean | 'made' | 'packed';
   } = {}
 ): Promise<Response | null> {
   const found = await judgeShots(refs, who, everyShot);

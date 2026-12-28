@@ -9,7 +9,7 @@ import {
   type GalleryArchiveEntryDescriptor,
 } from '@/lib/gallery/archive-job';
 import { archivePictureUrls } from '@/lib/gallery/archive-job-client';
-import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
+import { adultHeldIndexFor, zipLeftOutNames, zipTakeTitle } from '@/lib/gallery/adult-held-server';
 import {
   adultHeldLeftOutMessage,
   adultLegacyFilmCount,
@@ -34,6 +34,14 @@ function resolveArchiveOwnerId(request: Request): string | null {
   }
   return user.id;
 }
+
+/** What a take is asked about by, and named as in a message. */
+const zipTakeOf = (entry: GalleryArchiveEntryDescriptor) => ({
+  entryId: entry.id,
+  promptId: entry.promptId,
+  urls: archivePictureUrls(entry.images),
+  title: zipTakeTitle(entry.prompt),
+});
 
 /** Takes with no job id: they can't go in the ZIP, so they stay. */
 function noJobIdMessage(count: number): string {
@@ -113,6 +121,11 @@ export async function POST(request: Request) {
   const legacyFilms = adultLegacyFilmCount(heldIndex, leftOutRefs);
   const leftOutMessage = [
     leftOut > 0 ? adultHeldLeftOutMessage(leftOut) : '',
+    await zipLeftOutNames(
+      ownerId,
+      normalized.filter(entry => !staying.has(entry)).map(zipTakeOf),
+      'adult'
+    ),
     adultLegacyFilmNote(heldIndex, leftOutRefs),
     noJobIdMessage(noJobId.length),
   ]
@@ -141,11 +154,7 @@ export async function POST(request: Request) {
     },
     // Kept so its download is checked again (a take withheld since holds the ZIP).
     adultRefs: {
-      entries: normalized.map(entry => ({
-        entryId: entry.id,
-        promptId: entry.promptId,
-        urls: archivePictureUrls(entry.images),
-      })),
+      entries: normalized.map(zipTakeOf),
     },
   });
 

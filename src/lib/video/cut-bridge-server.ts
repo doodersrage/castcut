@@ -163,7 +163,10 @@ export async function uploadCutBridgeFrame(input: {
     filename: `castcut-${typeof input.edge === 'string' ? `bridge-${input.edge}` : 'freeze'}.png`,
     mimeType: 'image/png',
     // Held while its source is (adult/tool-output-server.ts).
-    madeFrom: { owner: input.userId ?? null, sources: { url: input.url, bytes: fetched.buffer } },
+    madeFrom: {
+      owner: input.userId ?? null,
+      sources: { url: input.url, bytes: fetched.buffer, readFrom: fetched.readFrom },
+    },
   });
   return { filename: uploaded.name, ...(frame !== undefined && fps ? { frame, fps } : {}) };
 }

@@ -8,6 +8,7 @@ import FilmReviewShare from '@/components/character/FilmReviewShare';
 import { cutRecipeSummary, isCutRecipe } from '@/lib/video/cut-recipe';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { recipeShapeAndSize, recutFilm } from '@/lib/film/recut';
+import { nlePackageMessage } from '@/lib/film/nle-export';
 import { recutQuestion } from '@/lib/film/recut-left-out';
 import { FILM_SHAPES, normalizeFilmShape, type FilmShape } from '@/lib/video/resolution';
 
@@ -99,6 +100,7 @@ export default function FilmRecutPanel({
         url?: string;
         shots?: number;
         skipped?: number;
+        musicLeftOut?: boolean;
         error?: string;
       };
       if (!response.ok || !body.url) throw new Error(body.error ?? `HTTP ${response.status}`);
@@ -107,10 +109,7 @@ export default function FilmRecutPanel({
       document.body.appendChild(link);
       link.click();
       link.remove();
-      setStatus(
-        `Downloading ${body.shots} shots with the timeline (FCPXML for Resolve, Premiere, Final Cut; EDL; subtitles).` +
-          (body.skipped ? ` ${body.skipped} shot(s) could not be fetched — see README.txt.` : '')
-      );
+      setStatus(nlePackageMessage(body));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not export this film.');
     } finally {

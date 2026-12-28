@@ -25,7 +25,15 @@ import {
   waitsForServerCheck,
 } from '../adult/untraced-waiting';
 import { isOwnUploadAddress } from '../adult/tool-output-check';
-import { adultHeldIndexFor, zipTakesThatStay } from './adult-held-server';
+import {
+  adultHeldIndexFor,
+  zipLeftOutNames,
+  zipTakesThatStay,
+  type AdultZipRefs,
+} from './adult-held-server';
+import { sha256Hex } from './adult-seal-server';
+import type { PackedPicture } from '../adult/zip-leaving-server';
+import { isOwnedEngineId } from '../engine/engine-file-owner-server';
 import { adultHeldLeftOutMessage, couldNotCheckLeftOutMessage } from './adult-check';
 import { archivePictureUrls, type GalleryArchiveEntryDescriptor } from './archive-job-client';
 import { keptGalleryFileIndexes, readGalleryOriginalFile } from './media-store';
@@ -62,7 +70,7 @@ export type GalleryArchiveJob = {
   /** Gallery entry ids to purge after a successful download (client resume). */
   purgeEntryIds?: string[];
   /** The takes in it, checked again against the owner's adult list as it is downloaded. */
-  adultRefs?: { entries: { entryId: string; promptId?: string; urls: string[] }[] };
+  adultRefs?: AdultZipRefs;
   /** Takes not (all) in the ZIP, so never purged for it: which, and how many and why. */
   leftOut?: GalleryArchiveLeftOut;
   /**
@@ -78,6 +86,8 @@ export type GalleryArchiveDownload = {
   state: 'sending' | 'done' | 'stopped';
   /** Bytes sent so far. */
   sent: number;
+  /** Why nothing was sent, where it is another try's turn. */
+  message?: string;
   at: number;
 };
 
@@ -256,6 +266,32 @@ function waitsForServerCheckOnly(
   }
 }
 
+/** Where the app reads one of its pictures (readFromEngine), as its download asks about it again. */
+function packedAddress(
+  entry: GalleryArchiveEntryDescriptor,
+  image: GalleryArchiveEntryDescriptor['images'][number]
+): string {
+  const engine = entry.engineId?.trim() ?? '';
+  // One no longer set up is named all the same: a kept copy doesn't need it.
+  let comfyUrl = entry.comfyUrl?.trim() ?? '';
+  try {
+    comfyUrl = getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: entry.comfyUrl }));
+  } catch {
+    // Refused as an address: reading it says so.
+  }
+  const params = new URLSearchParams({
+    filename: image.filename ?? '',
+    subfolder: image.subfolder ?? '',
+    type: image.type || 'output',
+    ...(isOwnedEngineId(engine)
+      ? { promptId: entry.promptId }
+      : comfyUrl !== getComfyUiBaseUrl()
+        ? { comfyUrl }
+        : {}),
+  });
+  return `/api/${isOwnedEngineId(engine) ? engine : 'comfyui'}/view?${params}`;
+}
+
 /** One of its pictures as the engine has it, read to leave the app. Throws when it may not. */
 async function readFromEngine(
   ownerId: string,
@@ -291,6 +327,7 @@ async function stageEntryImages(input: {
       imageCount: number;
       /** Not every picture it has is among them: it must not be purged for this ZIP. */
       partly: boolean;
+      pictures: PackedPicture[];
     }
   | 'waiting'
   | 'adult'
@@ -356,9 +393,10 @@ async function stageEntryImages(input: {
   );
 
   if (input.entry.status !== 'completed' || listed === 0) {
-    return { diskEntries, imageCount, partly: unlisted || listed > 0 };
+    return { diskEntries, imageCount, partly: unlisted || listed > 0, pictures: [] };
   }
   const usedNames = new Set(['sidecar.json']);
+  const pictures: PackedPicture[] = [];
 
   for (let imageIndex = 0; imageIndex < input.entry.images.length; imageIndex += 1) {
     const image = input.entry.images[imageIndex];
@@ -411,10 +449,15 @@ async function stageEntryImages(input: {
     const diskPath = path.join(entryDir, outName);
     fs.writeFileSync(diskPath, buffer);
     diskEntries.push({ archivePath: `${folder}/${outName}`, diskPath });
+    pictures.push({
+      url: packedAddress(input.entry, image),
+      sha256: sha256Hex(buffer),
+      ...(isKept ? { kept: imageIndex } : {}),
+    });
     imageCount += 1;
   }
 
-  return { diskEntries, imageCount, partly: unlisted || imageCount < listed };
+  return { diskEntries, imageCount, partly: unlisted || imageCount < listed, pictures };
 }
 
 export function runGalleryArchiveJob(
@@ -449,7 +492,12 @@ async function buildArchive(
     });
 
     /** What each take put in it. */
-    let packed: { id: string; diskEntries: ZipDiskEntry[]; imageCount: number }[] = [];
+    let packed: {
+      id: string;
+      diskEntries: ZipDiskEntry[];
+      imageCount: number;
+      pictures: PackedPicture[];
+    }[] = [];
     let imageCount = 0;
     let expectsImages = false;
     const left = {
@@ -517,11 +565,12 @@ async function buildArchive(
 
     // Asked once more as the download will ask, so the ZIP isn't refused for a take it could have
     // been made without.
-    const packedIds = new Set(packed.map(its => its.id));
-    const { stay: held, gone: fileGone } = await zipTakesThatStay(
-      job.ownerId,
-      (job.adultRefs?.entries ?? []).filter(refs => packedIds.has(refs.entryId))
-    );
+    const packedOf = new Map(packed.map(its => [its.id, its.pictures]));
+    const zipRefs = (job.adultRefs?.entries ?? []).flatMap(refs => {
+      const pictures = packedOf.get(refs.entryId);
+      return pictures ? [{ ...refs, packed: pictures }] : [];
+    });
+    const { stay: held, gone: fileGone } = await zipTakesThatStay(job.ownerId, zipRefs);
     for (const entry of entries) {
       const why = held.get(entry.id);
       if (!why) continue;
@@ -535,13 +584,21 @@ async function buildArchive(
     // Said, and not purged. One that isn't in it at all isn't asked about again at the download.
     const leftIds = [...left.waiting, ...left.adult, ...left.tooLarge, ...left.unread];
     if (left.waiting.size > 0) await refreshPictureCheckReady();
+    const namesOf = (why: 'adult' | 'waiting') =>
+      zipLeftOutNames(
+        job.ownerId,
+        (job.adultRefs?.entries ?? []).filter(({ entryId }) => left[why].has(entryId)),
+        why
+      );
     const leftMessage = [
       job.leftOut?.message,
       left.adult.size > 0 ? adultHeldLeftOutMessage(left.adult.size) : '',
+      await namesOf('adult'),
       tooLargeLeftOutMessage(left.tooLarge.size),
       withPictureCheckState(
         untracedLeftOutMessage(left.waiting.size, 'take', left.uploaded, left.imported, left.server)
       ),
+      await namesOf('waiting'),
       couldNotCheckLeftOutMessage(left.unread.size, true, 'take'),
       left.unread.size > 0 && fileGone
         ? 'If this keeps happening, a file may be gone from ComfyUI.'
@@ -551,14 +608,13 @@ async function buildArchive(
       .filter(Boolean)
       .join(' ');
     const stay = new Set([...leftIds, ...left.partly]);
+    // What is really in it, for each download to ask about.
+    const gone = new Set(leftIds);
+    const adultRefs = { entries: zipRefs.filter(refs => !gone.has(refs.entryId)) };
     if (stay.size > 0) {
-      const gone = new Set(leftIds);
       patchJob(jobId, {
         leftOut: { ids: [...(job.leftOut?.ids ?? []), ...stay], message: leftMessage },
         purgeEntryIds: (job.purgeEntryIds ?? []).filter(id => !stay.has(id)),
-        ...(job.adultRefs
-          ? { adultRefs: { entries: job.adultRefs.entries.filter(e => !gone.has(e.entryId)) } }
-          : {}),
       });
     }
 
@@ -641,6 +697,7 @@ async function buildArchive(
       imageCount,
       message: `Ready — ${total - leftIds.length} entries (${imageCount} image${imageCount === 1 ? '' : 's'}).`,
       purgeChecked: true,
+      ...(job.adultRefs ? { adultRefs } : {}),
     });
   } catch (error) {
     patchJob(jobId, {
@@ -668,7 +725,7 @@ export function getGalleryArchiveZipPath(jobId: string): string | null {
 export function noteGalleryArchiveDownload(
   jobId: string,
   downloadId: string,
-  download: Pick<GalleryArchiveDownload, 'state' | 'sent'>
+  download: Pick<GalleryArchiveDownload, 'state' | 'sent' | 'message'>
 ): void {
   const job = readGalleryArchiveJob(jobId);
   if (!job) return;
@@ -713,6 +770,14 @@ export function markGalleryArchiveRefused(jobId: string, message: string): void 
     message,
     purgeEntryIds: [],
   });
+}
+
+/**
+ * A ZIP refused for now that couldn't be made again: it is kept as it is, and nothing (more) is
+ * removed for it.
+ */
+export function keepGalleryArchiveForLater(jobId: string): void {
+  patchJob(jobId, { purgeEntryIds: [] });
 }
 
 /** Clear purge ids after the client finishes removeEntries (stops auto-resume loops). */

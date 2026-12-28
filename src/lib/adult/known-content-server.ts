@@ -9,6 +9,7 @@ import {
   type AdultMediaRef,
 } from '../gallery/adult-check';
 import { ADULT_LINKS_KEY, adultHeldIndexAllOwners } from '../sqlite/adult-held';
+import { otherVersionsOf } from '../sqlite/picture-versions';
 import { decodeJson, getStudioDb } from '../sqlite/studio-db';
 import { contentsThatStay } from './server-verdict-server';
 
@@ -54,7 +55,11 @@ export function fromRefusedContent(
     for (let key = waiting.pop(); key !== undefined; key = waiting.pop()) {
       if (seen.has(key)) continue;
       seen.add(key);
-      if (key.startsWith('h:') && refused.has(key.slice(2))) return true;
+      if (key.startsWith('h:')) {
+        if (refused.has(key.slice(2))) return true;
+        // What the picture's other versions are made from, too.
+        waiting.push(...otherVersionsOf(key.slice(2)).map(sha256 => `h:${sha256}`));
+      }
       waiting.push(...(sources.get(key) ?? []));
     }
     return false;

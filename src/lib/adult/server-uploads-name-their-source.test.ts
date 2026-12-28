@@ -174,7 +174,11 @@ for (const mode of MODES) {
             { references: [{ url: view(reference), shows: 'the coat' }] },
             {
               modelState: async () => 'ready',
-              fetchBytes: async () => ({ buffer: new Uint8Array([2]), contentType: 'image/png' }),
+              fetchBytes: async () => ({
+                buffer: new Uint8Array([2]),
+                contentType: 'image/png',
+                readFrom: null,
+              }),
               upload: async () => ({ name: 'a-reference.png' }),
             }
           );
@@ -182,7 +186,7 @@ for (const mode of MODES) {
             baseUrl: COMFY,
             userId: who.userId,
             bytes: new TextEncoder().encode(`a longer clip of ${clip}`),
-            clip: { url: view(clip), bytes: new Uint8Array([1]) },
+            clip: { url: view(clip), bytes: new Uint8Array([1]), readFrom: null },
             gathered,
           });
           assert.equal(await heldAs(who, kept.name), when === 'before' ? 'pending' : null);

@@ -23,6 +23,7 @@ import {
   view,
   type Who,
 } from '../adult/copies-of-held-harness';
+import { afterEachAnswer, FOLLOWS, placed, storedPicture } from '../adult/turned-source-harness';
 import {
   injectPromptsWithFallbacks,
   resolvePlaceholderTokens,
@@ -346,6 +347,41 @@ for (const mode of MODES) {
           assert.deepEqual(await leaving(who, files), files, 'after that');
         });
       }
+
+      // The picture it is given is stored lying on its side, and gone afterwards.
+      for (const source of [
+        'a still, deleted',
+        'the face picture, removed',
+        'the face picture, replaced',
+      ] as const)
+        for (const how of ['upright', 'on its side'] as const)
+          it(`given ${source}, ${how}: what it makes follows what is known of that picture`, async () => {
+            const who = await account(mode);
+            const stored = await storedPicture(how);
+            const name = 'made_turned.png';
+            const at = await placed({ who, name, stored, files: comfyFiles, source });
+            try {
+              const references = [{ url: at.url, shows: 'her face' }];
+              const files = await filesOf(who, {
+                input: { ...H3, references },
+                puts: ['extend-reference', 'extend-face'],
+              });
+              await at.goes();
+              for (const kind of ['extend-reference', 'extended']) {
+                const file = files.find(each => kindOf(each) === kind);
+                assert.ok(file, kind);
+                const said = await afterEachAnswer(
+                  { who, name, stored },
+                  view(file, 'input'),
+                  pictureCheckAnswers
+                );
+                assert.deepEqual(said, FOLLOWS, kind);
+              }
+            } finally {
+              const { setPinnedTransportForTests } = await import('../server/url-safety-server');
+              setPinnedTransportForTests(null);
+            }
+          });
 
       it('what a file is made from can’t be recorded', async () => {
         const who = await account(mode);

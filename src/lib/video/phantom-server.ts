@@ -5,11 +5,7 @@
  */
 import { renderSeed } from '../comfyui/test-seed';
 import { randomInt } from 'node:crypto';
-import {
-  sha256Hex,
-  uploadComfyInputContent,
-  type UploadedFile,
-} from '../comfyui/comfy-input-upload-server';
+import { uploadComfyInputContent, type UploadedFile } from '../comfyui/comfy-input-upload-server';
 import { noteComfyJobOutputs, noteQueuedComfyJob } from '../comfyui/file-owner-server';
 import {
   comfyBaseUrl,
@@ -29,7 +25,12 @@ import {
   type PhantomShape,
 } from './phantom';
 import { COMFY_RUN_READ_MS } from '../comfyui/read-limits';
-import { linkToolOutput } from '../adult/tool-output-server';
+import {
+  hashedSource,
+  linkToolOutput,
+  sourceRefs,
+  type ToolOutputSource,
+} from '../adult/tool-output-server';
 import { keptMediaOf } from '../adult/kept-media-address';
 import { linkAdultJobOutputs, recordAdultJobSources } from '../sqlite/adult-held';
 
@@ -96,20 +97,18 @@ export async function queuePhantomShot(input: {
   // The identity lock is read for its owner even while it waits for its check: a shot is new
   // footage of her, so a lock that is held or refused, or whose own check is open, is refused here.
   // One that only waits by what is known of its content is used, and the shot waits with it.
-  let lockSources: { url: string; bytes: Uint8Array }[] = [];
   if (references.some(url => keptMediaOf(url)?.identity)) {
-    const [{ identityLockForShot, identityLockSources }, { adultHeldIndexFor }] = await Promise.all(
-      [import('../adult/kept-copy-server'), import('../gallery/adult-held-server')]
-    );
+    const [{ identityLockForShot }, { adultHeldIndexFor }] = await Promise.all([
+      import('../adult/kept-copy-server'),
+      import('../gallery/adult-held-server'),
+    ]);
     const owner = input.userId ?? null;
     const lock = identityLockForShot(owner, adultHeldIndexFor(owner));
     if (lock !== 'go') throw new PhantomReferenceRefused(lock);
-    // What it was saved from is recorded for the shot as well.
-    lockSources = identityLockSources(owner);
   }
   const owner = input.userId ?? null;
   const uploaded: string[] = [];
-  const sources: { url: string; bytes: Uint8Array }[] = [];
+  const sources: ToolOutputSource[] = [];
   const staged: { filename: string; subfolder: string; type: string }[] = [];
   for (const url of references) {
     let notTied = false;
@@ -120,6 +119,7 @@ export async function queuePhantomShot(input: {
         userId: input.userId,
       });
       const bytes = new Uint8Array(fetched.buffer);
+      const source = { url, bytes, readFrom: fetched.readFrom };
       const file = await uploadComfyInputContent({
         baseUrl,
         bytes,
@@ -128,13 +128,13 @@ export async function queuePhantomShot(input: {
         madeFrom: {
           link: (file: UploadedFile) => {
             notTied = true;
-            linkToolOutput(owner, { url, bytes }, [file]);
+            linkToolOutput(owner, source, [file]);
             notTied = false;
           },
         },
       });
       uploaded.push(file.name);
-      sources.push({ url, bytes });
+      sources.push(source);
       staged.push({ filename: file.name, subfolder: file.subfolder, type: file.type });
     } catch (error) {
       if (notTied) throw error;
@@ -143,7 +143,6 @@ export async function queuePhantomShot(input: {
   }
   if (!uploaded.length) throw new Error('None of the Cast’s pictures could be read.');
   // What the shot is made from: its staged copies follow the pictures now, the shot once it lands.
-  sources.push(...lockSources);
   linkToolOutput(owner, sources, staged);
   const graph = buildPhantomGraph({
     prompt: phantomPrompt(input.words, input.cast),
@@ -167,11 +166,7 @@ export async function queuePhantomShot(input: {
     throw new Error(`ComfyUI did not take the shot: ${body.error?.message ?? response.status}`);
   }
   await noteQueuedComfyJob(body.prompt_id, baseUrl);
-  recordAdultJobSources(
-    body.prompt_id,
-    owner,
-    sources.map(each => ({ url: each.url, sha256: sha256Hex(each.bytes) }))
-  );
+  recordAdultJobSources(body.prompt_id, owner, sourceRefs(sources.map(hashedSource)));
   return body.prompt_id;
 }
 

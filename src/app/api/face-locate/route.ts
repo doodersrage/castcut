@@ -49,7 +49,7 @@ async function handlePost(request: Request) {
       await locateFaceInComfy({
         bytes,
         // Often a picture the app has already: recorded with it.
-        madeFrom: { sources: { bytes } },
+        madeFrom: { sources: { bytes, readFrom: null } },
         mimeType: file.type || undefined,
         width,
         height,

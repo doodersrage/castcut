@@ -203,7 +203,12 @@ export async function speechSpans(
     if (shot.spoken?.trim() && pauses.length > 1) {
       const heard = await pauseAfterLine({
         ffmpeg,
-        source: { url: shot.url, entryId: shot.entryId, bytes: new Uint8Array(fetched.buffer) },
+        source: {
+          url: shot.url,
+          entryId: shot.entryId,
+          bytes: new Uint8Array(fetched.buffer),
+          readFrom: fetched.readFrom,
+        },
         pauses: pauses.slice(0, MAX_PAUSES_HEARD - 1).concat(lastSec),
         line: shot.spoken,
       }).catch((): HeardPauseResult => ({ kind: 'unheard' }));

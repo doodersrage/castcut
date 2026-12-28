@@ -784,7 +784,7 @@ for (const mode of MODES)
       assert.ok(!read.buffer.equals(photo), 'read upright');
       comfyFiles.set(TOOL_CLIP, CLIP_BYTES);
       own(who, TOOL_CLIP);
-      linkToolOutput(who.userId, { url: LOCK, bytes: read.buffer }, [ref(TOOL_CLIP)]);
+      linkToolOutput(who.userId, { url: LOCK, bytes: read.buffer, readFrom: read.readFrom }, [ref(TOOL_CLIP)]);
       return { photo, url: view(TOOL_CLIP) };
     }
     const answered = (photo: Buffer, state: 'pending' | 'withheld', why: string) =>

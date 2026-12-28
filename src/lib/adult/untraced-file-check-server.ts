@@ -23,11 +23,13 @@ import {
   recordAdultHeldFile,
 } from '@/lib/sqlite/adult-held';
 import { SERVER_CHECK_HOLD_WHY } from './untraced-waiting';
+import { otherVersionsOf } from '@/lib/sqlite/picture-versions';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import { ownSaveMadeOf } from '@/lib/gallery/own-saves';
 import {
   comfyFileCheckOpen,
+  comfyFileContentsSeen,
   comfyFileOwnersByKey,
   readComfyFileCheck,
   writeComfyFileCheck,
@@ -91,6 +93,7 @@ import {
   type ClothedScene,
   stillAnswered,
   stillQuestionsFor,
+  anyWaitsForPerson,
   gateAnswersOnContent,
   gateAnswersOnFile,
   gateWithheldFile,
@@ -242,26 +245,40 @@ export function fullCheckBySources(fileKey: string): SourcesNeed {
 
 /**
  * What a content needs, as the files on record with it (contentNeed). `runs`: a check of one of
- * those files is going now. `asks`: a clean read isn't enough. Not known is yes.
+ * those files is going now. `asks`: a clean read isn't enough. `files`: those. Not known is yes.
  */
 export function contentFullCheck(
   sha256: string
-): SourcesNeed & { asks: boolean; passed: boolean; runs: boolean } {
+): SourcesNeed & { asks: boolean; passed: boolean; runs: boolean; files: string[] } {
   try {
-    const { files, ...need } = contentNeed(sha256, OWN_NEEDS);
+    const { files, others, ...need } = contentNeed(sha256, OWN_NEEDS);
     const runs = files.some(key => untracedCheckWaiting(key, sha256));
-    if (need.full) return { ...need, asks: true, runs };
+    if (need.full) return { ...need, asks: true, runs, files };
     // A still that a clean read isn't enough for, under one of those names.
-    const asks = files.some(key => !stillNeedOf(key, { now: sha256 }).clean);
-    if (!asks) return { ...need, asks, runs };
+    const asks = [...files.map(key => ({ key, sha256 })), ...others].some(
+      each => !stillNeedOf(each.key, { now: each.sha256 }).clean
+    );
+    if (!asks) return { ...need, asks, runs, files };
     const answers = gateAnswersOnContent(sha256);
     const passed =
       answers.every(answer => answer.state === 'clear') &&
       answers.some(answer => stillAnswered(answer, { full: false, bare: true }));
-    return { full: false, bare: true, asks, passed, runs };
+    return { full: false, bare: true, asks, passed, runs, files };
   } catch {
-    return { full: true, bare: true, asks: true, passed: false, runs: true };
+    return { full: true, bare: true, asks: true, passed: false, runs: true, files: [] };
   }
+}
+
+/**
+ * Does an answer on another version of this picture (sqlite/picture-versions.ts) keep it waiting?
+ * Bare skin as for a content under another name: where the files on record with it are asked about
+ * that. Looked up each time, never written down. Throws when it can't be read.
+ */
+export function waitsByAnotherVersion(sha256: string): boolean {
+  const others = otherVersionsOf(sha256);
+  if (others.length === 0) return false;
+  if (anyWaitsForPerson(others, GATE_BARE_PENDING_WHY)) return true;
+  return anyWaitsForPerson(others) && contentFullCheck(sha256).bare;
 }
 
 /** What an entry was made from asks of the copies kept for it. Not known is yes. */
@@ -355,6 +372,7 @@ export function storedFilePassStands(
 ): boolean {
   if (comfyFileCheckOpen(fileKey) || gateWithheldFile(fileKey)) return false;
   if (passedFileRefusedSince(fileKey)) return false;
+  if (comfyFileContentsSeen(fileKey).some(waitsByAnotherVersion)) return false;
   const need = stillNeedOf(fileKey, at);
   // An adult picture stays with an ordinary one it was made from (restsOnOrdinary).
   const read = readAsCleanFile(fileKey);
@@ -688,6 +706,7 @@ export function ensureUntracedFileCheck(input: {
   const id = `${checkKey}|${input.sha256}`;
   // The stored answers on these bytes come first.
   if (refusedContents().has(input.sha256)) return 'withheld';
+  if (waitsByAnotherVersion(input.sha256)) return 'pending';
   let known: ReturnType<typeof readComfyFileCheck> = null;
   try {
     known = readComfyFileCheck(checkKey, input.sha256);

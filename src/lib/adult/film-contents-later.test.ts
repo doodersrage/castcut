@@ -49,7 +49,7 @@ before(async () => {
         const dir = fs.mkdtempSync(path.join(process.env.PROMPT_DATA_DIR!, 'package-'));
         const zipPath = path.join(dir, 'f.zip');
         fs.writeFileSync(zipPath, 'a made-up package');
-        return { zipPath, dir, shots: 1, skipped: [] };
+        return { zipPath, dir, shots: 1, skipped: [], packed: { shots: [0], music: false } };
       },
     },
   });

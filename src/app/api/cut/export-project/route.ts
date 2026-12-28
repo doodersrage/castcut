@@ -1,5 +1,7 @@
 import fs from 'node:fs';
+import { askedToTheLast } from '@/lib/adult/last-look-server';
 import { refuseUntracedWaitingShots } from '@/lib/adult/untraced-egress-server';
+import { adultShotRefs } from '@/lib/gallery/adult-check';
 import { Readable } from 'node:stream';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
@@ -109,7 +111,12 @@ async function handlePost(request: Request) {
     const { zipPath, cleanup } = packed;
     const stat = await fs.promises.stat(zipPath);
     // Both are asked before the packing and before the sending.
-    const refusedToSend = await refusal();
+    const refusedToSend = await askedToTheLast(
+      user?.id,
+      [...shots.flatMap(adultShotRefs), { url: music?.url }],
+      'editor project',
+      refusal
+    );
     if (refusedToSend) return refusedToSend;
     const stream = fs.createReadStream(zipPath);
     stream.on('close', () => void cleanup());

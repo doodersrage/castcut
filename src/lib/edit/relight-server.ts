@@ -81,7 +81,7 @@ export async function relightStill(input: {
     bytes: new Uint8Array(still.buffer),
     filename: 'castcut-relight.png',
     mimeType: still.contentType || 'image/png',
-    madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer } },
+    madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom } },
   });
   const result = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
@@ -105,7 +105,11 @@ export async function relightStill(input: {
   const image = result.result;
   if (!image) throw new Error('Relight ended without a picture — check the ComfyUI log.');
   // Held while its source is (adult/tool-output-server.ts).
-  linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [image]);
+  linkToolOutput(
+    input.userId,
+    { url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom },
+    [image]
+  );
   return `/api/comfyui/view?${new URLSearchParams({
     filename: image.filename,
     subfolder: image.subfolder ?? '',

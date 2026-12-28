@@ -13,6 +13,17 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:t
 import sharp from 'sharp';
 import { cameraChoiceLine } from '../pose/camera-shot';
 import { leavesBy, loadExits, signIn, withText, type Who } from './copies-of-held-harness';
+import {
+  afterEachAnswer,
+  FOLLOWS,
+  LOCK,
+  placed,
+  shaOf,
+  shownContent,
+  storedPicture,
+  type Source,
+  type Stored,
+} from './turned-source-harness';
 
 const COMFY = 'http://127.0.0.1:8188';
 const ENV_KEYS = [
@@ -21,6 +32,7 @@ const ENV_KEYS = [
   'COMFYUI_API_URL',
   'CASTCUT_EXTEND_KEYFRAMES',
   'PROMPT_SESSION_SECRET',
+  'PROMPT_API_URL',
 ] as const;
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 const realFetch = globalThis.fetch;
@@ -59,6 +71,8 @@ const NEEDS_FFMPEG = { skip: hasFfmpeg ? false : 'ffmpeg is not on the PATH' };
 let m: Mods;
 let inputs: typeof import('../comfyui/comfy-input-upload-server');
 let media: { png: Buffer; mp4: Buffer; long: Buffer; wav: Buffer };
+/** The still's graph, as ComfyUI saves it in the picture. */
+let graphText = '';
 let mediaDir = '';
 let tempDir = '';
 /** Kept between tests: the app doesn't send a file it has sent before again. */
@@ -66,6 +80,8 @@ let comfyFiles: Map<string, Buffer>;
 /** What the stand-in's next graphs save. */
 let saves: 'png' | 'mp4' = 'png';
 let jobs = 0;
+/** Its list of video models is asked for, and has Phantom's (else that list can't be read). */
+let forPhantom = false;
 /** Castcut's own nodes are installed there. */
 let pack = true;
 let probes: Array<Array<{ x: number; distance: number }>> = [];
@@ -113,7 +129,7 @@ before(async () => {
       ...['-af', "volume='if(lt(mod(t,1.6),0.7),1,0)':eval=frame", '-c:v', 'libx264'],
       ...['-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', at('long.mp4')]
     );
-  const graph = JSON.stringify({
+  graphText = JSON.stringify({
     '1': {
       class_type: 'TextEncodeQwenImage21',
       inputs: { prompt: `One woman alone. ${cameraChoiceLine({ shot: 'waist' })}` },
@@ -126,7 +142,7 @@ before(async () => {
     .png()
     .toBuffer();
   media = {
-    png: withText(plain, 'prompt', graph),
+    png: withText(plain, 'prompt', graphText),
     mp4: hasFfmpeg ? fs.readFileSync(at('a.mp4')) : Buffer.alloc(0),
     long: hasFfmpeg ? fs.readFileSync(at('long.mp4')) : Buffer.alloc(0),
     wav: hasFfmpeg ? fs.readFileSync(at('a.wav')) : Buffer.alloc(0),
@@ -173,6 +189,8 @@ async function comfy(input: string | URL | Request, init?: RequestInit): Promise
       'Qwen-Rapid-AIO-NSFW-v23.safetensors',
       (await import('../clip/vace')).CLIP_TRACK_MODEL,
     ]);
+  if (forPhantom && /^\/models\/(diffusion_models|unet)$/.test(url.pathname))
+    return Response.json([(await import('../video/phantom')).PHANTOM_FILES.unet]);
   if (url.pathname === '/models/loras') {
     const { RELIGHT_LORA } = await import('../edit/relight');
     const models = [
@@ -267,6 +285,8 @@ beforeEach(() => {
   process.env.PROMPT_DATA_DIR = tempDir;
   process.env.COMFYUI_API_URL = COMFY;
   process.env.CASTCUT_EXTEND_KEYFRAMES = 'off';
+  // The app's own address: nothing listens there.
+  process.env.PROMPT_API_URL = 'http://127.0.0.1:1';
   comfyFiles = new Map([
     [STILL, media.png],
     ['face.png', media.png],
@@ -308,6 +328,12 @@ const job = { signal: new AbortController().signal, progress: () => undefined } 
 const viewOf = (image: { filename: string; subfolder?: string; type?: string }) =>
   view(image.filename, image.type ?? 'output');
 
+/** Where the tools read the still. */
+let at = () => view(STILL);
+afterEach(() => {
+  at = () => view(STILL);
+});
+
 const TOOLS: Tool[] = [
   {
     name: 'Relight',
@@ -315,7 +341,7 @@ const TOOLS: Tool[] = [
     saves: 'png',
     run: async ({ userId }) =>
       (await import('../edit/relight-server')).relightStill({
-        stillUrl: view(STILL),
+        stillUrl: at(),
         look: 'soft morning light',
         userId,
       }),
@@ -326,7 +352,7 @@ const TOOLS: Tool[] = [
     saves: 'png',
     run: async ({ userId }) =>
       (await import('../still/upscale-server')).upscaleStill({
-        stillUrl: view(STILL),
+        stillUrl: at(),
         target: '4k' as never,
         userId,
       }),
@@ -337,7 +363,7 @@ const TOOLS: Tool[] = [
     saves: 'mp4',
     run: async ({ userId }) =>
       (await import('../clip/motion-brush-server')).makeMotionBrushClip({
-        stillUrl: view(STILL),
+        stillUrl: at(),
         strokes: [
           [
             { x: 0.2, y: 0.2 },
@@ -370,7 +396,7 @@ const TOOLS: Tool[] = [
     run: async ({ userId }) => {
       const result = await (
         await import('../face/finish-server')
-      ).runFaceFinishInComfy({ imageUrl: view(STILL), faceUrl: view('face.png'), userId });
+      ).runFaceFinishInComfy({ imageUrl: at(), faceUrl: view('face.png'), userId });
       assert.ok(result.available, JSON.stringify(result));
       return viewOf(result.image);
     },
@@ -401,7 +427,7 @@ const TOOLS: Tool[] = [
       const result = await (
         await import('../face/finish-server')
       ).runPartnerFaceFinishInComfy({
-        imageUrl: view(STILL),
+        imageUrl: at(),
         leadFaceUrl: view('face.png'),
         partnerFaceUrl: view('partner.png'),
         noun: 'man',
@@ -418,7 +444,7 @@ const TOOLS: Tool[] = [
     run: async ({ userId }) => {
       const result = await (
         await import('../pose/shot-reframe-server')
-      ).reframeStillInComfy({ imageUrl: view(STILL), userId });
+      ).reframeStillInComfy({ imageUrl: at(), userId });
       assert.ok(result.available && 'image' in result, JSON.stringify(result));
       return viewOf(result.image);
     },
@@ -429,7 +455,7 @@ const TOOLS: Tool[] = [
     saves: 'mp4',
     run: async ({ userId }) =>
       (await import('../audio/lip-sync-server')).lipSyncStill({
-        stillUrl: view(STILL),
+        stillUrl: at(),
         audio: new Uint8Array(media.wav),
         userId,
       } as never),
@@ -440,7 +466,7 @@ const TOOLS: Tool[] = [
     saves: 'mp4',
     run: async ({ userId }) =>
       (await import('../audio/music-dance-server')).danceToMusic({
-        stillUrl: view(STILL),
+        stillUrl: at(),
         music: new Uint8Array(media.wav),
         userId,
       } as never),
@@ -455,7 +481,7 @@ const TOOLS: Tool[] = [
           await import('../video/motion-transfer-server')
         ).transferMotion({
           video: new Uint8Array(media.mp4),
-          stillUrl: view(STILL),
+          stillUrl: at(),
           look: 'a woman in a coat',
           userId,
         })
@@ -589,7 +615,7 @@ const STAGES: (Omit<Tool, 'run'> & { made: false; run: (who: Who) => Promise<unk
     run: async () => {
       await withoutPack();
       await (await import('../video/cut-reframe-server')).shotReframePath({
-        shot: { url: view(CLIP) },
+        shot: { url: view(CLIP), readFrom: null },
         bytes: new Uint8Array(media.mp4),
         kind: 'clip',
         // Kept by what was asked: another length, asked again.
@@ -606,7 +632,7 @@ const STAGES: (Omit<Tool, 'run'> & { made: false; run: (who: Who) => Promise<unk
     run: async ({ userId }) => {
       const { serverFacePlateOps } = await import('../day/face-plate-ops-server');
       const ops = serverFacePlateOps({ comfyUrl: COMFY, userId });
-      const blob = await ops.loadBlob([view(STILL)]);
+      const blob = await ops.loadBlob([at()]);
       await withoutPack();
       await ops.locate!(blob);
       await ops.isolateOnWhite!(new File([blob], 'plate.png', { type: 'image/png' }));
@@ -619,7 +645,7 @@ const STAGES: (Omit<Tool, 'run'> & { made: false; run: (who: Who) => Promise<unk
     made: false,
     run: async ({ userId }) => {
       const cut = await (await import('../day/scene-master-server')).cutShotFromMaster({
-        masterUrl: view(STILL), cut: { who: 'lead', shot: 'waist' }, comfyUrl: COMFY, plain: true, userId,
+        masterUrl: at(), cut: { who: 'lead', shot: 'waist' }, comfyUrl: COMFY, plain: true, userId,
       });
       assert.ok(cut.available, JSON.stringify(cut));
     },
@@ -692,7 +718,7 @@ async function left(who: Who, had: ReadonlySet<string>): Promise<Record<string, 
  * Files that have no picture of the source: sound, a drawn mask, the user's own driving video, and
  * the copies of a face picture, which follow that one.
  */
-const NOT_OF_IT = /\.(wav|m4a)$|^castcut-lipsync-mask-|^castcut-remove-mask-[0-9a-f]{16}\.png$|^castcut-moves-[0-9a-f]{16}\.mp4$|^(face|partner)-finish-ref-/;
+const NOT_OF_IT = /\.(wav|m4a)$|^fix-area-mask-(hard|soft)-[0-9a-f]{16}\.png$|^castcut-lipsync-mask-|^castcut-remove-mask-[0-9a-f]{16}\.png$|^castcut-moves-[0-9a-f]{16}\.mp4$|^(face|partner)-finish-ref-/;
 
 for (const [mode, { userId }] of MODES) {
   describe(`what a tool puts in ComfyUI is recorded with its source (${mode})`, NEEDS_FFMPEG, () => {
@@ -1215,4 +1241,263 @@ describe('a take’s Gallery row and the face finish', () => {
       );
     });
   }
+});
+
+describe('what is made from a picture stored on its side, after that picture is gone', NEEDS_FFMPEG, () => {
+  const settle = () => m.untraced.untracedChecksIdle();
+  afterEach(async () => {
+    (await import('../server/url-safety-server')).setPinnedTransportForTests(null);
+  });
+  /** The page's Cast and plates copies, made by the server (picture-io-server.ts). */
+  const copied: Tool = {
+    name: 'a copy in the input folder',
+    from: STILL,
+    saves: 'png',
+    run: async ({ userId, cookie }) => {
+      const { serverPictureIo } = await import('../media/picture-io-server');
+      const { copyToInputs } = await import('../media/picture-io');
+      const { GET } = await import('../../app/api/gallery/media/identity/route');
+      // The app's own address for the face picture, asked as its account.
+      const fetchImpl: typeof fetch = async (url, init) =>
+        new URL(String(url)).pathname === LOCK
+          ? GET(new Request(String(url), { headers: cookie ? { cookie } : {} }))
+          : fetch(url, init);
+      const io = serverPictureIo({
+        ...{ comfyUrl: COMFY, userId, fetchImpl },
+        appOrigin: 'http://castcut.test',
+      });
+      const copy = await copyToInputs(io, at(), 'a.png');
+      return view(copy!.filename, 'input');
+    },
+  };
+  const post = async (
+    { cookie }: Who,
+    POST: (request: Request) => Promise<Response>,
+    body: FormData | object
+  ) => {
+    const form = body instanceof FormData;
+    const answer = await POST(
+      new Request('http://castcut.test/api/a-tool', {
+        method: 'POST',
+        body: form ? body : JSON.stringify(body),
+        headers: {
+          ...(form ? {} : { 'content-type': 'application/json' }),
+          ...(cookie ? { cookie } : {}),
+        },
+      })
+    );
+    const said = (await answer.json()) as Record<string, unknown>;
+    assert.equal(answer.status, 200, JSON.stringify(said));
+    return said;
+  };
+  const drawing = () => new File([new Uint8Array(media.png)], 'day-crop-a.png', { type: 'image/png' });
+  /** A small painted area, as the page sends it. */
+  const painted = async () => {
+    const flat = (size: number, background: string) =>
+      sharp({ create: { width: size, height: size, channels: 3, background } }).png();
+    const input = await flat(40, '#ffffff').toBuffer();
+    const mask = await flat(256, '#000000').composite([{ input, left: 100, top: 100 }]).toBuffer();
+    return `data:image/png;base64,${mask.toString('base64')}`;
+  };
+  const fixArea = async (who: Who, input: { imageUrl: string; mode?: 'face'; faceUrl?: string }) => {
+    const fix = await import('../edit/fix-area-server');
+    const queued = await fix.queueFixAreaInComfy({
+      ...{ ...input, mask: await painted(), candidates: 1, seeds: [7], comfyUrl: COMFY },
+      fileReader: who.userId ? { userId: who.userId } : 'local',
+    } as never);
+    assert.ok(queued.available, JSON.stringify(queued));
+    const { promptId } = queued.jobs[0]!;
+    const status = await fix.readFixAreaJob({ promptId, comfyUrl: COMFY });
+    assert.equal(status.status, 'done', JSON.stringify(status));
+    return viewOf((status as { image: { filename: string; type: string } }).image);
+  };
+  /** A take's graph that can be rendered again (Fix an area reads it from the picture). */
+  const words = (prompt: string) => ({
+    class_type: 'TextEncodeQwenImageEditPlus',
+    inputs: { prompt, clip: ['1', 1], image1: ['900', 0] },
+  });
+  const SAMPLED = JSON.stringify({
+    '1': {
+      class_type: 'CheckpointLoaderSimple',
+      inputs: { ckpt_name: 'Qwen-Rapid-AIO-SFW-v23.safetensors' },
+    },
+    '4': words('Edit Image 1: a woman at a table.'),
+    '5': words('moire'),
+    '7': { class_type: 'ModelSamplingAuraFlow', inputs: { model: ['1', 0], shift: 3.1 } },
+    '8': {
+      class_type: 'KSampler',
+      inputs: {
+        ...{ seed: 1, steps: 8, cfg: 1, sampler_name: 'euler_ancestral', scheduler: 'simple' },
+        ...{ denoise: 1, model: ['7', 0], positive: ['4', 0], negative: ['5', 0] },
+        latent_image: ['905', 0],
+      },
+    },
+    '9': { class_type: 'VAEDecode', inputs: { samples: ['8', 0], vae: ['1', 2] } },
+    '10': { class_type: 'SaveImage', inputs: { images: ['9', 0], filename_prefix: 'Castcut' } },
+    '900': { class_type: 'LoadImage', inputs: { image: 'day-face.png' } },
+    '905': {
+      class_type: 'EmptySD3LatentImage',
+      inputs: { width: 832, height: 1216, batch_size: 1 },
+    },
+  });
+  /** What a tool needs to find in the picture it is given. */
+  const graphIn = (name: string) =>
+    name.startsWith('Fix ') ? SAMPLED : /^a (still|shot)/.test(name) ? graphText : undefined;
+  let plainPng: Buffer;
+  before(async () => {
+    plainPng = await storedPicture('upright', graphText);
+  });
+  beforeEach(() => {
+    comfyFiles.set('day-face.png', plainPng);
+  });
+  const MORE: Tool[] = [
+    {
+      name: 'Fix an area',
+      from: STILL,
+      saves: 'png',
+      run: who => fixArea(who, { imageUrl: at() }),
+    },
+    {
+      name: 'Fix the face, its face picture',
+      from: STILL,
+      saves: 'png',
+      run: who => fixArea(who, { imageUrl: view('partner.png'), mode: 'face', faceUrl: at() }),
+    },
+    {
+      name: 'Sketch',
+      from: STILL,
+      saves: 'png',
+      run: async who => {
+        const { POST } = await import('../../app/api/still/sketch/route');
+        const form = new FormData();
+        form.append('image', drawing());
+        form.append('words', 'a hat');
+        form.append('overStill', 'true');
+        form.append('stillUrl', at());
+        return (await post(who, POST, form)).url as string;
+      },
+    },
+    {
+      name: 'Phantom',
+      from: STILL,
+      saves: 'mp4',
+      run: async ({ userId }) => {
+        const phantom = await import('../video/phantom-server');
+        forPhantom = true;
+        const id = await phantom
+          .queuePhantomShot({
+            ...{ words: 'she walks in', references: [at()], shape: 'wide', comfyUrl: COMFY },
+            ...{ requestOrigin: 'http://castcut.test', userId },
+          })
+          .finally(() => (forPhantom = false));
+        const status = await phantom.phantomShotStatus(id, COMFY);
+        assert.equal(status.status, 'ready', JSON.stringify(status));
+        return (status as { url: string }).url;
+      },
+    },
+    {
+      name: 'a copy the page made, naming it',
+      from: STILL,
+      saves: 'png',
+      run: async who => {
+        const { POST } = await import('../../app/api/comfyui/upload/route');
+        const form = new FormData();
+        form.append('image', drawing());
+        form.append('comfyUrl', COMFY);
+        form.append('sourceUrl', at());
+        return view((await post(who, POST, form)).name as string, 'input');
+      },
+    },
+    {
+      name: 'a shot the page asks cut from its master',
+      from: STILL,
+      saves: 'png',
+      run: async who => {
+        const { POST } = await import('../../app/api/scene-master/route');
+        const body = { masterUrl: at(), who: 'lead', shot: 'waist', comfyUrl: COMFY, plain: true };
+        const said = await post(who, POST, body);
+        assert.ok(said.image, JSON.stringify(said));
+        return viewOf(said.image as { filename: string });
+      },
+    },
+  ];
+  const tool = (name: string) => [...TOOLS, copied, ...MORE].find(each => each.name === name)!;
+  const FACE_PICTURE: Source[] = ['the face picture, removed', 'the face picture, replaced'];
+  const KEPT: Source[] = ['a still, deleted', 'a still read from its kept copy, deleted'];
+  const ROWS: [string, Source[], Stored[]][] = [
+    ['Relight', [...KEPT, ...FACE_PICTURE], ['on its side', 'on its side, a PNG', 'upside down']],
+    ['Upscale', [...KEPT, ...FACE_PICTURE], ['on its side']],
+    ['Lip-sync', [...KEPT, ...FACE_PICTURE], ['on its side']],
+    ['a copy in the input folder', [...KEPT, ...FACE_PICTURE], ['on its side']],
+    // These read ComfyUI's own files only.
+    ['Face finish', ['a still, deleted'], ['on its side']],
+    ['a still cut to its picked shot', ['a still, deleted'], ['on its side']],
+    ['Fix an area', ['a still, deleted'], ['on its side']],
+    ['Fix the face, its face picture', ['a still, deleted'], ['on its side']],
+    ['Sketch', [...KEPT, ...FACE_PICTURE], ['on its side']],
+    ['Phantom', [...KEPT, ...FACE_PICTURE], ['on its side']],
+    ['a copy the page made, naming it', [...KEPT, ...FACE_PICTURE], ['on its side']],
+    ['a shot the page asks cut from its master', KEPT, ['on its side']],
+  ];
+  for (const [mode, { userId }] of MODES)
+    for (const [name, sources, turned] of ROWS)
+      for (const source of sources)
+        for (const how of ['upright', ...turned] as Stored[])
+          it(`${mode}: ${name}, from ${source}, ${how}`, async () => {
+            const who = signedIn(mode, userId);
+            saves = tool(name).saves;
+            const graph = graphIn(name);
+            if (graph === SAMPLED) comfyFiles.set('partner.png', await storedPicture('upright', graph));
+            const stored = await storedPicture(how, graph);
+            assert.equal((await shownContent(stored)) === shaOf(stored), how === 'upright');
+            const from = { who, name: STILL, stored, files: comfyFiles, source };
+            const { url, goes } = await placed(from);
+            at = () => url;
+            const made = await asOwner(who, () => tool(name).run(who));
+            await goes();
+            assert.deepEqual(await afterEachAnswer(from, made, settle), FOLLOWS);
+          });
+
+  /** The contents on record of all a file was made from, step by step. */
+  const contentsAbove = (owner: string | null, url: string, seen = new Set<string>()): Set<string> => {
+    const found = new Set<string>();
+    if (seen.has(url)) return found;
+    seen.add(url);
+    for (const link of m.held.adultFileSources(owner, url)) {
+      for (const hash of link.hashes) found.add(hash);
+      const next = [...link.addresses, ...link.files.flatMap(({ address }) => address ?? [])];
+      for (const each of next) for (const hash of contentsAbove(owner, each, seen)) found.add(hash);
+    }
+    return found;
+  };
+
+  // Every other tool: what is recorded for each file it puts in ComfyUI or answers with.
+  /** These send the picture as it is stored. */
+  const AS_STORED = /^Fix |finish|cut to its picked shot|looked at by a check/;
+  for (const [mode, { userId }] of MODES)
+    for (const each of [...TOOLS, ...STAGES, copied, ...MORE].filter(({ from }) => from === STILL))
+      it(`${mode}: ${each.name}: recorded with the content as stored, and as read`, async () => {
+        const who = signedIn(mode, userId);
+        saves = each.saves;
+        const sampled = graphIn(each.name) === SAMPLED;
+        const stored = await storedPicture('on its side', sampled ? SAMPLED : graphText);
+        comfyFiles.set(STILL, stored);
+        if (sampled) comfyFiles.set('partner.png', await storedPicture('upright', SAMPLED));
+        const had = new Set(comfyFiles.keys());
+        await asOwner(who, () => each.run(who));
+        await settle();
+        const files = [...comfyFiles.keys()].filter(file => !had.has(file) && !NOT_OF_IT.test(file));
+        assert.ok(files.length > 0, 'it left a file');
+        const read = await shownContent(stored);
+        const lacks = files.flatMap(file => {
+          const type = file.startsWith('Castcut-job-') ? 'output' : 'input';
+          const known = contentsAbove(userId, view(file, type));
+          const has = (sha256: string) => known.has(sha256);
+          return [
+            ...(has(shaOf(stored)) ? [] : [`${file}: as stored`]),
+            ...(has(read) || AS_STORED.test(each.name) ? [] : [`${file}: as read`]),
+          ];
+        });
+        assert.deepEqual(lacks, []);
+      });
 });

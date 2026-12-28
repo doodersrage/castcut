@@ -54,6 +54,8 @@ import {
   type FramePoint,
   type PictureBox,
 } from './cut-move';
+import type { ReadFrom } from '../adult/read-from-server';
+import type { FilmShotFetchResult } from './shot-fetch';
 import { reframeScaleFilter } from './cut-reframe';
 import {
   LOGO_WIDTH,
@@ -327,7 +329,7 @@ function atempoChain(speed: number): string {
  */
 async function shotReframeFilter(input: {
   file: string;
-  shot: { url: string; entryId?: string };
+  shot: { url: string; entryId?: string; readFrom: ReadFrom | null };
   kind: FilmShotKind;
   trimStart: number | null | undefined;
   playSec: number;
@@ -607,7 +609,7 @@ async function fetchShotBytes(
   requestOrigin?: string,
   entryId?: string,
   userId?: string | null
-): Promise<{ buffer: Buffer; contentType?: string; filenameHint?: string }> {
+): Promise<FilmShotFetchResult & { readFrom: ReadFrom | null }> {
   const { fetchFilmShotBytes } = await import('./shot-fetch');
   return fetchFilmShotBytes({ url, requestOrigin, entryId, userId });
 }
@@ -1441,6 +1443,7 @@ export async function encodeFilmPlaylistServer(
     const prepared: PreparedInput[] = [];
     /** Each clip's hash as it was read (Smooth motion): what a smoothed one follows. */
     const readHashes: string[] = [];
+    const readFroms: (ReadFrom | null)[] = [];
     let smoothKept = 0;
     const kinds: FilmShotKind[] = [];
     const holdSecs: number[] = [];
@@ -1464,6 +1467,7 @@ export async function encodeFilmPlaylistServer(
         workDir,
       });
       prepared.push(input);
+      readFroms.push(fetched.readFrom);
       readHashes.push(
         options.smoothMotion && shot.kind === 'clip'
           ? createHash('sha256').update(fetched.buffer).digest('hex')
@@ -1834,7 +1838,7 @@ export async function encodeFilmPlaylistServer(
               out.push(
                 await shotReframeFilter({
                   file,
-                  shot: { url: shots[i]!.url, entryId: shots[i]!.entryId },
+                  shot: { url: shots[i]!.url, entryId: shots[i]!.entryId, readFrom: readFroms[i]! },
                   kind: kinds[i]!,
                   trimStart: trimStarts[i],
                   // A silent, untrimmed clip has no hold yet: the graph plays 4 s of it.

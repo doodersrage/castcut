@@ -217,8 +217,9 @@ const DOWNLOAD_STOPPED_MESSAGE =
   'The ZIP download stopped before it finished. Nothing was removed. Use Finish purge to download it again.';
 
 class ArchiveDownloadStopped extends Error {
-  constructor() {
-    super(DOWNLOAD_STOPPED_MESSAGE);
+  /** `why`: the server's own reason. */
+  constructor(why?: string) {
+    super(why ? `${why} Nothing more was removed.` : DOWNLOAD_STOPPED_MESSAGE);
   }
 }
 
@@ -226,7 +227,7 @@ type ArchiveDownloadResponse = {
   status: string;
   message: string;
   error?: string | null;
-  download?: { state: string; sent: number } | null;
+  download?: { state: string; sent: number; message?: string } | null;
 };
 
 async function downloadArchiveZip(jobId: string): Promise<void> {
@@ -268,7 +269,7 @@ async function downloadArchiveZip(jobId: string): Promise<void> {
       return;
     }
     if (status?.download?.state === 'stopped') {
-      throw new ArchiveDownloadStopped();
+      throw new ArchiveDownloadStopped(status.download.message);
     }
     if (status?.download && status.download.sent > sent) {
       sent = status.download.sent;

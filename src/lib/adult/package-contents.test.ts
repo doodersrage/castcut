@@ -67,7 +67,7 @@ async function setUp(who: Who): Promise<{ still: string; line: string }> {
   comfyFiles.set(file.filename, LINE);
   recordComfyFileOwner(file, owner, 'upload');
   const { linkToolOutput } = await import('./tool-output-server');
-  linkToolOutput(who.userId, { url: view(TAKE), bytes: comfyFiles.get(TAKE)! }, [file]);
+  linkToolOutput(who.userId, { url: view(TAKE), bytes: comfyFiles.get(TAKE)!, readFrom: null }, [file]);
   return { still: inline(comfyFiles.get(TAKE)!, 'image/png'), line: inline(LINE, 'audio/wav') };
 }
 

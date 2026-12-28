@@ -11,7 +11,8 @@ import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server
 import { isolateSubjectOnWhiteBuffer } from '@/lib/edit/isolate-subject-server';
 import { locateFaceInComfy } from '@/lib/face/locate-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
-import { loadPictureOnServer } from '@/lib/media/picture-io-server';
+import { loadPictureOnServer, readPictureOnServer } from '@/lib/media/picture-io-server';
+import type { ToolOutputSource } from '@/lib/adult/tool-output-server';
 import type { DayFacePlateOps } from './vacation-face-crop';
 import type { UploadMadeFrom } from '@/lib/comfyui/comfy-input-upload-server';
 
@@ -27,7 +28,7 @@ export function serverFacePlateOps(
   const base = () =>
     getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: options.comfyUrl })).replace(/\/+$/, '');
   /** The pictures read since the last upload: what the next crop is cut from. */
-  let readSince: { url: string; bytes: Uint8Array }[] = [];
+  let readSince: ToolOutputSource[] = [];
   /** What a crop follows (held while that is). */
   const madeFrom = (): UploadMadeFrom =>
     readSince.length > 0
@@ -37,10 +38,10 @@ export function serverFacePlateOps(
   return {
     loadBlob: async urls => {
       for (const url of urls) {
-        const blob = await loadPictureOnServer(url, options).catch(() => null);
-        if (blob && blob.size > 0) {
-          readSince.push({ url, bytes: new Uint8Array(await blob.arrayBuffer()) });
-          return blob;
+        const read = await readPictureOnServer(url, options).catch(() => null);
+        if (read && read.blob.size > 0) {
+          readSince.push({ url, bytes: read.bytes, readFrom: read.readFrom });
+          return read.blob;
         }
       }
       throw new Error('Could not load the picture for the face crop.');

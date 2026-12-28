@@ -27,7 +27,8 @@ async function stagePlate(input: {
     requestOrigin: input.requestOrigin,
     userId: input.userId,
   });
-  const plate = { url: input.plateUrl, bytes: new Uint8Array(fetched.buffer) };
+  const { readFrom } = fetched;
+  const plate = { url: input.plateUrl, bytes: new Uint8Array(fetched.buffer), readFrom };
   const uploaded = await uploadComfyInputContent({
     baseUrl: input.baseUrl,
     bytes: plate.bytes,

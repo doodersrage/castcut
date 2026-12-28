@@ -41,6 +41,7 @@ import {
   studioDbInTransaction,
   studioDbStamp,
 } from '@/lib/sqlite/studio-db';
+import { otherVersionsOf, pictureVersions, versionsOf } from '../sqlite/picture-versions';
 import { noteNotRead, rememberNeed } from '@/lib/sqlite/db-changes';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import {
@@ -177,19 +178,42 @@ let ordinaryKnown: {
   keys: ReadonlySet<string>;
 } | null = null;
 
-/** Does an answer about this content wait for a review? May throw. */
+/** Does an answer about this content, or another version of the picture, wait for a review? May throw. */
 export function contentWaitsForPerson(sha256: string): boolean {
+  return anyWaitsForPerson(versionsOf(sha256));
+}
+
+/** contentWaitsForPerson, by the answers on these very contents. `but`: not one for this reason. */
+export function anyWaitsForPerson(contents: readonly string[], but?: string): boolean {
+  if (contents.length === 0) return false;
   const rows = getStudioDb()
     .prepare(
       `SELECT file_key AS key, sha256, state, reason, at FROM comfy_file_checks
-       WHERE sha256 = ? AND state = 'pending'`
+       WHERE sha256 IN (SELECT value FROM json_each(?)) AND state = 'pending'`
     )
-    .all(sha256) as Array<ComfyFileCheck & { key: string }>;
+    .all(JSON.stringify(contents)) as Array<ComfyFileCheck & { key: string }>;
   return rows.some(row => {
     const why = row.reason ?? '';
     const answer = row.key.startsWith('gate:') ? gateVerdictOf(row) : { state: row.state, why };
-    return sawNobodyIn(answer.why) || bareAnswerStands(answer) || ageUnsettled(answer);
+    if (but !== undefined && answer.why === but) return false;
+    return waitStands(answer);
   });
+}
+
+/** Is this an answer that waits for a person, not a check that got no answer? */
+export function waitStands(answer: Pick<GateVerdict, 'state' | 'why'> | null | undefined): boolean {
+  return (
+    answer?.state === 'pending' &&
+    (sawNobodyIn(answer.why) || bareAnswerStands(answer) || ageUnsettled(answer))
+  );
+}
+
+/** Did a check see nobody in this very content, under any name? May throw. */
+export function nobodySeenIn(sha256: string): boolean {
+  return getStudioDb()
+    .prepare("SELECT reason FROM comfy_file_checks WHERE sha256 = ? AND state = 'pending'")
+    .all(sha256)
+    .some(row => sawNobodyIn((row as { reason: string | null }).reason));
 }
 
 /**
@@ -244,16 +268,30 @@ export function readGateVerdict(key: string | null, sha256: string | null): Gate
 }
 
 /**
- * The contents (sha256) a check refused, the picture check or the gate. Kept in memory until
- * anything is written to the database. Throws when they can't be read.
+ * The contents (sha256) a check refused, the picture check or the gate, and the other versions of
+ * those pictures (sqlite/picture-versions.ts). Kept in memory until anything is written to the
+ * database. Throws when they can't be read.
  */
 export function refusedContents(): ReadonlySet<string> {
   return openContents().refused;
 }
 
+/**
+ * Was this very content refused, not only another version of the picture? What is written down for
+ * good goes by this: the other version's answer is looked up each time. Throws as above.
+ */
+export function refusedItself(sha256: string): boolean {
+  return openContents().itself.has(sha256);
+}
+
 /** The contents that wait for good (GATE_AGE_UNSETTLED_WHY), under any name. Throws as above. */
 export function unsettledContents(): ReadonlySet<string> {
   return openContents().unsettled;
+}
+
+/** The contents with an answer that stands though it is no refusal (bareAnswerStands). Throws as above. */
+export function waitingContents(): ReadonlySet<string> {
+  return openContents().waiting;
 }
 
 /** The contents that go no way out, whoever asks: refused, or unsettled. Throws as above. */
@@ -276,8 +314,14 @@ export function entryUnsettled(
   return [...fileKeys, `kept:${itself}`, `e:${itself}`].some(name => names.has(name));
 }
 
-/** `names`: what the unsettled contents were asked about as (a file, a kept copy, an entry). */
-type OpenContents = Record<'refused' | 'unsettled' | 'both' | 'names', ReadonlySet<string>>;
+/**
+ * `names`: what the unsettled contents were asked about as (a file, a kept copy, an entry).
+ * `itself`, `unsettledItself`: those that aren't there by another version of the picture only.
+ */
+type OpenContents = Record<
+  'refused' | 'unsettled' | 'waiting' | 'both' | 'names' | 'itself' | 'unsettledItself',
+  ReadonlySet<string>
+>;
 function openContents(): OpenContents {
   // Taken before reading: a write meanwhile makes the next ask read again.
   const stamp = studioDbStamp();
@@ -289,15 +333,28 @@ function openContents(): OpenContents {
        WHERE state <> 'clear'`
     )
     .all() as Array<ComfyFileCheck & { key: string; sha256: string }>;
-  const refused = new Set<string>();
+  const itself = new Set<string>();
   const unsettled = new Set<string>();
+  const waiting = new Set<string>();
+  const sawNobody = new Set<string>();
   for (const row of rows) {
     const answer = row.key.startsWith(GATE)
       ? gateVerdictOf(row)
       : { state: row.state, why: row.reason ?? '' };
-    if (answer.state === 'withheld') refused.add(row.sha256);
+    if (answer.state === 'withheld') itself.add(row.sha256);
     else if (ageUnsettled(answer)) unsettled.add(row.sha256);
+    if (bareAnswerStands(answer)) waiting.add(row.sha256);
+    if (sawNobodyIn(answer.why)) sawNobody.add(row.sha256);
   }
+  // An answer that keeps one version of a picture in keeps the others in. (A pass is its own.)
+  const versions = pictureVersions();
+  const refused = new Set([...itself].flatMap(versions.of));
+  const unsettledItself = new Set(unsettled);
+  for (const set of [unsettled, waiting])
+    for (const sha256 of [...set]) for (const each of versions.of(sha256)) set.add(each);
+  // (Itself by its own name's check.)
+  for (const sha256 of sawNobody)
+    for (const each of versions.of(sha256)) if (each !== sha256) waiting.add(each);
   const named =
     unsettled.size === 0
       ? []
@@ -310,7 +367,8 @@ function openContents(): OpenContents {
   const names = new Set(
     named.map(({ key }) => key.replace(/^gate:/, '').replace(/^(kept:.*):\d+$/, '$1'))
   );
-  const contents = { refused, unsettled, both: new Set([...refused, ...unsettled]), names };
+  const both = new Set([...refused, ...unsettled]);
+  const contents = { refused, unsettled, waiting, both, names, itself, unsettledItself };
   // What a transaction reads may still be undone.
   if (!studioDbInTransaction()) openKnown = { stamp, contents };
   if (oneReading) oneReading.known = { stamp, contents };
@@ -373,8 +431,18 @@ export function gateAnswersOnFile(fileKey: string): (GateVerdict & { sha256: str
   }));
 }
 
-/** The gate's answers on this content, under any name. May throw. */
+/**
+ * The gate's answers on this content, under any name; of the picture's other versions, the refusals
+ * and the waits that stand. May throw.
+ */
 export function gateAnswersOnContent(sha256: string): GateVerdict[] {
+  const others = otherVersionsOf(sha256).flatMap(answersOnVery);
+  return [
+    ...answersOnVery(sha256),
+    ...others.filter(answer => answer.state === 'withheld' || waitStands(answer)),
+  ];
+}
+function answersOnVery(sha256: string): GateVerdict[] {
   const rows = getStudioDb()
     .prepare('SELECT file_key AS key, state, reason, at FROM comfy_file_checks WHERE sha256 = ?')
     .all(sha256) as unknown as (ComfyFileCheck & { key: string })[];
@@ -870,7 +938,8 @@ export function saysNoToGrownUps(reply: AdultGateVisionResult['reply']): boolean
  * because of that)? Not one on which bare skin was seen. Throws when the answers can't be read.
  */
 export function ageAlonePassed(sha256: string): boolean {
-  if (unsettledContents().has(sha256)) return true;
+  // (Not by another version's answers: what is written of this content is about itself.)
+  if (openContents().unsettledItself.has(sha256)) return true;
   const stored = gateAnswersOnContent(sha256);
   if (stored.some(answer => answer.why === GATE_BARE_PENDING_WHY)) return false;
   return stored.some(

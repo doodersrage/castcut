@@ -15,7 +15,6 @@ import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { apiError } from '@/lib/api/response';
 import { isComfyFileRefused } from '@/lib/comfyui/file-read-server';
-import { sha256Hex } from '@/lib/comfyui/comfy-input-upload-server';
 import { ownPathUrl } from '@/lib/server/own-origin';
 import { fetchFilmShotBytes, isAppMediaViewAddress } from '@/lib/video/shot-fetch';
 import {
@@ -26,13 +25,21 @@ import {
 } from '@/lib/sqlite/adult-held';
 import { readGalleryEntryForCheck } from '@/lib/sqlite/gallery';
 import { keptMediaOf } from './kept-media-address';
+import type { ReadFrom } from './read-from-server';
+import { hashedSource, sourceRefs } from './tool-output-server';
 
 export type NamedSource =
   | { kind: 'none' }
   | { kind: 'refused'; why: 'held' | 'unchecked' }
   /** The app's own address, but no picture could be had from it. */
   | { kind: 'unknown' }
-  | { kind: 'link'; url: string; owner: string | null; bytes: Uint8Array | null };
+  | {
+      kind: 'link';
+      url: string;
+      owner: string | null;
+      bytes: Uint8Array | null;
+      readFrom: ReadFrom | null;
+    };
 
 type UploadedFile = { filename?: string; subfolder?: string; type?: string };
 
@@ -56,7 +63,8 @@ export async function namedSourceOf(
   }
   try {
     const read = await fetchFilmShotBytes({ url, userId: owner, requestOrigin });
-    return { kind: 'link', url, owner, bytes: new Uint8Array(read.buffer) };
+    const { buffer, readFrom } = read;
+    return { kind: 'link', url, owner, bytes: new Uint8Array(buffer), readFrom };
   } catch (error) {
     if (isComfyFileRefused(error)) {
       return error.reason === 'owner' ? { kind: 'none' } : { kind: 'refused', why: 'held' };
@@ -73,7 +81,7 @@ export async function namedSourceOf(
       kept === null ||
       kept.identity ||
       readGalleryEntryForCheck(owner ?? '', kept.entryId) !== null;
-    return mine ? { kind: 'link', url, owner, bytes: null } : { kind: 'none' };
+    return mine ? { kind: 'link', url, owner, bytes: null, readFrom: null } : { kind: 'none' };
   } catch {
     return { kind: 'refused', why: 'unchecked' };
   }
@@ -94,11 +102,14 @@ export function linkNamedSources(
   try {
     if (unread) markAdultFileFullCheck(uploaded);
     if (links.length > 0) {
+      const from = links.flatMap(({ url, bytes, readFrom }) =>
+        bytes ? sourceRefs([hashedSource({ url, bytes, readFrom })]) : [{ url }]
+      );
       recordAdultHeldDerived(
         links[0]!.owner,
-        links.map(({ url, bytes }) => ({ url, ...(bytes ? { sha256: sha256Hex(bytes) } : {}) })),
+        from,
         [uploaded],
-        links.map(link => link.url)
+        from.flatMap(each => (each.url ? [each.url] : []))
       );
     }
     return true;

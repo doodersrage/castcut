@@ -1324,6 +1324,21 @@ const isOwned = (value: AdultHeldRegister | AdultOwnedRegister): value is AdultO
 export function adultHeldIndex(
   ...registers: ReadonlyArray<AdultHeldRegister | AdultOwnedRegister>
 ): AdultHeldIndex {
+  return adultHeldIndexOf(registers);
+}
+
+/** All the contents (sha256) that are the same picture, itself first (sqlite/picture-versions.ts). */
+export type AdultSameContents = (sha256: string) => readonly string[];
+const itself: AdultSameContents = sha256 => [sha256];
+/** A key, and for a content's those of the picture's other versions. */
+const sameKeys = (key: string, same: AdultSameContents): readonly string[] =>
+  key.startsWith('h:') ? same(key.slice(2)).map(sha256 => `h:${sha256}`) : [key];
+
+/** adultHeldIndex: a hold on a content holds the picture's other versions too, by `same`. */
+export function adultHeldIndexOf(
+  registers: ReadonlyArray<AdultHeldRegister | AdultOwnedRegister>,
+  same: AdultSameContents = itself
+): AdultHeldIndex {
   const keys = new Map<string, AdultHeldMark[]>();
   let hashes = 0;
   const hashOwners = new Set<string>();
@@ -1372,17 +1387,26 @@ export function adultHeldIndex(
       }
     }
   }
+  const marksOf = (key: string): readonly AdultHeldMark[] => {
+    const all = sameKeys(key, same);
+    if (all.length === 1) return keys.get(key) ?? [];
+    // (Itself first. Of another version, only what keeps it in: a pass is for its own content.)
+    const found = all.flatMap(each =>
+      (keys.get(each) ?? []).filter(mark => each === all[0] || mark.state !== 'passed')
+    );
+    return [...new Set(found)];
+  };
   const marks = (ref: AdultMediaRef): AdultHeldMark[] => {
     if (keys.size === 0) return [];
     const sha = normalizeAdultSha256(ref.sha256);
     const found: AdultHeldMark[] = [];
     for (const key of [...adultRefKeys(ref), ...(sha ? [`h:${sha}`] : [])]) {
-      for (const mark of keys.get(key) ?? []) {
+      for (const mark of marksOf(key)) {
         // Recorded under this name for other bytes: a new picture now carries the name — that
         // mark is not about it (it goes through the gate as new). Only when the server read this
         // very file for the hold.
         const read = key.startsWith('f:') && sha ? readUnder.get(mark)?.get(key) : undefined;
-        if (read && !read.has(sha!)) continue;
+        if (read && !same(sha!).some(each => read.has(each))) continue;
         if (!found.includes(mark)) found.push(mark);
       }
     }
@@ -1403,11 +1427,12 @@ export function adultHeldIndex(
     heldBy,
     state: ref => heldBy(ref)?.state ?? null,
     marks,
-    marksOf: key => keys.get(key) ?? [],
-    hashesOf: (mark, fileKey) => [
-      ...(mark.h && oneFile.has(mark) ? [mark.h] : []),
-      ...(readUnder.get(mark)?.get(fileKey) ?? []),
-    ],
+    marksOf,
+    hashesOf: (mark, fileKey) =>
+      [
+        ...(mark.h && oneFile.has(mark) ? [mark.h] : []),
+        ...(readUnder.get(mark)?.get(fileKey) ?? []),
+      ].flatMap(same),
   };
 }
 
@@ -1685,10 +1710,12 @@ function stricterMark(
  * The register with every link applied: each linked media held exactly while a source is, with
  * the strictest source mark (a chain — a film of a clip of a still — followed to the end). Records
  * of links whose sources all may leave are taken off. Returns `register` when nothing changed.
+ * `same`: what follows a content follows the picture's other versions too.
  */
 export function withAdultDerivedLinks(
   register: AdultHeldRegister,
-  links: AdultDerivedLinks
+  links: AdultDerivedLinks,
+  same: AdultSameContents = itself
 ): AdultHeldRegister {
   const ids = Object.keys(links.links);
   const base: Record<string, AdultHeldRecord> = {};
@@ -1720,7 +1747,7 @@ export function withAdultDerivedLinks(
   const follow = (id: string): boolean => {
     const link = links.links[id]!;
     let held: { id: string; state: GalleryAdultCheckState } | null = null;
-    for (const key of link.src) {
+    for (const key of link.src.flatMap(each => sameKeys(each, same))) {
       const mark = strictest.get(key);
       if (mark && (!held || stricterMark(mark, held))) held = mark;
     }
@@ -1747,7 +1774,8 @@ export function withAdultDerivedLinks(
       }
     }
     for (let id = changed.pop(); id !== undefined; id = changed.pop()) {
-      for (const key of [`e:${LINK_RECORD}${id}`, ...links.links[id]!.k]) {
+      const names = links.links[id]!.k.flatMap(each => sameKeys(each, same));
+      for (const key of [`e:${LINK_RECORD}${id}`, ...names]) {
         for (const made of madeFrom.get(key) ?? []) if (follow(made)) changed.push(made);
       }
     }

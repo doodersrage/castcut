@@ -50,7 +50,13 @@ export async function GET(request: Request, context: RouteContext) {
       status: job.status,
       message: job.message,
       error: job.error ?? null,
-      download: download ? { state: download.state, sent: download.sent } : null,
+      download: download
+        ? {
+            state: download.state,
+            sent: download.sent,
+            ...(download.message ? { message: download.message } : {}),
+          }
+        : null,
     });
   }
 

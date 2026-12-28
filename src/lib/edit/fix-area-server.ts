@@ -30,10 +30,14 @@ import { buildFixAreaMasks, fillMaskedGrey, type FixAreaFeather } from '@/lib/ed
 import { locateFaceInComfy } from '@/lib/face/locate-server';
 import { computeFaceBoxCropRect } from '@/lib/face/portrait-face-crop';
 import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
-import { linkToolOutput, type ToolOutputSource } from '@/lib/adult/tool-output-server';
+import {
+  hashedSource,
+  linkToolOutput,
+  sourceRefs,
+  type ToolOutputSource,
+} from '@/lib/adult/tool-output-server';
 import { linkAdultJobOutputs, recordAdultJobSources } from '@/lib/sqlite/adult-held';
 import { noteToolJob } from '@/lib/sqlite/tool-jobs';
-import { sha256Hex } from '@/lib/comfyui/comfy-input-upload-server';
 
 /** ComfyUI client id of fix jobs (the queue shows them as the app's). */
 export const FIX_AREA_CLIENT_ID = 'castcut-fix-area';
@@ -74,12 +78,15 @@ export async function resolveFaceReference(input: {
    * staged from those bytes: never read straight from ComfyUI. Returns what it read, to link to.
    */
   readFace?: (ref: ComfyImageRef) => Promise<{ name: string; bytes: Uint8Array }>;
-}): Promise<{ name: string | null; note?: string; source?: { url: string; bytes: Uint8Array } }> {
+}): Promise<{ name: string | null; note?: string; source?: ToolOutputSource }> {
   if (input.faceUrl) {
     const ref = parseComfyViewRef(input.faceUrl);
     if (ref && input.readFace) {
       const read = await input.readFace(ref);
-      return { name: read.name, source: { url: viewUrlOf(ref), bytes: read.bytes } };
+      return {
+        name: read.name,
+        source: { url: viewUrlOf(ref), bytes: read.bytes, readFrom: null },
+      };
     }
     if (ref) return { name: await stageComfyImageAsInput(input.baseUrl, ref, 'fix-area-face') };
   }
@@ -150,7 +157,9 @@ export async function resolveFaceReference(input: {
     filename: 'fix-area-face.png',
     mimeType: 'image/png',
     timeoutMs: 30000,
-    madeFrom: { sources: { url: viewUrlOf(inputRef(found.plate)), bytes: plate.bytes } },
+    madeFrom: {
+      sources: { url: viewUrlOf(inputRef(found.plate)), bytes: plate.bytes, readFrom: null },
+    },
   });
   return { name: staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name };
 }
@@ -319,7 +328,8 @@ export async function queueFixAreaInComfy(input: {
   const fill = fillMaskedGrey(stillPixels, masks.hard, 3);
   const PAINTED = { noPicture: 'a mask of the painted area' };
   const owner = adultOwnerOf(input.fileReader);
-  const stillSource = { url: input.imageUrl, bytes: stillBytes };
+  // As stored: readSourceFor turns nothing.
+  const stillSource = { url: input.imageUrl, bytes: stillBytes, readFrom: null };
   const upload = async (
     bytes: Uint8Array,
     filename: string,
@@ -335,7 +345,7 @@ export async function queueFixAreaInComfy(input: {
     });
     return staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   };
-  const face: { name: string | null; note?: string; source?: { url: string; bytes: Uint8Array } } =
+  const face: { name: string | null; note?: string; source?: ToolOutputSource } =
     mode === 'face'
       ? await resolveFaceReference({
           baseUrl,
@@ -343,7 +353,7 @@ export async function queueFixAreaInComfy(input: {
           faceUrl: input.faceUrl,
           readFace: async ref => {
             const bytes = await readSourceFor(input.fileReader, baseUrl, ref);
-            const source = { url: viewUrlOf(ref), bytes };
+            const source = { url: viewUrlOf(ref), bytes, readFrom: null };
             return { name: await upload(bytes, 'fix-area-face.png', source), bytes };
           },
         })
@@ -374,7 +384,7 @@ export async function queueFixAreaInComfy(input: {
     asInput(fillName),
     ...(face.source && face.name ? [asInput(face.name)] : []),
   ]);
-  const jobSources = sources.map(each => ({ url: each.url, sha256: sha256Hex(each.bytes) }));
+  const jobSources = sourceRefs(sources.map(hashedSource));
 
   const count = Math.min(4, Math.max(1, Math.round(input.candidates ?? FIX_AREA_CANDIDATES)));
   const seeds =

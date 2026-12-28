@@ -61,6 +61,9 @@ export async function GET(request: Request) {
       return apiError('Film job not found.', 404);
     }
     const download = url.searchParams.get('download');
+    // Read before it is asked about: nothing waits between the answer and the sending.
+    const film =
+      download === '1' && job.status === 'completed' ? await readFilmAssembleOutput(jobId) : null;
     if (download === 'stems' || download === '1') {
       // Checked again as it leaves, for its owner, whoever asks (an admin too): a held shot holds
       // the film; one with nothing recorded to check (made by an earlier version) doesn't leave.
@@ -84,15 +87,14 @@ export async function GET(request: Request) {
       if (job.status !== 'completed') {
         return apiError('Film is not ready.', 409, { job });
       }
-      const buffer = await readFilmAssembleOutput(jobId);
-      if (!buffer) {
+      if (!film) {
         return apiError('Film output missing.', 404);
       }
-      return new NextResponse(new Uint8Array(buffer), {
+      return new NextResponse(new Uint8Array(film), {
         status: 200,
         headers: {
           'Content-Type': job.mimeType || 'video/mp4',
-          'Content-Length': String(buffer.byteLength),
+          'Content-Length': String(film.byteLength),
           'Content-Disposition': `attachment; filename="film-${jobId.slice(0, 8)}.${job.extension || 'mp4'}"`,
           'Cache-Control': 'private, no-store',
         },

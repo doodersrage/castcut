@@ -184,7 +184,7 @@ it('keepName and a source together are refused', async () => {
         bytes: new Uint8Array([1, 2, 3]),
         filename: 'fixed.png',
         keepName: true,
-        madeFrom: { sources: { bytes: new Uint8Array([4]) } },
+        madeFrom: { sources: { bytes: new Uint8Array([4]), readFrom: null } },
         fetchImpl: async () => {
           sent += 1;
           return Response.json({ name: 'fixed.png' });

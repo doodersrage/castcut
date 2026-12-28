@@ -208,7 +208,12 @@ export async function finishClip(input: {
         filename: 'castcut-finish-part.mp4',
         mimeType: 'video/mp4',
         madeFrom: {
-          sources: { url: input.clipUrl, entryId: input.entryId, bytes: fetched.buffer },
+          sources: {
+            url: input.clipUrl,
+            entryId: input.entryId,
+            bytes: fetched.buffer,
+            readFrom: fetched.readFrom,
+          },
         },
       });
       const result = await runHeavyComfyGraph<ComfyImageRef>({
@@ -293,7 +298,12 @@ export async function finishClip(input: {
       // Held while its source is (adult/tool-output-server.ts).
       madeFrom: {
         owner: input.userId ?? null,
-        sources: { url: input.clipUrl, entryId: input.entryId, bytes: fetched.buffer },
+        sources: {
+          url: input.clipUrl,
+          entryId: input.entryId,
+          bytes: fetched.buffer,
+          readFrom: fetched.readFrom,
+        },
       },
     });
     const view = new URLSearchParams({ filename: kept.name, type: 'input' });

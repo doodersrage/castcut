@@ -1,0 +1,1 @@
+- A picture and the copy Castcut converts from it now count as one picture in the adult check.

@@ -8,6 +8,7 @@ import {
   fcpTime,
   nleFrames,
   nleLayout,
+  nlePackageMessage,
   nleReadme,
 } from './nle-export';
 
@@ -80,5 +81,16 @@ describe('film-nle-export', () => {
     assert.match(readme, /3 shots, 7\.5 s at 24 fps, 1280×720/);
     assert.match(readme, /crossfades \(0\.4 s/);
     assert.match(readme, /1 shot\(s\) Castcut could not fetch/);
+    assert.doesNotMatch(readme, /music (track )?.*could not|music was left out/i);
+    assert.match(nleReadme({ ...timeline, musicLeftOut: true }), /music/i);
+  });
+
+  it('says on the page when the music was left out', () => {
+    const plain = nlePackageMessage({ shots: 3, skipped: 0 });
+    assert.match(plain, /^Downloading 3 shots/);
+    assert.doesNotMatch(plain, /music|could not/);
+    const less = nlePackageMessage({ shots: 3, skipped: 1, musicLeftOut: true });
+    assert.match(less, /1 shot\(s\) could not be fetched/);
+    assert.match(less, /The music was left out/);
   });
 });

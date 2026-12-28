@@ -106,6 +106,7 @@ export async function dubClipWithVoice(input: {
     {
       ...(input.clipUrl.startsWith('data:') ? {} : { url: input.clipUrl }),
       bytes: fetched.buffer,
+      readFrom: fetched.readFrom,
     },
     ...(input.alsoFrom ?? []),
   ];

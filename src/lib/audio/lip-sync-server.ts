@@ -197,7 +197,9 @@ export async function lipSyncStill(input: {
         bytes: new Uint8Array(still.buffer),
         filename: 'castcut-lipsync-still.png',
         mimeType: still.contentType || 'image/png',
-        madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer } },
+        madeFrom: {
+          sources: { url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom },
+        },
       }),
     ]);
     const genSize = lipSyncSize(size.width, size.height);
@@ -275,7 +277,11 @@ export async function lipSyncStill(input: {
     linkToolJobOutput(
       input.userId,
       promptId,
-      [{ url: input.stillUrl, bytes: still.buffer }, ...said, ...saidSecond],
+      [
+        { url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom },
+        ...said,
+        ...saidSecond,
+      ],
       [clip]
     );
     return `/api/comfyui/view?${new URLSearchParams({

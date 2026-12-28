@@ -19,6 +19,9 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { askFilmOwnCheck, filmMayBeChecked } from '@/lib/adult/film-own-check-server';
 import { bareSkinNote, clothedSceneShowsBareSkin } from '@/lib/adult/bare-reason-server';
 import { keptMediaOf } from '@/lib/adult/kept-media-address';
+import type { PackedPicture, ZipTake, ZipTakeAnswer } from '@/lib/adult/zip-leaving-server';
+import { galleryCardCaption } from './card-caption';
+import { givingWay } from '@/lib/server/give-way';
 import {
   heldForPictureCheckOnly,
   untracedWaitingMessage,
@@ -349,19 +352,29 @@ async function keptSoundHeld(
  * shots are asked about as when it is made: one that waits for its check keeps it (409), and so
  * does one whose file can't be read for a check it never had (503, with how many). Null when it
  * may go. A film refused only because something in it waits has the checks that are due started
- * again (waiting-check-again-server.ts); the answer doesn't wait for them.
+ * again (waiting-check-again-server.ts); the answer doesn't wait for them. Asked last, with the
+ * file to send at hand: what came on record meanwhile counts (last-look-server.ts).
  */
 export async function refuseHeldFilmDownload(
   owner: string | null | undefined,
   refs: AdultFilmRefs | null | undefined,
   kind: 'film' | 'editor package' = 'film',
   /** The one downloading it is its owner (refuseAdultHeldShots). */
-  forOwner = false
+  forOwner = false,
+  /** An editor package: the shots and the music really in it. */
+  packed?: AdultFilmRefs
 ): Promise<Response | null> {
-  const refused = await heldFilmDownloadRefusal(owner, refs, kind, forOwner);
+  const { askedToTheLast } = await import('@/lib/adult/last-look-server');
+  const inIt = refs ? filmPartsOf(refs) : { shots: [], sounds: [] };
+  const refused = await askedToTheLast(
+    owner,
+    [...inIt.shots.flatMap(adultShotRefs), { url: refs?.logo }, ...inIt.sounds],
+    kind,
+    () => heldFilmDownloadRefusal(owner, refs, kind, forOwner, packed)
+  );
   if (refused && refs && kind === 'film') {
     const { startFilmChecksAgain } = await import('@/lib/adult/waiting-check-again-server');
-    const { shots, sounds } = filmPartsOf(refs);
+    const { shots, sounds } = inIt;
     void startFilmChecksAgain(refused, owner, { shots, extra: [{ url: refs.logo }, ...sounds] });
   }
   return refused;
@@ -371,7 +384,8 @@ async function heldFilmDownloadRefusal(
   owner: string | null | undefined,
   refs: AdultFilmRefs | null | undefined,
   kind: 'film' | 'editor package',
-  forOwner: boolean
+  forOwner: boolean,
+  packed?: AdultFilmRefs
 ): Promise<Response | null> {
   if (!refs || refs.shots.length === 0) {
     return apiError(
@@ -421,8 +435,7 @@ async function heldFilmDownloadRefusal(
     (await keptSoundHeld(owner, [...sounds, ...shots.map(shot => ({ url: shot.narrationUrl }))]))
       ? heldSoundRefusal(kind, ending)
       : null);
-  // (Every shot in a package was let go by its own check as the package was made.)
-  if (held || kind !== 'film') return held;
+  if (held) return held;
   const { filmMadeRefs, refuseUntracedWaitingShots } =
     await import('@/lib/adult/untraced-egress-server');
   const userId = owner && owner !== '_global' ? owner : null;
@@ -430,6 +443,19 @@ async function heldFilmDownloadRefusal(
   // down): each is counted as a shot is.
   // A picture sent inside the request is asked about by its hash, above.
   const whole = (url: string | null | undefined) => (isAdultRefCutShort(url) ? undefined : url);
+  if (kind !== 'film') {
+    const its = filmPartsOf(packed ?? refs);
+    return refuseUntracedWaitingShots(
+      [
+        ...its.shots.map(({ url, entryId, title }) => ({ url: whole(url), entryId, title })),
+        // (Music that is gone since has no picture to check.)
+        ...its.sounds.map(({ url }) => ({ pipUrl: url })),
+      ],
+      { userId },
+      kind,
+      { forOwner, everyShot: 'packed' }
+    );
+  }
   return refuseUntracedWaitingShots(
     filmMadeRefs(
       shots.map(shot => ({ ...shot, url: whole(shot.url), pipUrl: whole(shot.pipUrl) })),
@@ -442,7 +468,21 @@ async function heldFilmDownloadRefusal(
 }
 
 /** A Gallery ZIP's takes, kept with it so its download is checked again. */
-export type AdultZipRefs = { entries: { entryId: string; promptId?: string; urls: string[] }[] };
+export type AdultZipRefs = { entries: ZipTake[] };
+
+/** What was packed, read back; undefined: not said (an earlier version). Null: not readable. */
+function packedPicturesOf(value: unknown): PackedPicture[] | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return null;
+  const pictures = value as (Partial<PackedPicture> | null)[];
+  const whole = pictures.every(
+    each =>
+      typeof each?.url === 'string' &&
+      /^[0-9a-f]{64}$/.test(String(each.sha256)) &&
+      (each.kept === undefined || Number.isInteger(each.kept))
+  );
+  return whole ? (pictures as PackedPicture[]) : null;
+}
 
 /** Kept ZIP refs, read back; null when there are none to check (then the ZIP may not leave). */
 export function normalizeAdultZipRefs(value: unknown): AdultZipRefs | null {
@@ -452,8 +492,16 @@ export function normalizeAdultZipRefs(value: unknown): AdultZipRefs | null {
   const entries: AdultZipRefs['entries'] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') return null;
-    const entry = item as { entryId?: unknown; promptId?: unknown; urls?: unknown };
+    const entry = item as {
+      entryId?: unknown;
+      promptId?: unknown;
+      urls?: unknown;
+      packed?: unknown;
+      title?: unknown;
+    };
     if (typeof entry.entryId !== 'string' || !entry.entryId.trim()) return null;
+    const packed = packedPicturesOf(entry.packed);
+    if (packed === null) return null;
     entries.push({
       entryId: entry.entryId.trim(),
       ...(typeof entry.promptId === 'string' && entry.promptId.trim()
@@ -462,16 +510,108 @@ export function normalizeAdultZipRefs(value: unknown): AdultZipRefs | null {
       urls: Array.isArray(entry.urls)
         ? entry.urls.filter((url): url is string => typeof url === 'string' && url.length > 0)
         : [],
+      ...(packed ? { packed } : {}),
+      ...(typeof entry.title === 'string' && entry.title ? { title: entry.title } : {}),
     });
   }
   return { entries };
 }
 
-/** What a ZIP's take is asked about by. */
+/** What a ZIP's take is asked about by, on the held lists: what was packed, where that is known. */
 const zipTakeRefs = (entry: AdultZipRefs['entries'][number]): AdultMediaRef[] => [
   { entryId: entry.entryId, ...(entry.promptId ? { promptId: entry.promptId } : {}) },
-  ...entry.urls.map(url => ({ url })),
+  ...(entry.packed ?? entry.urls.map(url => ({ url }))).map(({ url }) => ({ url })),
 ];
+
+type ZipAnswers = {
+  index: AdultHeldIndex;
+  /** The takes that may not leave now, and why; `list`: a held list says so. */
+  stay: Map<string, { why: Exclude<ZipTakeAnswer, 'go'>; list: boolean }>;
+};
+/** How often takes whose record changed while others were asked about are asked again. */
+const ZIP_ASKS = 3;
+
+/** Each of these takes in full, by itself: those that may not leave go into `stay`. */
+async function askEachZipTake(
+  owner: string | null | undefined,
+  takes: readonly ZipTake[],
+  index: AdultHeldIndex,
+  stay: ZipAnswers['stay']
+): Promise<void> {
+  const [{ onlyNotChecked }, { zipTakeLeaving }] = await Promise.all([
+    import('@/lib/adult/shared-lists-server'),
+    import('@/lib/adult/zip-leaving-server'),
+  ]);
+  const giveWay = givingWay();
+  const own = adultHeldIndexFor(owner);
+  for (const entry of takes) {
+    await giveWay();
+    const held = zipTakeRefs(entry).filter(ref => index.held(ref));
+    if (held.length > 0) {
+      const why = held.every(ref => onlyNotChecked(index, ref))
+        ? 'unread'
+        : held.every(ref => heldForPictureCheckOnly(index, ref))
+          ? 'waiting'
+          : 'adult';
+      stay.set(entry.entryId, { why, list: true });
+      continue;
+    }
+    const why = await zipTakeLeaving(owner, entry, own);
+    if (why !== 'go') stay.set(entry.entryId, { why, list: false });
+  }
+}
+
+/**
+ * The one question a ZIP's takes are asked, as it is made and as it is downloaded: the held lists,
+ * then each take in full (zip-leaving-server.ts). That takes a while, so what is on record of all
+ * that may go is looked up once more after each round, in one go: one it changed for is asked again.
+ * Nothing waits after the last look. It knows a take by what is packed and by its entry: another
+ * picture of the take, or what one was made from, refused meanwhile without a hold, is seen at the
+ * next download.
+ */
+async function askZipTakes(
+  owner: string | null | undefined,
+  entries: readonly ZipTake[]
+): Promise<ZipAnswers> {
+  const { zipTakesOnRecord } = await import('@/lib/adult/zip-leaving-server');
+  const stay: ZipAnswers['stay'] = new Map();
+  /** On record now, by take. Null: it can't be read. */
+  const onRecord = (of: readonly ZipTake[]) => {
+    try {
+      const now = adultHeldIndexFor(owner);
+      const takes = of.map(take => ({ take, refs: zipTakeRefs(take) }));
+      return now.unreadable ? null : zipTakesOnRecord(owner, takes, now);
+    } catch (error) {
+      reportAdultRegisterUnreadable(error, 'a ZIP about to be sent');
+      return null;
+    }
+  };
+  /** Every take that may go so far, with what was on record as it was asked about. */
+  const going = new Map<ZipTake, string>();
+  let asking = entries;
+  for (let round = 1; ; round += 1) {
+    const before = onRecord(asking);
+    // (Of all of them: the caller's message asks it about any.)
+    const index = before
+      ? await adultHeldIndexForShots(owner, [], entries.flatMap(zipTakeRefs))
+      : adultHoldAllIndex();
+    if (index.unreadable) return { index, stay };
+    await askEachZipTake(owner, asking, index, stay);
+    asking.forEach((take, at) => {
+      if (stay.has(take.entryId)) going.delete(take);
+      else going.set(take, before![at]!);
+    });
+    const takes = [...going.keys()];
+    const now = onRecord(takes);
+    if (!now) return { index: adultHoldAllIndex(), stay };
+    asking = takes.filter((take, at) => going.get(take) !== now[at]);
+    if (asking.length === 0) return { index, stay };
+    if (round === ZIP_ASKS) {
+      for (const { entryId } of asking) stay.set(entryId, { why: 'unread', list: false });
+      return { index, stay };
+    }
+  }
+}
 
 /**
  * The takes a ZIP is about to be made of, asked as its download asks (refuseHeldZipDownload): those
@@ -481,25 +621,130 @@ export async function zipTakesThatStay(
   owner: string | null | undefined,
   entries: AdultZipRefs['entries']
 ): Promise<{ stay: Map<string, 'unread' | 'waiting' | 'adult'>; gone: boolean }> {
-  const { onlyNotChecked } = await import('@/lib/adult/shared-lists-server');
-  const index = await adultHeldIndexForShots(owner, [], entries.flatMap(zipTakeRefs));
-  const stay = new Map<string, 'unread' | 'waiting' | 'adult'>();
-  for (const entry of entries) {
-    const held = zipTakeRefs(entry).filter(ref => index.held(ref));
-    if (index.unreadable || (held.length > 0 && held.every(ref => onlyNotChecked(index, ref)))) {
-      stay.set(entry.entryId, 'unread');
-    } else if (held.length > 0) {
-      const waits = held.every(ref => heldForPictureCheckOnly(index, ref));
-      stay.set(entry.entryId, waits ? 'waiting' : 'adult');
-    }
+  const { index, stay } = await askZipTakes(owner, entries);
+  if (index.unreadable) {
+    return { stay: new Map(entries.map(({ entryId }) => [entryId, 'unread'])), gone: false };
   }
-  return { stay, gone: index.unreadFile === true };
+  const answers = [...stay].map(([entryId, { why }]) => [entryId, why] as const);
+  return {
+    stay: new Map(
+      answers.map(([id, why]) => [id, why === 'gone' || why === 'away' ? 'unread' : why])
+    ),
+    gone: index.unreadFile === true || answers.some(([, why]) => why === 'gone'),
+  };
 }
 
+/** Takes as the Gallery shows them, three at most: “One”, “Two” and 3 more. */
+function zipTakeNames(owner: string | null | undefined, takes: readonly ZipTake[]): string {
+  const of = owner?.trim() && owner !== '_global' ? owner.trim() : '';
+  const named = takes.slice(0, 3).map(take => {
+    let row: ComfyGalleryEntry | null = null;
+    try {
+      row = readGalleryEntryById(of, take.entryId);
+    } catch {
+      // Named as it was when the ZIP was started.
+    }
+    return zipTakeTitle(row?.prompt) || take.title || '';
+  });
+  const known = named.filter(Boolean).map(title => `“${title}”`);
+  const more = takes.length - known.length;
+  if (known.length === 0) return '';
+  if (more > 0) return `${known.join(', ')} and ${more} more`;
+  return known.length === 1 ? known[0]! : `${known.slice(0, -1).join(', ')} and ${known.at(-1)}`;
+}
+/** Which of the first three refused takes stay because of another of their pictures; '' for none. */
+function refusedTogetherNote(
+  owner: string | null | undefined,
+  refused: readonly ZipTake[],
+  /** Say which take it is. */
+  named: boolean,
+  staysWithAnother: (owner: string | null | undefined, take: ZipTake) => boolean
+): string {
+  const another = 'another picture of the same take was refused, so the take stays together.';
+  return refused
+    .slice(0, 3)
+    .filter(take => staysWithAnother(owner, take))
+    .map(take => {
+      const name = named ? zipTakeNames(owner, [take]) : '';
+      return name ? ` ${name}: ${another}` : ` A${another.slice(1)}`;
+    })
+    .join('');
+}
+
+/** Does one of these takes wait only because of another of its pictures? */
+async function oneWaitsOnAnother(
+  owner: string | null | undefined,
+  takes: readonly ZipTake[]
+): Promise<boolean> {
+  const { waitsOnAnotherOfItsTake } = await import('@/lib/adult/untraced-egress-server');
+  for (const { entryId, urls } of takes) {
+    for (const url of urls) {
+      if (await waitsOnAnotherOfItsTake({ url, entryId }, owner ?? null)) return true;
+    }
+  }
+  return false;
+}
+
+/** What a ZIP being made says of the takes it leaves out: which they are, and why; '' for none. */
+export async function zipLeftOutNames(
+  owner: string | null | undefined,
+  takes: readonly ZipTake[],
+  why: 'adult' | 'waiting'
+): Promise<string> {
+  const names = zipTakeNames(owner, takes);
+  if (!names) return '';
+  if (why === 'waiting') {
+    const { withTakeNote } = await import('@/lib/adult/untraced-egress-server');
+    return withTakeNote(`Waiting: ${names}.`, await oneWaitsOnAnother(owner, takes.slice(0, 3)));
+  }
+  const { staysWithAnother } = await import('@/lib/adult/zip-leaving-server');
+  return `Takes: ${names}.${refusedTogetherNote(owner, takes, takes.length > 1, staysWithAnother)}`;
+}
+
+/** A take's caption on its Gallery card, short enough for a message. */
+export function zipTakeTitle(prompt: string | null | undefined): string {
+  const caption = galleryCardCaption(prompt);
+  return caption.length > 60 ? `${caption.slice(0, 59).trimEnd()}…` : caption;
+}
+
+/** A ZIP that holds a picture no one can tell about now, and why. */
+function zipUnreadRefusal(
+  owner: string | null | undefined,
+  of: (why: ZipTakeAnswer) => ZipTake[]
+): Response {
+  const [gone, away, unread] = [of('gone'), of('away'), of('unread')];
+  const it = (count: number) => (count === 1 ? 'it' : 'them');
+  const takes = (stay: readonly ZipTake[]) => {
+    const names = zipTakeNames(owner, stay);
+    const count = stay.length === 1 ? '1 take in it' : `${stay.length} takes in it`;
+    return names ? `${count} (${names})` : count;
+  };
+  const said = [
+    unread.length > 0
+      ? `a picture of ${takes(unread)}, or its adult check, couldn't be read. Try again in a minute; if it keeps happening, the server log says why.`
+      : '',
+    away.length > 0
+      ? `a picture of ${takes(away)} couldn't be reached. Try again in a minute, when ComfyUI can be reached.`
+      : '',
+    gone.length > 0
+      ? `a picture of ${takes(gone)} is no longer there, and no check that passed ${it(gone.length)} is on record. If the Gallery still has ${it(gone.length)}, make the ZIP again.`
+      : '',
+  ].filter(Boolean);
+  return apiError(
+    `This ZIP can't leave the app just now: ${said.join(' And ')} The ZIP is kept for about an hour.`,
+    503
+  );
+}
+
+/** With a take no longer in the Gallery the ZIP can't be made again: it is kept, not ended. */
+const ZIP_KEPT_NOTE =
+  'The ZIP is kept for about an hour, since some of its takes are no longer in the Gallery.';
+
 /**
- * A Gallery ZIP about to be downloaded: its takes checked again, so a held one holds it (409,
- * make it again). A ZIP kept without its list (an
- * earlier version) doesn't leave (409); an unreadable list gives 503. Null when it may go.
+ * A Gallery ZIP about to be downloaded: its takes checked again, in full, so one that may not leave
+ * now holds it (409, make it again). One made by an earlier version without its list doesn't leave
+ * (409); an unreadable list, or a picture that can't be told about now, gives 503. Null when it may
+ * go. `zipKept` in a 409: the ZIP isn't to be ended, since it couldn't be made again.
  */
 export async function refuseHeldZipDownload(
   owner: string | null | undefined,
@@ -512,26 +757,31 @@ export async function refuseHeldZipDownload(
       409
     );
   }
-  const refsOf = zipTakeRefs;
-  const index = await adultHeldIndexForShots(owner, [], kept.entries.flatMap(refsOf));
+  const { withSourceReads } = await import('@/lib/comfyui/source-reads-server');
+  const { index, stay } = await withSourceReads(() => askZipTakes(owner, kept.entries));
   if (index.unreadable) return unreadableRefusal('ZIP');
   if (index.unread) return apiError(adultUnreadShotMessage('ZIP', 'picture'), 503);
-  const heldEntries = kept.entries.filter(entry => refsOf(entry).some(ref => index.held(ref)));
+  if (stay.size === 0) return null;
+  const staying = (why: ZipTakeAnswer) =>
+    kept.entries.filter(({ entryId }) => stay.get(entryId)?.why === why);
+  const refused = staying('adult');
+  const heldEntries = [...refused, ...staying('waiting')];
   const held = heldEntries.length;
-  if (held === 0) return null;
-  if (
-    heldEntries.every(entry =>
-      refsOf(entry).every(ref => !index.held(ref) || heldForPictureCheckOnly(index, ref))
-    )
-  ) {
-    const { waitsOnAnotherOfItsTake, withTakeNote } =
-      await import('@/lib/adult/untraced-egress-server');
-    let another = false;
-    for (const entry of heldEntries) {
-      for (const url of entry.urls) {
-        another ||= await waitsOnAnotherOfItsTake({ url, entryId: entry.entryId }, owner ?? null);
-      }
-    }
+  if (held === 0) return zipUnreadRefusal(owner, staying);
+
+  const { staysWithAnother, zipTakeIsThere } = await import('@/lib/adult/zip-leaving-server');
+  const ends = kept.entries.every(({ entryId }) => zipTakeIsThere(owner, entryId));
+  const then = ends ? 'Make the ZIP again' : ZIP_KEPT_NOTE;
+  const mark = ends ? {} : { zipKept: true };
+  const names = zipTakeNames(owner, heldEntries);
+  if (refused.length === 0) {
+    const { withTakeNote } = await import('@/lib/adult/untraced-egress-server');
+    const another = await oneWaitsOnAnother(owner, heldEntries);
+    const uploaded = (entry: ZipTake) => entry.urls.some(url => isOwnUploadAddress(url));
+    const byServer = (entry: ZipTake) => {
+      const holding = zipTakeRefs(entry).filter(ref => index.held(ref));
+      return holding.length > 0 && holding.every(ref => waitsForServerCheck(index, ref));
+    };
     return apiError(
       withPictureCheckState(
         `${withTakeNote(
@@ -539,35 +789,31 @@ export async function refuseHeldZipDownload(
             held,
             'ZIP',
             'take',
-            heldEntries.filter(entry => entry.urls.some(url => isOwnUploadAddress(url))).length,
+            heldEntries.filter(uploaded).length,
             0,
-            heldEntries.filter(
-              entry =>
-                !entry.urls.some(url => isOwnUploadAddress(url)) &&
-                refsOf(entry)
-                  .filter(ref => index.held(ref))
-                  .every(ref => waitsForServerCheck(index, ref))
-            ).length
+            heldEntries.filter(entry => !uploaded(entry) && byServer(entry)).length
           ),
           another
-        )} Make the ZIP again then.`
+        )}${names ? ` Waiting: ${names}.` : ''} ${ends ? `${then} then.` : `${then} Try again later.`}`
       ),
       409,
-      {
-        untracedWaiting: held,
-      }
+      { untracedWaiting: held, ...mark }
     );
   }
   // Only its owner may ask for a ZIP: told when a take's voice is the only reason.
   const holdOf = voiceHoldReader(owner, index);
-  const holds = heldEntries.map(entry => holdOf(refsOf(entry)));
+  const holds = heldEntries.map(entry => holdOf(zipTakeRefs(entry)));
   if (holds.every(hold => hold !== null)) {
-    return apiError(voiceHeldTakesMessage(holds), 409, { adultHeldLeftOut: held });
+    return apiError(`${voiceHeldTakesMessage(holds)}${names ? ` Held: ${names}.` : ''}`, 409, {
+      adultHeldLeftOut: held,
+      ...mark,
+    });
   }
+  const why = refusedTogetherNote(owner, refused, held > 1, staysWithAnother);
   return apiError(
-    `This ZIP can't leave the app: ${held === 1 ? '1 take in it is' : `${held} takes in it are`} withheld or not passed by the adult check since it was made. Make the ZIP again.`,
+    `This ZIP can't leave the app: ${held === 1 ? '1 take in it is' : `${held} takes in it are`} withheld or not passed by the adult check since it was made${names ? `: ${names}` : ''}.${why} ${ends ? `${then}.` : then}`,
     409,
-    { adultHeldLeftOut: held }
+    { adultHeldLeftOut: held, ...mark }
   );
 }
 
