@@ -75,6 +75,7 @@ import { comfyInputViewUrl } from '@/lib/face/match-client';
 import { comfyOutputViewUrl } from '@/lib/comfyui/job-wait-server';
 import {
   adultGateOrWaits,
+  adultGateCouldNotRun,
   decideAdultGate,
   decideBackdropGate,
 } from '@/lib/adult/adult-appearance-gate';
@@ -86,7 +87,7 @@ import { judgeStillBackdrop } from '@/lib/checks/still-backdrop';
 import { measureStillBackdropBytes } from '@/lib/checks/still-backdrop-server';
 import { comfyRefFromViewUrl } from '@/lib/storage/media-backup-refs';
 import { nudityReadReason } from '@/lib/adult/nudity-classifier';
-import { judgeGateResult, keepServerRunVerdict } from '@/lib/adult/server-verdict-server';
+import { checkRunStill, keepServerRunVerdict } from '@/lib/adult/server-verdict-server';
 import { askAdultAppearanceVision } from '@/lib/adult/adult-appearance-gate-server';
 import {
   parseLlmRequestOptions,
@@ -498,29 +499,31 @@ async function renderOnServer(
           backdropTake === true
         );
         if (noScene) return noScene;
-        const vision = await askAdultAppearanceVision({
-          imageDataUrl: `data:${blob.type || 'image/png'};base64,${bytes.toString('base64')}`,
-          // Only "the LLM off" is read: the gate asks the server's own LLM, never the page's pick.
-          llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
-          clothed,
-          anatomy: anatomy ?? null,
-          comfyImageUrl: imageUrl,
-          comfyUrl: pictureComfyUrl(imageUrl, comfyUrl),
-        });
-        // The server's own verdict on these bytes (P3): this run knows the take's mood, so the
-        // bare-skin question is settled either way (asked on a clothed mood, allowed otherwise).
-        const judged = judgeGateResult(vision, {
-          bare: clothed === true,
-          mustStayClothed: clothed === true,
-        });
-        keepServerRunVerdict({
+        const imageDataUrl = `data:${blob.type || 'image/png'};base64,${bytes.toString('base64')}`;
+        type Asked = Partial<Parameters<typeof askAdultAppearanceVision>[0]>;
+        const look = (more: Asked = {}) =>
+          askAdultAppearanceVision({
+            imageDataUrl,
+            // Only "the LLM off" is read: the gate asks the server's own LLM, never the page's pick.
+            llm: parseLlmRequestOptions(sharedLlmRequestBody(bundle.queue!.shared)),
+            ...more,
+          });
+        // The server's own verdict on these bytes (P3), kept.
+        const checked = await checkRunStill({
           file: comfyRefFromViewUrl(imageUrl),
           bytes,
-          kind: 'gate',
-          state: judged.state,
-          asked: ['age', 'bare'],
-          why: judged.why,
+          clothed: clothed === true,
+          ask: () =>
+            look({
+              clothed,
+              anatomy: anatomy ?? null,
+              comfyImageUrl: imageUrl,
+              comfyUrl: pictureComfyUrl(imageUrl, comfyUrl),
+            }),
+          askAge: () => look(),
         });
+        if (checked.waits !== null) return adultGateCouldNotRun(checked.waits);
+        const { vision } = checked;
         const decision = decideAdultGate({
           visionAvailable: vision.available,
           ...(vision.why ? { unavailableWhy: vision.why } : {}),

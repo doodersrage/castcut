@@ -22,14 +22,19 @@ import { frameReplyPasses } from '@/lib/adult/clip-frame-gate-server';
 import { isOfSuggestiveScene } from '@/lib/adult/bare-reason-server';
 import { gateFrameTimes } from '@/lib/adult/nudity-classifier-server';
 import {
+  ageUnsettled,
   bareAnswerStands,
+  GATE_AGE_UNSETTLED_WHY,
   gateFileKey,
   gateKeptKey,
   jobIdsOfGateKey,
   judgeGateResult,
+  judgeStillResult,
   refusedContents,
+  unsettledContents,
   sceneMustStayClothed,
   serverGateAskForTests,
+  stillWaitsWhy,
   writeGateVerdict,
   type GateAsked,
 } from '@/lib/adult/server-verdict-server';
@@ -123,6 +128,9 @@ function verdictKeyFor(pictureUrl: string, userId: string | null): string | null
   }
 }
 
+const bytesOfDataUrl = (url: string): Buffer =>
+  Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+
 /** Keep the server's verdict on bytes it read: any answer it could use. Never throws. */
 function keepVerdict(
   key: string | null,
@@ -132,7 +140,7 @@ function keepVerdict(
   why: string
 ): void {
   const bare = bareAnswerStands({ state, why });
-  if (!key || (state === 'pending' && !bare)) return;
+  if (!key || (state === 'pending' && !bare && !ageUnsettled({ state, why }))) return;
   try {
     // Withheld by what the server knows of the job, not by the page's word for its mood.
     const kept = bare && sceneMustStayClothed(jobIdsOfGateKey(key)) ? 'withheld' : state;
@@ -142,13 +150,19 @@ function keepVerdict(
   }
 }
 
+/** A picture that waits, as a check that could not run says it to the page: with why. */
+const itWaits = (why: string) => apiJson({ available: false, reply: null, why });
+
 /**
  * The answer when these bytes already have a stored "no": it stands, so nobody is asked again and
  * the page can say so (`stands`). Null: none (or it can't be read; the ways out refuse then).
  */
 function firstAnswerStands(bytes: Buffer): Response | null {
   try {
-    if (!refusedContents().has(sha256Hex(bytes))) return null;
+    const sha256 = sha256Hex(bytes);
+    if (!refusedContents().has(sha256)) {
+      return unsettledContents().has(sha256) ? itWaits(GATE_AGE_UNSETTLED_WHY) : null;
+    }
     return apiJson({ available: true, reply: null, stands: true });
   } catch {
     return null;
@@ -313,8 +327,19 @@ async function handlePost(request: Request) {
     // The server decides on bytes it read itself (P3): the age question always, the bare-skin
     // question when it was asked. The page's own decision (its flags, its anatomy answer) can
     // only keep the picture held on its side; nothing it sent is kept as a verdict.
+    const bytes = readBy?.bytes ?? bytesOfDataUrl(question.imageDataUrl);
+    const judged = await judgeStillResult({
+      result,
+      bare: question.clothed,
+      sha256: sha256Hex(bytes),
+      askAge: async () =>
+        stub
+          ? stub({ imageDataUrl: question.imageDataUrl, clothed: false })
+          : askWithServerRetry(request, { imageDataUrl: question.imageDataUrl }, () =>
+              askAdultAppearanceVision({ imageDataUrl: question.imageDataUrl, llm })
+            ),
+    });
     if (readBy) {
-      const judged = judgeGateResult(result, { bare: question.clothed });
       keepVerdict(
         readBy.key,
         readBy.bytes,
@@ -323,6 +348,8 @@ async function handlePost(request: Request) {
         judged.why
       );
     }
+    const waits = stillWaitsWhy(result, judged, sha256Hex(bytes));
+    if (waits) return itWaits(waits);
     return apiJson({
       available: result.available,
       ...(result.why ? { why: result.why } : {}),

@@ -131,7 +131,7 @@ describe('the page’s adult check falls back to sending bytes: those never rele
               answer: pass ? ('yes' as const) : ('no' as const),
               confidence: 95,
               people: 1,
-              youngestAge: 30,
+              youngestAge: pass ? 30 : 15,
               bare: 'no' as const,
             },
           };

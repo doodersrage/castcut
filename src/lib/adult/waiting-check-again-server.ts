@@ -26,6 +26,7 @@ import {
 } from './untraced-egress-server';
 import { heldForPictureCheckOnly, UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
 import {
+  ageUnsettled,
   bareAnswerStands,
   gateAskedLately,
   gateKeyOf,
@@ -66,13 +67,14 @@ function dueCheck(mark: Pick<AdultHeldMark, 'id'>, now: number): { id: string; a
   const id = `${checkKey}|${sha256}`;
   const known = readComfyFileCheck(checkKey, sha256);
   const gate = readGateVerdict(gateKeyOf(fileKey), sha256);
-  // Answered (withheld, nobody seen, bare skin): that stands.
+  // Answered (withheld, nobody seen, bare skin, two answers that differ): that stands.
   if (
     known?.state !== 'pending' ||
     !hadNoUsableAnswer(known.reason) ||
     gate?.state === 'withheld' ||
     sawNobodyIn(gate?.why) ||
-    bareAnswerStands(gate)
+    bareAnswerStands(gate) ||
+    ageUnsettled(gate)
   ) {
     tries.delete(id);
     return null;

@@ -39,7 +39,7 @@ import {
 } from '@/lib/adult/untraced-file-check-server';
 import { isSoundFile } from '@/lib/adult/film-sounds';
 import { fromRefusedContent } from '@/lib/adult/known-content-server';
-import { refusedContents } from '@/lib/adult/server-verdict-server';
+import { refusedContents, unsettledContents } from '@/lib/adult/server-verdict-server';
 import { comfyFileAddress } from '@/lib/audio/sound-source-server';
 import {
   COMFY_OWNER_ADMIN,
@@ -305,6 +305,7 @@ function comfyFileContentVerdict(
     const adultActive = adultFileChecksActive();
     // The stored answers about these bytes come first.
     if (context.leaving && refusedContents().has(sha256)) return 'adult';
+    if (context.leaving && unsettledContents().has(sha256)) return 'waiting';
     // A sound gets no check of its own: one made from such content goes by that answer.
     if (
       context.leaving &&
@@ -468,6 +469,7 @@ export function assertEngineFileServable(
   let verdict: ReturnType<typeof adultFileVerdict> | null = null;
   try {
     if (leaving && refusedContents().has(sha256Hex(bytes))) throw new ComfyFileRefused('adult');
+    if (leaving && unsettledContents().has(sha256Hex(bytes))) throw new ComfyFileRefused('waiting');
     if (!adultFileChecksActive()) return;
     const userId = reader?.kind === 'user' ? reader.id : null;
     const ownedBy = isAuthEnabled() ? {} : { ownedBy: null };

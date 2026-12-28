@@ -4,6 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import type { AdultGateReply } from './adult-appearance-gate';
@@ -17,6 +18,7 @@ import {
   TAKE,
   userOf,
   view,
+  leavesBy,
   waysOut,
   type Who,
 } from './copies-of-held-harness';
@@ -259,6 +261,14 @@ for (const mode of MODES) {
       const who = await begin(mode);
       await pageAsks(who, NO, view(TAKE));
       comfyFiles.set(TAKE, picture('rendered again'));
+      // The first one's copy stays, so there is no new copy to leave.
+      assert.deepEqual(
+        await leaves(who),
+        EVERYWHERE.filter(way => way.startsWith('file: '))
+      );
+      // Once it is gone, the new bytes are kept, and leave.
+      const { keptGalleryFile } = await import('../gallery/kept-files');
+      fs.rmSync(keptGalleryFile({ userId: who.userId, entryId: 'the-result' })!.path);
       assert.deepEqual(await leaves(who), EVERYWHERE);
     });
 
@@ -278,7 +288,9 @@ for (const mode of MODES) {
       assert.deepEqual(await leaves(who), EVERYWHERE);
       db.exec('ALTER TABLE comfy_file_checks RENAME COLUMN state TO state_moved');
       try {
-        assert.deepEqual(await leaves(who), []);
+        // (A backup says that it could not read them, and makes no archive.)
+        assert.deepEqual(await leavesBy(who, view(TAKE), undefined, true), []);
+        assert.deepEqual(await leavesBy(who, COPY, 'the-result', true), []);
         assert.notEqual(await cloud(who, comfyFiles.get(TAKE)!), 'go');
       } finally {
         db.exec('ALTER TABLE comfy_file_checks RENAME COLUMN state_moved TO state');

@@ -88,6 +88,7 @@ import {
 } from './untraced-file-check-server';
 import { addServerNotice, hasServerNotice, setNumberedNotice } from '@/lib/sqlite/server-notices';
 import {
+  ageUnsettled,
   bareAnswerStands,
   gateAskedLately,
   gateFileKey,
@@ -97,12 +98,14 @@ import {
   jobGraphRating,
   noUnderKey,
   judgeGateResult,
+  judgeStillResult,
   markEntryConfirmed,
   GATE_BARE_PENDING_WHY,
   readFileJobIds,
   readGateVerdict,
   readPictureVerdict,
   refusedContents,
+  unsettledContents,
   sceneMustStayClothed,
   serverGateAsk,
   stillQuestionsFor,
@@ -432,12 +435,15 @@ function storedFilePass(fileKey: string, contents: readonly string[], need: Need
   return contents.some(
     sha256 =>
       storedGatePass(gateKeyOf(fileKey), sha256, need) ||
-      (need.picture && readComfyFileCheck(fileKey, sha256)?.state === 'clear')
+      (need.picture &&
+        !unsettledContents().has(sha256) &&
+        readComfyFileCheck(fileKey, sha256)?.state === 'clear')
   );
 }
 
 /** A stored pass, of the strength needed, for this content under any name. */
 function storedContentPass(sha256: string, need: Need): boolean {
+  if (unsettledContents().has(sha256)) return false;
   const rows = getStudioDb()
     .prepare('SELECT file_key AS key, state FROM comfy_file_checks WHERE sha256 = ?')
     .all(sha256) as { key: string; state: string }[];
@@ -470,6 +476,8 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
   if (withheld) return { state: 'withheld', why: withheld.why };
   if (refusedContents().has(source.sha256))
     return { state: 'withheld', why: 'the same picture was withheld under another name' };
+  const differs = known.find(ageUnsettled);
+  if (differs) return { state: 'pending', why: differs.why };
   const bare = need.bare ? known.find(bareAnswerStands) : undefined;
   if (bare) return { state: need.mustStayClothed ? 'withheld' : 'pending', why: bare.why };
   // It read as adult and nobody was seen in it, under any of its names: that answer stands, it
@@ -563,11 +571,17 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
     }
     asked = need.bare ? ['age', 'bare'] : ['age'];
     const still = source.bytes;
-    const result = await serverGateAsk({
-      imageDataUrl: `data:${mimeOf(still)};base64,${Buffer.from(still).toString('base64')}`,
-      clothed: need.bare,
-    });
-    found = sawNobody(result) ?? judgeGateResult(result, need);
+    const imageDataUrl = `data:${mimeOf(still)};base64,${Buffer.from(still).toString('base64')}`;
+    const result = await serverGateAsk({ imageDataUrl, clothed: need.bare });
+    found =
+      sawNobody(result) ??
+      (await judgeStillResult({
+        result,
+        bare: need.bare,
+        mustStayClothed: need.mustStayClothed,
+        sha256: source.sha256,
+        askAge: () => serverGateAsk({ imageDataUrl, clothed: false }),
+      }));
   }
   if (changed()) return { state: 'pending', why: FILE_CHANGED };
   try {
