@@ -9,6 +9,63 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.82.0] - 2026-12-28
+
+- Starter film: starting one for a Cast whose own Short is put away now opens that Short as it was, and says so. Before, the app could replace its words and pictures by itself. If you made something with no Cast open, it asks first.
+- Short: the last words you type before opening another Cast are kept. Changed on the card and on its Shot, both changes stay. If it's the same thing, "Two versions" on Shot lets you choose, which you may see more often than before.
+- Short: a moment you removed on Script isn't written back because you changed another one.
+- Short: a moment written anew on a Short lets go of the take kept for the old moment, now also after another Cast was opened. The take stays on its Shot. Keep a take on that Shot after you opened the other Cast, and it stays kept: the new words wait there under "Two versions".
+- Short: a new Short that has no pictures yet no longer disappears when you open another Cast. That holds from the first words, pose or clothes on, and while your saved work is still loading.
+- Short: opening another Cast no longer undoes what was saved meanwhile in a Short that isn't open.
+- Short: opening a Cast with a clothing photo of their own no longer takes the automatic outfits off the last Cast's cards.
+- Short: opening it in a new or reset browser before your saved work has loaded no longer replaces your saved Shorts with an empty one. This also holds when the first try to load fails, and when you are still typing as it arrives.
+- Short: what you write before your saved work has loaded stays. If the same Cast already has a different saved Short, that one is kept aside, and Short says so. If another Short is already kept aside, the saved one stays open and your words are shown in a notice to copy.
+- Short: the first change to a saved Short in a new browser goes into its own script. It no longer makes a second one.
+- Short: "Bring back the short you had" and "Open this Day again" also keep a Short that has only words.
+- Short: when a Short's script can't be loaded, Short says so and tries again by itself. What you change stays on the cards until then.
+
+### Commits
+
+- Short: a picture landing on a put-away card doesn't replace a take kept since
+- Short: a take kept on the Shot after its Short was put away stays kept
+- Size limit: 3,580 KB, so the next page changes have room
+- Short start: the shared core package type-checks on its own again
+- chore: raise size-limit ceiling from 3550 KB to 3560 KB
+- Short: the app's write into a script no longer brings the dialogue writer
+- Tests: the Cast pick helper goes where test files are
+- fix(starter): asks before what was made with no Cast open is replaced (#777)
+- fix(starter): a Cast's own put-away Short opens untouched, and it says so (#777)
+- fix(short): what a Cast has before a script is put away as theirs
+- docs(changelog): the last words before another Cast is opened, and new Shorts
+- test(short): a Cast's first Short is put away whole and comes back
+- fix(short): a board linked to another Cast's Short is never written into it
+- fix(short): a card typed on right after a Cast is picked keeps that Cast's pictures
+- test(short): the app's start is over before these rows begin
+- fix(short): a reset during or after a failed load forgets what was here before
+- fix(short): cleared browser data isn't taken for a Short emptied on purpose
+- test(short): types of two rows about a second load
+- fix(short): a second load of the saved work no longer undoes the first
+- fix(short): say when a Short's script can't be loaded, and try again by itself
+- test(short): wait long enough for the new script of a Short whose own is gone
+- fix(short): keep a line typed as the saved work arrives, and one script per Short
+- test(short): the saved work arriving after the one-minute wait keeps both Shorts
+- fix(short): opening Short before the saved work has loaded keeps the saved Shorts
+- test(short): every row always runs, and saving ends, counted by every write
+- test(short): waits draw the page in short steps, and saving ends
+- fix(short): a link's status line is true for moments with no clothes of their own
+- test(short): the notice and the status line of a link are checked apart
+- fix(short): a link with an outfit says what it did to the Cast it opened
+- docs(changelog): notes on putting Shorts away
+- test(short): a moment removed on Script while another Cast is open stays removed
+- fix(short): a link that opens another Cast leaves their cards as they are
+- fix(short): a Cast picked with clothes of their own leaves the last Cast's cards alone
+- fix(short): right after another Cast is picked, Undo and new pictures keep to one Cast
+- fix(short): picking a Cast leaves every other put-away Short as it was last saved
+- fix(short): an equal Shot elsewhere doesn't stand in for the waiting version
+- fix(short): an edit on the open Shot, or one waiting there, is never replaced
+- fix(short): a put-away Short and its Shots keep what was changed on each
+- fix(short): the last words typed before another Cast is opened are kept
+
 ## [v4.81.0] - 2026-12-27
 
 - If deleting a take can't be saved on the server, Settings says so and it is tried again.
