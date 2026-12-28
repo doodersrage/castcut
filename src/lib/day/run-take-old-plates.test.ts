@@ -64,6 +64,7 @@ after(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 beforeEach(async () => {
+  (await import('../comfyui/comfy-input-upload-server')).forgetKnownComfyInputs();
   inputs.clear();
   for (const name of ['mara-kept.png', 'red-kept.png']) inputs.set(name, await plain('#ffffff'));
   inputs.set('mara-cutout.png', mara);
@@ -72,7 +73,7 @@ beforeEach(async () => {
 });
 
 /** The run's take of Mara's Shot in the outfit kept as `kept`, its cut-out saved as `plate`. */
-async function takeOf(kept: 'mara' | 'red', plate: Record<string, string>) {
+async function takeOf(kept: 'mara' | 'red', plate: Record<string, string>, resumed = false) {
   const { DEFAULT_SHARED_SETTINGS, normalizeSharedSettingsInPlace } = await import('../settings/cache');
   const { loadComfyUiSettings } = await import('../comfyui/settings');
   const { loadQueueParamsSettings } = await import('../queue/params-settings');
@@ -110,7 +111,7 @@ async function takeOf(kept: 'mara' | 'red', plate: Record<string, string>) {
     ...{ slots: [slot], stills: [], stillsCharacterId: 'mara', dayMood: 'everyday', ...outfit },
   };
   const saved = JSON.stringify(sceneTool);
-  const bundle = {
+  const sentBundle = {
     ...{ version: 1, runId: 'run', castId: 'mara', capturedAt: 1, cast: [cast], scenes: [] },
     settings: {
       ...{ model: shared.model, intimateEnabled: false, allowCompanions: false },
@@ -124,8 +125,13 @@ async function takeOf(kept: 'mara' | 'red', plate: Record<string, string>) {
     },
     page: { sceneTool, gallery, leanChrome: false, locations: [], poseLibrary: [] },
   } as never;
-  const page = { sceneTool, gallery, leanChrome: false, locations: [], poseLibrary: [] } as never;
-  const result = await runServerTake(bundle, runTakeState(page), 'shot', {
+  // An older run picked up again: its bundle as it was stored.
+  const { normalizeRunBundle } = await import('./run-bundle');
+  const bundle = (
+    resumed ? normalizeRunBundle(JSON.parse(JSON.stringify(sentBundle))) : sentBundle
+  ) as unknown as { page: never };
+  assert.equal(JSON.stringify(bundle.page).includes(OLD_ADDRESS), true);
+  const result = await runServerTake(bundle as never, runTakeState(bundle.page), 'shot', {
     ...{ comfyUrl: COMFY, appOrigin: 'http://app', inventory: null, catalog: [] as never },
     dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
     fetchImpl: comfy,
@@ -168,4 +174,36 @@ it('no file name was saved: nothing is queued, and it says so', async () => {
   const result = await takeOf('mara', { plateImageUrl: OLD_ADDRESS });
   assert.equal(result.error, PLATE_OWNER_UNKNOWN);
   assert.deepEqual([queued, sent(nora)], [0, false]);
+});
+
+it('an older run picked up again: its stored Shot renders its own Cast', async () => {
+  const plate = { plateImageUrl: OLD_ADDRESS, plateImageFilename: 'mara-cutout.png' };
+  assert.equal((await takeOf('mara', plate, true)).error, null);
+  assert.deepEqual([sent(mara), sent(nora)], [true, false]);
+});
+
+it('an older run’s take checked again is compared with its own Cast', async () => {
+  const { reportFromRecheck } = await import('./run-recheck');
+  const { serverPictureIo } = await import('../media/picture-io-server');
+  const report = reportFromRecheck({
+    ...{ slot: {}, toolSettings: {}, leadNoun: 'woman', wardrobeLabel: '' },
+    plate: { imageUrl: OLD_ADDRESS, filename: 'mara-cutout.png' },
+  } as never);
+  const read = await serverPictureIo({ comfyUrl: COMFY }).loadBlob([report.plate!.imageUrl!]);
+  assert.equal(Buffer.from(await read.arrayBuffer()).equals(mara), true);
+});
+
+it('an older Shot opened and saved again keeps its address and its file’s name together', async () => {
+  const { createScene, openScenePatch, recordSceneFromWorking } = await import('./scenes');
+  const outfit = { plateImageUrl: OLD_ADDRESS, plateImageFilename: 'mara-cutout.png' };
+  const slot = {
+    ...{ id: 'evening' as const, label: 'Evening', location: 'kitchen', sceneHints: 'cooking' },
+  };
+  const shot = createScene({ ...{ castId: 'mara', name: 'Kitchen', id: 'shot', now: 1 }, slot, outfit });
+  const cache = { scenes: [shot], activeSceneId: undefined } as never;
+  const working = openScenePatch(cache, 'shot') as unknown as { slots: Array<Record<string, string>> };
+  const edited = { ...working, slots: [{ ...working.slots[0]!, sceneHints: 'washing up' }] };
+  const saved = recordSceneFromWorking(shot, edited as never, 9);
+  assert.equal(saved.slot.sceneHints, 'washing up');
+  assert.deepEqual(saved.outfit, outfit);
 });
