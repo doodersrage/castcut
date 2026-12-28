@@ -420,6 +420,24 @@ export function resolveDayPlateForIsolate(input: {
   };
 }
 
+/** The photo shown and kept once the cut-out is switched off: its own file, never one that can't be told. */
+export function uncutDayPlate(
+  base: DayPlate | null,
+  cache: Pick<DayPlateIsolateCache, 'plateOriginalUrl' | 'plateOriginalFilename'>
+): { imageUrl: string; filename: string } {
+  const pairs = [
+    [cache.plateOriginalUrl, cache.plateOriginalFilename],
+    [base?.originalUrl, base?.originalFilename],
+    [base?.imageUrl, base?.filename],
+  ] as const;
+  const firstName = pairs.map(([, name]) => name?.trim()).find(Boolean) || '';
+  for (const [url, name] of pairs) {
+    const imageUrl = shownPlateUrl(plateUrl(url, name));
+    if (imageUrl) return { imageUrl, filename: name?.trim() || firstName };
+  }
+  return { imageUrl: '', filename: firstName };
+}
+
 /** True when isolate is on but the cutout for this plate is not ready yet. */
 export function dayPlateIsolatePending(input: {
   basePlate: DayPlate | null;

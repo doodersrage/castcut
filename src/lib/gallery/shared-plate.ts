@@ -10,7 +10,9 @@ import { isSharedPlateUrl } from './shared-plate-url';
 export { isSharedPlateUrl };
 
 export const PLATE_FILE_GONE =
-  'This picture’s file couldn’t be read from ComfyUI: it may no longer be there. Pick the picture again.';
+  'This picture’s file couldn’t be read. Check that ComfyUI is running and try again. If it still fails, pick the picture again.';
+export const PLATE_NOT_LET_THROUGH =
+  'The adult check doesn’t let this picture be used. Pick another picture.';
 export const PLATE_OWNER_UNKNOWN =
   'This picture was saved without its file name, so the app can’t tell whose it is. Pick the picture again.';
 
@@ -20,6 +22,19 @@ export class PlateNotFound extends Error {
     super(message);
     this.name = 'PlateNotFound';
   }
+}
+
+/**
+ * Why a picture's ComfyUI file wasn't read: the app's own words when its check couldn't start (503).
+ * One the adult check withheld answers "Not found" (404), as another account's does, so the page
+ * can't tell it from a file that is gone.
+ */
+export async function pictureNotRead(response: Response): Promise<PlateNotFound> {
+  const said =
+    response.status === 503
+      ? ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error
+      : null;
+  return new PlateNotFound(typeof said === 'string' && said ? said : PLATE_FILE_GONE);
 }
 
 /** A plate's own address: ComfyUI's file for a shared one, else as it is. */

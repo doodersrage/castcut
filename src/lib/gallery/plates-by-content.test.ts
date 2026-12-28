@@ -280,3 +280,65 @@ it('a scan and a size are not read from an address that could be another Cast’
   }
   assert.equal(asked, 0);
 });
+
+it('kept pictures are named by an address of their own only', async () => {
+  const os = await import('../character/os');
+  const library = await import('../story/roleplay-library');
+  const { downloadCastBundle } = await import('../cast/bundle-client');
+  const imageUrl = await keepPlate('story', 'mara');
+  await keepPlate('story', 'nora');
+  const own = `/api/gallery/media/session-plate-story-${'0a'.repeat(16)}?variant=original`;
+  os.upsertCharacter({ id: 'mara', name: 'Mara', version: 1, updatedAt: 1 } as CharacterRecord);
+  library.upsertRoleplayLibrarySession({
+    ...{ id: library.roleplayLibraryIdForCharacter('mara'), title: 'Mara', updatedAt: 1 },
+    snapshot: {
+      story: [{ id: 'beat', title: 'The door', at: 1 }],
+      ...{ referenceImageUrl: imageUrl, referenceImageFilename: 'plates/mara-cutout.png' },
+      ...{ referenceOriginalUrl: own, referenceOriginalFilename: 'mara-photo.png' },
+    },
+  } as never);
+  const loads = globalThis.fetch;
+  let asked: { galleryEntryIds: string[]; comfyFiles: unknown[] } | null = null;
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (String(input) !== '/api/storage/media-backup') return loads(input, init);
+    asked = JSON.parse(String(init!.body));
+    return Response.json({ error: 'stopped here' }, { status: 500 });
+  }) as typeof fetch;
+  try {
+    await assert.rejects(downloadCastBundle('mara', { includeStills: false }), /stopped here/);
+  } finally {
+    globalThis.fetch = loads;
+  }
+  assert.deepEqual(asked!.galleryEntryIds, [`session-plate-story-${'0a'.repeat(16)}`]);
+  assert.deepEqual(asked!.comfyFiles, [
+    { filename: 'mara-cutout.png', subfolder: 'plates', type: 'input' },
+  ]);
+});
+
+it('a small picture of a Cast, and a new plate made from its first one: its own file', async () => {
+  const { castPlateThumbUrl } = await import('../character/plate-thumb');
+  const { castOriginalPlate } = await import('../look/outfit-plate');
+  const { resolveQueueInputImageFilename } = await import('../queue/input-image');
+  const url = await keepPlate('story', 'mara');
+  await keepPlate('story', 'nora');
+  const cast = (name?: string) =>
+    ({
+      ...{ id: 'mara', name: 'Mara', version: 1, updatedAt: 1 },
+      reference: { originalUrl: url, originalFilename: name },
+      ipAdapter: { imageUrl: url, imageFilename: name },
+    }) as CharacterRecord;
+  assert.equal(castPlateThumbUrl(cast()), '');
+  const small = await fetch(castPlateThumbUrl(cast('mara-cutout.png')));
+  assert.equal(await small.text(), 'cut-out of mara');
+  sentToEngine = [];
+  await resolveQueueInputImageFilename({ imageUrl: castOriginalPlate(cast('mara-cutout.png'))!.imageUrl });
+  assert.deepEqual(sentToEngine, ['cut-out of mara']);
+});
+
+it('a picture whose check could not start says what the server said', async () => {
+  const { pictureNotRead, PLATE_FILE_GONE } = await import('./shared-plate');
+  const said = async (error: string, status: number) =>
+    (await pictureNotRead(Response.json({ error }, { status }))).message;
+  assert.equal(await said('Its check could not be started.', 503), 'Its check could not be started.');
+  assert.equal(await said('Not found.', 404), PLATE_FILE_GONE);
+});

@@ -212,3 +212,27 @@ it('an older Shot opened and saved again keeps its address and its file’s name
   assert.equal(saved.slot.sceneHints, 'washing up');
   assert.deepEqual(saved.outfit, outfit);
 });
+
+// Last: what is withheld stays so.
+it('its file is withheld by the adult check: nothing is queued, and it says so', async () => {
+  const { PLATE_NOT_LET_THROUGH } = await import('../gallery/shared-plate');
+  const { upsertGalleryEntries } = await import('../sqlite/gallery');
+  const { galleryEntriesForSync } = await import('../gallery/adult-check');
+  const { sha256Hex } = await import('../gallery/adult-seal-server');
+  upsertGalleryEntries(
+    '',
+    galleryEntriesForSync([
+      {
+        ...{ id: 'plate', promptId: 'p-plate', prompt: 'a portrait', status: 'completed' },
+        ...{ queuedAt: 1, completedAt: 2, comfyUrl: COMFY },
+        images: [{ filename: 'mara-cutout.png', subfolder: '', type: 'input' }],
+        adultCheck: { state: 'withheld', at: 1, sha256: sha256Hex(mara) },
+      } as never,
+    ]) as never
+  );
+  const result = await takeOf('mara', {
+    ...{ plateImageUrl: OLD_ADDRESS, plateImageFilename: 'mara-cutout.png' },
+  });
+  assert.equal(result.error, PLATE_NOT_LET_THROUGH);
+  assert.deepEqual([queued, sent(mara), sent(nora)], [0, false, false]);
+});

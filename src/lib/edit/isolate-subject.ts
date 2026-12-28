@@ -1,8 +1,7 @@
 import {
   isComfyInputUrl,
   isSharedPlateUrl,
-  PLATE_FILE_GONE,
-  PlateNotFound,
+  pictureNotRead,
   plateUrl,
   refuseSharedPlate,
 } from '../gallery/shared-plate';
@@ -147,7 +146,7 @@ export async function loadImageBlobFromUrls(
       if (!response.ok) {
         lastError =
           urls.length === 1 && isComfyInputUrl(trimmed)
-            ? new PlateNotFound(PLATE_FILE_GONE)
+            ? await pictureNotRead(response)
             : new Error(`Could not load that photo to isolate (HTTP ${response.status}).`);
         continue;
       }

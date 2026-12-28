@@ -1,7 +1,6 @@
 import {
   isComfyInputUrl,
-  PLATE_FILE_GONE,
-  PlateNotFound,
+  pictureNotRead,
   plateUrl,
   refuseSharedPlate,
 } from '../gallery/shared-plate';
@@ -82,7 +81,7 @@ export async function resolveQueueInputImage(
     refuseSharedPlate(imageUrl);
     const response = await fetch(imageUrl);
     if (!response.ok) {
-      if (isComfyInputUrl(imageUrl)) throw new PlateNotFound(PLATE_FILE_GONE);
+      if (isComfyInputUrl(imageUrl)) throw await pictureNotRead(response);
       throw new Error(`Could not fetch image for ComfyUI upload (HTTP ${response.status}).`);
     }
     const blob = await response.blob();

@@ -6,6 +6,7 @@
 import {
   isComfyInputUrl,
   PLATE_FILE_GONE,
+  PLATE_NOT_LET_THROUGH,
   PlateNotFound,
   refuseSharedPlate,
 } from '@/lib/gallery/shared-plate';
@@ -37,6 +38,7 @@ import {
   comfyFileReadableBy,
   comfyReaderFor,
   isComfyUiOrigin,
+  isComfyFileRefused,
   readComfyFileFor,
 } from '@/lib/comfyui/file-read-server';
 import { lastModifiedMs } from '@/lib/gallery/adult-seal-server';
@@ -291,9 +293,14 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
   const readHere = new Map<string, string>();
   return {
     loadBlob: async urls => {
+      let withheld = false;
       for (const url of urls) {
         refuseSharedPlate(url);
-        const stored = await loadPictureAsStored(url, options).catch(() => null);
+        const stored = await loadPictureAsStored(url, options).catch(error => {
+          // Another account's file is said to be unreadable, no more.
+          withheld ||= isComfyFileRefused(error) && error.reason !== 'owner';
+          return null;
+        });
         if (!stored?.size) continue;
         const bytes = new Uint8Array(await stored.arrayBuffer());
         const blob = await uprightPicture(stored, bytes);
@@ -302,7 +309,8 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
         for (const from of sourcesOf(blob)) readHere.set(from, sha256Hex(bytes));
         return blob;
       }
-      if (urls.length === 1 && isComfyInputUrl(urls[0]!)) throw new PlateNotFound(PLATE_FILE_GONE);
+      if (urls.length === 1 && isComfyInputUrl(urls[0]!))
+        throw new PlateNotFound(withheld ? PLATE_NOT_LET_THROUGH : PLATE_FILE_GONE);
       throw new Error('Could not load the picture.');
     },
     upload: async file => {

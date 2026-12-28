@@ -301,6 +301,33 @@ describe('media-backup-server', () => {
     assert.doesNotMatch(said, /gone/);
   });
 
+  it('a kept picture here is never replaced by another one of its name', async () => {
+    const kept = 'gallery-media/_global/session-plate-story/original';
+    write(kept, 'NORA');
+    await checkedKept('_global', 'session-plate-story', 'NORA');
+    const tar = await collect(
+      mediaBackupTar({
+        owner: '_global',
+        reader: { kind: 'local' },
+        comfyUrl: 'http://old:8188',
+        comfyFiles: [],
+        galleryEntryIds: ['session-plate-story'],
+        castData: '{}',
+        fetchImpl: fakeComfy(new Map()),
+      })
+    );
+    assert.equal(tar.includes('NORA'), true);
+    write(kept, 'MARA');
+    const id = startMediaRestoreUpload();
+    appendMediaRestoreChunk(id, 0, tar);
+    const job = await runMediaRestore({
+      ...{ uploadId: id, owner: '_global', comfyUrl: 'http://new:8188' },
+      fetchImpl: fakeComfy(new Map()),
+    });
+    assert.deepEqual([job.state, job.galleryFiles], ['done', 0]);
+    assert.equal(fs.readFileSync(path.join(dir, kept), 'utf8'), 'MARA');
+  });
+
   it('a restore says how many pictures the backup lacked, and nothing when it has no such number', async () => {
     const restored = async (counts: unknown) => {
       const { TAR_BLOCK, tarEnd, tarFileHeader, tarPadding } = await import('./tar-format');

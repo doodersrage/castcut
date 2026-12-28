@@ -12,6 +12,7 @@ import {
   dayPlateIsolatePending,
   dayPlateSourceKey,
   resolveDayPlateForIsolate,
+  uncutDayPlate,
   type DayPlate,
 } from '@/lib/day/plate';
 import {
@@ -133,7 +134,7 @@ export function useDayPlateIsolate(input: {
       setIsolateBusy(true);
       setIsolateStatus(null);
       setError(null);
-      if (originalUrl) {
+      if (shownPlateUrl(originalUrl)) {
         setPreviewUrl(previous => {
           if (previous?.startsWith('blob:') && previous !== originalUrl) {
             URL.revokeObjectURL(previous);
@@ -316,16 +317,10 @@ export function useDayPlateIsolate(input: {
       if (!next) {
         isolateGenRef.current += 1;
         autoIsolateAttemptedRef.current = '';
-        const originalUrl =
-          toolSettings.plateOriginalUrl?.trim() ||
-          basePlate?.originalUrl?.trim() ||
-          basePlate?.imageUrl?.trim() ||
-          '';
-        const originalFilename =
-          toolSettings.plateOriginalFilename?.trim() ||
-          basePlate?.originalFilename?.trim() ||
-          basePlate?.filename?.trim() ||
-          '';
+        const { imageUrl: originalUrl, filename: originalFilename } = uncutDayPlate(basePlate, {
+          plateOriginalUrl: toolSettings.plateOriginalUrl,
+          plateOriginalFilename: toolSettings.plateOriginalFilename,
+        });
         updateSwitchesByHand({
           isolateSubject: false,
           referenceIsolated: false,
