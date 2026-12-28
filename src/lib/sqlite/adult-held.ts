@@ -80,6 +80,7 @@ import { linksRevision, noteNotRead, rememberNeed } from './db-changes';
 import {
   entryConfirmed,
   entryConfirmedWith,
+  entryUnsettled,
   jobGraphRating,
   serverVerdictGeneration,
 } from '@/lib/adult/server-verdict-server';
@@ -708,8 +709,9 @@ export function adultUnconfirmedRootsOf(
 
 /**
  * This owner's Gallery rows with a `passed` mark of their own that the server never confirmed
- * (no `gate:e:` marker: server-verdict-server.ts), and what was made from them (parent chain and
- * shots), as pending records — computed from the server's own rows, cached per Gallery change and
+ * (no `gate:e:` marker: server-verdict-server.ts), those whose picture waits for good by its
+ * stored answer (entryUnsettled), and what was made from them (parent chain and shots), as pending
+ * records — computed from the server's own rows, cached per Gallery change and
  * verdict write, never stored. Rows that can't be read throw AdultRegisterUnreadable.
  */
 export function adultUnconfirmedPassRegisterFor(
@@ -731,9 +733,19 @@ export function adultUnconfirmedPassRegisterFor(
     const rows = galleryRows(rowOwner);
     const roots = new Set(
       rows
-        .filter(row => row.adultCheck?.state === 'passed' && !row.adultCheck.inherited)
-        // The server's own marker: its release step confirmed the entry, on bytes it read.
-        .filter(row => !entryConfirmed(rowOwner, row.id!))
+        .filter(
+          row =>
+            // The server's own marker: its release step confirmed the entry, on bytes it read.
+            (row.adultCheck?.state === 'passed' &&
+              !row.adultCheck.inherited &&
+              !entryConfirmed(rowOwner, row.id!)) ||
+            // Whatever its mark: the server's answer on its picture is that it waits.
+            entryUnsettled(
+              rowOwner,
+              row.id!,
+              (row.images ?? []).flatMap(image => adultFileKey(image) ?? [])
+            )
+        )
         .map(row => row.id!)
     );
     if (roots.size > 0) {

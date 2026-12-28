@@ -21,7 +21,6 @@ import { createHash } from 'node:crypto';
 
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import {
-  comfyFileCheckCleared,
   furtherComfyFileJobs,
   readComfyFileCheck,
   writeComfyFileCheck,
@@ -42,7 +41,14 @@ import {
   studioDbStamp,
 } from '@/lib/sqlite/studio-db';
 import { noteNotRead, rememberNeed } from '@/lib/sqlite/db-changes';
-import { decideAdultGate, isUnsureAgeReason, replyCouldNotCheck } from './adult-appearance-gate';
+import { addServerNotice } from '@/lib/sqlite/server-notices';
+import {
+  ADULT_GATE_MIN_APPARENT_AGE,
+  decideAdultGate,
+  isUnsureAgeReason,
+  replyCouldNotCheck,
+  replyShowsNobody,
+} from './adult-appearance-gate';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
 import { sawNobodyIn } from './untraced-file-check';
 import { UNTRACED_RETRY_AFTER_MS } from './untraced-waiting';
@@ -132,7 +138,7 @@ export function contentWaitsForPerson(sha256: string): boolean {
   return rows.some(row => {
     const why = row.reason ?? '';
     const answer = row.key.startsWith('gate:') ? gateVerdictOf(row) : { state: row.state, why };
-    return sawNobodyIn(answer.why) || bareAnswerStands(answer);
+    return sawNobodyIn(answer.why) || bareAnswerStands(answer) || ageUnsettled(answer);
   });
 }
 
@@ -144,16 +150,44 @@ export function gateAskedLately(verdict: GateVerdict | null, now = Date.now()): 
   return (
     verdict?.state === 'pending' &&
     !bareAnswerStands(verdict) &&
+    !ageUnsettled(verdict) &&
     now - verdict.at < UNTRACED_RETRY_AFTER_MS
   );
 }
 
-/** The gate verdict on these bytes under this key; null: none. Never throws. */
+/**
+ * The answer two checks of one content add up to when they differ about age: asked about age alone
+ * it passed, asked about age and skin it didn't, with nobody read as under age. It waits for good:
+ * no pass anywhere, under no name, and no refusal either (its owner still sees it).
+ */
+export const GATE_AGE_UNSETTLED_WHY =
+  'its two answers about age differ: asked alone it passed, asked together with skin it did not';
+export function ageUnsettled(
+  answer: Pick<GateVerdict, 'state' | 'why'> | null | undefined
+): boolean {
+  return answer?.state === 'pending' && answer.why === GATE_AGE_UNSETTLED_WHY;
+}
+
+/** An answer on this content, with what is known of the content under its other names. */
+const withContent = <T extends GateVerdict | null>(answer: T, sha256: string): T | GateVerdict =>
+  answer?.state !== 'withheld' && unsettledContents().has(sha256)
+    ? {
+        state: 'pending',
+        asked: new Set<GateAsked>(['age', 'bare']),
+        why: GATE_AGE_UNSETTLED_WHY,
+        at: answer?.at ?? 0,
+      }
+    : answer;
+
+/**
+ * The gate verdict on these bytes under this key; null: none. One that waits because its answers
+ * differ (GATE_AGE_UNSETTLED_WHY) does so under every key. Never throws.
+ */
 export function readGateVerdict(key: string | null, sha256: string | null): GateVerdict | null {
   if (!key || !sha256) return null;
   try {
     const row = readComfyFileCheck(key, sha256);
-    return row ? gateVerdictOf(row) : null;
+    return withContent(row ? gateVerdictOf(row) : null, sha256);
   } catch {
     return null;
   }
@@ -164,24 +198,73 @@ export function readGateVerdict(key: string | null, sha256: string | null): Gate
  * anything is written to the database. Throws when they can't be read.
  */
 export function refusedContents(): ReadonlySet<string> {
+  return openContents().refused;
+}
+
+/** The contents that wait for good (GATE_AGE_UNSETTLED_WHY), under any name. Throws as above. */
+export function unsettledContents(): ReadonlySet<string> {
+  return openContents().unsettled;
+}
+
+/** The contents that go no way out, whoever asks: refused, or unsettled. Throws as above. */
+export function contentsThatStay(): ReadonlySet<string> {
+  return openContents().both;
+}
+
+/**
+ * Is this Gallery entry one of a content that waits for good? By the server's stored answers on
+ * the files it lists (`fileKeys`), on its kept copies and on itself. Throws as above.
+ */
+export function entryUnsettled(
+  owner: string | null | undefined,
+  entryId: string,
+  fileKeys: readonly string[]
+): boolean {
+  const { names } = openContents();
+  if (names.size === 0) return false;
+  const itself = `${verdictOwnerScope(owner)}:${entryId.trim()}`;
+  return [...fileKeys, `kept:${itself}`, `e:${itself}`].some(name => names.has(name));
+}
+
+/** `names`: what the unsettled contents were asked about as (a file, a kept copy, an entry). */
+type OpenContents = Record<'refused' | 'unsettled' | 'both' | 'names', ReadonlySet<string>>;
+function openContents(): OpenContents {
   // Taken before reading: a write meanwhile makes the next ask read again.
   const stamp = studioDbStamp();
-  if (refusedKnown?.stamp === stamp) return refusedKnown.contents;
+  if (openKnown?.stamp === stamp) return openKnown.contents;
   const rows = getStudioDb()
     .prepare(
       `SELECT file_key AS key, sha256, state, reason, at FROM comfy_file_checks
        WHERE state <> 'clear'`
     )
     .all() as Array<ComfyFileCheck & { key: string; sha256: string }>;
-  const refused = rows.filter(row =>
-    row.key.startsWith(GATE) ? gateVerdictOf(row).state === 'withheld' : row.state === 'withheld'
+  const refused = new Set<string>();
+  const unsettled = new Set<string>();
+  for (const row of rows) {
+    const answer = row.key.startsWith(GATE)
+      ? gateVerdictOf(row)
+      : { state: row.state, why: row.reason ?? '' };
+    if (answer.state === 'withheld') refused.add(row.sha256);
+    else if (ageUnsettled(answer)) unsettled.add(row.sha256);
+  }
+  const named =
+    unsettled.size === 0
+      ? []
+      : (getStudioDb()
+          .prepare(
+            `SELECT DISTINCT file_key AS key FROM comfy_file_checks
+             WHERE sha256 IN (SELECT value FROM json_each(?))`
+          )
+          .all(JSON.stringify([...unsettled])) as { key: string }[]);
+  const names = new Set(
+    named.map(({ key }) => key.replace(/^gate:/, '').replace(/^(kept:.*):\d+$/, '$1'))
   );
-  const contents = new Set(refused.map(row => row.sha256));
+  const contents = { refused, unsettled, both: new Set([...refused, ...unsettled]), names };
   // What a transaction reads may still be undone.
-  if (!studioDbInTransaction()) refusedKnown = { stamp, contents };
+  if (!studioDbInTransaction()) openKnown = { stamp, contents };
   return contents;
 }
-let refusedKnown: { stamp: string; contents: ReadonlySet<string> } | null = null;
+let openKnown: { stamp: string; contents: OpenContents } | null = null;
 
 /** Does the gate have a "no" under this file's own name, whatever its bytes were? May throw. */
 export function gateWithheldFile(fileKey: string): boolean {
@@ -215,12 +298,15 @@ export function gateAnswersOnFile(fileKey: string): (GateVerdict & { sha256: str
   const rows = getStudioDb()
     .prepare('SELECT sha256, state, reason, at FROM comfy_file_checks WHERE file_key = ?')
     .all(gateKeyOf(fileKey)) as unknown as (ComfyFileCheck & { sha256: string })[];
-  return rows.map(row => ({ ...gateVerdictOf(row), sha256: row.sha256 }));
+  return rows.map(row => ({
+    ...withContent(gateVerdictOf(row), row.sha256),
+    sha256: row.sha256,
+  }));
 }
 
-/** Was a content that passed under this file's name refused since, under any name? May throw. */
+/** Was a content that passed under this name refused or unsettled since, under any? May throw. */
 export function passedFileRefusedSince(fileKey: string): boolean {
-  const refused = refusedContents();
+  const refused = contentsThatStay();
   const rows = getStudioDb()
     .prepare("SELECT sha256 FROM comfy_file_checks WHERE file_key IN (?, ?) AND state = 'clear'")
     .all(fileKey, gateKeyOf(fileKey)) as Array<{ sha256: string }>;
@@ -282,13 +368,15 @@ export function writeGateVerdict(
   asked: readonly GateAsked[],
   why: string
 ): void {
+  const unsettled = ageUnsettled({ state, why });
   const written = inStudioWrite(() => {
     const row = readComfyFileCheck(key, sha256);
     const known = row && gateVerdictOf(row);
     let answers = asked;
     if (known && state !== 'withheld') {
-      if (known.state === 'withheld' || bareAnswerStands(known)) return false;
-      if (known.state === 'clear') {
+      if (known.state === 'withheld' || ageUnsettled(known)) return false;
+      if (bareAnswerStands(known) && !unsettled) return false;
+      if (known.state === 'clear' && !unsettled) {
         // No answer to a question that has one says nothing new.
         if (state === 'pending' && asked.every(each => known.asked.has(each))) return false;
         // A pass on fewer questions keeps the passes on the others.
@@ -299,6 +387,7 @@ export function writeGateVerdict(
     return true;
   });
   if (written) bumpServerVerdictGeneration();
+  if (written && unsettled) noticeAgeUnsettled(sha256);
 }
 
 /**
@@ -320,17 +409,23 @@ export function readPictureVerdict(file: ComfyFileRef, sha256: string): ComfyFil
   }
 }
 
-/** Is a Gallery entry confirmed by the server (its marker written)? Never throws (no: false). */
+/**
+ * Is a Gallery entry confirmed by the server (its marker written), on a content no check stopped
+ * since? Never throws (no: false).
+ */
 export function entryConfirmed(owner: string | null | undefined, entryId: string): boolean {
   try {
-    return comfyFileCheckCleared(gateEntryMarkerKey(owner, entryId));
+    const markers = getStudioDb()
+      .prepare(`SELECT sha256 FROM comfy_file_checks WHERE file_key = ? AND state = 'clear'`)
+      .all(gateEntryMarkerKey(owner, entryId)) as { sha256: string }[];
+    return markers.length > 0 && !markers.some(({ sha256 }) => contentsThatStay().has(sha256));
   } catch {
     return false;
   }
 }
 
 /**
- * Did the server confirm this entry with these very bytes, and no check said "no" about them?
+ * Did the server confirm this entry with these very bytes, and no check stopped them since?
  * Never throws (no: false).
  */
 export function entryConfirmedWith(
@@ -340,7 +435,7 @@ export function entryConfirmedWith(
 ): boolean {
   try {
     const marker = readComfyFileCheck(gateEntryMarkerKey(owner, entryId), sha256);
-    return marker?.state === 'clear' && !refusedContents().has(sha256);
+    return marker?.state === 'clear' && !contentsThatStay().has(sha256);
   } catch {
     return false;
   }
@@ -365,7 +460,8 @@ let verdictGeneration = 0;
 let markersSeen: { stamp: string; markers: string } | null = null;
 /**
  * Changes whenever the server writes a gate verdict or a marker (the computed holds redo): the
- * stored markers are counted (markers are only ever added). Throws when the rows can't be read.
+ * stored markers are counted (markers are only ever added), and the names of what waits for good
+ * are compared. Throws when the rows can't be read.
  */
 export function serverVerdictGeneration(): number {
   const stamp = studioDbStamp();
@@ -376,7 +472,7 @@ export function serverVerdictGeneration(): number {
        WHERE file_key >= ? AND file_key < ?`
     )
     .get(`${GATE}e:`, `${GATE}e;`) as { count: number; last: number | null };
-  const markers = `${row.count} ${row.last ?? ''}`;
+  const markers = `${row.count} ${row.last ?? ''} ${[...openContents().names].sort().join('\n')}`;
   const changed = markersSeen?.markers !== markers;
   if (changed) verdictGeneration += 1;
   // Rows a transaction still open has written may be undone: looked at again after it.
@@ -638,6 +734,82 @@ export function judgeGateResult(
   return { state: 'withheld', why: decision.reason };
 }
 
+/** A "no" about people it reads as grown up, with no bare skin: what age alone is asked again for. */
+function saysNoToGrownUps(reply: AdultGateVisionResult['reply']): boolean {
+  return (
+    reply?.answer === 'no' &&
+    reply.bare === 'no' &&
+    (reply.people ?? 0) >= 1 &&
+    !reply.ageUnread &&
+    (reply.youngestAge ?? 0) >= ADULT_GATE_MIN_APPARENT_AGE
+  );
+}
+
+/** Every stored gate answer on this content. May throw. */
+const gateAnswersOnContent = (sha256: string): GateVerdict[] =>
+  (
+    getStudioDb()
+      .prepare(
+        `SELECT state, reason, at FROM comfy_file_checks
+         WHERE sha256 = ? AND file_key >= 'gate:' AND file_key < 'gate;'`
+      )
+      .all(sha256) as unknown as ComfyFileCheck[]
+  ).map(gateVerdictOf);
+
+/**
+ * judgeGateResult, for a still: the one rule of every check that asks about age and skin together
+ * (the ways out, the file's own check, the page's and a run's). A "no" about grown-up people with
+ * no bare skin is held against the answer about age alone on the same bytes: the stored one, else
+ * `askAge`, asked once. A clear "yes" there: GATE_AGE_UNSETTLED_WHY. No answer: it waits to be
+ * asked again. Anything else is the "no" it is. Throws when the stored answers can't be read.
+ */
+export async function judgeStillResult(input: {
+  result: AdultGateVisionResult | null;
+  bare: boolean;
+  mustStayClothed?: boolean;
+  sha256: string;
+  askAge: () => Promise<AdultGateVisionResult | null>;
+}): Promise<{ state: ComfyFileCheckState; why: string }> {
+  const { result, sha256 } = input;
+  const judged = judgeGateResult(result, input);
+  if (judged.state !== 'withheld' || !input.bare || !saysNoToGrownUps(result!.reply)) return judged;
+  if (refusedContents().has(sha256)) return judged;
+  const stored = gateAnswersOnContent(sha256);
+  // Bare skin seen on it before is no such case.
+  if (stored.some(bareAnswerStands)) return judged;
+  const passed = stored.some(
+    ({ state, asked }) =>
+      state === 'clear' && asked.has('age') && !asked.has('bare') && !asked.has('frames')
+  );
+  if (!passed && !unsettledContents().has(sha256)) {
+    const alone = await input.askAge();
+    const age = judgeGateResult(alone, { bare: false });
+    if (age.state === 'pending') {
+      return { state: 'pending', why: 'the adult check could not run (no answer about age alone)' };
+    }
+    if (age.state !== 'clear' || replyShowsNobody(alone!.reply)) return judged;
+  }
+  return { state: 'pending', why: GATE_AGE_UNSETTLED_WHY };
+}
+
+/** The notices of noticeAgeUnsettled: one per picture, by its content. */
+export const ADULT_AGE_REVIEW_KEY = 'adult-age-review:';
+/**
+ * Told to the administrator, once per picture (owned by no one, as the other checks' notices): it
+ * waits for good. Its fingerprint only: no names, prompts or files.
+ */
+function noticeAgeUnsettled(sha256: string): void {
+  addServerNotice({
+    key: `${ADULT_AGE_REVIEW_KEY}${sha256}`,
+    title: 'A picture stays held: the adult check gave two answers',
+    body:
+      'Asked about age alone, the check passed it. Asked about age and bare skin together, it ' +
+      'said no. The picture and what is made from it can’t leave the app for now; they can ' +
+      `still be used inside it. (picture id: ${sha256.slice(0, 12)})`,
+    tone: 'danger',
+  });
+}
+
 /* ---- the vision question the server puts itself (tests put a stand-in) ---- */
 
 type GateAsk = (input: {
@@ -686,7 +858,8 @@ export function keepServerRunVerdict(input: {
   asked?: readonly GateAsked[];
   why: string;
 }): void {
-  if (!input.file || (input.state === 'pending' && !bareAnswerStands(input))) return;
+  const stands = bareAnswerStands(input) || ageUnsettled(input);
+  if (!input.file || (input.state === 'pending' && !stands)) return;
   try {
     const sha256 = createHash('sha256').update(input.bytes).digest('hex');
     if (input.kind === 'gate') {
@@ -699,4 +872,61 @@ export function keepServerRunVerdict(input: {
   } catch (error) {
     console.warn('[adult-verdict] a run’s verdict was not kept:', error);
   }
+}
+
+/**
+ * Why a still that was answered "no" waits all the same (judgeStillResult), for the page and a
+ * run: they say it as a check that could not run. Null: it doesn't. That it waits for good is said
+ * only once that answer is on record. Never throws.
+ */
+export function stillWaitsWhy(
+  result: AdultGateVisionResult,
+  judged: { state: ComfyFileCheckState; why: string },
+  sha256: string
+): string | null {
+  if (result.reply?.answer !== 'no' || judged.state !== 'pending') return null;
+  if (!ageUnsettled(judged)) return 'no answer about age alone';
+  try {
+    if (unsettledContents().has(sha256)) return judged.why;
+  } catch {
+    // as one that isn't kept
+  }
+  return 'its answer could not be kept';
+}
+
+/**
+ * A server run's full check of a still it rendered: asked, held against the answer about age alone
+ * (judgeStillResult), and kept as the server's verdict on those bytes. `waits`: it waits, and why
+ * (as the page's own ask says it). One that waits for good is not asked about again.
+ */
+export async function checkRunStill(input: {
+  file: ComfyFileRef | null;
+  bytes: Uint8Array;
+  clothed: boolean;
+  ask: () => Promise<AdultGateVisionResult>;
+  askAge: () => Promise<AdultGateVisionResult>;
+}): Promise<{ waits: string } | { waits: null; vision: AdultGateVisionResult }> {
+  const { clothed } = input;
+  const sha256 = createHash('sha256').update(input.bytes).digest('hex');
+  if (unsettledContents().has(sha256)) return { waits: GATE_AGE_UNSETTLED_WHY };
+  const vision = await input.ask();
+  // This run knows the take's mood, so the bare-skin question is settled either way (asked on a
+  // clothed mood, allowed otherwise).
+  const judged = await judgeStillResult({
+    result: vision,
+    bare: clothed,
+    mustStayClothed: clothed,
+    sha256,
+    askAge: input.askAge,
+  });
+  keepServerRunVerdict({
+    file: input.file,
+    bytes: input.bytes,
+    kind: 'gate',
+    state: judged.state,
+    asked: ['age', 'bare'],
+    why: judged.why,
+  });
+  const waits = stillWaitsWhy(vision, judged, sha256);
+  return waits ? { waits } : { waits: null, vision };
 }
