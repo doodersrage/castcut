@@ -22,6 +22,8 @@ import {
   persistIdentityFile,
   persistGalleryOriginalFile,
 } from '@/lib/gallery/media-store';
+import { FILM_COPY_REFUSED, filmCopyRefusal } from '@/lib/gallery/film-copy-server';
+import { mediaOwner, originalFileName } from '@/lib/gallery/kept-files';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { holdGalleryEntryOnServer } from '@/lib/sqlite/gallery';
 import { isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
@@ -277,6 +279,18 @@ async function persistAutoFromViewParams(
   const sourceUrl = `/api/${sourceEngine}/view?${new URLSearchParams({ filename, subfolder, type })}`;
   const sha256 = sha256Hex(fetched.buffer);
   try {
+    // A film whose file's name another one took: its copy stays, and nothing is recorded.
+    const filmCopy = filmCopyRefusal({ userId, entryId, index }, fetched.buffer);
+    if (filmCopy) {
+      return apiError(FILM_COPY_REFUSED[filmCopy], 409, {
+        filmCopy,
+        ...(filmCopy === 'kept'
+          ? {
+              originalPath: `gallery-media/${mediaOwner(userId)}/${entryId}/${originalFileName(index)}`,
+            }
+          : {}),
+      });
+    }
     if (mayBeUntracedAddress(sourceUrl, sha256)) {
       recordAdultKeptCopy(userId ?? '', entryId, {
         file: { filename, subfolder, type: engineFileType(sourceEngine, type) },

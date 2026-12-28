@@ -104,6 +104,13 @@ export function keptCopiesNotice(count: number): string {
     : `The Gallery couldn't keep its own copy of ${count} takes. If ComfyUI deletes their files, the takes are gone.`;
 }
 
+/** A film whose file's name another one took (the server's answer): what became of its copy. */
+export function filmCopyNotice(name: string, stays: boolean): string {
+  return stays
+    ? `“${name}” in ComfyUI is a different file now. The Gallery didn't save it, and keeps the copy it had.`
+    : `“${name}” in ComfyUI now belongs to another film, so the Gallery couldn't keep a copy of this one. If you downloaded this film, keep that file.`;
+}
+
 export function createKeptCopies() {
   const takes = new Map<string, Take>();
   const failed = new Set<string>();
@@ -225,6 +232,21 @@ export function createKeptCopies() {
       // One that already has its copy loses nothing.
       if (!hasCopy(storedEntry(take.entry.id), index)) {
         take.failed = { again: result.again && take.failed?.again !== false };
+      }
+    } else if (result.status === 'film-stays' || result.status === 'film-taken') {
+      // Trying again asks for the same file: said once, not with the ones to try again.
+      const stays = result.status === 'film-stays';
+      if (stays) take.kept.set(index, { thumbPath: null, originalPath: result.originalPath });
+      const stored = storedEntry(take.entry.id);
+      if (stored && !isGalleryEntryHidden(stored)) {
+        pushSystemTrayMessage({
+          text: filmCopyNotice(image.filename, stays),
+          tone: 'warning',
+          ttlMs: 0,
+          always: true,
+          href: `/gallery?focus=${encodeURIComponent(take.entry.id)}`,
+          actionLabel: 'Show in Gallery',
+        });
       }
     } else if (result.status === 'kept') {
       take.kept.set(index, result);
