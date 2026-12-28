@@ -83,6 +83,7 @@ import {
   entryUnsettled,
   jobGraphRating,
   serverVerdictGeneration,
+  withOpenContentsReadOnce,
 } from '@/lib/adult/server-verdict-server';
 
 export const ADULT_HELD_KEY = 'adult-held-register';
@@ -717,6 +718,10 @@ export function adultUnconfirmedRootsOf(
 export function adultUnconfirmedPassRegisterFor(
   owner: string | null | undefined
 ): AdultHeldRegister {
+  return withOpenContentsReadOnce(() => unconfirmedPassRegisterFor(owner));
+}
+
+function unconfirmedPassRegisterFor(owner: string | null | undefined): AdultHeldRegister {
   const trimmed = owner?.trim() ?? '';
   const rowOwner = trimmed === '_global' ? '' : trimmed;
   const key = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${rowOwner}`;

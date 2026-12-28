@@ -232,6 +232,7 @@ function openContents(): OpenContents {
   // Taken before reading: a write meanwhile makes the next ask read again.
   const stamp = studioDbStamp();
   if (openKnown?.stamp === stamp) return openKnown.contents;
+  if (oneReading?.known?.stamp === stamp) return oneReading.known.contents;
   const rows = getStudioDb()
     .prepare(
       `SELECT file_key AS key, sha256, state, reason, at FROM comfy_file_checks
@@ -262,9 +263,27 @@ function openContents(): OpenContents {
   const contents = { refused, unsettled, both: new Set([...refused, ...unsettled]), names };
   // What a transaction reads may still be undone.
   if (!studioDbInTransaction()) openKnown = { stamp, contents };
+  if (oneReading) oneReading.known = { stamp, contents };
   return contents;
 }
-let openKnown: { stamp: string; contents: OpenContents } | null = null;
+type OpenKnown = { stamp: string; contents: OpenContents };
+let openKnown: OpenKnown | null = null;
+let oneReading: { known: OpenKnown | null } | null = null;
+
+/**
+ * For work that asks about many rows in one go: inside a transaction too, the open contents are
+ * read once for all of them. Nothing of it is kept after `work`: a transaction may still be undone.
+ * `work` must not wait (no promise), and must not undo a write itself.
+ */
+export function withOpenContentsReadOnce<T>(work: () => T): T {
+  if (oneReading) return work();
+  oneReading = { known: null };
+  try {
+    return work();
+  } finally {
+    oneReading = null;
+  }
+}
 
 /** Does the gate have a "no" under this file's own name, whatever its bytes were? May throw. */
 export function gateWithheldFile(fileKey: string): boolean {
