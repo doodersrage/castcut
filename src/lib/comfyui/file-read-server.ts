@@ -12,6 +12,7 @@ import 'server-only';
  *     picture check, as on /api/comfyui/view.
  *
  * A refusal is ComfyFileRefused: "Not found." and nothing else, so no answer says the file exists.
+ * A server run may tell its own user that the adult check refused the picture (picture-io-server.ts).
  *
  * Who reads (a ComfyReader): the request's requester, or for a server job (a resumed render, a
  * scene run, a clip job) the owner it recorded. No one to read for, with sign-in on: refused.
@@ -82,7 +83,10 @@ export type ComfyFileRefusal = 'owner' | 'adult' | 'waiting';
 /** A refused read: answered as a plain 404, with no other text. */
 export class ComfyFileRefused extends Error {
   readonly status = 404;
-  /** For the caller's counts only (a backup's left-out tally); never sent. */
+  /**
+   * For the caller's own counts and words. Never sent for another account's file, and never as the
+   * answer of a file route.
+   */
   readonly reason: ComfyFileRefusal;
   /** 'waiting' because what it was made from couldn't be read just now. */
   readonly sourceUnread: boolean;

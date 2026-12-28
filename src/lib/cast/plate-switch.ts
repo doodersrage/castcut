@@ -4,6 +4,7 @@
  * because the Cast picker in the app shell uses it.
  */
 
+import { isSharedPlateUrl } from '@/lib/gallery/shared-plate';
 import { dayAfterOutfitHandoff } from '@/lib/day/outfit-scope';
 import {
   activateLook,
@@ -47,7 +48,7 @@ function samePlatePicture(
   const url = session.referenceImageUrl?.trim();
   return Boolean(
     (filename && (filename === plate.filename || filename === plate.originalFilename)) ||
-    (url && (url === plate.imageUrl || url === plate.originalUrl))
+    (url && !isSharedPlateUrl(url) && (url === plate.imageUrl || url === plate.originalUrl))
   );
 }
 

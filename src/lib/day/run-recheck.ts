@@ -10,6 +10,7 @@
  * added. Pure; the server's.
  */
 import type { CharacterRecord } from '@/lib/character/os';
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import type { GalleryPlayChecks } from '@/lib/gallery/comfyui-gallery-entry';
 import {
   TAKE_CHECK_KINDS,
@@ -133,7 +134,13 @@ export function reportFromRecheck(snapshot: RecheckReport): ServerTakeReport {
     toolSettings: snapshot.toolSettings as DayToolCache,
     ...(snapshot.character ? { character: snapshot.character as CharacterRecord } : {}),
     leadNoun: snapshot.leadNoun,
-    plate: snapshot.plate,
+    // One an older run kept may name an address all Casts' plates had (shared-plate.ts).
+    plate: snapshot.plate && {
+      ...snapshot.plate,
+      ...(snapshot.plate.imageUrl
+        ? { imageUrl: plateUrl(snapshot.plate.imageUrl, snapshot.plate.filename) }
+        : {}),
+    },
     wardrobeLabel: () => snapshot.wardrobeLabel,
   };
 }

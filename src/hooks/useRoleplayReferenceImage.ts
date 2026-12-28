@@ -1,5 +1,6 @@
 'use client';
 
+import { plateUrl, shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { sourcesOf } from '@/lib/media/file-source';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGalleryHandoff } from '@/hooks/useGalleryHandoff';
@@ -85,7 +86,10 @@ export function useRoleplayReferenceImage({
   const autoIsolateAttemptedRef = useRef(false);
 
   const playAs = normalizeRoleplayPlayAs(toolSettings.playAs);
-  const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
+  const referenceImageUrl = plateUrl(
+    toolSettings.referenceImageUrl,
+    toolSettings.referenceImageFilename
+  );
   const referenceImageFilename = toolSettings.referenceImageFilename?.trim() || '';
   const hasReferenceImage = Boolean(referenceImageUrl || referenceImageFilename);
   // Not one still waiting for its picture check, withheld, or made from one that is.
@@ -98,10 +102,13 @@ export function useRoleplayReferenceImage({
     [story]
   );
   const isolateSubject = normalizeRoleplayIsolateSubject(toolSettings.isolateSubject);
-  const referenceOriginalUrl = toolSettings.referenceOriginalUrl?.trim() || '';
+  const referenceOriginalUrl = plateUrl(
+    toolSettings.referenceOriginalUrl,
+    toolSettings.referenceOriginalFilename
+  );
   const referenceOriginalFilename = toolSettings.referenceOriginalFilename?.trim() || '';
   const photoReady = playAs !== 'photo' || hasReferenceImage;
-  const displayReferenceUrl = referencePreviewUrl || referenceImageUrl;
+  const displayReferenceUrl = referencePreviewUrl || shownPlateUrl(referenceImageUrl);
 
   const clearReferencePreview = useCallback(() => {
     setReferencePreviewUrl(current => {

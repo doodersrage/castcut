@@ -127,6 +127,21 @@ async function upload(who: Who, entryId: string, bytes: Buffer, filename = 'agai
   );
   return answer.status;
 }
+/** A tool keeps a plate it made from `from`: the name the server gives it. */
+async function savedPlate(who: Who, bytes: Buffer, from: string): Promise<string> {
+  const form = new FormData();
+  form.set('kind', 'original');
+  form.set('galleryEntryId', 'session-plate-story');
+  form.set('madeFromUrl', from);
+  form.set('file', new File([new Uint8Array(bytes)], 'plate.png', { type: 'image/png' }));
+  const answer = await m.persist.POST(
+    new Request('http://castcut.test/api/gallery/media/persist', {
+      ...{ method: 'POST', headers: headersOf(who), body: form },
+    })
+  );
+  const { originalUrl } = (await answer.json()) as { originalUrl: string };
+  return /media\/(session-plate-story-[0-9a-f]{32})\?/.exec(originalUrl)![1]!;
+}
 /** A take of an app-queued job, passed. `adult`: its words ask for the full check. */
 async function take(who: Who, id: string, adult = false) {
   const file = { filename: `${id}.png`, subfolder: '', type: 'output' };
@@ -197,10 +212,16 @@ async function checkedFirst(who: Who, id: string, bytes: Buffer, index = 0) {
 /** Kept with no Gallery row, by the names the app gives them (files-without-a-row.ts). */
 const NO_ROW = {
   'a Cast plate': 'cast-plate-char-0f8fad5b-d9cb-469f-a165-70867728950e',
+  // Its tool's name from before plates were kept by content: only a restore writes it now.
   'a session plate': 'session-plate-story',
   'a photo taken on the phone page': 'capture-0f8fad5b-d9cb-469f-a165-70867728950e-original',
   'a file of an imported Cut': `pkg-${'0a'.repeat(16)}`,
 };
+/** The first file of that name: as the page saves it, or a plate as it was kept before. */
+const first = async (who: Who, id: string) =>
+  id === NO_ROW['a session plate']
+    ? void keep(who, id, picture('the first'))
+    : assert.equal(await upload(who, id, picture('the first')), 200);
 /** A job on record here whose scene must stay clothed, or may show nudity. */
 const jobSays = (promptId: string, rating: 'suggestive' | 'explicit') =>
   m.graphs.recordSubmittedGraph({
@@ -396,7 +417,14 @@ for (const mode of MODES)
 
     for (const [name, id] of Object.entries(NO_ROW)) {
       const again: Array<[string, (who: Who, bytes: Buffer) => Promise<unknown>]> = [
-        ['saved a second time', (who, bytes) => upload(who, id, bytes)],
+        ...(id === NO_ROW['a session plate']
+          ? []
+          : [
+              ['saved a second time', (who: Who, bytes: Buffer) => upload(who, id, bytes)] as [
+                string,
+                (who: Who, bytes: Buffer) => Promise<unknown>,
+              ],
+            ]),
         ...[false, true].map((bundle): [string, (who: Who, bytes: Buffer) => Promise<unknown>] => [
           `restored from a ${bundle ? 'bundle' : 'backup'} with its small copy`,
           async (who, bytes) => {
@@ -415,7 +443,7 @@ for (const mode of MODES)
       for (const [how, act] of again) {
         it(`${name}, ${how}: it goes without a vision model`, async () => {
           const who = userOf(mode);
-          assert.equal(await upload(who, id, picture('the first')), 200);
+          await first(who, id);
           assert.deepEqual(await leaves(who, id), WAYS);
           says = null;
           const bytes = picture('the second');
@@ -425,14 +453,14 @@ for (const mode of MODES)
         });
         it(`${name}, ${how}: it goes with bare skin`, async () => {
           const who = userOf(mode);
-          assert.equal(await upload(who, id, picture('the first')), 200);
+          await first(who, id);
           bare = 'yes';
           await act(who, picture('the second'));
           assert.deepEqual(await leaves(who, id), WAYS);
         });
         it(`${name}, ${how}: refused by the picture check, it stays`, async () => {
           const who = userOf(mode);
-          assert.equal(await upload(who, id, picture('the first')), 200);
+          await first(who, id);
           assert.deepEqual(await leaves(who, id), WAYS);
           [clean, says] = [false, 'no'];
           await act(who, picture('the second'));
@@ -442,7 +470,7 @@ for (const mode of MODES)
       }
       it(`${name}: a small copy of its own beside it goes by the picture check`, async () => {
         const who = userOf(mode);
-        assert.equal(await upload(who, id, picture('the first')), 200);
+        await first(who, id);
         const small = picture('another small one');
         m.register.markKeptFileContent(
           who.userId,
@@ -464,12 +492,38 @@ for (const mode of MODES)
       await take(who, 'own-take', true);
       jobSays('job-own-take', 'explicit');
       bare = 'yes';
-      const id = NO_ROW['a session plate'];
+      const id = NO_ROW['a Cast plate'];
       m.register.recordAdultMadeCopy(who.userId ?? '', id, { url: view('own-take.png') });
       assert.equal(await upload(who, id, picture('the first')), 200);
       assert.deepEqual(await leaves(who, id), WAYS);
       assert.equal(await upload(who, id, picture('the second')), 200);
       assert.deepEqual(await leaves(who, id), WAYS);
+    });
+
+    it('a session plate made from such a take, under the name the server gives it: as before', async () => {
+      const who = userOf(mode);
+      await take(who, 'own-take', true);
+      jobSays('job-own-take', 'explicit');
+      bare = 'yes';
+      const ids: string[] = [];
+      for (const each of ['the first', 'the second']) {
+        const id = await savedPlate(who, picture(each), view('own-take.png'));
+        assert.deepEqual(await leaves(who, id), WAYS);
+        ids.push(id);
+      }
+      assert.notEqual(ids[0], ids[1]);
+    });
+
+    it('a session plate made from a take: not before its own check, and refused, it stays', async () => {
+      const who = userOf(mode);
+      await take(who, 'own-take');
+      await checkedFirst(who, 'own-take', comfyFiles.get('own-take.png')!);
+      const bytes = picture('the plate');
+      await checkedFirst(who, await savedPlate(who, bytes, view('own-take.png')), bytes);
+      [clean, says] = [false, 'no'];
+      const id = await savedPlate(who, picture('a refused plate'), view('own-take.png'));
+      assert.deepEqual(await leaves(who, id), []);
+      assert.deepEqual(await leaves(who, id), []);
     });
 
     for (const bundle of [false, true]) {

@@ -1,5 +1,6 @@
 'use client';
 
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import { sourcesOf } from '@/lib/media/file-source';
 import { useEngineWarmUp } from '@/hooks/useEngineWarmUp';
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -77,9 +78,15 @@ export function useFittingRoomToolOrchestrationCore() {
     [toolSettings.kitPreviews]
   );
   const referenceImageFilename = toolSettings.referenceImageFilename?.trim() || '';
-  const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
+  const referenceImageUrl = plateUrl(
+    toolSettings.referenceImageUrl,
+    toolSettings.referenceImageFilename
+  );
   const referenceOriginalFilename = toolSettings.referenceOriginalFilename?.trim() || '';
-  const referenceOriginalUrl = toolSettings.referenceOriginalUrl?.trim() || '';
+  const referenceOriginalUrl = plateUrl(
+    toolSettings.referenceOriginalUrl,
+    toolSettings.referenceOriginalFilename
+  );
   const hasReference = Boolean(referenceImageFilename || referenceImageUrl);
   const character = getCharacter(shared.activeCharacterId);
   const selectedModel = getComfyModelDefinition(shared.model);

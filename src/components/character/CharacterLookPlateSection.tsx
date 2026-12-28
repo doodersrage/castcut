@@ -1,5 +1,6 @@
 'use client';
 
+import { shownPictures } from '@/lib/gallery/shared-plate';
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import PictureArrivalNote from '@/components/media/PictureArrivalNote';
 import { getCharacter } from '@/lib/character/os';
@@ -92,11 +93,8 @@ function EarlierPlates({
       </summary>
       <div className="mt-2 flex flex-wrap gap-3">
         {history.map(entry => {
-          const url =
-            entry.reference?.isolatedUrl?.trim() ||
-            entry.reference?.originalUrl?.trim() ||
-            entry.ipAdapter?.imageUrl?.trim() ||
-            '';
+          const pictures = shownPictures(entry);
+          const url = pictures.plate || pictures.face;
           const when = new Date(entry.replacedAt).toLocaleString(undefined, {
             dateStyle: 'medium',
             timeStyle: 'short',

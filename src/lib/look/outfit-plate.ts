@@ -1,3 +1,4 @@
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import { sourcesOf } from '@/lib/media/file-source';
 import { castMarksPlateLine } from '../cast/marks';
 import { castFaceQueueParamsBase, syncSharedIdentityToCast } from '@/lib/character/identity';
@@ -284,8 +285,9 @@ export function castOriginalPlate(
   character: CharacterRecord | null | undefined
 ): { imageUrl?: string; filename?: string } | null {
   const ip = character?.ipAdapter;
-  const imageUrl = ip?.imageUrl?.trim() || undefined;
   const filename = ip?.imageFilename?.trim() || undefined;
+  // The edit is queued by this address alone (ensureOutfitPlateAfterLook).
+  const imageUrl = plateUrl(ip?.imageUrl, filename) || undefined;
   return imageUrl || filename ? { imageUrl, filename } : null;
 }
 

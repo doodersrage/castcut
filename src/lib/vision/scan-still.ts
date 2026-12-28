@@ -1,3 +1,4 @@
+import { refuseSharedPlate } from '@/lib/gallery/shared-plate';
 import { compressImageForEngineUpload } from '@/lib/storage/browser-compress-image';
 import { fileToDataUrl } from '@/lib/storage/browser-file-data-url';
 import { looksLikeVideoUrl } from '@/lib/media/kind';
@@ -44,6 +45,7 @@ async function stillFileFromVideoFile(file: File): Promise<File> {
 }
 
 async function stillFileFromImageUrl(url: string, fallbackName: string): Promise<File> {
+  refuseSharedPlate(url);
   const response = await fetch(url.trim());
   if (!response.ok) {
     throw new Error(`Could not load the still (HTTP ${response.status}).`);

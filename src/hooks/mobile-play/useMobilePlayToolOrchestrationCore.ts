@@ -1,5 +1,6 @@
 'use client';
 
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { getCharacter } from '@/lib/character/os';
 import { usePhoneStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
@@ -157,9 +158,15 @@ export function useMobilePlayToolOrchestrationCore() {
     return () => window.clearTimeout(timer);
   }, [mounted, toolSettings, updateToolSettings]);
 
-  const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
+  const referenceImageUrl = plateUrl(
+    toolSettings.referenceImageUrl,
+    toolSettings.referenceImageFilename
+  );
   const referenceImageFilename = toolSettings.referenceImageFilename?.trim() || '';
-  const referenceOriginalUrl = toolSettings.referenceOriginalUrl?.trim() || '';
+  const referenceOriginalUrl = plateUrl(
+    toolSettings.referenceOriginalUrl,
+    toolSettings.referenceOriginalFilename
+  );
   const referenceOriginalFilename = toolSettings.referenceOriginalFilename?.trim() || '';
   const hasReferenceImage = Boolean(referenceImageUrl || referenceImageFilename);
 

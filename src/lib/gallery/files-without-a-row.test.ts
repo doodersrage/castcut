@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createLookId } from '../character/os';
 import { packageMediaEntryId } from '../film/cut-package';
-import { isOwnFileWithoutRow } from './files-without-a-row';
+import { isOwnFileWithoutRow, plateNameByContent } from './files-without-a-row';
 import { castPlateMediaId, sessionPlateMediaId } from './media-client';
 
 const SRC = path.join(import.meta.dirname, '../..');
@@ -54,7 +54,10 @@ describe('files the app keeps with no Gallery row', () => {
     castPlateMediaId('char-mc1x2y3z-4k5l6m', 'look-mc1x2y3z-4k5l6m')!,
     castPlateMediaId(`char-rp-roleplay-${id}`, look)!,
     castPlateMediaId(`char-rp-cast-${cast}`)!,
-    ...(['fitting', 'day', 'story'] as const).map(sessionPlateMediaId),
+    ...(['fitting', 'day', 'story'] as const).flatMap(slot => [
+      sessionPlateMediaId(slot),
+      plateNameByContent(sessionPlateMediaId(slot), 'ab'.repeat(32))!,
+    ]),
     ...['original', 'isolated'].flatMap(end => [
       `capture-${id}-${end}`,
       `capture-plate-1766600000000-4k5l6m-${end}`,
@@ -69,7 +72,7 @@ describe('files the app keeps with no Gallery row', () => {
     });
 
   it('no other name', () => {
-    for (const name of ['', id, 'cast-plate-', 'cast-plate-1', 'session-plate-other', 'pkg-1'])
+    for (const name of ['', id, 'cast-plate-', 'cast-plate-1', 'session-plate-other', 'session-plate-day-1', 'pkg-1'])
       assert.equal(isOwnFileWithoutRow(name), false, name);
   });
 });

@@ -23,7 +23,8 @@ import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import type { DayDressPlateEntry } from '../day/dress-plate-cache';
 import { loadDressPlates, replaceDressPlates } from '../day/dress-plate-store';
-import { collectComfyFileRefs } from '../storage/media-backup-refs';
+import { isSharedPlateUrl, plateUrl } from '../gallery/shared-plate';
+import { collectComfyFileRefs, type ComfyFileRef } from '../storage/media-backup-refs';
 import {
   restoreNotWrittenMessage,
   restorePicturesBackup,
@@ -128,9 +129,23 @@ export function galleryMediaIdsIn(value: unknown): string[] {
   for (const match of JSON.stringify(value ?? null).matchAll(
     /\/api\/gallery\/media\/([A-Za-z0-9._-]{1,128})/g
   )) {
-    ids.add(match[1]!);
+    // A name all Casts' plates had holds any one of them: the picture's own file goes instead.
+    if (!isSharedPlateUrl(match[0])) ids.add(match[1]!);
   }
   return [...ids];
+}
+
+/** The ComfyUI files of pictures saved with an address all Casts' plates had (shared-plate.ts). */
+export function sharedPlateFilesIn(value: unknown): ComfyFileRef[] {
+  const own: string[] = [];
+  JSON.stringify(value ?? null, function (this: Record<string, unknown>, key, child: unknown) {
+    if (typeof child === 'string' && isSharedPlateUrl(child)) {
+      const name = this[key.replace(/Url$/, 'Filename')] ?? this.filename;
+      if (typeof name === 'string') own.push(plateUrl(child, name));
+    }
+    return child;
+  });
+  return collectComfyFileRefs({ own });
 }
 
 /** Counts for the export panel. */
@@ -177,6 +192,7 @@ export async function downloadCastBundle(
   const comfyFiles = collectComfyFileRefs({
     character,
     dressPlates,
+    storyPlates: sharedPlateFilesIn(data.stories),
     galleryEntries: galleryEntries
       .filter(entry => !entry.durableOriginalPath?.trim())
       .map(entry => ({ images: entry.images })),

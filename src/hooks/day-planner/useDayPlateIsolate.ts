@@ -1,5 +1,6 @@
 'use client';
 
+import { shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
@@ -11,6 +12,7 @@ import {
   dayPlateIsolatePending,
   dayPlateSourceKey,
   resolveDayPlateForIsolate,
+  uncutDayPlate,
   type DayPlate,
 } from '@/lib/day/plate';
 import {
@@ -103,7 +105,7 @@ export function useDayPlateIsolate(input: {
     cache: isolateCache,
   });
   const hasPlate = Boolean(plate?.filename?.trim() || plate?.imageUrl?.trim());
-  const displayUrl = previewUrl || plate?.imageUrl?.trim() || null;
+  const displayUrl = previewUrl || shownPlateUrl(plate?.imageUrl?.trim() ?? '') || null;
 
   const clearPreview = useCallback(() => {
     setPreviewUrl(previous => {
@@ -132,7 +134,7 @@ export function useDayPlateIsolate(input: {
       setIsolateBusy(true);
       setIsolateStatus(null);
       setError(null);
-      if (originalUrl) {
+      if (shownPlateUrl(originalUrl)) {
         setPreviewUrl(previous => {
           if (previous?.startsWith('blob:') && previous !== originalUrl) {
             URL.revokeObjectURL(previous);
@@ -315,16 +317,10 @@ export function useDayPlateIsolate(input: {
       if (!next) {
         isolateGenRef.current += 1;
         autoIsolateAttemptedRef.current = '';
-        const originalUrl =
-          toolSettings.plateOriginalUrl?.trim() ||
-          basePlate?.originalUrl?.trim() ||
-          basePlate?.imageUrl?.trim() ||
-          '';
-        const originalFilename =
-          toolSettings.plateOriginalFilename?.trim() ||
-          basePlate?.originalFilename?.trim() ||
-          basePlate?.filename?.trim() ||
-          '';
+        const { imageUrl: originalUrl, filename: originalFilename } = uncutDayPlate(basePlate, {
+          plateOriginalUrl: toolSettings.plateOriginalUrl,
+          plateOriginalFilename: toolSettings.plateOriginalFilename,
+        });
         updateSwitchesByHand({
           isolateSubject: false,
           referenceIsolated: false,

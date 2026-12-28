@@ -23,6 +23,7 @@ import {
   persistIdentityFile,
   persistGalleryOriginalFile,
 } from '@/lib/gallery/media-store';
+import { plateNameByContent } from '@/lib/gallery/files-without-a-row';
 import { COPY_REFUSED, keptCopyRefusal } from '@/lib/gallery/film-copy-server';
 import { keptGalleryFileIndexes, mediaOwner, originalFileName } from '@/lib/gallery/kept-files';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
@@ -125,7 +126,7 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
   if (isAuthEnabled() && !userId) {
     return apiError('Sign in required.', 401);
   }
-  const entryId = String(form.get('galleryEntryId') ?? '').trim();
+  let entryId = String(form.get('galleryEntryId') ?? '').trim();
   if (!entryId) {
     return apiError('galleryEntryId is required.', 400);
   }
@@ -153,6 +154,7 @@ async function persistUploadedOriginal(request: Request, form: FormData): Promis
     );
   }
   const buffer = Buffer.from(await file.arrayBuffer());
+  entryId = plateNameByContent(entryId, sha256Hex(buffer)) ?? entryId;
   // A tool's result or a poster: linked to what it was made from before its copy is written; one
   // that can't be linked isn't kept (nothing is). Then what it was made from is asked about, so
   // its check starts and its hold is recorded while it is still there.

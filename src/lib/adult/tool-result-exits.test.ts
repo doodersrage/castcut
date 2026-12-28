@@ -677,16 +677,19 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         })
       );
       assert.equal(saved.status, 200, await saved.clone().text());
+      // Kept under its content's name (gallery/files-without-a-row.ts plateNameByContent).
+      const { originalUrl } = (await saved.json()) as { originalUrl: string };
+      const entryId = /media\/(session-plate-day-[0-9a-f]{32})\?/.exec(originalUrl)![1]!;
       holdSource(who, STILL, 'withheld');
       const held = m.heldServer.adultHeldIndexFor(who.userId);
-      assert.equal(held.held({ entryId: 'session-plate-day' }), true);
-      assert.deepEqual(await exits('/api/gallery/media/session-plate-day?variant=original', who, false), ALL_STAY);
+      assert.equal(held.held({ entryId }), true);
+      assert.deepEqual(await exits(originalUrl, who, false), ALL_STAY);
       holdSource(who, STILL, 'pending');
       assert.equal(
-        m.heldServer.adultHeldIndexFor(who.userId).held({ entryId: 'session-plate-day' }),
+        m.heldServer.adultHeldIndexFor(who.userId).held({ entryId }),
         true
       );
-      assert.deepEqual(await exits('/api/gallery/media/session-plate-day?variant=original', who, false), ALL_STAY);
+      assert.deepEqual(await exits(originalUrl, who, false), ALL_STAY);
     });
   });
 }
@@ -2444,7 +2447,7 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         // Story and Short show the cut-out itself, Outfit its kept copy.
         assert.match(
           made.shows,
-          page !== 'outfit' ? /^blob:/ : /^\/api\/gallery\/media\/session-plate-fitting\?/
+          page !== 'outfit' ? /^blob:/ : /^\/api\/gallery\/media\/session-plate-fitting-[0-9a-f]{32}\?/
         );
         assert.deepEqual(made.keptFrom, [view(STILL)]);
         assert.deepEqual(made.uploadsFrom, [view(STILL), view(STILL)]);
