@@ -244,7 +244,7 @@ function refuseOverKeptCopy(
   try {
     const why = keptCopyRefusal(at, bytes);
     if (!why) return null;
-    if (why === 'later') return apiError(COPY_REFUSED[why], 503);
+    if (why === 'later') return apiError(COPY_REFUSED[why], 503, { copyRefused: why });
     const folder = `gallery-media/${mediaOwner(userId)}/${entryId}`;
     return apiError(COPY_REFUSED[why], 409, {
       copyRefused: why,

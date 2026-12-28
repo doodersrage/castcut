@@ -94,8 +94,9 @@ export type GalleryMediaCopyResult =
   /**
    * `again`: it may work later (ComfyUI or the server not answering, signed out, or a 404: with
    * sign-in on the server also says that for a moment, until the file's owner is recorded).
+   * `notYet`: the take has a copy, but of an older file: the server doesn't know the new one yet.
    */
-  | { status: 'failed'; again: boolean };
+  | { status: 'failed'; again: boolean; notYet?: boolean };
 
 /**
  * Pull one output of a take (image or video, any engine) into durable storage under
@@ -140,6 +141,10 @@ export async function postGalleryMediaCopy(
         return { status: 'copy-stays', film: why === 'film', thumbPath: path, originalPath };
       }
       if (why === 'anothers') return { status: 'film-taken' };
+    }
+    if (response.status === 503) {
+      const said = (await response.json().catch(() => null)) as PersistResponse | null;
+      return { status: 'failed', again: true, notYet: said?.copyRefused === 'later' };
     }
     if (!response.ok) {
       const { status } = response;

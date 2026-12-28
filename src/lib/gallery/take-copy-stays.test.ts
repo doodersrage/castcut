@@ -165,7 +165,7 @@ for (const mode of MODES)
       keep(who, still, mine);
       comfyHas(who, picture('take two'), 'again.png');
       const early = await save(who, still, 'again.png');
-      assert.deepEqual([early.status, early.why], [503, undefined]);
+      assert.deepEqual([early.status, early.why], [503, 'later']);
       assert.equal(same(kept(who, 0), mine), true);
       row(who, ['again.png']);
       assert.equal((await save(who, still, 'again.png')).status, 200);

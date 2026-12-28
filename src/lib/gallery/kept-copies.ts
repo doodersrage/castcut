@@ -85,8 +85,11 @@ type Take = {
   entry: ComfyGalleryEntry;
   left: number;
   kept: Map<number, KeptPaths>;
-  /** Set when a picture couldn't be copied; `again` = a later page load may manage it. */
-  failed?: { again: boolean };
+  /**
+   * Set when a picture couldn't be copied; `again` = a later page load may manage it, `notYet` =
+   * the copy it has is of an older file.
+   */
+  failed?: { again: boolean; notYet: boolean };
 };
 type Task = { take: Take; index: number; refusals: number; failures: number; notBefore: number };
 
@@ -207,13 +210,14 @@ export function createKeptCopies() {
       return;
     }
     failed.add(id);
-    const { again } = take.failed;
+    const { again, notYet } = take.failed;
     changeWaiting(list => {
       const item = list[id];
       if (!item) return;
       const rounds = item.rounds + 1;
       list[id] = { ...item, at: 0, rounds };
-      if (!again || rounds >= MAX_ROUNDS) givenUp.add(id);
+      // With an older file's copy it stays listed: nothing else shows that the new one isn't kept.
+      if (!notYet && (!again || rounds >= MAX_ROUNDS)) givenUp.add(id);
     });
   };
 
@@ -236,7 +240,7 @@ export function createKeptCopies() {
         tasks.unshift(task);
         return;
       }
-      take.failed = { again: true };
+      take.failed = { again: true, notYet: Boolean(take.failed?.notYet) };
     } else if (result.status === 'failed') {
       const wait = result.again ? FAILED_WAITS_MS[task.failures] : undefined;
       task.failures += 1;
@@ -244,9 +248,12 @@ export function createKeptCopies() {
         tasks.push({ ...task, notBefore: now + wait });
         return;
       }
-      // One that already has its copy loses nothing.
-      if (!hasCopy(storedEntry(take.entry.id), index)) {
-        take.failed = { again: result.again && take.failed?.again !== false };
+      // One that already has its copy loses nothing, unless that is of an older file.
+      if (result.notYet || !hasCopy(storedEntry(take.entry.id), index)) {
+        take.failed = {
+          again: result.again && take.failed?.again !== false,
+          notYet: Boolean(result.notYet || take.failed?.notYet),
+        };
       }
     } else if (result.status === 'copy-stays' || result.status === 'film-taken') {
       // Trying again asks for the same file: said once, not with the ones to try again.
@@ -354,16 +361,19 @@ export function createKeptCopies() {
     }
   };
 
-  const add = (entry: ComfyGalleryEntry, options: { missingOnly?: boolean } = {}) => {
+  /**
+   * Every picture is asked for, also when it has a copy: that may be of an older file, and only the
+   * server can tell. The same content again changes nothing.
+   */
+  const add = (entry: ComfyGalleryEntry) => {
     if (typeof window === 'undefined' || takes.has(entry.id)) return;
     if (!entry.images?.[0]?.filename?.trim()) return;
     const take: Take = { entry, left: 0, kept: new Map() };
     const own: Task[] = [];
     entry.images.forEach((image, index) => {
-      if (!image?.filename?.trim() || (options.missingOnly && hasCopy(entry, index))) return;
+      if (!image?.filename?.trim()) return;
       own.push({ take, index, refusals: 0, failures: 0, notBefore: 0 });
     });
-    if (own.length === 0) return unlist(entry.id);
     take.left = own.length;
     takes.set(entry.id, take);
     tasks.push(...own);
@@ -384,7 +394,7 @@ export function createKeptCopies() {
     noticeId = null;
     for (const id of ids) {
       const entry = storedEntry(id);
-      if (entry) add(entry, { missingOnly: true });
+      if (entry) add(entry);
     }
   }
 
@@ -399,7 +409,7 @@ export function createKeptCopies() {
         continue;
       }
       const entry = storedEntry(id);
-      if (entry?.status === 'completed') add(entry, { missingOnly: true });
+      if (entry?.status === 'completed') add(entry);
     }
     if (taken) setTimeout(resume, FRESH_MS);
   };
