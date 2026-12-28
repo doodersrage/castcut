@@ -225,6 +225,9 @@ for (const mode of MODES) {
       const who = await cut(undefined, true);
       await pictureCheckAnswers();
       assert.deepEqual(await inTheEnd(who, 'wide.png'), ALL);
+      // On record: its picture read alone.
+      const { getStudioDb } = await import('../sqlite/studio-db');
+      getStudioDb().exec("DELETE FROM comfy_file_checks WHERE file_key LIKE 'gate:%'");
       await needsFull('wide.png');
       outOfReach('wide.png');
       assert.deepEqual(await inTheEnd(who, 'cut.png'), []);

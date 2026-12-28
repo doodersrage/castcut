@@ -253,7 +253,7 @@ for (const mode of MODES) {
         assert.deepEqual((await send(who, files)).sent, []);
       });
 
-      it('the first time: each is checked once', async () => {
+      it('the first time: each is read once, and asked about once', async () => {
         const who = userOf(mode);
         const files = names(3);
         for (const [index, name] of files.entries()) await made(who, name, `source${index}.png`);
@@ -269,7 +269,7 @@ for (const mode of MODES) {
         await (await import('./untraced-file-check-server')).untracedChecksIdle();
         assert.deepEqual((await send(who, files)).sent, files);
         await (await import('./untraced-file-check-server')).untracedChecksIdle();
-        assert.deepEqual([checks.size, ...new Set(checks.values())], [6, 1]);
+        assert.deepEqual([checks.size, ...new Set(checks.values())], [6, 2]);
       });
     });
   }
@@ -342,12 +342,14 @@ describe('what is remembered of a source', () => {
     // Long enough ago for another check to start.
     const { getStudioDb } = await import('../sqlite/studio-db');
     getStudioDb().exec('UPDATE comfy_file_checks SET at = 1');
+    const { nobodyInThem } = await import('./clean-stills-harness');
+    await nobodyInThem();
     await withSourceReads(async () => {
       assert.equal(await read(local, 's.png'), 'read');
       comfyFiles.set('s.png', picture('another picture'));
       assert.equal(await read(local, 's.png', undefined, true), 'ComfyFileRefused');
       await untracedChecksIdle();
-      assert.equal(readGateVerdict(gateFileKey(ref('s.png')), sum(old))?.state === 'clear', false);
+      assert.equal(readGateVerdict(gateFileKey(ref('s.png')), sum(old))?.asked.has('age'), false);
       assert.equal(await read(local, 's.png', undefined, true), 'ComfyFileRefused');
     });
   });

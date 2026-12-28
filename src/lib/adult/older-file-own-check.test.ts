@@ -75,9 +75,14 @@ function olderWithRow(m: Loaded, who: Who, extra: Row = {}) {
 }
 /** The server confirmed that row then, with this content: it speaks for that. */
 async function confirmed(who: Who) {
-  const { markEntryConfirmed } = await import('./server-verdict-server');
+  const { markEntryConfirmed, writeGateVerdict } = await import('./server-verdict-server');
   const { sha256Hex } = await import('../gallery/adult-seal-server');
-  markEntryConfirmed(who.userId, 'a-take', sha256Hex(comfyFiles.get(OLD)!));
+  const { check } = await load();
+  const sha256 = sha256Hex(comfyFiles.get(OLD)!);
+  markEntryConfirmed(who.userId, 'a-take', sha256);
+  // (On both questions: a still is asked about both.)
+  const key = `gate:${check.adultFileKey(output(OLD))!}`;
+  writeGateVerdict(key, sha256, 'clear', ['age', 'bare'], 'it passed');
 }
 const graphOf = (m: Loaded, promptId: string, text: string) =>
   assert.ok(
@@ -103,6 +108,8 @@ function fullCheckSays(m: Loaded, answer: 'yes' | 'no' | null) {
   // The time before a check without an answer is asked again has gone by.
   m.db.getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 7000000').run();
 }
+/** Are the bytes asked about a clip's? */
+let clip = false;
 type Answer = 'yes' | 'no' | 'nobody' | null;
 const reply = (says: 'yes' | 'no' | 'nobody') => ({
   answer: says === 'no' ? 'no' : 'yes',
@@ -118,7 +125,8 @@ function checksAnswer(m: Loaded, flag: 'clean' | 'unknown' | 'adult', answer: An
       (answer
         ? { available: true, reply: reply(answer) }
         : { available: false, reply: null }) as never,
-    askClip: async () => null,
+    // (A made-up clip is told by its name.)
+    askClip: async (_bytes, _at, ask) => (clip ? ask('a frame') : null),
     passes: said => (said as { answer?: string } | null)?.answer === 'yes',
     log: () => undefined,
   });
@@ -129,9 +137,17 @@ async function asked(m: Loaded, who: Who, name = OLD) {
   await m.untraced.untracedChecksIdle();
   return ways(who, name);
 }
-/** Asked for, its picture read clean, asked for again: the full check has no answer just now. */
+/**
+ * Asked for, its picture read clean, asked for again: the full check has no answer just now, and on
+ * record is that nobody is in it. Enough for a still that needs no full check, and for no other.
+ */
 async function afterCleanRead(m: Loaded, who: Who, name = OLD) {
   fullCheckSays(m, null);
+  await asked(m, who, name);
+  const { NOBODY_WHY, writeGateVerdict } = await import('./server-verdict-server');
+  const { sha256Hex } = await import('../gallery/adult-seal-server');
+  const key = `gate:${m.check.adultFileKey(output(name))!}`;
+  writeGateVerdict(key, sha256Hex(comfyFiles.get(name)!), 'clear', ['bare'], NOBODY_WHY);
   return asked(m, who, name);
 }
 async function afterFullCheck(m: Loaded, who: Who, answer: 'yes' | 'no', name = OLD) {
@@ -148,6 +164,7 @@ async function notices() {
 
 afterEach(async () => {
   const { release, verdicts } = await load();
+  clip = false;
   verdicts.setServerGateAskForTests(null);
   release.resetAdultReleasesForTests();
 });
@@ -338,6 +355,7 @@ for (const mode of MODES) {
         const name = kind === 'video' ? 'made.mp4' : 'made.png';
         const made = async (words: string) => {
           const { m, who } = await start(mode);
+          clip = kind === 'video';
           comfyFiles.set(OTHER, picture('the parent'));
           comfyFiles.set(name, picture('the result'));
           graphOf(m, 'job-of-the-row', PLAIN);
@@ -355,7 +373,7 @@ for (const mode of MODES) {
           const { m, who } = await made(ADULT);
           assert.equal(await afterCleanRead(m, who, name), 0);
         });
-        it(`${record}: control, plain words in the ${kind}: a clean read is enough`, async () => {
+        it(`${record}: control, plain words in the ${kind}: it needs no full check`, async () => {
           const { m, who } = await made(PLAIN);
           assert.equal(await afterCleanRead(m, who, name), ALL);
         });
@@ -388,7 +406,8 @@ for (const mode of MODES) {
         promptId: 'job-of-the-row',
       });
       graphOf(m, 'job-of-the-row', ADULT);
-      assert.equal(await afterCleanRead(m, who), 0);
+      fullCheckSays(m, null);
+      assert.equal(await asked(m, who), 0);
       const key = m.verdicts.gateFileKey(output(OLD))!;
       const sha256 = createHash('sha256').update(comfyFiles.get(OLD)!).digest('hex');
       m.verdicts.writeGateVerdict(key, sha256, 'clear', ['age'], 'the take passed');
@@ -639,7 +658,8 @@ for (const mode of MODES) {
       m.untraced.setUntracedCheckDepsForTests({
         classify: async () => ({ flag, score: 0.9, top: [0.5] }) as never,
         ask: async () => ({ available: false, reply: null }) as never,
-        askClip: async () => null,
+        // (A made-up clip is told by its name.)
+    askClip: async (_bytes, _at, ask) => (clip ? ask('a frame') : null),
         log: () => undefined,
       });
       m.verdicts.setServerGateAskForTests(async () => {

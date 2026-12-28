@@ -5,6 +5,7 @@
  * follows what it was saved from. Each with sign-in off and on.
  */
 
+import { cleanStillsPass, stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -105,7 +106,7 @@ function letGo(flag: 'clean' | 'flagged') {
 function checkWaits() {
   released = false;
   waitingReads = [];
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: () =>
       new Promise(resolve => {
         const answer = (flag: 'clean' | 'flagged') =>
@@ -117,7 +118,7 @@ function checkWaits() {
     askClip: async () => null,
     passes: () => false,
     log: () => {},
-  });
+  }));
 }
 
 async function checkPasses() {
@@ -299,12 +300,9 @@ function keep(who: Who, id: string, names: string[], traced = false) {
  * kept copy's, or the ComfyUI file's where there is no kept copy).
  */
 function outputChecked(filename: string, bytes = `bytes of ${filename}`) {
-  m.owners.writeComfyFileCheck(
+  stillPassed(m.owners,
     adultFileKey(file(filename))!,
-    createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
-    'clear',
-    'its own picture check passed'
-  );
+    createHash('sha256').update(Buffer.from(bytes)).digest('hex'));
   refresh();
 }
 
@@ -434,13 +432,13 @@ describe('a Gallery copy kept before copies were linked to their source', () => 
     it(`${mode}: one the check withheld stays out, counted as withheld`, async () => {
       const who = as(mode);
       keep(who, 'old-1', ['old_1.png']);
-      m.untraced.setUntracedCheckDepsForTests({
+      m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
         classify: async () => ({ flag: 'adult', score: 0.99 }) as never,
         ask: async () => ({ reply: 'FAIL', ok: true }) as never,
         askClip: async () => null,
         passes: () => false,
         log: () => {},
-      });
+      }));
       await startBackup(who);
       await m.untraced.untracedChecksIdle();
       const started = await startBackup(who);
@@ -681,6 +679,9 @@ describe('the identity lock', () => {
       m.owners.recordComfyFileOwner(file('face_1.png'), who.userId ?? '', 'output');
       assert.equal((await save(who, 'face_1.png')).status, 200);
       assert.equal((await shown(who)).status, 200);
+      // Never asked about: it waits for its check, as the picture itself would.
+      assert.equal((await toCloud(who))?.status, 409);
+      await checkPasses();
       assert.equal(await toCloud(who), null);
       assert.equal((await carried(who)).lock, true);
 

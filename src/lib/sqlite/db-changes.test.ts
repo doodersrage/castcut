@@ -56,6 +56,7 @@ describe('what changed in the database', () => {
     ['a full-check mark', () => writeKv('global', 'adult-full-check:f:1', { t: 1 }), true],
     ['a job’s rating', () => writeKv('global', 'adult-job-rating:a', { r: 'clean' }), true],
     ['when ratings began', () => writeKv('global', 'adult-job-rating-since', { at: 1 }), true],
+    ['a tool’s job', () => writeKv('global', 'adult-job-tool:a', { v: 1 }), true],
     ['another job of a file', () => writeKv('global', 'comfy-file-job:f:1:a', 1), true],
     ['what was written to an input', () => writeKv('global', 'comfy-input-sha:f:1', 'a'), true],
     ['other settings', () => writeKv('global', 'tool-settings', {}), false],

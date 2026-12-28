@@ -189,7 +189,7 @@ async function comfy(input: string | URL | Request, init?: RequestInit): Promise
   return none;
 }
 
-function forgetMemos() {
+export function forgetMemos() {
   m.held.resetAdultHeldRegisterCache();
   m.seal.resetAdultSealCaches();
 }

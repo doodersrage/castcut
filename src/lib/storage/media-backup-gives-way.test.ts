@@ -15,6 +15,7 @@ import {
   userOf,
   type Who,
 } from '../adult/copies-of-held-harness';
+import { stillPassed } from '../adult/clean-stills-harness';
 
 setUpExits();
 
@@ -51,12 +52,8 @@ function library(who: Who) {
     m.owners.recordComfyFileOwner(file(name), who.userId ?? '', 'output', {
       promptId: `job-${name}`,
     });
-    m.owners.writeComfyFileCheck(
-      m.check.adultFileKey(file(name))!,
-      m.seal.sha256Hex(picture(name)),
-      'clear',
-      'read as clean'
-    );
+    stillPassed(m.owners, m.check.adultFileKey(file(name))!,
+      m.seal.sha256Hex(picture(name)), 'read as clean');
     m.submitted.recordSubmittedGraph({
       promptId: `job-${name}`,
       graph: { '1': { class_type: 'CLIPTextEncode', inputs: { text: 'a garden' } } },

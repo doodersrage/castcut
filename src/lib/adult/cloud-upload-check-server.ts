@@ -28,9 +28,9 @@ import { readComfyFileCheck } from '@/lib/sqlite/comfy-file-owners';
 import {
   contentWaitsForPerson,
   gateKeyOf,
-  gateVerdictCovers,
   readGateVerdict,
   refusedContents,
+  stillAnswered,
   writeFileCheckUnlessWithheld,
 } from './server-verdict-server';
 import { nudityClassifierEnabled, nudityReadReason } from './nudity-classifier';
@@ -92,13 +92,9 @@ const checkKeyOf = (sha256: string) =>
   untracedCheckKey(adultFileKey(cloudUploadCheckFile(sha256)) ?? '', CLOUD_UPLOAD_CHECK_SCOPE);
 
 /** Did the full check pass this content, on every question it needs? */
-function passedAsSent(sha256: string, bare: boolean): boolean {
+function passedAsSent(sha256: string, need: { full: boolean; bare: boolean }): boolean {
   const key = adultFileKey(cloudUploadCheckFile(sha256));
-  const gate = key ? readGateVerdict(gateKeyOf(key), sha256) : null;
-  return (
-    gateVerdictCovers(gate, { clip: true, bare: false }) ||
-    gateVerdictCovers(gate, { clip: false, bare })
-  );
+  return stillAnswered(key ? readGateVerdict(gateKeyOf(key), sha256) : null, need);
 }
 
 /**
@@ -118,11 +114,11 @@ export function storedContentsLeaving(
       const state = readComfyFileCheck(checkKeyOf(sha256), sha256)?.state;
       if (state === 'withheld') return 'adult';
       const need = contentFullCheck(sha256);
-      if (need.full && !need.passed && !passedAsSent(sha256, need.bare)) {
+      if (need.asks && !need.passed && !passedAsSent(sha256, need)) {
         return need.runs || untracedCheckWaiting(checkKeyOf(sha256), sha256) ? 'waiting' : 'again';
       }
       // A pass of this very content counts.
-      if (state === 'clear' && passedAsSent(sha256, need.bare)) return 'go';
+      if (state === 'clear' && passedAsSent(sha256, need)) return 'go';
       return state === 'pending' || index.held({ sha256 }) ? 'waiting' : 'go';
     });
     return (['adult', 'again', 'waiting'] as const).find(each => said.includes(each)) ?? 'go';
@@ -157,8 +153,8 @@ export async function cloudUploadBytesLeaving(input: {
       known = null;
     }
     const need = contentFullCheck(sha256);
-    const asks = need.full && !need.passed;
-    if (known?.state === 'clear' && (!asks || passedAsSent(sha256, need.bare))) return 'go';
+    const asks = need.asks && !need.passed;
+    if (known?.state === 'clear' && (!asks || passedAsSent(sha256, need))) return 'go';
     // Withheld stays withheld: these records are never pruned (a later upload of the same bytes
     // is refused without another check).
     if (known?.state === 'withheld') return 'adult';
@@ -185,7 +181,7 @@ export async function cloudUploadBytesLeaving(input: {
           engine: CLOUD_UPLOAD_CHECK_SCOPE,
           // The page can't be asked again for them: kept with the waiting check.
           load: async () => bytes,
-          ...(asks ? { needsGate: true, bare: need.bare } : {}),
+          ...(asks ? { needsGate: need.full, bare: need.bare } : {}),
           ...(read ? { read } : {}),
           onDone: release,
         });

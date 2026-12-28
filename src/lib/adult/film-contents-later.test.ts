@@ -196,7 +196,7 @@ for (const mode of MODES)
         const id = await made(who, film);
         const { getStudioDb } = await import('../sqlite/studio-db');
         const set = getStudioDb()
-          .prepare("UPDATE comfy_file_checks SET state = ?, reason = 'said later' WHERE sha256 = ?")
+          .prepare("UPDATE comfy_file_checks SET state = ?, reason = 'said later' WHERE sha256 = ? AND file_key NOT LIKE 'gate:%'")
           .run(state, sha256());
         assert.equal(set.changes > 0, true);
         const { status, said } = await download(who, id);
@@ -313,6 +313,12 @@ for (const mode of MODES)
         graph: { '1': { class_type: 'CLIPTextEncode', inputs: { text } } },
       });
       held.recordAdultHeldDerived(who.userId, [{ url: view('the-source.png') }], [file(TAKE)]);
+      // On record: nobody is in it. Enough before, and not for what it needs now.
+      const { getStudioDb } = await import('../sqlite/studio-db');
+      const { NOBODY_WHY } = await import('./server-verdict-server');
+      getStudioDb()
+        .prepare("UPDATE comfy_file_checks SET reason = ? WHERE sha256 = ? AND file_key LIKE 'gate:%'")
+        .run(`asked=bare|${NOBODY_WHY}`, sha256());
     };
     const AGAIN = /something sent with it still needs the adult check\. Cut the film again to have it checked/;
 

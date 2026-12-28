@@ -155,7 +155,7 @@ export function buildPlayChecksReadiness(input: {
       : {
           ready: false,
           detail:
-            'no vision model — adult stills are withheld until one is set up (none is shown unchecked)',
+            'no vision model — adult stills are withheld until one is set up (none is shown unchecked), and ordinary pictures wait before they leave the app',
         };
   const picture = input.pictureCheck;
   const pictureCheck: PlayCheckReadiness | undefined = !picture

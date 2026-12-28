@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it, mock } from 'node:test';
 import { adultFileKey } from '../gallery/adult-check';
 import { encodeJson } from '../sqlite/studio-db';
-import { GATE_BARE_PENDING_WHY } from './server-verdict-server';
+import { GATE_BARE_PENDING_WHY, NOBODY_WHY } from './server-verdict-server';
 
 mock.module('server-only', { namedExports: {} });
 const load = async () => ({
@@ -196,6 +196,11 @@ function allPassed() {
   put(db, [
     { sql: 'DELETE FROM comfy_file_checks', values: [] },
     ...KEYS.map((key, at) => ({ sql: answer, values: [key, HASHES[at % 6]!, 'clear', CLEAN, 1] })),
+    // (And nobody is in them: enough for a still that needs no full check, and for no other.)
+    ...KEYS.map((key, at) => ({
+      sql: answer,
+      values: [`gate:${key}`, HASHES[at % 6]!, 'clear', `asked=bare|${NOBODY_WHY}`, 1],
+    })),
     ...FILMS.map(id => adultFileKey(ref(`${id}.mp4`))!).flatMap(key => [
       { sql: answer, values: [`gate:${key}`, HASHES[6]!, 'clear', 'asked=age,frames|passed', 2] },
       kv('global', `adult-full-check:${key}`, {}),
@@ -354,7 +359,9 @@ describe('a film that goes, asked about before and after', () => {
     'a file in it waits': [[], [answer(KEYS[1]!, HASHES[1]!, 'pending', 'no answer')]],
     'its answer is taken off': [
       [],
-      [{ sql: 'DELETE FROM comfy_file_checks WHERE file_key = ?', values: [KEYS[1]!] }],
+      [`gate:${KEYS[1]}`, KEYS[1]!].map(key => ({
+        ...{ sql: 'DELETE FROM comfy_file_checks WHERE file_key = ?', values: [key] },
+      })),
     ],
     'its answer is another one of the same time': [
       [],

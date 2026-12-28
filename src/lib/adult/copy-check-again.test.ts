@@ -130,6 +130,14 @@ async function begin(
   await ways(who);
   const every = await ways(who);
   assert.equal(every.length >= 5, true, 'before that');
+  // (On record: nobody is in it. That answers for the picture, and not for a copy sent to a job.)
+  const { gateFileKey, NOBODY_WHY } = await import('./server-verdict-server');
+  m.owners.writeComfyFileCheck(
+    gateFileKey({ filename: TAKE, subfolder: '', type: 'output' })!,
+    sum(),
+    'clear',
+    `asked=bare|${NOBODY_WHY}`
+  );
   const url = view(TAKE);
   for (const [at, name] of copies.entries()) {
     comfyFiles.set(name, comfyFiles.get(TAKE)!);
@@ -270,13 +278,14 @@ for (const mode of MODES) {
     it('two copies: each is asked, and both have to pass', async () => {
       const { who, every } = await begin(mode, [COPY, COPY_2]);
       reads = ['yes', 'none'];
-      full = ['none'];
+      full = ['yes', 'none'];
       await ways(who);
       assert.equal(asked, 2);
       assert.deepEqual([holdOf(COPY), holdOf(COPY_2)].sort(), ['pending', undefined]);
       assert.deepEqual(await ways(who), []);
       for (const name of [COPY, COPY_2]) if (holdOf(name)) askedAgo(name, 11);
       reads = ['yes'];
+      full = ['yes'];
       await ways(who);
       assert.deepEqual(await ways(who), every);
     });

@@ -285,11 +285,13 @@ for (const mode of MODES) {
         await push(who, rows);
         await settled();
         assert.deepEqual(Object.keys(await holds()), ['pending']);
-        // (Its copy among the inputs is asked about age alone, by its own check.)
-        assert.deepEqual([...asked].sort(), ['alone', 'together']);
+        // (Its copy among the inputs has the same content, and so the same answer.)
+        assert.deepEqual([...asked].sort(), before === 'never asked' ? ['alone', 'together'] : ['together']);
         await waitsFor(who, made());
         await waitsFor(who, child, 'the take made from it');
-        assert.equal((await stored())?.state, 'pending');
+        // Kept once, under the name that was asked about first.
+        const { verdicts } = await all();
+        assert.equal(verdicts.unsettledContents().has(sha(TAKE)), true);
         await saysOnlyWhy();
       });
     }

@@ -219,9 +219,16 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       made(`An adult woman by the window. ${coverage.SUGGESTIVE_COVERAGE_LINE}`);
       assert.deepEqual(await intoAFilm(), STAYS);
     });
-    it('an ordinary scene read as clean: no question at all, and it goes', async () => {
+    it('an ordinary scene read as clean: asked, and it stays', async () => {
       made('An adult woman reads by the window.');
-      assert.deepEqual(await intoAFilm(), { askedBare: [], leaves: true });
+      assert.deepEqual(await intoAFilm(), STAYS);
+    });
+    it('an ordinary scene read as clean that shows none: asked once, and it goes', async () => {
+      bare = 'no';
+      made('An adult woman reads by the window.');
+      assert.deepEqual(await intoAFilm(), { askedBare: [true], leaves: true });
+      assert.equal((await intoAFilm()).leaves, true);
+      assert.equal(asked.length, 1);
     });
     it('an ordinary scene the picture check flags: asked, and it stays', async () => {
       read = 'adult';
@@ -252,10 +259,16 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       made('A nude figure study of an adult woman.');
       assert.deepEqual(await intoAFilm(), GOES);
     });
-    it('a file with no known job: only the age question, and it goes', async () => {
+    it('a file with no known job: asked about bare skin too, and it stays', async () => {
       read = 'adult';
       made(null);
-      assert.deepEqual(await intoAFilm(), GOES);
+      assert.deepEqual(await intoAFilm(), STAYS);
+    });
+    it('a file with no known job, showing none: it goes', async () => {
+      read = 'adult';
+      bare = 'no';
+      made(null);
+      assert.deepEqual(await intoAFilm(), { askedBare: [true], leaves: true });
     });
   });
 }

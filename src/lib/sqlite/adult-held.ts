@@ -434,6 +434,13 @@ function galleryRowsForHolds(owner: string): RowsForHolds {
   of.set(owner, found);
   return found;
 }
+function decodedRow(json: unknown): AdultLegacyFilmRow | null {
+  try {
+    return typeof json === 'string' ? decodeJson<AdultLegacyFilmRow>(json) : null;
+  } catch {
+    return null;
+  }
+}
 function readRowsForHolds(owner: string): RowsForHolds {
   const stored = getStudioDb()
     .prepare('SELECT id, prompt_id, json FROM gallery_entries WHERE owner = ?')
@@ -441,12 +448,8 @@ function readRowsForHolds(owner: string): RowsForHolds {
   const rows: AdultLegacyFilmRow[] = [];
   const unread: { id: string; promptId?: string }[] = [];
   for (const row of stored) {
-    let entry: AdultLegacyFilmRow | null = null;
-    try {
-      if (typeof row.json === 'string') entry = decodeJson<AdultLegacyFilmRow>(row.json);
-    } catch {
-      // What it is can't be told: said as unread.
-    }
+    // (What it is can't be told: said as unread.)
+    const entry = decodedRow(row.json);
     if (entry?.id) rows.push(entry);
     else unread.push({ id: row.id, ...(row.prompt_id ? { promptId: row.prompt_id } : {}) });
   }
@@ -478,31 +481,62 @@ const namedFilesCache = new Map<
  * A row that can't be read names nothing. Throws when the rows can't be read.
  */
 function rowsNamingFile(owner: string, fileKey: string): readonly NamingRow[] {
-  const cacheId = `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${owner}`;
+  const cacheId = namingCacheId(owner);
   let known = namedFilesCache.get(cacheId);
   const generation = galleryRowsGeneration();
   if (!known || known.generation !== generation) {
     const files = new Map<string, NamingRow[]>();
-    for (const row of galleryRows(owner)) {
-      const own = new Set((row.images ?? []).map(image => adultFileKey(image)));
-      const names = {
-        owner,
-        id: row.id!,
-        job: row.promptId?.trim() ?? '',
-        marked: Boolean(row.adultCheck?.state) && !onlyWaitsForPictureRead(row.adultCheck),
-      };
-      for (const key of adultMediaKeys(row)) {
-        const naming = { ...names, listed: own.has(key) };
-        const others = files.get(key);
-        if (others) others.push(naming);
-        else files.set(key, [naming]);
-      }
-    }
+    for (const row of galleryRows(owner)) addNaming(files, owner, row);
     known = { generation, files };
     // Only what is committed.
     if (!studioDbInTransaction() || galleryRowsSeen) namedFilesCache.set(cacheId, known);
   }
   return known.files.get(fileKey) ?? [];
+}
+
+const namingCacheId = (owner: string) => `${process.env.PROMPT_DATA_DIR ?? ''}\u0000${owner}`;
+function addNaming(files: Map<string, NamingRow[]>, owner: string, row: AdultLegacyFilmRow): void {
+  const own = new Set((row.images ?? []).map(image => adultFileKey(image)));
+  const names = {
+    owner,
+    id: row.id!,
+    job: row.promptId?.trim() ?? '',
+    marked: Boolean(row.adultCheck?.state) && !onlyWaitsForPictureRead(row.adultCheck),
+  };
+  for (const key of adultMediaKeys(row)) {
+    const naming = { ...names, listed: own.has(key) };
+    const others = files.get(key);
+    if (others) others.push(naming);
+    else files.set(key, [naming]);
+  }
+}
+
+/**
+ * What rowsNamingFile works out from all rows of an owner's Gallery, ahead of its first use and a
+ * row at a time: `turn` lets other requests be answered in between. Nothing is kept of it when the
+ * Gallery changes meanwhile: it is then worked out at once, as ever.
+ */
+export async function readRowsNamingFilesAhead(
+  owner: string,
+  turn: () => Promise<void>
+): Promise<void> {
+  const cacheId = namingCacheId(owner);
+  const generation = galleryRowsGeneration();
+  if (namedFilesCache.get(cacheId)?.generation === generation) return;
+  const files = new Map<string, NamingRow[]>();
+  const ids = getStudioDb()
+    .prepare('SELECT id FROM gallery_entries WHERE owner = ? ORDER BY rowid')
+    .all(owner) as { id: string }[];
+  for (const { id } of ids) {
+    await turn();
+    const stored = getStudioDb()
+      .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
+      .get(owner, id) as { json?: string } | undefined;
+    const row = decodedRow(stored?.json);
+    if (row?.id) addNaming(files, owner, row);
+  }
+  if (studioDbInTransaction() || galleryRowsGeneration() !== generation) return;
+  namedFilesCache.set(cacheId, { generation, files });
 }
 
 /** The rows of these owners, and the shared ones, that list this file as a picture of their own. */

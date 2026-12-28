@@ -2,6 +2,7 @@
  * An older take the server confirmed speaks for the bytes it was confirmed with, and for no others.
  * ComfyUI and the checks are stand-ins; made-up pictures only.
  */
+import { cleanStillsPass, stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
@@ -55,7 +56,7 @@ async function begin(mode: Mode) {
   const m = await load();
   const who = userOf(mode);
   [read, reads] = [[], 'nothing yet'];
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: async bytes => {
       read.push(sha(bytes));
       if (reads !== 'clean') throw new Error('not now');
@@ -64,7 +65,7 @@ async function begin(mode: Mode) {
     ask: async () => ({ available: false, reply: null }) as never,
     askClip: async () => null,
     log: () => undefined,
-  });
+  }));
   return { m, who };
 }
 const keep = (m: Loaded, who: Who, index: number, buffer: Buffer) =>
@@ -90,6 +91,8 @@ function older(m: Loaded, who: Who, names: string[], kept = false): Buffer[] {
     if (kept) keep(m, who, index, all[index]!);
   }
   m.verdicts.markEntryConfirmed(who.userId, 'old', sha(all[0]!));
+  // Its check with the model passed it then.
+  stillPassed(m.owners, m.verdicts.gateFileKey(file(names[0]!))!.slice(5), sha(all[0]!));
   return all;
 }
 async function leaves(m: Loaded, who: Who, url: string, kept?: string): Promise<string[]> {

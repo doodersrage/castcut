@@ -245,6 +245,7 @@ for (const mode of MODES)
       keep(m, who, ID);
       assert.deepEqual(await leaves(m, who, ID), []);
       m.gallery.upsertGalleryEntries(who.userId ?? '', [row(ID) as never]);
+      says = 'yes';
       await tenMinutesLater();
       assert.deepEqual(await leaves(m, who, ID), COPY);
       assert.equal(waits(m, who, ID), false);

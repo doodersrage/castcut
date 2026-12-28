@@ -22,13 +22,15 @@ import {
 } from '@/lib/sqlite/adult-held';
 import { comfyFileCheckOpen, comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
 import {
+  gateAnswersOnFile,
   gateKeyOf,
   gateVerdictCovers,
   gateWithheldFile,
   readGateVerdict,
+  stillAnswered,
 } from './server-verdict-server';
 import { PAGE_MADE_INPUT_PREFIXES } from './page-made-names';
-import { fullCheckBySources } from './untraced-file-check-server';
+import { fullCheckBySources, stillNeedOf } from './untraced-file-check-server';
 
 type FileRef = { filename?: string; subfolder?: string; type?: string };
 
@@ -213,6 +215,16 @@ function rowSpeaksFor(
     if (!key || comfyFileCheckOpen(key) || gateWithheldFile(key)) return false;
     const owners = before.map(row => row.owner);
     if (fullCheckBySources(key).full) return false;
+    // A still the row was confirmed for on its picture read alone has its own check.
+    const need = stillNeedOf(key, { name: file.filename, ...(sha256 ? { now: sha256 } : {}) });
+    const asks = { full: need.full, bare: need.skin };
+    const answers = need.clean
+      ? null
+      : sha256 === undefined
+        ? gateAnswersOnFile(key)
+        : [readGateVerdict(gateKeyOf(key), sha256)];
+    if (answers && !(answers.length > 0 && answers.every(each => stillAnswered(each, asks))))
+      return false;
     if (galleryRowSpeaksForFile(owners, key, sha256)) return true;
     // The confirmation names the take's first picture only; the server keeps its answer about each.
     if (sha256 === undefined || !galleryRowSpeaksForFile(owners, key)) return false;

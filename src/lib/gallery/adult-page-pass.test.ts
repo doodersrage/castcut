@@ -342,7 +342,7 @@ describe('only the server lifts a hold (P3 release step)', () => {
     assert.equal(verdicts.readGateVerdict(key, sha), null);
   });
 
-  it('10. a clean classify read by reference releases a picture-strength hold, not a gate one', async () => {
+  it('10. a clean read and nobody in it release a picture-strength hold, not a gate one', async () => {
     const { recordSubmittedGraph } = await import('../sqlite/submitted-graphs');
     const plainGraph = { '1': { class_type: 'CLIPTextEncode', inputs: { text: 'a lighthouse at dawn' } } };
     recordSubmittedGraph({ promptId: 'p-pic', graph: plainGraph });
@@ -367,8 +367,23 @@ describe('only the server lifts a hold (P3 release step)', () => {
     gateReply = () => ({ available: false, why: 'no vision model found', reply: null });
     push(take('pic'), take('gate'));
     await settle();
-    assert.equal(held('pic'), null, 'picture strength: lifted on the clean read');
-    assert.equal(held('gate'), 'pending', 'gate strength: a clean read alone is not enough');
+    assert.equal(held('pic'), 'pending', 'a clean read alone is not enough for a still');
+    assert.equal(held('gate'), 'pending', 'gate strength: nor for this one');
+    // Nobody in it: enough for the one that needs no full check.
+    const { createHash } = await import('node:crypto');
+    const { NOBODY_WHY, writeGateVerdict } = await import('../adult/server-verdict-server');
+    for (const name of ['pic', 'gate'])
+      writeGateVerdict(
+        verdicts.gateFileKey({ filename: `${name}.png`, subfolder: '', type: 'output' })!,
+        createHash('sha256').update(`${name}-bytes`).digest('hex'),
+        'clear',
+        ['bare'],
+        NOBODY_WHY
+      );
+    push(take('pic'), take('gate'));
+    await settle();
+    assert.equal(held('pic'), null, 'picture strength: lifted');
+    assert.equal(held('gate'), 'pending', 'gate strength: not on that');
   });
 
   it('11. a withheld server verdict raises the record to withheld', async () => {

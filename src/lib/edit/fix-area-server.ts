@@ -32,6 +32,7 @@ import { computeFaceBoxCropRect } from '@/lib/face/portrait-face-crop';
 import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
 import { linkToolOutput, type ToolOutputSource } from '@/lib/adult/tool-output-server';
 import { linkAdultJobOutputs, recordAdultJobSources } from '@/lib/sqlite/adult-held';
+import { noteToolJob } from '@/lib/sqlite/tool-jobs';
 import { sha256Hex } from '@/lib/comfyui/comfy-input-upload-server';
 
 /** ComfyUI client id of fix jobs (the queue shows them as the app's). */
@@ -434,6 +435,7 @@ export async function queueFixAreaInComfy(input: {
     // Its result is linked to the still when it lands (readFixAreaJob). Can't be recorded: the
     // fix fails, and a result that lands anyway is checked itself (adult/tool-output-check.ts).
     recordAdultJobSources(promptId, owner, jobSources);
+    noteToolJob(promptId);
   }
   const identityNote =
     mode !== 'face'

@@ -104,7 +104,10 @@ beforeEach(async () => {
       return { kind: 'clip', durationSec: 2, samples: [0, 1].map(at => ({ at, rgb: dot })), frameAt: dot };
     },
   });
-  m.verdict.setServerGateAskForTests(async () => {
+  m.verdict.setServerGateAskForTests(async ({ imageDataUrl }) => {
+    // (One of its files, not a frame of the film.)
+    for (const bytes of comfyFiles.values())
+      if (imageDataUrl.includes(bytes.toString('base64'))) return reply(ofRest);
     framesAsked += 1;
     return reply(ofFilm);
   });
@@ -446,7 +449,8 @@ for (const mode of MODES)
         await new Promise(done => setTimeout(done, 20));
         end();
         await settled();
-        assert.deepEqual([asks, toModel], [2, 2]);
+        // (The film reads the picture once more, and the model isn't asked again.)
+        assert.deepEqual([asks, toModel], [3, 2]);
       });
 
       it('another way out had it checked a minute ago: the film asks after 10 minutes', async () => {
@@ -459,7 +463,8 @@ for (const mode of MODES)
         const known = asks;
         passes(MIN);
         await ask(who);
-        assert.deepEqual([known, asks, toModel], [2, 2, 2]);
+        // (The film reads the picture once more, and the model isn't asked again.)
+        assert.deepEqual([asks, toModel], [known, 2]);
         [read, said] = ['clean', reply('yes')];
         passes(11 * MIN);
         await ask(who);
@@ -493,7 +498,7 @@ for (const mode of MODES)
               ? reply('no')
               : ({
                   available: true,
-                  reply: { answer: 'no', confidence: 95, people: 0, bare: 'no', youngestAge: null },
+                  reply: { answer: 'yes', confidence: 95, people: 0, bare: 'no', youngestAge: null },
                 } as never);
           passes(11 * MIN);
           await ask(who);
@@ -506,9 +511,8 @@ for (const mode of MODES)
           assert.deepEqual(await goesBy(who), []);
         });
 
-      // (One that passed is read once more, as its row's file and as itself.)
       for (const [answer, reads, says, then, times] of [
-        ['a pass', 'clean', reply('yes'), null, 3],
+        ['a pass', 'clean', reply('yes'), null, 2],
         ['a "no"', 'adult', reply('no'), SAYS.clipsGone, 2],
         ['no answer', 'none', reply(null), SAYS.filmNoAnswer, 2],
       ] as const)
@@ -662,7 +666,7 @@ for (const mode of MODES)
       filmOf(who);
       const file = { filename: 'the-film.mp4', subfolder: '', type: 'output' };
       ofFilm = null;
-      await m.release.judgeFile(file, filmBytes(), { picture: true, bare: false, mustStayClothed: false });
+      await m.release.judgeFile(file, filmBytes(), { picture: true, bare: false, mustStayClothed: false, bareWithholds: false });
       assert.equal((await answerKeys(filmBytes())).length, 1, 'a clean read is stored');
       why(who);
       await settled();
@@ -805,6 +809,11 @@ for (const mode of MODES)
       made(who, 'plain.png', true);
       await checked(who, { shots: [{ url: view('plain.png'), entryId: 'gone' }] });
       assert.deepEqual([why(who), framesAsked], [null, 0], 'the control: nothing it was made from');
+      // On record: nobody is in it. Enough so far, and not for what it needs next.
+      const reason = `asked=bare|${m.verdict.NOBODY_WHY}`;
+      (await db())
+        .prepare("UPDATE comfy_file_checks SET reason = ? WHERE sha256 = ? AND file_key LIKE 'gate:%'")
+        .run(reason, sha(comfyFiles.get('plain.png')!));
       madeFromAdult(who, { file: 'plain.png' });
       ofRest = null;
       for (let tries = 0; tries < 2; tries += 1) {

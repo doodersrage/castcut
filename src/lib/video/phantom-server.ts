@@ -94,15 +94,18 @@ export async function queuePhantomShot(input: {
   const { fetchFilmShotBytes } = await import('./shot-fetch');
   const references = input.references.slice(0, PHANTOM_MAX_REFERENCES);
   // The identity lock is read for its owner even while it waits for its check: a shot is new
-  // footage of her, so a lock that waits (or is held) is refused here, never made into one.
+  // footage of her, so a lock that is held or refused, or whose own check is open, is refused here.
+  // One that only waits by what is known of its content is used, and the shot waits with it.
+  let lockSources: { url: string; bytes: Uint8Array }[] = [];
   if (references.some(url => keptMediaOf(url)?.identity)) {
-    const [{ identityLockLeaving }, { adultHeldIndexFor }] = await Promise.all([
-      import('../adult/kept-copy-server'),
-      import('../gallery/adult-held-server'),
-    ]);
+    const [{ identityLockForShot, identityLockSources }, { adultHeldIndexFor }] = await Promise.all(
+      [import('../adult/kept-copy-server'), import('../gallery/adult-held-server')]
+    );
     const owner = input.userId ?? null;
-    const lock = identityLockLeaving(owner, adultHeldIndexFor(owner));
-    if (lock === 'waiting' || lock === 'adult') throw new PhantomReferenceRefused(lock);
+    const lock = identityLockForShot(owner, adultHeldIndexFor(owner));
+    if (lock !== 'go') throw new PhantomReferenceRefused(lock);
+    // What it was saved from is recorded for the shot as well.
+    lockSources = identityLockSources(owner);
   }
   const owner = input.userId ?? null;
   const uploaded: string[] = [];
@@ -140,6 +143,7 @@ export async function queuePhantomShot(input: {
   }
   if (!uploaded.length) throw new Error('None of the Cast’s pictures could be read.');
   // What the shot is made from: its staged copies follow the pictures now, the shot once it lands.
+  sources.push(...lockSources);
   linkToolOutput(owner, sources, staged);
   const graph = buildPhantomGraph({
     prompt: phantomPrompt(input.words, input.cast),

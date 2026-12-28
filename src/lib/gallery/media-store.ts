@@ -7,6 +7,7 @@ import { isServerStorageEnabled } from '../storage/server-storage';
 import {
   assertSafeId,
   mediaOwner,
+  originalDetails,
   originalFileName,
   originalMetaFileName,
   safeIndex,
@@ -72,20 +73,8 @@ export function readGalleryOriginalFile(input: {
   if (!fs.existsSync(filePath)) {
     return null;
   }
-  let contentType = 'application/octet-stream';
-  let filename: string | undefined;
-  try {
-    const metaRaw = fs.readFileSync(path.join(dir, originalMetaFileName(index)), 'utf8');
-    const meta = JSON.parse(metaRaw) as { contentType?: string; filename?: string };
-    if (typeof meta.contentType === 'string' && meta.contentType.trim()) {
-      contentType = meta.contentType.trim();
-    }
-    if (typeof meta.filename === 'string' && meta.filename.trim()) {
-      filename = meta.filename.trim();
-    }
-  } catch {
-    // Missing meta is fine — serve as octet-stream.
-  }
+  // Missing details are fine: served as octet-stream.
+  const { contentType = 'application/octet-stream', filename } = originalDetails(dir, index);
   return {
     buffer: fs.readFileSync(filePath),
     contentType,

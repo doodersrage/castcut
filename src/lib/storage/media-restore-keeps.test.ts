@@ -297,6 +297,26 @@ for (const mode of MODES) {
         noLeftovers();
       });
 
+      it(`${kind}: it can't bring in the row of a tool's job (sqlite/tool-jobs.ts)`, async () => {
+        const who = as(mode);
+        const row = Buffer.from(JSON.stringify({ v: 1, 'adult-job-tool:a': { v: 1 } }));
+        const files = kept(await picture('#0000aa'), await picture('#3333aa', 800), E, row);
+        await restore(
+          who,
+          archive(kind, [
+            ...files,
+            ['adult-job-tool:a', row],
+            ['kv/adult-job-tool:a.json', row],
+            ['gallery-media/adult-job-tool:a/original', await picture('#00aa00')],
+          ])
+        );
+        const found = m.db
+          .getStudioDb()
+          .prepare("SELECT key FROM kv WHERE key LIKE 'adult-job-tool%'")
+          .all();
+        assert.equal(found.length, 0);
+      });
+
       it(`${kind}: another size: the ones here stay, several counted by picture`, async () => {
         const who = as(mode);
         const first = kept(await picture('#aa0000', 900), await picture('#aa3333', 700));
