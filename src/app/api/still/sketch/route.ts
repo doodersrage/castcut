@@ -38,7 +38,7 @@ async function handlePost(request: Request) {
     typeof form.get('stillUrl') === 'string'
       ? String(form.get('stillUrl')).trim().slice(0, 4000)
       : '';
-  let source: { url: string; bytes: Uint8Array; owner: string | null } | undefined;
+  let source: Parameters<typeof renderSketch>[0]['source'];
   if (stillUrl) {
     try {
       const read = await fetchFilmShotBytes({
@@ -46,7 +46,10 @@ async function handlePost(request: Request) {
         userId: user?.id ?? null,
         requestOrigin: new URL(request.url).origin,
       });
-      source = { url: stillUrl, bytes: new Uint8Array(read.buffer), owner: user?.id ?? null };
+      source = {
+        ...{ url: stillUrl, bytes: new Uint8Array(read.buffer), readFrom: read.readFrom },
+        owner: user?.id ?? null,
+      };
     } catch (error) {
       if (isComfyFileRefused(error)) return apiError('Not found.', 404);
       // Read for its link only (an engine's address, gone from ComfyUI): drawn over unlinked,

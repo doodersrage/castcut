@@ -95,7 +95,7 @@ const upload = async () =>
   (await import('@/lib/comfyui/comfy-input-upload-server')).uploadComfyInputContent;
 const takeSource = (who: Who) => ({
   owner: who.userId,
-  sources: { url: view(TAKE), bytes: new Uint8Array(comfyFiles.get(TAKE)!) },
+  sources: { url: view(TAKE), bytes: new Uint8Array(comfyFiles.get(TAKE)!), readFrom: null },
 });
 
 /** Each way the server puts a file made from the take in ComfyUI. It throws when it can't. */

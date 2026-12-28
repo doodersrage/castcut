@@ -7,6 +7,7 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import {
   getGalleryArchiveZipPath,
   isValidGalleryArchiveJobId,
+  keepGalleryArchiveForLater,
   markGalleryArchiveDownloaded,
   markGalleryArchiveRefused,
   noteGalleryArchiveDownload,
@@ -123,21 +124,29 @@ export async function GET(request: Request, context: RouteContext) {
   // Checked again as it leaves: a held take holds it; a ZIP made by an earlier version (nothing
   // kept to check) doesn't leave.
   const held = await refuseHeldZipDownload(job.ownerId, job.adultRefs);
+  // The page's own id for this download, so it can tell it from an earlier one.
+  const asked = new URL(request.url).searchParams.get('download') ?? '';
   if (held) {
-    // Held: this ZIP is done with (make it again). Unreadable (503): it may read on a later try.
-    if (held.status === 409) {
-      const body = (await held
-        .clone()
-        .json()
-        .catch(() => null)) as { error?: string } | null;
-      markGalleryArchiveRefused(jobId, body?.error || 'This ZIP can’t leave the app.');
+    const body = (await held
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: string; zipKept?: boolean } | null;
+    const message = body?.error || 'This ZIP can’t leave the app.';
+    // Held: this ZIP is done with (make it again), unless it couldn't be made again. Unreadable
+    // (503): it may read on a later try.
+    if (held.status === 409 && !body?.zipKept) {
+      markGalleryArchiveRefused(jobId, message);
+      return held;
+    }
+    if (held.status === 409) keepGalleryArchiveForLater(jobId);
+    // The page waits for news of this download: told why there is none.
+    if (isValidGalleryArchiveJobId(asked)) {
+      noteGalleryArchiveDownload(jobId, asked, { state: 'stopped', sent: 0, message });
     }
     return held;
   }
 
   const stat = fs.statSync(zipPath);
-  // The page's own id for this download, so it can tell it from an earlier one.
-  const asked = new URL(request.url).searchParams.get('download') ?? '';
   const downloadId = isValidGalleryArchiveJobId(asked) ? asked : crypto.randomUUID();
   const filename = `${job.downloadName || `gallery-archive-${jobId}`}.zip`;
 

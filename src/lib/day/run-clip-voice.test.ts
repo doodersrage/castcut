@@ -90,7 +90,7 @@ async function voiceOfTake(who: Who): Promise<string> {
   comfyFiles.set(name, bytes);
   await own(who, name, 'input');
   const { linkToolOutput } = await import('../adult/tool-output-server');
-  linkToolOutput(who.userId, { url: view(TAKE), bytes: comfyFiles.get(TAKE)! }, [
+  linkToolOutput(who.userId, { url: view(TAKE), bytes: comfyFiles.get(TAKE)!, readFrom: null }, [
     { filename: name, subfolder: '', type: 'input' },
   ]);
   return name;

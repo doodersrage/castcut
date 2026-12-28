@@ -5,13 +5,23 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { nudityReadReason } from '../adult/nudity-classifier';
 import { servicesAbsent } from '../server/absent-services-test-helper';
+import { adultFileKey } from './adult-check';
 
 servicesAbsent();
+// ComfyUI has every picture asked for.
+const elsewhere = globalThis.fetch;
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const at = new URL(input instanceof Request ? input.url : String(input));
+  if (at.pathname !== '/view') return elsewhere(input, init);
+  return new Response('picture', { headers: { 'content-type': 'image/png' } });
+}) as typeof fetch;
 
 type Modules = {
   db: typeof import('../sqlite/studio-db');
@@ -22,6 +32,10 @@ type Modules = {
   archiveRoute: typeof import('../../app/api/gallery/archive/route');
   downloadRoute: typeof import('../../app/api/gallery/archive/[jobId]/download/route');
   archiveJob: typeof import('./archive-job');
+  verdicts: typeof import('../adult/server-verdict-server');
+  gallery: typeof import('../sqlite/gallery');
+  graphs: typeof import('../sqlite/submitted-graphs');
+  owners: typeof import('../sqlite/comfy-file-owners');
 };
 let m: Modules;
 let tempDir = '';
@@ -39,7 +53,7 @@ before(async () => {
         const dir = fs.mkdtempSync(path.join(tempDir, 'nle-'));
         const zipPath = path.join(dir, 'castcut-film.zip');
         fs.writeFileSync(zipPath, 'package');
-        return { zipPath, dir, shots: 1, skipped: 0 };
+        return { zipPath, dir, shots: 1, skipped: 0, packed: { shots: [0], music: false } };
       },
     },
   });
@@ -57,6 +71,10 @@ before(async () => {
     archiveRoute: await import('../../app/api/gallery/archive/route'),
     downloadRoute: await import('../../app/api/gallery/archive/[jobId]/download/route'),
     archiveJob: await import('./archive-job'),
+    verdicts: await import('../adult/server-verdict-server'),
+    gallery: await import('../sqlite/gallery'),
+    graphs: await import('../sqlite/submitted-graphs'),
+    owners: await import('../sqlite/comfy-file-owners'),
   };
 });
 
@@ -74,6 +92,24 @@ beforeEach(() => {
   process.env.PROMPT_AUTH_ENABLED = 'false';
   m.held.resetAdultHeldRegisterCache();
   m.seal.resetAdultSealCaches();
+  // Each is of an ordinary job on record, read as clean and passed by the full check.
+  const sha256 = createHash('sha256').update('picture').digest('hex');
+  const clean = nudityReadReason({ flag: 'clean' });
+  for (const [filename, promptId] of [
+    ['pkg_00001_.mp4', 'p-pkg'],
+    ['a.png', 'p-a'],
+    ['b.png', 'p-b'],
+  ] as const) {
+    m.graphs.recordSubmittedGraph({
+      promptId,
+      graph: { '1': { class_type: 'CLIPTextEncode', inputs: { text: 'a room in the evening' } } },
+      scene: { rating: 'clean' } as never,
+    });
+    const file = { filename, subfolder: '', type: 'output' };
+    m.owners.recordComfyFileOwner(file, '', 'output', { promptId });
+    m.owners.writeComfyFileCheck(adultFileKey(file)!, sha256, 'clear', clean);
+    m.verdicts.writeGateVerdict(m.verdicts.gateKeyOf(adultFileKey(file)!), sha256, 'clear', ['age', 'bare'], 'passed');
+  }
 });
 
 afterEach(() => {
@@ -168,11 +204,14 @@ describe('Gallery ZIP (GET /api/gallery/archive/[jobId]/download)', () => {
     id,
     promptId: `p-${id}`,
     status: 'completed',
-    comfyUrl: 'http://127.0.0.1:1',
+    comfyUrl: 'http://127.0.0.1:8188',
     images: [{ filename: `${id}.png`, subfolder: '', type: 'output' }],
   });
 
   async function zipped(): Promise<string> {
+    // The Gallery has both.
+    const rows = ['a', 'b'].map(id => ({ ...descriptor(id), prompt: 'a room', queuedAt: 1 }));
+    m.gallery.upsertGalleryEntries('', rows as never);
     const response = await m.archiveRoute.POST(
       req('/api/gallery/archive', { entries: [descriptor('a'), descriptor('b')] })
     );

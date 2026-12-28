@@ -15,7 +15,7 @@ import {
 import { buildRelightGraph, RELIGHT_SAVE_NODE, relightSize } from './relight';
 import { pickRelightCheckpoint, RelightUnavailableError } from './relight-server';
 import { sketchPrompt } from './sketch';
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { linkToolOutput, type ToolOutputSource } from '@/lib/adult/tool-output-server';
 
 export async function renderSketch(input: {
   image: Uint8Array;
@@ -29,7 +29,7 @@ export async function renderSketch(input: {
    * The still drawn over, read for the asker (sketch route): the drawing and the result are
    * linked to it, so they are held while it is — whether or not a Gallery copy is made.
    */
-  source?: { url: string; bytes: Uint8Array; owner: string | null };
+  source?: ToolOutputSource & { owner: string | null };
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
   const response = await fetch(`${baseUrl}/models/checkpoints`, {
@@ -79,9 +79,8 @@ export async function renderSketch(input: {
   // Before its address is handed out. Drawn over nothing the app can name: no link, and the
   // result is checked itself before it leaves (adult/tool-output-check.ts).
   if (input.source) {
-    linkToolOutput(input.source.owner, { url: input.source.url, bytes: input.source.bytes }, [
-      image,
-    ]);
+    const { owner, ...source } = input.source;
+    linkToolOutput(owner, source, [image]);
   }
   return `/api/comfyui/view?${new URLSearchParams({
     filename: image.filename,

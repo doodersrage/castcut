@@ -40,6 +40,7 @@ async function load() {
     session: await import('../auth/session'),
     access: await import('../comfyui/file-access-server'),
     held: await import('../sqlite/adult-held'),
+    versions: await import('../sqlite/picture-versions'),
     seal: await import('../gallery/adult-seal-server'),
     ratings: await import('../sqlite/job-rating'),
     toolJobs: await import('../sqlite/tool-jobs'),
@@ -351,6 +352,7 @@ describe('the one pass over saved data and the adult check’s records', () => {
         m.owners.COMFY_FILE_JOB_KEY,
         m.seal.SEALS_KEY,
         m.seal.ROLLOUT_KEY,
+        m.versions.PICTURE_VERSIONS_KEY.replace(/:$/, ''),
       ].sort()
     );
     // A job's or a file's own row under one of them is skipped too.
@@ -358,6 +360,7 @@ describe('the one pass over saved data and the adult check’s records', () => {
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_OWN_CHECK_KEY}:f:0123`), true);
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_FULL_CHECK_KEY}:f:0123`), true);
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.owners.COMFY_INPUT_SHA_KEY}:f:0123`), true);
+    assert.equal(m.owners.isAdultCheckRecordKey(`${m.versions.PICTURE_VERSIONS_KEY}a:b`), true);
     assert.equal(m.owners.isAdultCheckRecordKey('gallery-entries'), false);
     assert.equal(m.owners.ADULT_HELD_REGISTER_KEY, m.held.ADULT_HELD_KEY);
   });
@@ -584,7 +587,7 @@ for (const mode of MODES) {
       refresh();
       // Made by a tool from a file with no Gallery entry: the page names only the tool's file.
       m.owners.recordComfyFileOwner(file('tool_out.png'), who.userId ?? '', 'upload');
-      linkToolOutput(who.userId, { url: view('deep.png'), bytes: Buffer.from('bytes of deep.png') }, [
+      linkToolOutput(who.userId, { url: view('deep.png'), bytes: Buffer.from('bytes of deep.png'), readFrom: null }, [
         file('tool_out.png'),
       ]);
       await save(who, 'relight', 'by-tool', {}, { madeFromUrl: view('tool_out.png') });
@@ -861,10 +864,10 @@ for (const mode of MODES) {
       }
       const job = readGalleryArchiveJob(jobId)!;
       assert.ok(kept, 'kept meanwhile');
-      assert.equal(job.status, 'ready', job.error);
-      assert.equal(job.imageCount, 1);
-      assert.deepEqual(job.leftOut?.ids, ['lit']);
-      assert.deepEqual(job.purgeEntryIds, []);
+      // Its download asks about the whole take, so the take isn't in it while that one waits.
+      assert.equal(job.status, 'error');
+      assert.match(job.error ?? '', /1 take left out — still waiting for the picture check/);
+      assert.deepEqual(job.purgeEntryIds ?? [], []);
     });
 
     it('a backup leaves an import out until its own picture check has passed it', async () => {

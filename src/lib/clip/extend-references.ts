@@ -1,3 +1,4 @@
+import type { ToolOutputSource } from '../adult/tool-output-server';
 import type { GalleryPlayChecks } from '../gallery/comfyui-gallery-entry';
 import {
   extendKeyframeChecks,
@@ -20,12 +21,18 @@ export type H3ReferenceDrop = { shows: string; why: H3ReferenceDropWhy; detail?:
 export type H3ReferenceGathered = {
   pictures: Array<{ image: string; shows: string }>;
   /** The pictures the parts are made with, as read: the longer clip follows each one's check. */
-  sources?: Array<{ url: string; bytes: Uint8Array }>;
+  sources?: ToolOutputSource[];
   look?: string;
   /** Pictures given that weren't sent — never silent (2026-12-09: both drops were). */
   dropped: H3ReferenceDrop[];
   /** This ComfyUI has no H3 reference model: no picture was tried (an expected setup case). */
   modelMissing?: true;
+};
+
+type FetchedPicture = {
+  buffer: Uint8Array | Buffer;
+  contentType?: string;
+  readFrom: ToolOutputSource['readFrom'];
 };
 
 /** At most this many of the Cast's pictures go with a part. */
@@ -57,9 +64,9 @@ export async function gatherH3References(
   deps: {
     /** 'missing': not installed; throws when ComfyUI couldn't be asked. */
     modelState: () => Promise<'ready' | 'missing'>;
-    fetchBytes: (url: string) => Promise<{ buffer: Uint8Array | Buffer; contentType?: string }>;
-    /** `url`: the picture's own address, which what is sent is made from. */
-    upload: (bytes: Uint8Array, mimeType: string, url: string) => Promise<{ name: string }>;
+    fetchBytes: (url: string) => Promise<FetchedPicture>;
+    /** The picture as read, with its own address: what is sent is made from that. */
+    upload: (source: ToolOutputSource, mimeType: string) => Promise<{ name: string }>;
   }
 ): Promise<H3ReferenceGathered> {
   const references = (input.references ?? []).slice(0, H3_REFERENCE_MAX);
@@ -80,11 +87,11 @@ export async function gatherH3References(
   }
   if (state !== 'ready') return { pictures: [], dropped: [], modelMissing: true };
   const pictures: Array<{ image: string; shows: string }> = [];
-  const sources: Array<{ url: string; bytes: Uint8Array }> = [];
+  const sources: ToolOutputSource[] = [];
   const dropped: H3ReferenceDrop[] = [];
   const kept: number[] = [];
   for (const [index, reference] of references.entries()) {
-    let fetched: { buffer: Uint8Array | Buffer; contentType?: string };
+    let fetched: FetchedPicture;
     try {
       fetched = await deps.fetchBytes(reference.url);
     } catch (error) {
@@ -93,9 +100,10 @@ export async function gatherH3References(
       continue;
     }
     try {
-      const bytes = new Uint8Array(fetched.buffer);
-      const uploaded = await deps.upload(bytes, fetched.contentType || 'image/png', reference.url);
-      sources.push({ url: reference.url, bytes });
+      const { buffer, readFrom } = fetched;
+      const source = { url: reference.url, bytes: new Uint8Array(buffer), readFrom };
+      const uploaded = await deps.upload(source, fetched.contentType || 'image/png');
+      sources.push(source);
       pictures.push({ image: uploaded.name, shows: reference.shows });
       kept.push(index);
     } catch (error) {

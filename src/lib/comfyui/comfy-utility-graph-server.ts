@@ -314,7 +314,9 @@ export async function stageComfyImageAsInput(
       filename: `${prefix}${extension}`,
       mimeType: view.headers.get('content-type') || undefined,
       timeoutMs: 30000,
-      madeFrom: { sources: { url: `/api/comfyui/view?${params.toString()}`, bytes } },
+      madeFrom: {
+        sources: { url: `/api/comfyui/view?${params.toString()}`, bytes, readFrom: null },
+      },
     });
     return staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   } catch (error) {

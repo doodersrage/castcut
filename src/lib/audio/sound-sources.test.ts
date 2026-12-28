@@ -135,7 +135,7 @@ async function voiceSample(who: Who, tied: boolean): Promise<string> {
   await own(who, name, 'input');
   if (tied) {
     const { linkToolOutput } = await import('../adult/tool-output-server');
-    linkToolOutput(who.userId, { url: view(TAKE), bytes: comfyFiles.get(TAKE)! }, [
+    linkToolOutput(who.userId, { url: view(TAKE), bytes: comfyFiles.get(TAKE)!, readFrom: null }, [
       { filename: name, subfolder: '', type: 'input' },
     ]);
   }
@@ -530,7 +530,7 @@ for (const mode of MODES) {
       },
       'a link': async (who, sha256) => {
         const { linkToolOutputByHash } = await import('../adult/tool-output-server');
-        linkToolOutputByHash(who.userId, [{ sha256 }], [
+        linkToolOutputByHash(who.userId, [{ sha256, readFrom: null }], [
           { filename: 'of-it.png', subfolder: '', type: 'output' },
         ]);
       },

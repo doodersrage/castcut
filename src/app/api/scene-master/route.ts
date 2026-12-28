@@ -2,6 +2,8 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { cutShotFromMaster } from '@/lib/day/scene-master-server';
+import type { ReadFrom } from '@/lib/adult/read-from-server';
+import { sourceRefs } from '@/lib/adult/tool-output-server';
 import {
   assertAdultRecordReadable,
   isAdultRegisterUnreadable,
@@ -74,17 +76,19 @@ async function handlePost(request: Request) {
   const held: { recorded: ReturnType<typeof recordAdultHeldDerivedSafe> | null } = {
     recorded: null,
   };
-  let sha256: string | undefined;
+  let known: { sha256: string; readFrom: ReadFrom | null } | undefined;
   const link = (
     image: { filename?: string; subfolder?: string; type?: string },
-    read?: { sha256: string }
+    read?: { sha256: string; readFrom: ReadFrom | null }
   ) => {
-    sha256 = read?.sha256 ?? sha256;
+    known = read ?? known;
+    // By its content as stored too, when it was turned as it was read.
+    const from = known ? sourceRefs([{ ...master, ...known }]) : [master];
     held.recorded = recordAdultHeldDerivedSafe(
       user?.id ?? null,
-      { ...master, sha256 },
+      from,
       [image],
-      masterUrl
+      from.flatMap(each => (each.url ? [each.url] : []))
     );
   };
   // A page gone before a cut was written: none is made (what was, is linked as it landed), and

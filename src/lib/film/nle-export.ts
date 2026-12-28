@@ -178,7 +178,24 @@ export function buildSrt(shots: NleShot[]): string {
   return cues.join('\n');
 }
 
-export function nleReadme(input: NleTimelineInput & { droppedShots?: number }): string {
+/** What the page says as a package starts to download. */
+export function nlePackageMessage(made: {
+  shots?: number;
+  skipped?: number;
+  musicLeftOut?: boolean;
+}): string {
+  return [
+    `Downloading ${made.shots} shots with the timeline (FCPXML for Resolve, Premiere, Final Cut; EDL; subtitles).`,
+    made.skipped ? `${made.skipped} shot(s) could not be fetched — see README.txt.` : '',
+    made.musicLeftOut ? 'The music was left out: it could not be fetched or used.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function nleReadme(
+  input: NleTimelineInput & { droppedShots?: number; musicLeftOut?: boolean }
+): string {
   const seconds = nleLayout(input.shots).reduce((sum, item) => sum + item.frames, 0) / NLE_FPS;
   return [
     `${input.name} — exported from Castcut for an editing app`,
@@ -206,6 +223,7 @@ export function nleReadme(input: NleTimelineInput & { droppedShots?: number }): 
           `  ${input.droppedShots} shot(s) Castcut could not fetch (held only in the browser it was cut in)`,
         ]
       : []),
+    ...(input.musicLeftOut ? ['  the music — Castcut could not fetch or use it'] : []),
     '',
   ].join('\n');
 }

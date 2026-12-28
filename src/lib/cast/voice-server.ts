@@ -82,7 +82,7 @@ export async function extractVoiceSample(input: {
     if (bytes.byteLength < 48000) throw new Error('That clip has no speech to take a voice from.');
     return {
       bytes: new Uint8Array(bytes),
-      madeFrom: { url: input.clipUrl, bytes: fetched.buffer },
+      madeFrom: { url: input.clipUrl, bytes: fetched.buffer, readFrom: fetched.readFrom },
     };
   } finally {
     await fs
@@ -194,7 +194,7 @@ export async function shiftVoiceSample(input: {
     await run(ffmpeg, voiceShiftArgs(source, shifted, input.direction));
     return {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ shifted)),
-      madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept },
+      madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept, readFrom: null },
     };
   } finally {
     await fs

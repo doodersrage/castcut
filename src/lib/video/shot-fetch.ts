@@ -19,6 +19,7 @@ import {
   readIdentityFile,
 } from '../gallery/media-store';
 import { keptMediaOf } from '../adult/kept-media-address';
+import { readFromOf, savedFaceFrom, type ReadFrom } from '../adult/read-from-server';
 import { pinnedFetch } from '../server/url-safety-server';
 import { engineFileType } from '../engine/engine-view-type';
 import { ownPathUrl, serverOwnOrigin } from '../server/own-origin';
@@ -587,13 +588,16 @@ export async function fetchShotBytesAsStored(input: {
 /**
  * A shot's bytes (above), a still stored sideways with an orientation tag turned upright first
  * (arrival-server.ts uprightStill): every server step reading a picture by its address sees it
- * as it is meant to be seen.
+ * as it is meant to be seen. `readFrom`: what it was as stored, for what is made from it.
  */
 export async function fetchFilmShotBytes(
   input: Parameters<typeof fetchShotBytesAsStored>[0]
-): Promise<FilmShotFetchResult> {
+): Promise<FilmShotFetchResult & { readFrom: ReadFrom | null }> {
+  const before = await savedFaceFrom(input.url, input.userId);
   const fetched = await fetchShotBytesAsStored(input);
+  const savedFrom = [...before, ...(await savedFaceFrom(input.url, input.userId))];
   const { uprightStill } = await import('../media/arrival-server');
   const buffer = await uprightStill(fetched.buffer).catch(() => fetched.buffer);
-  return buffer === fetched.buffer ? fetched : { ...fetched, buffer };
+  const stored = buffer === fetched.buffer ? null : fetched.buffer;
+  return { ...fetched, buffer, readFrom: readFromOf(stored, savedFrom) };
 }

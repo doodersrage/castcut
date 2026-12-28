@@ -26,8 +26,9 @@ import {
 import { inStudioWrite } from '../sqlite/studio-db';
 import {
   keepServerRunVerdict,
+  contentsThatStay,
   refusedContents,
-  unsettledContents,
+  refusedItself,
 } from '@/lib/adult/server-verdict-server';
 import { comfyRefFromViewUrl } from '../storage/media-backup-refs';
 import {
@@ -87,9 +88,9 @@ export async function serverTakePassed(
   const contents: string[] = [];
   for (const imageUrl of imageUrls) contents.push(sha256Hex(await load(imageUrl)));
   return inStudioWrite(() => {
-    const no = refusedContents();
-    const refused = contents.some(sha256 => no.has(sha256));
-    const waits = contents.some(sha256 => unsettledContents().has(sha256)) ? 'pending' : null;
+    const refused = contents.some(refusedItself);
+    // (Refused as another version of the picture only: it waits for as long as that stands.)
+    const waits = contents.some(sha256 => contentsThatStay().has(sha256)) ? 'pending' : null;
     for (const imageUrl of imageUrls) {
       serverTakeHold(owner, { promptId, imageUrl }, refused ? 'withheld' : waits);
     }

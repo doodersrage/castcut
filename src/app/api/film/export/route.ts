@@ -26,6 +26,8 @@ type Ready = {
   adultOwner: string | null;
   /** Its shots and logo, checked again as it is downloaded. */
   adultRefs?: AdultFilmRefs;
+  /** The shots and the music really in it, asked about in full as it is downloaded. */
+  packed?: AdultFilmRefs;
 };
 const ready = new Map<string, Ready>();
 
@@ -110,16 +112,26 @@ async function handlePost(request: Request) {
         asked.sounds,
         await filmContents(body.recipe, asked)
       ),
+      packed: adultFilmRefsOf(
+        titledShots(asked.shots)
+          .filter((_, at) => built.packed.shots.includes(at))
+          .map(({ url, cutFrom, entryId, title }) => ({ url, cutFrom, entryId, title })),
+        null,
+        built.packed.music ? [{ url: body.recipe.audioBedUrl }] : []
+      ),
     });
     return apiJson({
       url: `/api/film/export?id=${id}`,
       shots: built.shots,
       skipped: built.skipped,
+      ...(body.recipe.audioBedUrl?.trim() && !built.packed.music ? { musicLeftOut: true } : {}),
     });
   } catch (error) {
     return apiError(error instanceof Error ? error.message : 'Could not export the film.', 500);
   }
 }
+
+const expired = () => apiError('This export link has expired.', 410);
 
 /** GET ?id=… → the zip, once. */
 export async function GET(request: Request) {
@@ -127,13 +139,25 @@ export async function GET(request: Request) {
   if (!who) return apiError('Sign in required.', 401);
   const id = new URL(request.url).searchParams.get('id') ?? '';
   const entry = ready.get(id);
-  if (!entry || entry.owner !== who) return apiError('This export link has expired.', 410);
+  if (!entry || entry.owner !== who) return expired();
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(entry.zipPath);
+  } catch (error) {
+    // Not there any more: its link has expired. Not read this once: the link and the file stay.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      return apiError("The package couldn't be read just now. Try again in a minute.", 503);
+    }
+    drop(id);
+    return expired();
+  }
   // Checked again as it leaves: a shot withheld since the package was made holds it.
   const held = await refuseHeldFilmDownload(
     entry.adultOwner,
     entry.adultRefs,
     'editor package',
-    true
+    true,
+    entry.packed
   );
   if (held) {
     // An unreadable list may read again: the link is kept for another try. Held: it is spent.
@@ -141,7 +165,6 @@ export async function GET(request: Request) {
     return held;
   }
   ready.delete(id);
-  const stat = await fs.promises.stat(entry.zipPath);
   const stream = fs.createReadStream(entry.zipPath);
   stream.on(
     'close',

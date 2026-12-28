@@ -230,7 +230,12 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
   const { bytes, contentType = null, modifiedMs = null } = loaded;
   const sha256 = sha256Hex(bytes);
   if (reads && asSource) reads.known.set(asSource, { sha256, contentType, modifiedMs });
-  const verdict = judge({ bytes, sha256, contentType, modifiedMs });
+  let verdict = judge({ bytes, sha256, contentType, modifiedMs });
+  // A film's own file: what is in the film counts (asked by what was read, so not before).
+  if (verdict === 'serve' && options.leaving === true && !options.madeFrom) {
+    const film = await filmsLeavingFor(reader, ref, sha256, options.comfyUrl);
+    if (film !== 'go') verdict = film;
+  }
   if (verdict !== 'serve') throw new ComfyFileRefused(verdict, false, sourceWaits);
   // Its own check is started above all the same, so that it doesn't wait twice.
   if (madeFrom?.verdict === 'waiting') {
@@ -247,12 +252,7 @@ export async function readComfyFileFor<T extends ComfyFileLoaded>(
 async function madeFromLeavingFor(reader: ComfyReader, file: NamedComfyFile, comfyUrl: string) {
   const none = { verdict: 'go' as const, full: false, bare: false, unread: false };
   try {
-    const owners = new Set([
-      reader?.kind === 'user' ? reader.id : '',
-      ...comfyFileOwners(file)
-        .map(row => row.owner)
-        .filter(owner => owner !== COMFY_OWNER_ADMIN && owner !== COMFY_OWNER_SHARED),
-    ]);
+    const owners = accountsOf(reader, file);
     // At run time only: it reads ComfyUI files through this module.
     const { madeFromLeaving, stricterMadeFrom } = await import('@/lib/adult/kept-copy-server');
     let said: Awaited<ReturnType<typeof madeFromLeaving>> = none;
@@ -263,6 +263,37 @@ async function madeFromLeavingFor(reader: ComfyReader, file: NamedComfyFile, com
   } catch (error) {
     console.error('[file-owner] what a file was made from could not be asked about:', error);
     return { ...none, verdict: 'adult' as const };
+  }
+}
+
+/** The reader's account, and each the file is recorded for. */
+const accountsOf = (reader: ComfyReader, file: NamedComfyFile) =>
+  new Set([
+    reader?.kind === 'user' ? reader.id : '',
+    ...comfyFileOwners(file)
+      .map(row => row.owner)
+      .filter(owner => owner !== COMFY_OWNER_ADMIN && owner !== COMFY_OWNER_SHARED),
+  ]);
+
+/** May what is in the films this file is leave, asked as madeFromLeavingFor? Can't be told: 'adult'. */
+async function filmsLeavingFor(
+  reader: ComfyReader,
+  file: NamedComfyFile,
+  sha256: string,
+  comfyUrl: string
+): Promise<'go' | 'waiting' | 'adult'> {
+  try {
+    const { filmsOfFileLeaving } = await import('@/lib/adult/kept-copy-server');
+    let waits = false;
+    for (const owner of accountsOf(reader, file)) {
+      const said = await filmsOfFileLeaving(owner || null, file, sha256, comfyUrl);
+      if (said === 'adult') return said;
+      waits ||= said === 'waiting';
+    }
+    return waits ? 'waiting' : 'go';
+  } catch (error) {
+    console.error('[file-owner] what is in a film could not be asked about:', error);
+    return 'adult';
   }
 }
 

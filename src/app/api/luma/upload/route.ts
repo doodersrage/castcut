@@ -1,6 +1,6 @@
-import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
+import { arriveEngineUpload, engineUploadFailed } from '@/lib/media/arrival-upload-server';
 import { NextResponse } from 'next/server';
-import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
+import { apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
 import {
   refuseAdultHeldCloudUpload,
@@ -52,9 +52,7 @@ export async function POST(request: Request) {
       comfyUrl: LUMA_API_HOST,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Luma upload failed.';
-    const status = /required|empty|must be|too large|12mb|invalid/i.test(message) ? 400 : 502;
-    return apiError(message, status);
+    return engineUploadFailed(error, 'Luma upload failed.');
   }
 }
 

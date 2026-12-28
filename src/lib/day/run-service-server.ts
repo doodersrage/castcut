@@ -8,6 +8,7 @@
 import { onPictureCheckPassRendering } from '@/lib/adult/background-picture-check-server';
 import { runCheckLlmOptions, runCheckLlmRefusal } from './run-check-llm-server';
 import { FACE_FINISH_NO_ONE, faceFinishSkipsPlace } from './finish-order';
+import { linkToolOutputByHash } from '@/lib/adult/tool-output-server';
 import { isComfyJobInterrupted } from '@/lib/comfyui/comfy-utility-graph-server';
 import { withNamedRunJobs } from '@/lib/server/run-utility-jobs';
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
@@ -53,11 +54,7 @@ import { prepareRunDeliveries, runDeliveryAsks } from './run-deliveries-server';
 import { carriedStateDropped } from './story-carry';
 import type { SavedScene } from './scenes';
 import { cutShotFromMaster } from './scene-master-server';
-import {
-  assertAdultRecordReadable,
-  isAdultRegisterUnreadable,
-  recordAdultHeldDerived,
-} from '@/lib/sqlite/adult-held';
+import { assertAdultRecordReadable, isAdultRegisterUnreadable } from '@/lib/sqlite/adult-held';
 import { ADULT_REGISTER_UNREADABLE } from '@/lib/gallery/adult-check';
 import { savedScenesReader } from './run-saved-scenes-server';
 import { sceneScriptSides, screenSideKey } from './screen-sides';
@@ -640,11 +637,10 @@ async function renderOnServer(
                 onQueued,
                 onOutput: (image, master) => {
                   try {
-                    recordAdultHeldDerived(
+                    linkToolOutputByHash(
                       userId,
-                      { url: masterUrl, entryId: masterEntryId, sha256: master.sha256 },
-                      [image],
-                      masterUrl
+                      [{ url: masterUrl, entryId: masterEntryId, ...master }],
+                      [image]
                     );
                   } catch (error) {
                     console.error('[scene-run] a cut could not be tied to its wide:', error);

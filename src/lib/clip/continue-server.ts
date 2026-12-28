@@ -203,7 +203,7 @@ export async function clipEndFrameUrl(input: {
       // recorded (the record can't be read or written): thrown, and no frame is sent.
       madeFrom: {
         owner: input.userId ?? null,
-        sources: { url: input.clipUrl, bytes: clip.buffer },
+        sources: { url: input.clipUrl, bytes: clip.buffer, readFrom: clip.readFrom },
       },
     });
     const url = `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;

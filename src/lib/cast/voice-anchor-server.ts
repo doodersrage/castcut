@@ -211,7 +211,7 @@ export async function voiceAnchorFromClipUrl(input: {
       clip: at('clip.mp4'),
       out: at('voice.mp4'),
       userId: input.userId ?? null,
-      madeFrom: { url: input.clipUrl, bytes: fetched.buffer },
+      madeFrom: { url: input.clipUrl, bytes: fetched.buffer, readFrom: fetched.readFrom },
     });
   });
 }
@@ -256,7 +256,7 @@ export async function shiftVoiceAnchor(input: {
       baseUrl: input.baseUrl,
       userId: input.userId,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ at('out.mp4'))),
-      madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept },
+      madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept, readFrom: null },
     });
   });
 }

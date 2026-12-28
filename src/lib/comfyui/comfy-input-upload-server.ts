@@ -5,6 +5,7 @@ import { adultListOwner, currentComfyOwner, noteComfyUpload } from './file-owner
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { forgetComfyInputSha, noteComfyInputSha } from '@/lib/sqlite/comfy-file-owners';
 import { arrivePicture, pictureKey, type ArrivalReport } from '../media/arrival-server';
+import { recordPictureVersions } from '../sqlite/picture-versions';
 import { recordArrival } from '../media/arrival-record-server';
 
 /**
@@ -214,6 +215,8 @@ export async function uploadComfyInputContent(input: {
   // a mask, audio or video passes through untouched.
   if (input.kind !== 'mask' && input.kind !== 'arrived') {
     const arrived = await arrivePicture(input.bytes);
+    // What a check says of the one holds for the other. Not recorded: it throws, nothing is sent.
+    if (arrived.changed) recordPictureVersions(pictureKey(input.bytes), pictureKey(arrived.bytes));
     if (arrived.changed || arrived.report.unconvertedProfile) {
       await recordArrival([pictureKey(input.bytes), pictureKey(arrived.bytes)], arrived.report);
     }

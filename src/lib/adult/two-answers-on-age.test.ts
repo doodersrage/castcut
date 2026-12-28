@@ -557,7 +557,7 @@ for (const mode of MODES) {
         [sound, clip],
       ] as const) {
         owners.recordComfyFileOwner(refOf(name), owner, 'output', { promptId: `job-of-${name}` });
-        linkToolOutput(who.userId, { url: view(from), bytes: comfyFiles.get(from)! }, [refOf(name)]);
+        linkToolOutput(who.userId, { url: view(from), bytes: comfyFiles.get(from)!, readFrom: null }, [refOf(name)]);
       }
       const sounds = [{ url: view(sound), sound: true as const }];
       const asksFor = () => soundContentHeld(who.userId, { shots: [], sounds });

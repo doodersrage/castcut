@@ -49,7 +49,7 @@ for (const mode of MODES) {
           baseUrl: COMFY,
           still,
           seat: 'a wooden chair',
-          madeFrom: { url: view(TAKE), bytes: still },
+          madeFrom: { url: view(TAKE), bytes: still, readFrom: null },
           userId: who.userId,
         })
       );

@@ -92,6 +92,7 @@ import {
   readPictureBytesNow,
   isClipName,
   restsOnOrdinary,
+  waitsByAnotherVersion,
 } from './untraced-file-check-server';
 import { noteAdultModel, noteAdultReply } from './adult-check-model-server';
 import { askAboutStill } from './still-questions';
@@ -114,6 +115,7 @@ import {
   readGateVerdict,
   readPictureVerdict,
   refusedContents,
+  refusedItself,
   unsettledContents,
   clothedSceneOf,
   sceneMustStayClothed,
@@ -500,6 +502,8 @@ function ownCheckSawNobody(file: ComfyFileRef, sha256: string): string | null {
 const answersOn = (source: Source, keys: readonly string[]) =>
   [...new Set([source.gateKey, ...keys])].flatMap(key => readGateVerdict(key, source.sha256) ?? []);
 
+const ANOTHER_VERSION = 'another version of this picture was refused, or waits';
+
 /**
  * What the answers on record say of one source, nothing asked; null: a question is still open.
  * Throws when what was refused can't be read.
@@ -507,8 +511,11 @@ const answersOn = (source: Source, keys: readonly string[]) =>
 function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[]): Found | null {
   const withheld = known.find(gate => gate.state === 'withheld');
   if (withheld) return { state: 'withheld', why: withheld.why };
-  if (refusedContents().has(source.sha256))
+  if (refusedItself(source.sha256))
     return { state: 'withheld', why: 'the same picture was withheld under another name' };
+  // By that answer for as long as it stands: nothing is written down here for it.
+  if (refusedContents().has(source.sha256) || waitsByAnotherVersion(source.sha256))
+    return { state: 'pending', why: ANOTHER_VERSION };
   const differs = known.find(ageUnsettled);
   if (differs) return { state: 'pending', why: differs.why };
   const bare = known.find(

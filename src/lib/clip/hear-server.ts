@@ -157,7 +157,12 @@ export async function hearClip(input: {
   const line = input.line.trim();
   // A line that is only a sound ("Mmm...", "(laughs)") comes in bursts: not a line said twice.
   const soundOnly = lineSounds(line) !== null;
-  const source = { url: input.url, entryId: input.entryId, bytes: fetched.buffer };
+  const source = {
+    url: input.url,
+    entryId: input.entryId,
+    bytes: fetched.buffer,
+    readFrom: fetched.readFrom,
+  };
   if (soundOnly) return hearSoundOnlyClip(baseUrl, source, line);
   let loudest: number | null = null;
   let saidTwice = false;

@@ -66,6 +66,7 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   its review link say so. This happens when ComfyUI can't be reached, or no longer has the file and
   Castcut keeps no original. When the file can be read again, it is checked, and the
   film can leave once it passes.
+- If you delete a picture before its check has been answered, a converted copy of it can keep waiting.
 - **Save poster** is a center-crop of one existing still (optionally with the film title
   over it) — there is no separate poster render or frame grabbed from a motion clip.
   **Cut titles and captions** need an ffmpeg with drawtext and a font (Docker ships

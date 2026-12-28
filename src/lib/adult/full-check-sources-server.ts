@@ -5,6 +5,7 @@
  */
 
 import { getStudioDb, decodeJson, studioDbInTransaction } from '../sqlite/studio-db';
+import { otherVersionsOf, versionsOf } from '../sqlite/picture-versions';
 import {
   checkChangesSince,
   linksRevision,
@@ -47,6 +48,7 @@ import {
   sceneMustStayClothed,
   stillQuestionsFor,
   ordinaryNotAdult,
+  waitStands,
   type GateVerdict,
 } from './server-verdict-server';
 
@@ -245,10 +247,11 @@ class Walk {
     return [...names];
   }
 
-  /** What those files need. */
+  /** What those files need, and the files with another version of the picture. */
   content(sha256: string): Need | null {
     return this.once(`h:${sha256}`, () => {
-      const needs = this.filesWith(sha256).flatMap(file => this.file(file) ?? []);
+      const files = versionsOf(sha256).flatMap(each => this.filesWith(each));
+      const needs = [...new Set(files)].flatMap(file => this.file(file) ?? []);
       return needs.length === 0
         ? null
         : { full: needs.some(need => need.full), bare: skinFrom(needs) };
@@ -553,27 +556,39 @@ export function entrySourcesNeed(entryId: string, own: OwnNeeds): SourcesNeed {
 /**
  * What the files with this content on record need. `passed`: the full check passed it under one of
  * those names, on every question asked here, with no other answer open or refused. `files`: those
- * names. Throws when that can't be read.
+ * names. The files with another version of the picture (`others`, each with the content it had) ask
+ * for as much, and an answer of theirs that is no pass counts; a pass doesn't. Throws when that
+ * can't be read.
  */
 export function contentNeed(
   sha256: string,
   own: OwnNeeds
-): SourcesNeed & { passed: boolean; files: string[] } {
-  const { need, files } = onWalk(own, at => ({
+): SourcesNeed & {
+  passed: boolean;
+  files: string[];
+  others: { key: string; sha256: string }[];
+} {
+  const { need, files, others } = onWalk(own, at => ({
     need: at.content(sha256),
     files: at.filesWith(sha256),
+    others: otherVersionsOf(sha256).flatMap(each =>
+      at.filesWith(each).map(key => ({ key, sha256: each }))
+    ),
   }));
   const full = need?.full === true;
   const bare = full && asksSkin(need!);
-  if (!full) return { full, bare, passed: false, files };
+  if (!full) return { full, bare, passed: false, files, others };
   const answers = files.flatMap(key => readGateVerdict(gateKeyOf(key), sha256) ?? []);
   const passed = answers.some(
     answer =>
       gateVerdictCovers(answer, { clip: true, bare: false }) ||
       gateVerdictCovers(answer, { clip: false, bare })
   );
-  const clear = answers.every(answer => answer.state === 'clear');
-  return { full, bare, passed: passed && clear, files };
+  const clear =
+    answers.every(answer => answer.state === 'clear') &&
+    // (Of another version, only a wait that stands: a check that got no answer says nothing.)
+    others.every(each => !waitStands(readGateVerdict(gateKeyOf(each.key), each.sha256)));
+  return { full, bare, passed: passed && clear, files, others };
 }
 
 /**
@@ -619,6 +634,6 @@ export function madeFromOrdinary(of: readonly string[], own: OwnNeeds): boolean 
   const keys = onWalk(own, at => at.answerKeys(of, contents));
   return (
     [...keys].some(key => !itself.has(key) && ordinary.keys.has(key)) ||
-    [...contents].some(sha256 => ordinary.contents.has(sha256))
+    [...contents].flatMap(versionsOf).some(sha256 => ordinary.contents.has(sha256))
   );
 }

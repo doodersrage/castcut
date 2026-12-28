@@ -1,0 +1,1 @@
+- An answer that keeps a picture in the app now also counts for the copy Castcut converts from it.

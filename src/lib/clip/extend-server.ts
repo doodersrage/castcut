@@ -1183,7 +1183,7 @@ async function givenVoice(baseUrl: string, name: string): Promise<ToolOutputSour
   const read = response?.ok ? await response.arrayBuffer().catch(() => null) : null;
   const bytes = read ? new Uint8Array(read) : readComfyInputCopy(file);
   if (!bytes) throw new Error('That voice is gone from ComfyUI — keep a voice again.');
-  return { url: `/api/comfyui/view?${params.toString()}`, bytes };
+  return { url: `/api/comfyui/view?${params.toString()}`, bytes, readFrom: null };
 }
 
 /**
@@ -1195,7 +1195,7 @@ export async function keepExtendedClip(input: {
   baseUrl: string;
   userId?: string | null;
   bytes: Uint8Array;
-  clip: { url: string; bytes: Uint8Array };
+  clip: ToolOutputSource;
   gathered: H3ReferenceGathered | null;
   voices?: readonly ToolOutputSource[];
 }): Promise<Awaited<ReturnType<typeof uploadComfyInputContent>>> {
@@ -1221,13 +1221,13 @@ async function h3ReferencePictures(
       const { fetchFilmShotBytes } = await import('../video/shot-fetch');
       return fetchFilmShotBytes({ url, requestOrigin: input.requestOrigin, userId: input.userId });
     },
-    upload: (bytes, mimeType, url) =>
+    upload: (source, mimeType) =>
       uploadComfyInputContent({
         baseUrl,
-        bytes,
+        bytes: source.bytes,
         filename: 'castcut-extend-reference.png',
         mimeType,
-        madeFrom: { sources: { url, bytes } },
+        madeFrom: { sources: source },
       }),
   });
 }
@@ -2284,6 +2284,7 @@ export async function extendClip(
         url: input.clipUrl,
         ...(input.clipPromptId ? { entryId: input.clipPromptId } : {}),
         bytes: fetched.buffer,
+        readFrom: fetched.readFrom,
       },
       ...(gathered?.sources ?? []),
       ...voicesUsed,
@@ -3144,7 +3145,7 @@ export async function extendClip(
       baseUrl,
       userId: input.userId,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ final)),
-      clip: { url: input.clipUrl, bytes: fetched.buffer },
+      clip: { url: input.clipUrl, bytes: fetched.buffer, readFrom: fetched.readFrom },
       gathered,
       voices: [...voicesUsed],
     });

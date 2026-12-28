@@ -17,7 +17,7 @@ import {
   ADULT_REGISTER_UNREADABLE,
   adultFileKey,
   adultFilmLink,
-  adultHeldIndex,
+  adultHeldIndexOf,
   adultHoldAllIndex,
   adultLegacyFilmKind,
   adultLegacyFilmRegister,
@@ -77,6 +77,7 @@ import {
   studioDbStamp,
 } from './studio-db';
 import { linksRevision, noteNotRead, rememberNeed } from './db-changes';
+import { pictureVersions, type PictureVersions } from './picture-versions';
 import {
   entryConfirmed,
   entryConfirmedWith,
@@ -107,6 +108,15 @@ export const ADULT_OWN_CHECK_KEY = 'adult-own-check';
  * One row per owner, `{ v: 1, ids }`, gone once settled.
  */
 export const ADULT_HOLDS_OWED_KEY = 'adult-holds-owed';
+
+/** Which contents are one picture. Throws AdultRegisterUnreadable when that can't be read. */
+function versionsForHolds(scope: string): PictureVersions {
+  try {
+    return pictureVersions();
+  } catch (error) {
+    throw new AdultRegisterUnreadable(scope, 'query-failed', error);
+  }
+}
 
 /** '' / null / '_global' (sign-in off) is the shared owner. */
 function ownerScope(owner: string | null | undefined): string {
@@ -470,6 +480,8 @@ type NamingRow = {
   listed: boolean;
   /** Its adult mark is more than a wait for the picture read. */
   marked: boolean;
+  /** Its recipe has shots. */
+  film: boolean;
 };
 const namedFilesCache = new Map<
   string,
@@ -502,6 +514,7 @@ function addNaming(files: Map<string, NamingRow[]>, owner: string, row: AdultLeg
     id: row.id!,
     job: row.promptId?.trim() ?? '',
     marked: Boolean(row.adultCheck?.state) && !onlyWaitsForPictureRead(row.adultCheck),
+    film: Boolean((row as Parameters<typeof adultFilmLink>[0]).cutRecipe?.shots?.length),
   };
   for (const key of adultMediaKeys(row)) {
     const naming = { ...names, listed: own.has(key) };
@@ -964,6 +977,7 @@ let allOwners: {
   jobFiles: AdultHeldRegister[];
   /** Each Gallery owner's films held by their clips (adultLegacyFilmRegisterFor). */
   films: Map<string, AdultHeldRegister>;
+  versions: PictureVersions;
   index: AdultHeldIndex;
 } | null = null;
 type StoredList = { scope: string; json?: unknown };
@@ -1001,6 +1015,7 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
   let verdicts: number;
   let rows: StoredList[];
   let links: StoredList[];
+  const versions = versionsForHolds('*');
   try {
     generation = galleryRowsGeneration();
     verdicts = serverVerdictGeneration();
@@ -1008,6 +1023,7 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
       allOwners?.dir === dir &&
       allOwners.generation === generation &&
       allOwners.verdicts === verdicts &&
+      allOwners.versions === versions &&
       sameFilms(allOwners)
         ? allOwners
         : null;
@@ -1088,10 +1104,13 @@ export function adultHeldIndexAllOwners(): AdultHeldIndex {
       noticeBrokenList(error);
     }
   }
-  const base = adultHeldIndex(...owned);
+  const base = adultHeldIndexOf(owned, versions.of);
   if (unreadable.length > 0) return adultHoldAllIndex([...new Set(unreadable)], base);
   if (!studioDbInTransaction()) {
-    allOwners = { dir, generation, verdicts, stamp, rows, links, jobFiles, films, index: base };
+    allOwners = {
+      ...{ dir, generation, verdicts, stamp, rows, links, jobFiles, films, versions },
+      index: base,
+    };
   }
   return base;
 }
@@ -1149,6 +1168,7 @@ export function adultHeldElsewhere(
   if (everyone.unreadable) throw new AdultRegisterUnreadable('*', 'undecodable');
   const marksOf = everyone.marksOf;
   if (everyone.size === 0 || !marksOf) return () => null;
+  const versions = versionsForHolds('*');
   const mine = ownerScope(userId);
   const sources = new Map<string, AdultDerivedLinks['links'][string][]>();
   const lists = linkListsFor(userId);
@@ -1221,7 +1241,12 @@ export function adultHeldElsewhere(
         }
         if (byNameOnly) found.ownFiles.add(key);
         for (const link of sources.get(key) ?? []) {
-          next.push(...link.src);
+          for (const each of link.src) {
+            // (A content leads to the picture's other versions, and what those are linked to.)
+            if (each.startsWith('h:'))
+              next.push(...versions.of(each.slice(2)).map(sha256 => `h:${sha256}`));
+            else next.push(each);
+          }
           if (old.has(link) || throughOld.has(key))
             for (const each of link.src) throughOld.add(each);
           for (const source of link.from ?? []) if (source.a) found.addresses.push(source.a);
@@ -2144,7 +2169,8 @@ function adultTiedRegisterFor(
           { known: null, prefix: '', links: adultRowLinksFor('') },
         ]),
   ];
-  const parts = [...lists, ...linkSets.map(set => set.links)];
+  const versions = versionsForHolds(ownerScope(userId));
+  const parts = [...lists, ...linkSets.map(set => set.links), versions];
   const key = cacheKey(userId);
   const cached = tiedCache.get(key);
   if (cached && sameParts(parts, cached.parts)) return cached.register;
@@ -2166,7 +2192,7 @@ function adultTiedRegisterFor(
   }
   const entries: AdultHeldRegister['entries'] = {};
   for (const [id, record] of Object.entries(
-    withAdultDerivedLinks({ v: 1, entries: base }, { v: 1, links }).entries
+    withAdultDerivedLinks({ v: 1, entries: base }, { v: 1, links }, versions.of).entries
   )) {
     // (A take's own names only carry the hold on to what was made from it.)
     if (!id.startsWith(LINK_RECORD) || id.startsWith(`${LINK_RECORD}${TAKE_NAMES}`)) continue;
@@ -2206,10 +2232,11 @@ export function adultHeldIndexForUser(userId: string | null | undefined): AdultH
     ...[from.own, from.shared, from.worked, from.workedShared],
     ...[from.jobFiles, from.jobFilesShared, tied],
   ];
+  const versions = versionsForHolds(ownerScope(userId));
   const known = indexes.get(cacheKey(userId));
-  if (known && sameParts(parts, known.parts)) return known.index;
-  const index = adultHeldIndex(...parts);
-  indexes.set(cacheKey(userId), { parts, index });
+  if (known && sameParts([...parts, versions], known.parts)) return known.index;
+  const index = adultHeldIndexOf(parts, versions.of);
+  indexes.set(cacheKey(userId), { parts: [...parts, versions], index });
   return index;
 }
 
@@ -2647,15 +2674,20 @@ export function adultFileSources(
 ): AdultFileSources[] {
   const own = adultRefKeys({ url }).filter(key => key.startsWith('f:'));
   if (own.length === 0) return [];
-  // (The operator's earlier list too, as linksFor: its rows are the shared Gallery's.)
-  return [...new Set([galleryOwner(owner), '', '@admin'])].flatMap(of => {
-    const links = adultDerivedLinksFor(of).links;
-    const rows = of === '@admin' ? '' : of;
-    return own
-      .flatMap(key => links[`file:${key}`] ?? [])
-      .map(link => sourcesOfLink(rows, own, link));
-  });
+  return listsReadFor(owner).flatMap(({ links, rows }) =>
+    own.flatMap(key => links[`file:${key}`] ?? []).map(link => sourcesOfLink(rows, own, link))
+  );
 }
+
+/**
+ * The links of this owner's list and the shared one, each with whose Gallery its entries are in.
+ * (The operator's earlier list too, as linksFor: its rows are the shared Gallery's.)
+ */
+const listsReadFor = (owner: string | null | undefined) =>
+  [...new Set([galleryOwner(owner), '', '@admin'])].map(of => ({
+    links: adultDerivedLinksFor(of).links,
+    rows: of === '@admin' ? '' : of,
+  }));
 
 function sourcesOfLink(
   owner: string,
@@ -2698,6 +2730,55 @@ function sourcesOfLink(
       }),
     hashes: new Set(link.src.flatMap(key => (key.startsWith('h:') ? [key.slice(2)] : []))),
   };
+}
+
+/**
+ * What the server's own links say is in this film, each list's by itself, but for what its row names
+ * (`row`): the link its row was saved with, and that of a film the server kept. Throws as
+ * adultFileSources.
+ */
+export function adultFilmLinkedParts(
+  owner: string | null | undefined,
+  entryId: string,
+  row: Parameters<typeof adultFilmLink>[0] | null
+): AdultFileSources[] {
+  const named = [`e:${entryId}`, ...((row && adultFilmLink(row)?.src) ?? [])];
+  return listsReadFor(owner).flatMap(({ links, rows }) =>
+    [links[`film:${entryId}`], links[`keep:${entryId}`]]
+      .filter(link => link !== undefined)
+      .map(link => sourcesOfLink(rows, named, link))
+      .filter(({ entries, files }) => entries.length + files.length > 0)
+  );
+}
+
+/** Of one list: which films' links name each file as the film's own; worked out once. */
+const filmFilesOf = new WeakMap<AdultDerivedLinks['links'], ReadonlyMap<string, string[]>>();
+
+/** The films of this account and of the shared Gallery that have this file as their own. May throw. */
+export function adultFilmsOfFile(
+  owner: string | null | undefined,
+  fileKey: string
+): { owner: string; id: string }[] {
+  const found = new Map<string, { owner: string; id: string }>();
+  for (const { links, rows } of listsReadFor(owner)) {
+    let files = filmFilesOf.get(links);
+    if (!files) {
+      const byFile = new Map<string, string[]>();
+      for (const [linkId, link] of Object.entries(links)) {
+        if (!linkId.startsWith('film:')) continue;
+        for (const key of link.k) {
+          if (key.startsWith('f:'))
+            byFile.set(key, [...(byFile.get(key) ?? []), linkId.slice('film:'.length)]);
+        }
+      }
+      files = byFile;
+      filmFilesOf.set(links, files);
+    }
+    const listing = rowsNamingFile(rows, fileKey).filter(row => row.film && row.listed);
+    for (const id of [...listing.map(row => row.id), ...(files.get(fileKey) ?? [])])
+      found.set(`${rows} ${id}`, { owner: rows, id });
+  }
+  return [...found.values()];
 }
 
 /** One row as stored; null: none, or it can't be read. */
@@ -3119,7 +3200,29 @@ export const linkAdultJobOutputs = reported("a tool job's result", linkAdultJobO
 
 export const linkAdultFileReads = reported('what was read of a hold', linkAdultFileReadsUnreported);
 export const sealAdultHold = reported('the seal of a hold', sealAdultHoldUnreported);
-export const recordAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);
+const writeAdultKeptCopy = reported('a kept copy', recordAdultKeptCopyUnreported);
+/**
+ * Links a kept copy to its file. Linked to it already, by the list as it is now: nothing to write,
+ * so the list isn't read again for it (a ZIP asks about thousands).
+ */
+export function recordAdultKeptCopy(
+  ...asked: Parameters<typeof recordAdultKeptCopyUnreported>
+): void {
+  if (!keptCopyIsLinked(...asked)) writeAdultKeptCopy(...asked);
+}
+function keptCopyIsLinked(
+  ...[owner, entryId, { file, sha256 }]: Parameters<typeof recordAdultKeptCopyUnreported>
+): boolean {
+  try {
+    const src = adultDerivedLinksFor(owner).links[`kept:${entryId.trim()}`]?.src;
+    const key = adultFileKey(file);
+    const sha = normalizeAdultSha256(sha256);
+    return Boolean(key && src?.includes(key) && (!sha || src.includes(`h:${sha}`)));
+  } catch {
+    // The write reads it again, and says what is wrong.
+    return false;
+  }
+}
 export const recordAdultMadeCopy = reported('a saved result', recordAdultMadeCopyUnreported);
 export const recordAdultHeldDerived = reported(
   'media made from a picture',

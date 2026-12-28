@@ -18,6 +18,7 @@ import {
   comfyFiles,
   EVERYWHERE,
   MODES,
+  ownCheckAsksTheSame,
   picture,
   pictureCheckAnswers,
   setUpExits,
@@ -120,6 +121,15 @@ async function holdStates(who: Who): Promise<string[]> {
   return Object.entries(held.readAdultHeldRegister(who.userId).entries)
     .filter(([id]) => id === 'the-take' || id.startsWith('clip:'))
     .map(([, record]) => record.s);
+}
+/** How many passes are stored for the file's content, under any name, once its own check is done. */
+async function passesStored(file: string): Promise<number> {
+  await (await import('./untraced-file-check-server')).untracedChecksIdle();
+  const { getStudioDb } = await import('../sqlite/studio-db');
+  const sha256 = createHash('sha256').update(comfyFiles.get(file)!).digest('hex');
+  return getStudioDb()
+    .prepare("SELECT 1 FROM comfy_file_checks WHERE sha256 = ? AND state = 'clear'")
+    .all(sha256).length;
 }
 /** The take's file on ComfyUI, its owner recorded. */
 async function landed(who: Who, what: 'still' | 'clip'): Promise<string> {
@@ -310,6 +320,8 @@ for (const mode of MODES) {
     it(`an age in the answer, not readable, asked again: ${what}, ${mode}`, async () => {
       const who = userOf(mode);
       await pictureCheckAnswers();
+      // Its own check runs beside the take's, either of them first: the same model answers both.
+      ownCheckAsksTheSame();
       const file = await landed(who, what);
       await answering(Array(60).fill(said(1, 'under 20')), async asked => {
         await push(who, file, 'passed');
@@ -321,6 +333,16 @@ for (const mode of MODES) {
         await settled();
         assert.ok(asked() > 0);
         assert.deepEqual(await out(who, file), []);
+        // Every check has answered: none of them stored a pass, and the next round is the same.
+        await settled();
+        assert.equal(await passesStored(file), 0);
+        await tenMinutesLater();
+        await push(who, file, 'passed');
+        await out(who, file);
+        await settled();
+        assert.deepEqual(await out(who, file), []);
+        await settled();
+        assert.equal(await passesStored(file), 0);
         // It waits for a readable answer; nothing is recorded as withheld.
         assert.deepEqual(await holdStates(who), []);
       });

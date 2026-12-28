@@ -75,6 +75,7 @@ export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-hash-rollout',
   'comfy-input-sha',
   'comfy-file-job',
+  'picture-version',
 ]);
 
 /** One of those keys, or a row of one kept per job or file (`adult-job-sources:<prompt id>`). */

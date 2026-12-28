@@ -27,6 +27,7 @@ export const NEED_KV_KEYS = [
   'adult-job-tool:',
   'comfy-file-job:',
   'comfy-input-sha:',
+  'picture-version:',
 ] as const;
 const CHECKS = 'comfy_file_checks';
 

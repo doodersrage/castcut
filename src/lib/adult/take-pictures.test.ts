@@ -14,6 +14,7 @@ import {
   comfyFiles,
   histories,
   leavesBy,
+  ownCheckAsksTheSame,
   pictureCheckAnswers,
   setUpExits,
   userOf,
@@ -122,6 +123,8 @@ async function begin(mode: Mode, says: { a: Says; b: Says }) {
     throw new Error(`no stand-in for ${url.host}`);
   });
   await pictureCheckAnswers();
+  // One model: a file's own check gets the same answers as the hold's.
+  ownCheckAsksTheSame();
   m.release.resetAdultReleasesForTests();
   const a = await flat('#c02020');
   const b = await flat('#2020c0');

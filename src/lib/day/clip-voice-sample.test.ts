@@ -103,7 +103,7 @@ async function voiceSample(who: Who, tied: 'cut' | 'deeper' | 'own recording'): 
   const from =
     tied === 'cut' ? view(TAKE) : view(await voiceSample(who, 'cut'), 'input');
   const source = comfyFiles.get(new URL(from, COMFY).searchParams.get('filename')!)!;
-  linkToolOutput(who.userId, { url: from, bytes: source }, [
+  linkToolOutput(who.userId, { url: from, bytes: source, readFrom: null }, [
     { filename: name, subfolder: '', type: 'input' },
   ]);
   return name;

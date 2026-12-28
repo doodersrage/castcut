@@ -34,7 +34,7 @@ async function handlePost(request: Request) {
     const comfyUrl = typeof comfyUrlField === 'string' ? comfyUrlField.trim() : '';
     const result = await isolateSubjectOnFillDetailed(file, fill, {
       ...(comfyUrl ? { comfyUrl } : {}),
-      madeFrom: { sources: { bytes: new Uint8Array(await file.arrayBuffer()) } },
+      madeFrom: { sources: { bytes: new Uint8Array(await file.arrayBuffer()), readFrom: null } },
       signal: request.signal,
     });
     const body = new Uint8Array(result.png.byteLength);

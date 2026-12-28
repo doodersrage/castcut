@@ -67,7 +67,12 @@ export async function makeMotionBrushClip(input: {
     filename: 'castcut-motion-still.png',
     mimeType: 'image/png',
     madeFrom: {
-      sources: { url: input.stillUrl, entryId: input.entryId, bytes: fetched.buffer },
+      sources: {
+        url: input.stillUrl,
+        entryId: input.entryId,
+        bytes: fetched.buffer,
+        readFrom: fetched.readFrom,
+      },
     },
   });
   throwIfCancelled(signal);
@@ -100,7 +105,12 @@ export async function makeMotionBrushClip(input: {
     // Held while its source is (adult/tool-output-server.ts).
     linkToolOutput(
       input.userId,
-      { url: input.stillUrl, entryId: input.entryId, bytes: fetched.buffer },
+      {
+        url: input.stillUrl,
+        entryId: input.entryId,
+        bytes: fetched.buffer,
+        readFrom: fetched.readFrom,
+      },
       [out]
     );
     return `/api/comfyui/view?${new URLSearchParams({

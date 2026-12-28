@@ -53,7 +53,9 @@ export async function madeFromSound(
           import('../comfyui/file-owner-server'),
         ]);
         const owner = adultListOwner(await currentComfyOwner());
-        linkToolOutput(owner || null, { url: comfyFileAddress(sound), bytes }, [file]);
+        linkToolOutput(owner || null, { url: comfyFileAddress(sound), bytes, readFrom: null }, [
+          file,
+        ]);
       } catch (error) {
         console.error('[read-line] a line was not linked to its source:', error);
         throw new LineNotRecordedError({ cause: error });
@@ -102,7 +104,7 @@ const APP_SOUNDS = [
 
 /** What a sound sent as bytes (a recording picked in the page) is made from: itself, and appSoundsIn. */
 export async function knownSoundSources(bytes: Uint8Array): Promise<ToolOutputSource[]> {
-  return [{ bytes }, ...((await appSoundsIn(bytes)) ?? [])];
+  return [{ bytes, readFrom: null }, ...((await appSoundsIn(bytes)) ?? [])];
 }
 
 /**
@@ -121,7 +123,7 @@ export async function appSoundsIn(bytes: Uint8Array): Promise<ToolOutputSource[]
     // The whole hash is noted as the app writes the file.
     const written = await writtenHash(file);
     if (written && written !== hash) continue;
-    if (await hasSource(file)) sources.push({ url: comfyFileAddress(file), bytes });
+    if (await hasSource(file)) sources.push({ url: comfyFileAddress(file), bytes, readFrom: null });
   }
   return sources.length > 0 ? sources : null;
 }
@@ -181,5 +183,5 @@ export async function recordingSources(bytes: Uint8Array): Promise<ToolOutputSou
     import('./picture-track-server'),
   ]);
   if (!contentIsKnown(sha256Hex(bytes))) return null;
-  return (await hasPictureTrack(bytes)) ? [{ bytes }] : null;
+  return (await hasPictureTrack(bytes)) ? [{ bytes, readFrom: null }] : null;
 }

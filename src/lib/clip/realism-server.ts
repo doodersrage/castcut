@@ -253,7 +253,12 @@ export async function rerenderClipInChunks(
       size,
       fps,
       clipSource: {
-        sources: { url: input.clipUrl, entryId: input.entryId, bytes: fetched.buffer },
+        sources: {
+          url: input.clipUrl,
+          entryId: input.entryId,
+          bytes: fetched.buffer,
+          readFrom: fetched.readFrom,
+        },
       },
       signal,
       cut,
@@ -371,7 +376,12 @@ export async function rerenderClipInChunks(
       // Held while its source is (adult/tool-output-server.ts).
       madeFrom: {
         owner: input.userId ?? null,
-        sources: { url: input.clipUrl, entryId: input.entryId, bytes: fetched.buffer },
+        sources: {
+          url: input.clipUrl,
+          entryId: input.entryId,
+          bytes: fetched.buffer,
+          readFrom: fetched.readFrom,
+        },
       },
     });
     const view = new URLSearchParams({

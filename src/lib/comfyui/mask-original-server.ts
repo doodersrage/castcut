@@ -11,7 +11,8 @@ import 'server-only';
  *  - waiting for its picture check (pending in the held list, or an untraced file whose check
  *    hasn't let it go): refused until it has.
  *
- * Nothing is copied, and nothing is recorded, for a refusal.
+ * Nothing is copied, and nothing is recorded, for a refusal. One that waits is put to the server's
+ * own check, as at every other way out (adult-held-server.ts).
  *
  * One exception keeps an own upload usable while it waits (tool-output-check.ts: every own upload
  * is checked before it leaves): an original that is this account's own upload, held only for its
@@ -79,7 +80,7 @@ export function maskOriginalFile(ref: { filename: string; type?: string; subfold
 }
 
 /** The original a mask copy is made from: its address and the bytes read (for its link). */
-export type MaskOriginalSource = { url: string; bytes: Uint8Array };
+export type MaskOriginalSource = { url: string; bytes: Uint8Array; readFrom: null };
 
 /** Is this original an own upload (an 'upload' owner row, or an input from before the owner tables: 'before')? Never throws: no. */
 function ownUploadOriginal(file: { filename: string; subfolder: string; type: string }): boolean {
@@ -112,7 +113,10 @@ export async function assertMaskOriginalMayBeCopied(
     subfolder: file.subfolder,
     type: file.type,
   });
+  const url = `/api/comfyui/view?${params.toString()}`;
+  const userId = reader?.kind === 'user' ? reader.id : null;
   let bytes: Uint8Array;
+  let readSha256: string | undefined;
   try {
     const loaded = await readComfyFileFor(
       reader,
@@ -129,8 +133,10 @@ export async function assertMaskOriginalMayBeCopied(
         });
         if (!response.ok) return null;
         const modified = Date.parse(response.headers.get('last-modified') ?? '');
+        const read = new Uint8Array(await response.arrayBuffer());
+        readSha256 = sha256Hex(read);
         return {
-          bytes: new Uint8Array(await response.arrayBuffer()),
+          bytes: read,
           contentType: response.headers.get('content-type'),
           modifiedMs: Number.isFinite(modified) ? modified : null,
         };
@@ -141,14 +147,19 @@ export async function assertMaskOriginalMayBeCopied(
     bytes = loaded.bytes;
   } catch (error) {
     if (isMaskOriginalRefused(error)) throw error;
-    if (isComfyFileRefused(error)) throw new MaskOriginalRefused(error.reason);
+    if (isComfyFileRefused(error)) {
+      // The read names no hold, so it starts no row's check: asking the held list does.
+      if (error.reason === 'waiting') {
+        adultHeldIndexFor(userId).marks?.({ url, ...(readSha256 ? { sha256: readSha256 } : {}) });
+      }
+      throw new MaskOriginalRefused(error.reason);
+    }
     throw error;
   }
   // The read serves its owner a picture still waiting for its check: the held list decides that.
-  const userId = reader?.kind === 'user' ? reader.id : null;
   const index = adultHeldIndexFor(userId);
   if (index.unreadable) throw new MaskOriginalRefused('unreadable');
-  const ref = { url: `/api/comfyui/view?${params.toString()}`, sha256: sha256Hex(bytes) };
+  const ref = { url, sha256: sha256Hex(bytes) };
   // Held only by its own picture check (its own hold: not one it follows from a source).
   const key = adultFileKey(file);
   const ownHold = key ? untracedHoldId(key) : null;
@@ -161,5 +172,6 @@ export async function assertMaskOriginalMayBeCopied(
     throw new MaskOriginalRefused(heldBy.state === 'pending' ? 'waiting' : 'adult');
   }
   if (index.held(ref) && !onlyOwnCheck) throw new MaskOriginalRefused('adult');
-  return { url: ref.url, bytes };
+  // As stored: nothing turns it here.
+  return { url: ref.url, bytes, readFrom: null };
 }

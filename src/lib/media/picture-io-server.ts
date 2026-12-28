@@ -32,6 +32,8 @@ import {
   sanitizeComfyViewSubfolder,
 } from '@/lib/server/url-safety';
 import { markAdultFileFullCheck, recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { readFromOf, savedFaceFrom, type ReadFrom } from '@/lib/adult/read-from-server';
+import { sourceRefs, type HashedSource } from '@/lib/adult/tool-output-server';
 import { madeFrom, sourcesOf } from './file-source';
 import type { PictureIo } from './picture-io';
 import {
@@ -214,9 +216,26 @@ export async function loadPictureOnServer(
   url: string,
   options: PictureOptions = {}
 ): Promise<Blob | null> {
-  const blob = await loadPictureAsStored(url, options);
-  if (!blob) return null;
-  return uprightPicture(blob, new Uint8Array(await blob.arrayBuffer()));
+  return (await readPictureOnServer(url, options))?.blob ?? null;
+}
+
+/** loadPictureOnServer, with what the picture was as stored: for what is made from it. */
+export async function readPictureOnServer(
+  url: string,
+  options: PictureOptions = {}
+): Promise<{ blob: Blob; bytes: Uint8Array; readFrom: ReadFrom | null } | null> {
+  const before = await savedFaceFrom(url, options.userId);
+  const stored = await loadPictureAsStored(url, options);
+  if (!stored?.size) return null;
+  const savedFrom = [...before, ...(await savedFaceFrom(url, options.userId))];
+  const asStored = new Uint8Array(await stored.arrayBuffer());
+  const blob = await uprightPicture(stored, asStored);
+  const turned = blob !== stored;
+  return {
+    blob,
+    bytes: turned ? new Uint8Array(await blob.arrayBuffer()) : asStored,
+    readFrom: readFromOf(turned ? asStored : null, savedFrom),
+  };
 }
 
 async function uprightPicture(blob: Blob, stored: Uint8Array): Promise<Blob> {
@@ -233,15 +252,18 @@ async function uprightPicture(blob: Blob, stored: Uint8Array): Promise<Blob> {
 function tieToSources(
   owner: string | null,
   from: readonly string[],
-  read: ReadonlyMap<string, string>,
+  read: ReadonlyMap<string, HashedSource>,
   uploaded: { filename: string; subfolder?: string; type?: string }
 ): void {
   if (from.length === 0) return;
-  const sources = from.map(url => ({ url, ...(read.has(url) ? { sha256: read.get(url) } : {}) }));
+  const sources: { url?: string; sha256?: string }[] = from.flatMap(url =>
+    read.has(url) ? sourceRefs([read.get(url)!]) : [{ url }]
+  );
   try {
     // One whose content isn't known here: the copy gets the full check too.
     if (sources.some(each => !each.sha256)) markAdultFileFullCheck(uploaded);
-    recordAdultHeldDerived(owner, sources, [uploaded], from);
+    const addresses = sources.flatMap(each => (each.url ? [each.url] : []));
+    recordAdultHeldDerived(owner, sources, [uploaded], addresses);
   } catch (error) {
     try {
       markAdultFileFullCheck(uploaded);
@@ -289,25 +311,24 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
   const fetchImpl = options.fetchImpl ?? fetch;
   const base = () =>
     getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: options.comfyUrl })).replace(/\/+$/, '');
-  /** The content each address read here had, as stored: a copy is tied to that as well. */
-  const readHere = new Map<string, string>();
+  /** What each address read here was: a copy is tied to its content as well. */
+  const readHere = new Map<string, HashedSource>();
   return {
     loadBlob: async urls => {
       let withheld = false;
       for (const url of urls) {
         refuseSharedPlate(url);
-        const stored = await loadPictureAsStored(url, options).catch(error => {
+        const read = await readPictureOnServer(url, options).catch(error => {
           // Anything else (another account's file, one that waits) is said to be unreadable, no more.
           withheld ||= isComfyFileRefused(error) && error.reason === 'adult';
           return null;
         });
-        if (!stored?.size) continue;
-        const bytes = new Uint8Array(await stored.arrayBuffer());
-        const blob = await uprightPicture(stored, bytes);
-        if (!blob.size) continue;
-        madeFrom(blob, url);
-        for (const from of sourcesOf(blob)) readHere.set(from, sha256Hex(bytes));
-        return blob;
+        if (!read?.blob.size) continue;
+        madeFrom(read.blob, url);
+        const sha256 = sha256Hex(read.bytes);
+        for (const from of sourcesOf(read.blob))
+          readHere.set(from, { url: from, sha256, readFrom: read.readFrom });
+        return read.blob;
       }
       if (urls.length === 1 && isComfyInputUrl(urls[0]!))
         throw new PlateNotFound(withheld ? PLATE_NOT_LET_THROUGH : PLATE_FILE_GONE);
