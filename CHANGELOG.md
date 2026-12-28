@@ -9,6 +9,22 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.86.0] - 2026-12-28
+
+- Mask editor: painting a mask over an older take that still waits for the picture check now starts that check. Once the take passes, try the mask again and it works (#1035).
+- A film goes by its own check and by everything Castcut knows is in it, whichever way it was saved to the Gallery and also when its entry was removed.
+- A finished Gallery ZIP and an editor package are now checked again in full each time they are downloaded, by what is really in them. When something in one may no longer leave the app, the message names it and says why, and a new one is made without it. A new ZIP names what it left out. A ZIP that can't be checked just now, or whose takes were already removed from the Gallery, is kept for about an hour.
+- Editor package: when the music couldn't be fetched or used, the page and the README now say that it was left out.
+- A film download and an editor project are checked once more just before they are sent.
+- An answer that keeps a picture in the app now also counts for the copy Castcut converts from it.
+- Fixed Qwen-Image 2.1 two-person Story renders falling back to the legacy brief (with phantom skeleton-line instructions and CFG-1 negative wording): enabled the compact Story recipe builders (`buildStoryRapidDuoRecipe`, `buildStoryRapidSoloRecipe`, `buildStoryClothedDuoRecipe`) for `qwen-image-2.1-*` models as well, skipping dropped Rapid pose-map references and guide-layout overrides on Qwen-Image 2.1 duo recipes.
+
+### Commits
+
+- Test only, and one changelog line
+- Films, ZIPs and editor packages are checked by what is in them, and a picture and its converted copy count as one
+- fix(story): use compact Story recipes for Qwen-Image 2.1 models (#1044)
+
 ## [v4.85.0] - 2026-12-28
 
 - Before the ordinary stills Castcut makes can leave it, they now get the adult check, which needs a vision model. Without one, your stills stay in Castcut: you can use them there, but not download, share or export them, and backups leave them out and say how many. Set up a vision model before you update if you don't have one. There is no way yet to release them by hand.
