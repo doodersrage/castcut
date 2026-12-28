@@ -206,6 +206,12 @@ const made = (name = TAKE, promptId = JOB): Made => ({
   image: refOf(name),
   promptId,
 });
+/** Every notice says that the two answers differ, and nothing else is claimed of it. */
+async function saysOnlyWhy() {
+  const { db } = await all();
+  const said = db.prepare('SELECT key FROM server_notices').all() as { key: string }[];
+  assert.deepEqual([...new Set(said.map(({ key }) => key.split(':')[0]))], ['adult-age-review']);
+}
 /** It stays in, its owner sees it, and nothing calls it refused. */
 async function waitsFor(who: Who, it: Made, what = 'it') {
   assert.deepEqual(await waysOut(who, it), [], `${what} stays`);
@@ -284,6 +290,7 @@ for (const mode of MODES) {
         await waitsFor(who, made());
         await waitsFor(who, child, 'the take made from it');
         assert.equal((await stored())?.state, 'pending');
+        await saysOnlyWhy();
       });
     }
 
@@ -463,7 +470,7 @@ for (const mode of MODES) {
     // The picture has its answer; a take made from it goes out before the picture was tried.
     for (const mark of ['passed', undefined] as const)
       for (const confirmed of [true, false])
-        for (const known of ['the row’s parent', 'the kept links'] as const) {
+        for (const known of ['the row’s parent', 'the kept links', 'links, its file gone'] as const) {
           const from = `${mark ?? 'no'} mark, ${confirmed ? 'confirmed before' : 'never confirmed'}`;
           it(`a take tried first, known by ${known}: ${from}`, async () => {
             const who = userOf(mode);
@@ -496,6 +503,7 @@ for (const mode of MODES) {
             }
             const { reply } = await pageAsks(who, { pictureUrl: view(TAKE) });
             assert.equal(reply, null);
+            if (known === 'links, its file gone') comfyFiles.delete(TAKE);
             const child = view('a-child.png');
             for (let at = 0; at < 3; at += 1) {
               assert.deepEqual(await leavesBy(who, child), []);
@@ -504,9 +512,33 @@ for (const mode of MODES) {
             assert.equal(await usableInApp(who, child), true);
             assert.equal((await shown(who, child)).status, 200);
             assert.equal((await holds()).withheld ?? 0, 0);
+            await saysOnlyWhy();
             assert.deepEqual([...asked].sort(), ['alone', 'together']);
           });
         }
+
+    it('as the original of a mask: an own upload can be painted over, a result waits', async () => {
+      const who = userOf(mode);
+      await words();
+      const { assertMaskOriginalMayBeCopied } = await import('../comfyui/mask-original-server');
+      const { comfyReaderForOwner } = await import('../comfyui/file-access-server');
+      const paint = (name: string, type: 'output' | 'input') =>
+        assertMaskOriginalMayBeCopied(comfyReaderForOwner(who.userId), refOf(name, type), {
+          comfyUrl: COMFY,
+        }).then(
+          () => 'copied',
+          (error: { refusal?: string }) => error.refusal
+        );
+      const own = await upload(who, 'from-my-disk.png', picture(MARK));
+      await pageAsks(who, { pictureUrl: view(own, 'input') });
+      await settled();
+      assert.equal((await stored(own, 'input'))?.state, 'pending');
+      assert.equal(await paint(own, 'input'), 'copied');
+      await waitsFor(who, made());
+      assert.equal(await paint(TAKE, 'output'), 'waiting');
+      await settled();
+      assert.deepEqual([...asked].sort(), ['alone', 'together']);
+    });
 
     for (const known of ['the kept links', 'the job that made it'] as const)
       it(`a picture with no row, a take tried first, known by ${known}`, async () => {
