@@ -1,1 +1,1 @@
-- A picture and the copy Castcut converts from it now count as one picture in the adult check.
+- An answer that keeps a picture in the app now also counts for the copy Castcut converts from it.

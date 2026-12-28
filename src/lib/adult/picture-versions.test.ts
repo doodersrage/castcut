@@ -451,33 +451,55 @@ for (const mode of MODES)
         assert.deepEqual(asks(), { ...before, passed: false }, 'a wait that stands does count');
       });
 
+    /** A still that passes, made from an ordinary picture with this answer, and its input copy. */
+    const madeFrom = async (
+      who: Who,
+      asked: readonly ('age' | 'bare')[],
+      why: string
+    ): Promise<string> => {
+      still(who, pictures.turned);
+      comfyFiles.set('plain.png', pictures.another);
+      const plain = ref('plain.png');
+      m.owners.recordComfyFileOwner(plain, who.userId ?? '', 'output', {});
+      const sha256 = sha(pictures.another);
+      const from = { url: view('plain.png'), sha256 };
+      m.register.recordAdultHeldDerived(who.userId, from, [ref(`${STILL}.png`)]);
+      const key = m.check.adultFileKey(plain)!;
+      const read = 'the picture read as clean (nudity score 0.01)';
+      m.owners.writeComfyFileCheck(key, sha256, 'clear', read);
+      m.verdicts.writeGateVerdict(m.verdicts.gateKeyOf(key), sha256, 'clear', [...asked], why);
+      const file = await upload(who, 'me.png', pictures.turned);
+      forgetMemos();
+      return file;
+    };
+
+    it('the still waits because of an ordinary picture it was made from: its input copy waits too', async () => {
+      const who = userOf(mode);
+      const file = await madeFrom(who, ['bare'], m.verdicts.ORDINARY_WHY);
+      assert.deepEqual(await twice(who, view(`${STILL}.png`), STILL), [], 'the still');
+      await settled();
+      m.register.resetAdultHeldRegisterCache();
+      const key = m.check.adultFileKey(ref(`${STILL}.png`))!;
+      // (The hold of a file's own check is the server's, not an account's.)
+      const holds = [who.userId, null].flatMap(owner =>
+        Object.values(m.register.readAdultHeldRegister(owner).entries)
+      );
+      const states = holds.filter(each => each.k.includes(key)).map(each => each.s);
+      assert.deepEqual([...new Set(states)], ['pending'], 'the still waits');
+      assert.deepEqual(await twice(who, view(file, 'input')), [], 'its input copy');
+      assert.deepEqual(await twice(who, view(`${STILL}.png`), STILL), [], 'the still, afterwards');
+    });
+
     for (const first of ['the still', 'its input copy'] as const)
-      for (const stays of [true, false])
-        it(`the still passed, but was made from an ordinary picture ${stays ? 'not clearly adult: its input copy stays' : 'that passed: its input copy goes'}, ${first} asked about first`, async () => {
-          const who = userOf(mode);
-          still(who, pictures.turned);
-          comfyFiles.set('plain.png', pictures.another);
-          const plain = ref('plain.png');
-          m.owners.recordComfyFileOwner(plain, who.userId ?? '', 'output', {});
-          const sha256 = sha(pictures.another);
-          const from = { url: view('plain.png'), sha256 };
-          m.register.recordAdultHeldDerived(who.userId, from, [ref(`${STILL}.png`)]);
-          const key = m.check.adultFileKey(plain)!;
-          const read = 'the picture read as clean (nudity score 0.01)';
-          m.owners.writeComfyFileCheck(key, sha256, 'clear', read);
-          const why = stays ? m.verdicts.ORDINARY_WHY : 'clearly adult';
-          const asked = stays ? (['bare'] as const) : (['age', 'bare'] as const);
-          m.verdicts.writeGateVerdict(m.verdicts.gateKeyOf(key), sha256, 'clear', [...asked], why);
-          const file = await upload(who, 'me.png', pictures.turned);
-          forgetMemos();
-          const its = async () => {
-            const ways = await twice(who, view(`${STILL}.png`), STILL);
-            assert.deepEqual(ways, stays ? [] : STILL_WAYS, 'the still');
-          };
-          if (first === 'the still') await its();
-          assert.deepEqual(await twice(who, view(file, 'input')), stays ? [] : INPUT_WAYS);
-          await its();
-        });
+      it(`the ordinary picture it was made from passed: both go, ${first} asked about first`, async () => {
+        const who = userOf(mode);
+        const file = await madeFrom(who, ['age', 'bare'], 'clearly adult');
+        const its = async () =>
+          assert.deepEqual(await twice(who, view(`${STILL}.png`), STILL), STILL_WAYS, 'the still');
+        if (first === 'the still') await its();
+        assert.deepEqual(await twice(who, view(file, 'input')), INPUT_WAYS, 'its input copy');
+        await its();
+      });
 
     it('one passed, the other refused when it is asked about itself: it stays', async () => {
       const who = userOf(mode);

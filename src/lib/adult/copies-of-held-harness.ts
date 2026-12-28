@@ -54,6 +54,7 @@ async function load() {
     held: await import('../sqlite/adult-held'),
     release: await import('./server-release-test-helper'),
     verdicts: await import('./server-verdict-server'),
+    frames: await import('./clip-frame-gate-server'),
     heldServer: await import('../gallery/adult-held-server'),
     check: await import('../gallery/adult-check'),
     seal: await import('../gallery/adult-seal-server'),
@@ -77,6 +78,8 @@ async function load() {
 }
 let m: Awaited<ReturnType<typeof load>>;
 let plain: Buffer;
+/** ownCheckAsksTheSame was called in this test. */
+let oneModel = false;
 let tempDir = '';
 /** The stand-in ComfyUI's files, by name. */
 export let comfyFiles = new Map<string, Buffer>();
@@ -235,6 +238,7 @@ export function setUpExits(): void {
     reset();
     m.inputs.forgetKnownComfyInputs();
     checkAnswer = null;
+    oneModel = false;
     waitingReads = [];
     m.untraced.setUntracedCheckDepsForTests({
       classify: bytes =>
@@ -250,6 +254,8 @@ export function setUpExits(): void {
         }),
       // The full check says as the read does: a flagged picture gets a plain "no" (withheld).
       ask: async image => {
+        const same = oneModel && m.verdicts.serverGateAskForTests();
+        if (same) return same({ imageDataUrl: image, clothed: true }) as never;
         const clean = checkAnswer && !checkAnswer(Buffer.from(image.split(',')[1]!, 'base64'));
         return {
           available: true,
@@ -259,7 +265,10 @@ export function setUpExits(): void {
         } as never;
       },
       askClip: async () => null,
-      passes: said => (said as { answer?: string } | null)?.answer === 'yes',
+      passes: said =>
+        oneModel
+          ? m.frames.frameReplyPasses(said)
+          : (said as { answer?: string } | null)?.answer === 'yes',
       log: () => undefined,
     });
   });
@@ -306,6 +315,11 @@ export function userOf(mode: Mode): Who {
   return who;
 }
 const cookieOf = (who: Who): Record<string, string> => (who.cookie ? { cookie: who.cookie } : {});
+
+/** The file's own full check gets the answers of the stand-in the other checks ask: one model. */
+export function ownCheckAsksTheSame(): void {
+  oneModel = true;
+}
 
 /** The picture check answers from now on: `flagged` pictures are withheld, the rest are clean. */
 export async function pictureCheckAnswers(
