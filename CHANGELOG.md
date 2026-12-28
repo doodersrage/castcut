@@ -9,6 +9,21 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.84.0] - 2026-12-28
+
+- Story, Shot and Outfit: each cut-out photo is now kept by itself. Before, the newest one took the place of the one before, and a photo that waited for its check could keep another Cast's takes waiting too. One saved before is read from its own file in ComfyUI. If that file is no longer there, the render stops and asks you to pick the picture again.
+
+### Commits
+
+- Test: a plate kept by its content and a film's kept copy don't get in each other's way
+- A server run names the adult check only when it refused the picture
+- Old plates: the last readers go by the plate's own file
+- Cast pictures, scans and sizes go by the plate's own file too
+- An older run's take checked again is compared with its own plate
+- Read a plate saved with a shared address from its own file
+- Tests: plates are found by the name the server gives them
+- Keep each Story, Shot and Outfit plate by its content
+
 ## [v4.83.0] - 2026-12-28
 
 - Gallery: saving a film no longer replaces its kept copy with another film whose file has the same name. The copy stays, and a notice says so. A film with no copy yet isn't kept with another film's file either (#1022).
