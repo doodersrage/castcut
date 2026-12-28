@@ -13,6 +13,11 @@ first, the next one you open in the same browser makes the rest. If some can't b
 says how many, with **Try again**. You can turn the copies off in **Settings** under **Gallery
 backups**.
 
+ComfyUI can use a file name again, for example after its output folder was emptied, or when two films
+share a name. A take or film that already has its copy keeps it: the other file is not saved over it,
+and one notice says how many takes this was. A film without a copy is not saved with another film's
+file.
+
 ## Where a file is used {#where-used}
 
 A file in the Gallery is often part of the film: a take on a Shot, the kept take Cut plays, a

@@ -3,7 +3,11 @@ import { loadComfyGallery, updateComfyGalleryEntryById } from './comfyui-gallery
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { isGalleryEntryAwaitingRecheck, isGalleryEntryHidden } from './adult-check';
 import { loadSettingsCache } from '../settings/cache';
-import { dismissSystemTrayMessage, pushSystemTrayMessage } from '../app/system-tray-messages';
+import {
+  dismissSystemTrayMessage,
+  getSystemTrayMessages,
+  pushSystemTrayMessage,
+} from '../app/system-tray-messages';
 
 /**
  * The kept copies of finished takes, made a few at a time (#635). Many takes landing together used
@@ -81,8 +85,11 @@ type Take = {
   entry: ComfyGalleryEntry;
   left: number;
   kept: Map<number, KeptPaths>;
-  /** Set when a picture couldn't be copied; `again` = a later page load may manage it. */
-  failed?: { again: boolean };
+  /**
+   * Set when a picture couldn't be copied; `again` = a later page load may manage it, `notYet` =
+   * the copy it has is of an older file.
+   */
+  failed?: { again: boolean; notYet: boolean };
 };
 type Task = { take: Take; index: number; refusals: number; failures: number; notBefore: number };
 
@@ -104,11 +111,29 @@ export function keptCopiesNotice(count: number): string {
     : `The Gallery couldn't keep its own copy of ${count} takes. If ComfyUI deletes their files, the takes are gone.`;
 }
 
+/** A film whose file's name another one took (the server's answer): what became of its copy. */
+export function filmCopyNotice(name: string, stays: boolean): string {
+  return stays
+    ? `“${name}” in ComfyUI is a different file now. The Gallery didn't save it, and keeps the copy it had.`
+    : `“${name}” in ComfyUI now belongs to another film, so the Gallery couldn't keep a copy of this one. If you downloaded this film, keep that file.`;
+}
+
+/** Takes whose files' names ComfyUI used again: often many at once, so they are counted. */
+export function takeCopiesStayNotice(count: number): string {
+  return count === 1
+    ? "ComfyUI has a different file under the name of 1 take now. The Gallery didn't save it, and keeps the copy it had."
+    : `ComfyUI has different files under the names of ${count} takes now. The Gallery didn't save them, and keeps the copies it had.`;
+}
+
 export function createKeptCopies() {
   const takes = new Map<string, Take>();
   const failed = new Set<string>();
   /** Of those, the ones no later page tries: listed only until the notice has said so. */
   const givenUp = new Set<string>();
+  /** Takes that kept the copy they had: the ones to say, and those in the notice that shows. */
+  let stayed = new Set<string>();
+  let stayedSaid = new Set<string>();
+  let stayedNoticeId: string | null = null;
   let tasks: Task[] = [];
   let active = 0;
   let pausedUntil = 0;
@@ -185,13 +210,14 @@ export function createKeptCopies() {
       return;
     }
     failed.add(id);
-    const { again } = take.failed;
+    const { again, notYet } = take.failed;
     changeWaiting(list => {
       const item = list[id];
       if (!item) return;
       const rounds = item.rounds + 1;
       list[id] = { ...item, at: 0, rounds };
-      if (!again || rounds >= MAX_ROUNDS) givenUp.add(id);
+      // With an older file's copy it stays listed: nothing else shows that the new one isn't kept.
+      if (!notYet && (!again || rounds >= MAX_ROUNDS)) givenUp.add(id);
     });
   };
 
@@ -214,7 +240,7 @@ export function createKeptCopies() {
         tasks.unshift(task);
         return;
       }
-      take.failed = { again: true };
+      take.failed = { again: true, notYet: Boolean(take.failed?.notYet) };
     } else if (result.status === 'failed') {
       const wait = result.again ? FAILED_WAITS_MS[task.failures] : undefined;
       task.failures += 1;
@@ -222,9 +248,28 @@ export function createKeptCopies() {
         tasks.push({ ...task, notBefore: now + wait });
         return;
       }
-      // One that already has its copy loses nothing.
-      if (!hasCopy(storedEntry(take.entry.id), index)) {
-        take.failed = { again: result.again && take.failed?.again !== false };
+      // One that already has its copy loses nothing, unless that is of an older file.
+      if (result.notYet || !hasCopy(storedEntry(take.entry.id), index)) {
+        take.failed = {
+          again: result.again && take.failed?.again !== false,
+          notYet: Boolean(result.notYet || take.failed?.notYet),
+        };
+      }
+    } else if (result.status === 'copy-stays' || result.status === 'film-taken') {
+      // Trying again asks for the same file: said once, not with the ones to try again.
+      const stays = result.status === 'copy-stays';
+      if (stays) take.kept.set(index, result);
+      const stored = storedEntry(take.entry.id);
+      if (stays && !result.film) stayed.add(take.entry.id);
+      else if (stored && !isGalleryEntryHidden(stored)) {
+        pushSystemTrayMessage({
+          text: filmCopyNotice(image.filename, stays),
+          tone: 'warning',
+          ttlMs: 0,
+          always: true,
+          href: `/gallery?focus=${encodeURIComponent(take.entry.id)}`,
+          actionLabel: 'Show in Gallery',
+        });
       }
     } else if (result.status === 'kept') {
       take.kept.set(index, result);
@@ -257,6 +302,29 @@ export function createKeptCopies() {
     givenUp.clear();
   };
 
+  /** One notice for them all; more of them later are added to it while it shows. */
+  const sayStayed = () => {
+    const shown = stayedNoticeId;
+    const showing = getSystemTrayMessages().some(message => message.id === shown);
+    const ids = [...new Set([...(showing ? stayedSaid : []), ...stayed])].filter(id => {
+      const entry = storedEntry(id);
+      return entry && !isGalleryEntryHidden(entry);
+    });
+    stayed = new Set();
+    if (ids.length === 0) return;
+    if (showing) dismissSystemTrayMessage(shown!);
+    stayedSaid = new Set(ids);
+    stayedNoticeId = pushSystemTrayMessage({
+      text: takeCopiesStayNotice(ids.length),
+      tone: 'warning',
+      ttlMs: 0,
+      always: true,
+      ...(ids.length === 1
+        ? { href: `/gallery?focus=${encodeURIComponent(ids[0]!)}`, actionLabel: 'Show in Gallery' }
+        : {}),
+    });
+  };
+
   /** The failed takes last looked at for the notice: by id, so one mended as another fails shows. */
   let failedSaid = '';
   const pump = () => {
@@ -285,6 +353,7 @@ export function createKeptCopies() {
     if (renew) clearInterval(renew);
     renew = null;
     // Once everything has had its turn: one notice for all of them.
+    if (stayed.size > 0) sayStayed();
     const failing = [...failed].sort().join('\n');
     if (failing !== failedSaid) {
       failedSaid = failing;
@@ -292,16 +361,19 @@ export function createKeptCopies() {
     }
   };
 
-  const add = (entry: ComfyGalleryEntry, options: { missingOnly?: boolean } = {}) => {
+  /**
+   * Every picture is asked for, also when it has a copy: that may be of an older file, and only the
+   * server can tell. The same content again changes nothing.
+   */
+  const add = (entry: ComfyGalleryEntry) => {
     if (typeof window === 'undefined' || takes.has(entry.id)) return;
     if (!entry.images?.[0]?.filename?.trim()) return;
     const take: Take = { entry, left: 0, kept: new Map() };
     const own: Task[] = [];
     entry.images.forEach((image, index) => {
-      if (!image?.filename?.trim() || (options.missingOnly && hasCopy(entry, index))) return;
+      if (!image?.filename?.trim()) return;
       own.push({ take, index, refusals: 0, failures: 0, notBefore: 0 });
     });
-    if (own.length === 0) return unlist(entry.id);
     take.left = own.length;
     takes.set(entry.id, take);
     tasks.push(...own);
@@ -322,7 +394,7 @@ export function createKeptCopies() {
     noticeId = null;
     for (const id of ids) {
       const entry = storedEntry(id);
-      if (entry) add(entry, { missingOnly: true });
+      if (entry) add(entry);
     }
   }
 
@@ -337,7 +409,7 @@ export function createKeptCopies() {
         continue;
       }
       const entry = storedEntry(id);
-      if (entry?.status === 'completed') add(entry, { missingOnly: true });
+      if (entry?.status === 'completed') add(entry);
     }
     if (taken) setTimeout(resume, FRESH_MS);
   };
