@@ -9,5 +9,6 @@
 - A mask can't be painted over such a take for now. Over your own upload it can.
 - Fix area may show a new result of this kind as withheld for now. It isn't deleted.
 - This doesn't bring back pictures that were withheld before this version.
-- If you go back to an earlier version, this wait is lost: the picture is asked about again, and it and
-  what is made from it may be withheld again. Stay on this version or a later one.
+- If you go back to an earlier version, this wait is lost: the picture is asked about again, and the
+  new answer counts, also after you return to this version. It and what is made from it may be withheld
+  again. Stay on this version or a later one.
