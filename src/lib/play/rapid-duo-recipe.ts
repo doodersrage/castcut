@@ -37,6 +37,7 @@ import {
   rapidDuoSurface,
   sheGivesOral,
 } from '../pose/rapid-oral-pose';
+import { isQwenImage21Model } from '../engine/qwen-image-21-renderer';
 import { isQwenRapidAioModel } from '../model/denoise-defaults';
 import {
   RAPID_DUO_RECIPE_MARK,
@@ -881,6 +882,10 @@ export function buildRapidDuoRecipe(input: {
  * or non-sex beats) — the caller keeps its normal prompt then. Image slots follow
  * `buildRoleplayQueueStillOptions`: Image 2 packshot (when kept), Image 3 pose guide.
  */
+function usesStoryCompactRecipe(model: string | null | undefined): boolean {
+  return isQwenRapidAioModel(model ?? undefined) || isQwenImage21Model(model ?? undefined);
+}
+
 export function buildStoryRapidDuoRecipe(input: {
   model: string | null | undefined;
   title?: string | null;
@@ -905,25 +910,30 @@ export function buildStoryRapidDuoRecipe(input: {
   /** Clothed only (when no garment image): outfit wording from the Story beat's brief. */
   outfit?: string | null;
 }): string | null {
-  if (!isQwenRapidAioModel(input.model ?? undefined)) {
+  if (!usesStoryCompactRecipe(input.model)) {
     return null;
   }
   const beat = input.blurb?.trim() || input.title?.trim();
   if (!beat) {
     return null;
   }
+  const qwen21 = isQwenImage21Model(input.model ?? undefined);
   const outfitImage: RecipeImage | null = input.hasGarmentImage ? 'second' : null;
   return buildRapidDuoRecipe({
     beat,
     nude: input.omitGarment,
     outfitImage,
     outfit: input.outfit,
-    // The encoder packs images in order — no packshot means the guide is the second image.
-    poseGuide: input.hasPoseGuide ? (outfitImage ? 'third' : 'second') : false,
+    // Qwen-Image 2.1 drops overlapping two-person pose maps — use the blurb's own layout cleanly.
+    // On Rapid, the encoder packs images in order — no packshot means the guide is the second image.
+    poseGuide: !qwen21 && input.hasPoseGuide ? (outfitImage ? 'third' : 'second') : false,
     lead: input.lead,
     setting: input.setting,
     descriptor: input.descriptor,
-    layout: input.hasPoseGuide ? (input.guideLayout as IntimateLayout | null | undefined) : null,
+    layout:
+      !qwen21 && input.hasPoseGuide
+        ? (input.guideLayout as IntimateLayout | null | undefined)
+        : null,
   });
 }
 
@@ -943,7 +953,7 @@ export function buildStoryRapidSoloRecipe(input: {
   /** Cast physical descriptor for consistent body build across beats. */
   descriptor?: string | null;
 }): string | null {
-  if (!isQwenRapidAioModel(input.model ?? undefined)) {
+  if (!usesStoryCompactRecipe(input.model)) {
     return null;
   }
   const beat = input.blurb?.trim() || input.title?.trim();
@@ -982,7 +992,7 @@ export function buildStoryClothedDuoRecipe(input: {
   /** Cast physical descriptor for consistent body build across beats. */
   descriptor?: string | null;
 }): string | null {
-  if (!isQwenRapidAioModel(input.model ?? undefined)) {
+  if (!usesStoryCompactRecipe(input.model)) {
     return null;
   }
   const beat = input.blurb?.trim() || input.title?.trim();
