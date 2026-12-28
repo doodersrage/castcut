@@ -226,7 +226,7 @@ Adult stills and clips (Short **Suggestive / Intimate** (Playful too), Story **S
 
 On 111 clothed adult Short stills the question raised one false alarm (under 1%).
 
-- **Two different answers about age.** A still can pass when only age is asked about, and not pass when age and bare skin are asked about together. If nobody in it is read as under 20 and there is no bare skin, it waits: you still see it and what is made from it, and can use both, but for now neither can leave Castcut. It isn't asked about again, and the administrator gets a notice. A new picture of this kind may stay hidden on its card for now; it isn't refused or deleted. When it passes neither time, it is withheld.
+- **Two different answers about age.** A still can pass when only age is asked about, and not pass when age and bare skin are asked about together. If nobody in it is read as under 20 and there is no bare skin, it waits: you still see it and what is made from it, and can use both, with two limits below, but for now neither can leave Castcut. It isn't asked about again, and the administrator gets a notice. A new picture of this kind may stay hidden on its card for now; it isn't refused or deleted. The two limits for now: a mask can't be painted over such a take (over your own upload it can), and Fix area may show a new result of this kind as withheld, though it isn't deleted. When it passes neither time, it is withheld.
 
 ---
 
