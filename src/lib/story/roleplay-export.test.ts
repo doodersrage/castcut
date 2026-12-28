@@ -325,7 +325,7 @@ describe('roleplay-export', async () => {
 
 describe('Story files ask the server before they pack a still or clip', async () => {
   const { downloadRoleplayUrl, downloadRoleplayStoryBundle } = await import('./roleplay-export');
-  const { UNTRACED_WAITING_WHY } = await import('../adult/untraced-waiting');
+  const { PICTURE_CHECK_NOT_READY_NOTE, UNTRACED_WAITING_WHY } = await import('../adult/untraced-waiting');
 
   it('a still the server holds is left out, and the ZIP says how many and why; a clear one goes', async () => {
     installDom();
@@ -362,7 +362,7 @@ describe('Story files ask the server before they pack a still or clip', async ()
       urls =>
         Response.json({
           held: urls.map(url => ({ url, why: UNTRACED_WAITING_WHY })),
-          pictureCheckNotReady: true,
+          checkNote: PICTURE_CHECK_NOT_READY_NOTE,
         })
     );
     try {

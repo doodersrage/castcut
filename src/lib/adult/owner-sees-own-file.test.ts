@@ -259,6 +259,9 @@ for (const [name, promptId] of [
 describe("another account's held row names only the file's job", () => {
   const clean = async (record?: (m: Loaded) => void) => {
     const t = await twoAccounts(record);
+    const { gateFileKey, NOBODY_WHY, writeGateVerdict } = t.m.verdicts;
+    // (Nobody is in it: enough for a still that needs no full check.)
+    writeGateVerdict(gateFileKey(out(FILE))!, sha256Of(FILE), 'clear', ['bare'], NOBODY_WHY);
     return {
       ...t,
       hold: (kind = 0, extra: Record<string, unknown> = {}) =>

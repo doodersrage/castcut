@@ -243,16 +243,29 @@ export function strictestNudityRead(reads: readonly NudityRead[]): NudityRead {
 }
 
 /** The words a held take's mark carries for its picture read. */
-export function nudityReadReason(read: Pick<NudityRead, 'flag' | 'score' | 'why'>): string {
+export function nudityReadReason(
+  read: Pick<NudityRead, 'flag' | 'score' | 'why' | 'frames' | 'top'>
+): string {
   if (read.flag === 'unknown') {
     return `held for the adult check: the picture check could not run${read.why ? ` (${read.why})` : ''}`;
   }
   const score = typeof read.score === 'number' ? ` (nudity score ${read.score.toFixed(2)})` : '';
   return read.flag === 'adult'
     ? `held for the adult check: the picture read as adult${score}`
-    : `${READ_AS_CLEAN}${score}`;
+    : `${READ_AS_CLEAN}${score}${isClipRead(read) ? BY_ITS_FRAMES : ''}`;
 }
 const READ_AS_CLEAN = 'the picture read as clean';
+const BY_ITS_FRAMES = ', by its frames';
+
+/** Was this a clip's read, by its frames? */
+export function isClipRead(read: Pick<NudityRead, 'frames' | 'top'>): boolean {
+  return Boolean(read.frames || read.top);
+}
+
+/** Is this stored reason a clip's clean read? */
+export function isCleanClipReason(reason: string | null | undefined): boolean {
+  return isCleanReadReason(reason) && reason!.endsWith(BY_ITS_FRAMES);
+}
 
 /** Is this stored reason a clean read's own (nudityReadReason), not another check's? */
 export function isCleanReadReason(reason: string | null | undefined): boolean {

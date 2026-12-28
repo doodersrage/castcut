@@ -18,6 +18,7 @@ import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { readPictureBytesNow } from '@/lib/adult/untraced-file-check-server';
+import { olderPicturesLine } from '@/lib/adult/older-pictures-check-server';
 import { frameReplyPasses } from '@/lib/adult/clip-frame-gate-server';
 import { isOfSuggestiveScene } from '@/lib/adult/bare-reason-server';
 import { gateFrameTimes } from '@/lib/adult/nudity-classifier-server';
@@ -76,7 +77,8 @@ function readHeldDurableStill(
 }
 
 /**
- * `{ llmFree, runGoing }`: nothing is running on the LLM now — the Gallery's re-check of held
+ * `{ llmFree, runGoing, olderPictures? }` (`olderPictures`: how far the check of the older pictures
+ * has got, to show in the Gallery): nothing is running on the LLM now — the Gallery's re-check of held
  * pictures (gallery/adult-recheck.ts) only asks then; and whether a Scene run renders anywhere
  * (a page's or the server's, a fresh lease) — imported pictures' checks wait for it to end.
  */
@@ -87,7 +89,12 @@ export async function GET() {
   } catch {
     // No studio database (sign-in or storage off): only this page's run counts.
   }
-  return apiJson({ llmFree: getLlmInflightCount() === 0, runGoing });
+  const olderPictures = olderPicturesLine();
+  return apiJson({
+    llmFree: getLlmInflightCount() === 0,
+    runGoing,
+    ...(olderPictures ? { olderPictures } : {}),
+  });
 }
 
 /**

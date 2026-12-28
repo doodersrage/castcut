@@ -61,6 +61,7 @@ import {
   ageUnsettled,
   bareAnswerStands,
   contentsThatStay,
+  type ClothedScene,
   gateAnswersOnFile,
   gateKeyOf,
   gatePassedFile,
@@ -74,6 +75,8 @@ import {
   filmFileNeedOf,
   keptCopyFullCheck,
   noticeSawNobody,
+  restsOnOrdinary,
+  stillNeedOf,
   storedFilePassStands,
   untracedChecksIdle,
 } from './untraced-file-check-server';
@@ -261,13 +264,14 @@ function usedNow(owner: string, { key, kept, inComfy }: FilmFile): string | null
 /** Did the server's own check pass this file, as strong as it needs, with nothing since? */
 function filePassed(owner: string, file: FilmFile): boolean {
   const { key, kept, asItself } = file;
+  const at = placeOf(file);
   const need = needOf(owner, { key, kept, asItself });
   if (!asItself || !kept) {
     const now = usedNow(owner, file);
     // One with new content goes by an answer about itself.
     if (ownContentNeed(owner, file) && !(now && contentCleared(key, now))) return false;
     return (
-      storedFilePassStands(key, need.bare, now) &&
+      storedFilePassStands(key, need.bare, now, at) &&
       (!need.full || gatePassedFile(key, need.bare, now))
     );
   }
@@ -277,11 +281,17 @@ function filePassed(owner: string, file: FilmFile): boolean {
   const sources = adultKeptCopySources(owner, kept.entryId);
   return [key, ...(sources.includes(`h:${sha256}`) ? copyOf(owner, key, kept.entryId) : [])].some(
     name =>
-      storedFilePassStands(name, need.bare, sha256) &&
+      storedFilePassStands(name, need.bare, sha256, at) &&
       (!need.full || gatePassedFile(name, need.bare, sha256)) &&
       contentCleared(name, sha256)
   );
 }
+
+/** Its name, and the entry it is checked as a kept file of. */
+const placeOf = ({ file, kept, asItself }: FilmFile) => ({
+  name: file.filename,
+  ...(asItself && kept ? { of: kept.entryId } : {}),
+});
 
 const contentCleared = (name: string, sha256: string): boolean =>
   !contentsThatStay().has(sha256) &&
@@ -306,7 +316,7 @@ const copyOf = (owner: string, key: string, entryId: string): string[] =>
 function needOf(
   owner: string,
   { key, kept, asItself }: Pick<FilmFile, 'key' | 'kept' | 'asItself'>
-): { full: boolean; bare: boolean; mustStayClothed: boolean; told: boolean } {
+): { full: boolean; bare: boolean; told: boolean } & ClothedScene {
   const names = [key, ...(asItself && kept ? copyOf(owner, key, kept.entryId) : [])];
   const each = names.map(filmFileNeedOf);
   const above = !kept
@@ -324,6 +334,7 @@ function needOf(
     full,
     bare: says.length === 0 || says.includes(true),
     mustStayClothed: each.some(need => need.mustStayClothed),
+    bareWithholds: each.some(need => need.bareWithholds),
     told: !asItself && !full && each.every(need => need.told),
   };
 }
@@ -605,6 +616,7 @@ async function checkFilm(owner: string, entryId: string): Promise<void> {
     frames: open.full,
     bare: false,
     mustStayClothed: false,
+    bareWithholds: false,
   });
   if (found.state === 'withheld') {
     // (With its row's job and files, when they are this account's.)
@@ -685,10 +697,15 @@ async function checkFile(owner: string, file: FilmFile): Promise<boolean> {
     if (filePassed(owner, file)) return true;
   }
   if (!bytes) return false;
-  const { full, bare, mustStayClothed } = needOf(owner, file);
+  const { full, bare, mustStayClothed, bareWithholds } = needOf(owner, file);
+  const at = placeOf(file);
+  const need = stillNeedOf(key, at);
   // With an answer of the full check on record, that is what counts; a question still open is asked
-  // now.
-  const picture = !full && gateAnswersOnFile(key).length === 0;
-  await judgeFile(file.file, bytes, { picture, bare, mustStayClothed });
+  // now. (A still whose clean read isn't enough is asked anyway.)
+  const picture = !full && (!need.clean || gateAnswersOnFile(key).length === 0);
+  const ordinary = restsOnOrdinary(key, at.of && `e:${at.of}`);
+  await judgeFile(file.file, bytes, {
+    ...{ picture, bare, mustStayClothed, bareWithholds, ordinary, cleanGoes: need.clean },
+  });
   return true;
 }

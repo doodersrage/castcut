@@ -66,7 +66,12 @@ import { canonicalServiceAddress } from '@/lib/server/url-safety';
 import { getStudioDb, inStudioWrite } from '@/lib/sqlite/studio-db';
 import { replyShowsNobody } from './adult-appearance-gate';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
-import { nudityReadReason } from './nudity-classifier';
+import {
+  isCleanClipReason,
+  isCleanReadReason,
+  isClipRead,
+  nudityReadReason,
+} from './nudity-classifier';
 import type { PictureInput } from './nudity-classifier-server';
 import {
   comfysSetUp,
@@ -85,7 +90,11 @@ import {
   keptCopyFullCheck,
   noticeSawNobody,
   readPictureBytesNow,
+  isClipName,
+  restsOnOrdinary,
 } from './untraced-file-check-server';
+import { noteAdultModel, noteAdultReply } from './adult-check-model-server';
+import { askAboutStill } from './still-questions';
 import { addServerNotice, hasServerNotice, setNumberedNotice } from '@/lib/sqlite/server-notices';
 import {
   ageUnsettled,
@@ -106,8 +115,13 @@ import {
   readPictureVerdict,
   refusedContents,
   unsettledContents,
+  clothedSceneOf,
   sceneMustStayClothed,
+  type ClothedScene,
   serverGateAsk,
+  NOT_ORDINARY_WHY,
+  ordinaryPass,
+  stillAnswered,
   stillQuestionsFor,
   writeGateVerdict,
   writePictureClear,
@@ -414,41 +428,60 @@ function withheldOtherwise(
 
 type Found = { state: 'clear' | 'withheld' | 'pending'; why: string };
 type Need = {
+  /** A clean picture read lets it go, a still once it was asked about as well. */
   picture: boolean;
   bare: boolean;
-  mustStayClothed: boolean;
+  /** A clean read is enough for a still too: no one speaks for it (stillNeedOf). */
+  cleanGoes?: boolean;
+  /** Made from an ordinary picture that isn't clearly adult: an adult one then stays. */
+  ordinary?: boolean;
   /** Only a clip's own frames count, not a still's answer about it. */
   frames?: boolean;
-};
+} & ClothedScene;
 
 /** Does the full check's stored answer under this key pass these bytes, on every question needed? */
 function storedGatePass(key: string, sha256: string, need: Need): boolean {
-  const gate = readGateVerdict(key, sha256);
-  return (
-    gateVerdictCovers(gate, { clip: true, bare: false }) ||
-    gateVerdictCovers(gate, { clip: false, bare: need.bare })
-  );
+  return stillAnswered(readGateVerdict(key, sha256), { full: !need.picture, bare: need.bare });
 }
 
+/** Is a stored clean read enough: does it say that it is a clip's, or the file's name? */
+const cleanIsEnough = (
+  row: { state: string; reason: string | null } | null,
+  need: Need,
+  names: readonly (string | null | undefined)[]
+): boolean =>
+  need.picture &&
+  row?.state === 'clear' &&
+  (!need.bare ||
+    need.cleanGoes === true ||
+    isCleanClipReason(row.reason) ||
+    (names.length > 0 && names.every(isClipName)));
+
 /** A stored pass, of the strength needed, for this file key and one of these contents. */
-function storedFilePass(fileKey: string, contents: readonly string[], need: Need): boolean {
+function storedFilePass(
+  fileKey: string,
+  contents: readonly string[],
+  need: Need,
+  names: readonly string[]
+): boolean {
   return contents.some(
     sha256 =>
       storedGatePass(gateKeyOf(fileKey), sha256, need) ||
-      (need.picture &&
-        !unsettledContents().has(sha256) &&
-        readComfyFileCheck(fileKey, sha256)?.state === 'clear')
+      (!unsettledContents().has(sha256) &&
+        cleanIsEnough(readComfyFileCheck(fileKey, sha256), need, names))
   );
 }
 
 /** A stored pass, of the strength needed, for this content under any name. */
-function storedContentPass(sha256: string, need: Need): boolean {
+function storedContentPass(sha256: string, need: Need, names: readonly string[]): boolean {
   if (unsettledContents().has(sha256)) return false;
   const rows = getStudioDb()
-    .prepare('SELECT file_key AS key, state FROM comfy_file_checks WHERE sha256 = ?')
-    .all(sha256) as { key: string; state: string }[];
-  return rows.some(({ key, state }) =>
-    key.startsWith('gate:') ? storedGatePass(key, sha256, need) : need.picture && state === 'clear'
+    .prepare('SELECT file_key AS key, state, reason FROM comfy_file_checks WHERE sha256 = ?')
+    .all(sha256) as { key: string; state: string; reason: string | null }[];
+  return rows.some(row =>
+    row.key.startsWith('gate:')
+      ? storedGatePass(row.key, sha256, need)
+      : cleanIsEnough(row, need, names)
   );
 }
 
@@ -478,8 +511,14 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
     return { state: 'withheld', why: 'the same picture was withheld under another name' };
   const differs = known.find(ageUnsettled);
   if (differs) return { state: 'pending', why: differs.why };
-  const bare = need.bare ? known.find(bareAnswerStands) : undefined;
-  if (bare) return { state: need.mustStayClothed ? 'withheld' : 'pending', why: bare.why };
+  const bare = known.find(
+    gate => bareAnswerStands(gate) && (need.bare || gate.why === NOT_ORDINARY_WHY)
+  );
+  if (bare) {
+    // (Not clearly adult is no matter of skin: as strict as when it is asked.)
+    const no = bare.why === NOT_ORDINARY_WHY ? need.mustStayClothed : need.bareWithholds;
+    return { state: no ? 'withheld' : 'pending', why: bare.why };
+  }
   // It read as adult and nobody was seen in it, under any of its names: that answer stands, it
   // isn't asked again.
   const nobody = known.find(gate => gate.state === 'pending' && sawNobodyIn(gate.why));
@@ -487,7 +526,7 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
   const covering = known.find(
     gate =>
       gateVerdictCovers(gate, { clip: true, bare: false }) ||
-      (!need.frames && gateVerdictCovers(gate, { clip: false, bare: need.bare }))
+      (!need.frames && stillAnswered(gate, { full: !need.picture, bare: need.bare }))
   );
   if (covering) return { state: 'clear', why: covering.why };
   if (source.file) {
@@ -495,7 +534,9 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
     if (picture === 'withheld') return { state: 'withheld', why: 'the picture check withheld it' };
     const own = ownCheckSawNobody(source.file, source.sha256);
     if (own) return { state: 'pending', why: own };
-    if (need.picture && picture === 'clear')
+    const key = adultFileKey(source.file)!;
+    const read = picture === 'clear' ? readComfyFileCheck(key, source.sha256) : null;
+    if (cleanIsEnough(read, need, [source.file.filename]))
       return { state: 'clear', why: 'the picture check cleared it' };
   }
   return null;
@@ -506,7 +547,25 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
  * name the take's pictures have an answer under (the same bytes are asked about once).
  */
 async function judgeSource(source: Source, need: Need, keys: readonly string[]): Promise<Found> {
+  const found = await judgeSourceItself(source, need, keys);
+  if (found.state !== 'clear' || !need.ordinary) return found;
+  // An adult picture made from an ordinary one that isn't clearly adult stays, though it passed.
+  const key = source.file && adultFileKey(source.file);
+  const read = key ? readComfyFileCheck(key, source.sha256) : null;
+  return need.picture && (!read || isCleanReadReason(read.reason))
+    ? found
+    : { state: 'pending', why: MADE_FROM_ORDINARY };
+}
+const MADE_FROM_ORDINARY = 'made from an ordinary picture that did not read as clearly adult';
+
+async function judgeSourceItself(
+  source: Source,
+  given: Need,
+  keys: readonly string[]
+): Promise<Found> {
   const known = answersOn(source, keys);
+  // (An age question alone doesn't take back that it didn't read as clearly adult.)
+  const need = known.some(ordinaryPass) ? { ...given, bare: true } : given;
   const stored = storedAnswer(source, need, known);
   const bare = known.some(gate => gate.state === 'withheld')
     ? undefined
@@ -534,13 +593,23 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
         // read again next time
       }
     }
-    return { state: 'clear', why: nudityReadReason(read) };
+    // (Asked about both questions below: one that is no clip.)
+    if (!need.bare || need.cleanGoes || isClipRead(read))
+      return { state: 'clear', why: nudityReadReason(read) };
   }
   if (lately) return { state: 'pending', why: lately.why };
+  /** The last answer: did a model give one? null: it wasn't asked. */
+  let model: boolean | null = null;
+  const put = async (input: Parameters<typeof serverGateAsk>[0]) => {
+    const result = await serverGateAsk(input);
+    model = result.available;
+    if (model) noteAdultReply();
+    return result;
+  };
   const { askAboutClipFrames, frameReplyPasses } = await import('./clip-frame-gate-server');
   // A clip: the frames the server's own read scored highest (never the page's).
   const clip = await askAboutClipFrames(source.bytes, read.top ?? [], imageDataUrl =>
-    serverGateAsk({ imageDataUrl, clothed: false })
+    put({ imageDataUrl, clothed: false })
   );
   let found: Found;
   let asked: GateAsked[];
@@ -572,16 +641,37 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
     asked = need.bare ? ['age', 'bare'] : ['age'];
     const still = source.bytes;
     const imageDataUrl = `data:${mimeOf(still)};base64,${Buffer.from(still).toString('base64')}`;
-    const result = await serverGateAsk({ imageDataUrl, clothed: need.bare });
-    found =
-      sawNobody(result) ??
-      (await judgeStillResult({
-        result,
-        bare: need.bare,
-        mustStayClothed: need.mustStayClothed,
+    if (need.picture && need.bare && read.flag === 'clean') {
+      const said = await askAboutStill({
+        ask: question =>
+          put({
+            imageDataUrl,
+            clothed: question === 'both',
+            ...(question === 'ordinary' ? { ordinary: true } : {}),
+          }),
         sha256: source.sha256,
-        askAge: () => serverGateAsk({ imageDataUrl, clothed: false }),
-      }));
+        read: read.flag,
+        readWhy: nudityReadReason(read),
+        adult: false,
+        mustStayClothed: need.mustStayClothed,
+        bareWithholds: need.bareWithholds,
+      });
+      asked = said.asked;
+      found = said;
+    } else {
+      const result = await put({ imageDataUrl, clothed: need.bare });
+      // (Bare skin counts, whoever it did or didn't count.)
+      const skin = need.bare && result.reply?.bare === 'yes';
+      found =
+        (skin ? null : sawNobody(result)) ??
+        (await judgeStillResult({
+          result,
+          bare: need.bare,
+          mustStayClothed: need.bareWithholds,
+          sha256: source.sha256,
+          askAge: () => put({ imageDataUrl, clothed: false }),
+        }));
+    }
   }
   if (changed()) return { state: 'pending', why: FILE_CHANGED };
   try {
@@ -589,6 +679,7 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
   } catch {
     // asked again next time
   }
+  if (model !== null) noteAdultModel(model);
   // The file's own check may wait for this very answer.
   const own = source.file && adultFileKey(source.file);
   if (own && found.state === 'clear') {
@@ -692,7 +783,11 @@ function questionsFor(
   }
   const jobs = { own, page };
   const all = [...page, ...own].filter(id => id?.trim());
-  const mustStayClothed = sceneMustStayClothed(all);
+  // Only a job recorded for these very files withholds for bare skin: not the row's, nor the hold's.
+  const { mustStayClothed, bareWithholds } = clothedSceneOf({
+    own: named.flatMap(file => readFileJobIds(adultFileKey(file)!)),
+    page: all,
+  });
   const above = [...fileKeys].map(fullCheckBySources);
   if (row) above.push(keptCopyFullCheck(row.id));
   return {
@@ -704,6 +799,10 @@ function questionsFor(
     // A scene that must stay clothed is always asked about skin, whatever else its words say.
     bare: mustStayClothed || stillQuestionsFor(jobs).bare || above.some(need => need.bare),
     mustStayClothed,
+    bareWithholds,
+    ordinary:
+      [...fileKeys].some(key => restsOnOrdinary(key)) ||
+      Boolean(row && restsOnOrdinary(`e:${row.id}`)),
   };
 }
 
@@ -894,6 +993,7 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
 
   // 2. The strength needed, and the questions the server asks itself.
   const need = questionsFor(named, rowPictures, row, record, needs);
+  const clipNames = named.map(file => file.filename ?? '');
 
   const contents = needs?.contents ?? [];
   const sources: Source[] = [];
@@ -913,7 +1013,7 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
         (!needs?.own.length || needs.own.includes(copy.sha256))
     ) === true;
   /** A pass on record for that file, for a content the server knows to be the hold's own. */
-  const filePassed = (key: string) => storedFilePass(key, needs?.own ?? [], need);
+  const filePassed = (key: string) => storedFilePass(key, needs?.own ?? [], need, clipNames);
   /** Was it read from the ComfyUI that file of the hold is on? */
   const its = ({ file, comfyUrl }: Source) =>
     !!file &&
@@ -1022,7 +1122,10 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
   // 3. Each source's verdict (the server's own).
   const results: Found[] = [];
   for (const source of sources) {
-    const found = await judgeSource(source, need, answeredAs);
+    // Each file by the jobs recorded for it, not by those of the others in its row.
+    const key = adultFileKey(source.file ?? pictures[source.index] ?? {});
+    const bareWithholds = need.bareWithholds && (!key || sceneMustStayClothed(readFileJobIds(key)));
+    const found = await judgeSource(source, { ...need, bareWithholds }, answeredAs);
     results.push(found);
     if (found.state === 'withheld') break;
   }
@@ -1051,7 +1154,7 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
     const passed = new Set(sources.map(source => source.sha256));
     const refused = refusedContents();
     const missing = contents.filter(
-      sha256 => !passed.has(sha256) && !storedContentPass(sha256, need)
+      sha256 => !passed.has(sha256) && !storedContentPass(sha256, need, clipNames)
     );
     if (missing.length > 0) {
       if (unread === 0) lost = true;
@@ -1065,7 +1168,8 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
     console.info(`[adult-release] a hold stays: ${waiting.why}`);
     if (recordId && record && !isClip)
       await keepPictures(owner, recordId, pictures, sources, Boolean(record.h), its);
-    if (results.some(bareAnswerStands)) noticeBareReview(owner, entryId, 'waits');
+    if (results.some(found => bareAnswerStands(found) && found.why === GATE_BARE_PENDING_WHY))
+      noticeBareReview(owner, entryId, 'waits');
     // Once per picture: its file, and the app's copy of it, have the same place in the take.
     const said = new Set<number>();
     results.forEach(({ why }, at) => {

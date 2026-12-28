@@ -286,7 +286,13 @@ function fromSavedDataWithEntry(who: Who, id: string, filename = STILL) {
 /** The server confirmed that entry then: it speaks for its file. */
 async function confirmed(who: Who, id: string) {
   const { markEntryConfirmed } = await import('./server-verdict-server');
-  markEntryConfirmed(who.userId, id, m.seal.sha256Hex(PICTURE));
+  const sha256 = m.seal.sha256Hex(PICTURE);
+  markEntryConfirmed(who.userId, id, sha256);
+  // (On both questions: a still is asked about both.)
+  const { adultFileKey } = await import('../gallery/adult-check');
+  const { writeGateVerdict } = await import('./server-verdict-server');
+  const key = `gate:${adultFileKey(output(STILL))!}`;
+  writeGateVerdict(key, sha256, 'clear', ['age', 'bare'], 'it passed');
 }
 /** Kept on the server under an id no Gallery row has. */
 function keepWithoutEntry(who: Who, id = KEPT, index = 0, buffer: Buffer = PICTURE) {
@@ -990,7 +996,7 @@ describe('a ComfyUI output whose owner was taken from saved data', () => {
       await checkAnswers({ flag: 'unknown' });
       row(who, 'take-1', { images: [output(STILL)] });
       m.db.getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 700000').run();
-      answer = { flag: 'clean' };
+      [answer, gateSays] = [{ flag: 'clean' }, 'passes'];
       await waits(await asks(who));
       await checkPasses();
       assert.equal((await asks(who)).status, 200);

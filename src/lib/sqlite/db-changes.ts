@@ -24,6 +24,7 @@ export const NEED_KV_KEYS = [
   LINKS_KEY,
   'adult-full-check:',
   'adult-job-rating',
+  'adult-job-tool:',
   'comfy-file-job:',
   'comfy-input-sha:',
 ] as const;

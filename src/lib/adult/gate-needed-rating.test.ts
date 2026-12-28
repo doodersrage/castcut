@@ -333,13 +333,13 @@ for (const mode of MODES) {
       assert.deepEqual(await waysOut(who, made), []);
       assert.deepEqual([...new Set(asked)], [true]);
     });
-    it('pg13, plain words: as before', async () => {
+    it('pg13, plain words: asked about bare skin as well, and it goes', async () => {
       read = 'clean';
-      age = 'nothing';
       const who = userOf(mode);
       const made = await make(who, { rating: 'pg13' });
       assert.equal(m.untraced.gateNeededFor(m.check.adultFileKey(made.image)!), false);
       assert.equal((await waysOut(who, made)).length > 0, true);
+      assert.deepEqual([...new Set(asked)], [true]);
     });
     for (const [what, table] of [
       ['the stored answers', 'comfy_file_checks'],

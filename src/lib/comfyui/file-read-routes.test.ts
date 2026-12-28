@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { cleanStillsPass } from '../adult/clean-stills-harness';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
@@ -167,13 +168,16 @@ beforeEach(() => {
   resetStores();
   files = {};
   asked = [];
-  // An untraced file's picture check reads it clean (file-owner.test.ts covers that check).
-  m.untraced.setUntracedCheckDepsForTests({
-    classify: async () => ({ flag: 'clean', score: 0.01 }),
-    ask: async () => ({ available: false, why: 'no vision model', reply: null }),
-    askClip: async () => null,
-    log: () => {},
-  });
+  // An untraced file's picture check reads it clean (file-owner.test.ts covers that check), and a
+  // still a job made passes the question about it.
+  m.untraced.setUntracedCheckDepsForTests(
+    cleanStillsPass({
+      classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+      ask: async () => ({ available: false, why: 'no vision model', reply: null }) as never,
+      askClip: async () => null,
+      log: () => {},
+    })
+  );
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input.toString());
     const method = init?.method ?? 'GET';

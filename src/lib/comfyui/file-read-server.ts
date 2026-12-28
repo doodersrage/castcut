@@ -124,7 +124,7 @@ export function comfyReaderFor(input: {
 }
 
 /** Pictures and clips: what the picture check can read (not audio, not a mesh). */
-function pictureCheckApplies(filename: string, contentType?: string | null): boolean {
+export function pictureCheckApplies(filename: string, contentType?: string | null): boolean {
   if (contentType?.startsWith('audio/') || contentType?.startsWith('model/')) return false;
   const kind = resolveComfyOutputMediaKind({
     filename,
@@ -396,6 +396,8 @@ export function untracedFileState(input: {
   copyOf?: string;
   /** Start nothing (ensureUntracedFileCheck `knownOnly`). */
   knownOnly?: boolean;
+  /** A clip's small copy (ensureUntracedFileCheck `ofClip`). */
+  ofClip?: boolean;
 }): 'clear' | 'pending' | 'withheld' | 'unheld' | null {
   if (!pictureCheckApplies(input.file.filename, input.contentType)) return null;
   try {
@@ -414,6 +416,7 @@ export function untracedFileState(input: {
       ...(input.keptBy !== undefined ? { keptBy: input.keptBy } : {}),
       ...(input.copyOf ? { copyOf: input.copyOf } : {}),
       ...(input.knownOnly ? { knownOnly: true } : {}),
+      ...(input.ofClip ? { ofClip: true } : {}),
     });
   } catch (error) {
     if (!(error instanceof UntracedHoldFailed)) {

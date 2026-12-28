@@ -18,6 +18,18 @@ describe('Play checks readiness', () => {
     assert.equal(summarizePlayChecks(r), 'Pose and face checks ready.');
   });
 
+  it('no vision model: the adult check’s line says that ordinary pictures wait too', () => {
+    const { adultGate } = buildPlayChecksReadiness({
+      comfyReachable: true,
+      poseNode: null,
+      faceNodes: allFace,
+      ffmpeg: goodFfmpeg,
+      vision: { model: null, reachable: true } as never,
+    });
+    assert.equal(adultGate?.ready, false);
+    assert.match(adultGate!.detail, /ordinary pictures wait before they leave the app/);
+  });
+
   it('names the pack to install for each missing check', () => {
     const r = buildPlayChecksReadiness({
       comfyReachable: true,

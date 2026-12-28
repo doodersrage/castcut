@@ -1,6 +1,7 @@
 /**
  * A big file is read for its check when that runs: each answer goes with the content it is about.
  */
+import { cleanStillsPass } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, it } from 'node:test';
@@ -46,7 +47,7 @@ beforeEach(async () => {
     return comfy(input, init);
   }) as typeof fetch;
   const { setUntracedCheckDepsForTests } = await import('./untraced-file-check-server');
-  setUntracedCheckDepsForTests({
+  setUntracedCheckDepsForTests(cleanStillsPass({
     classify: async bytes => {
       checked.push(sum(bytes));
       return (carries('good')(bytes)
@@ -65,7 +66,7 @@ beforeEach(async () => {
     askClip: async () => null,
     passes: said => (said as { answer?: string } | null)?.answer === 'yes',
     log: () => undefined,
-  });
+  }));
 });
 
 async function own(who: Who, name: string, bytes: Buffer): Promise<void> {

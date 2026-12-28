@@ -453,7 +453,7 @@ describe('what a page is told before it builds a file', () => {
       [url, KEPT].map(each => ({ url: each, why: NOT_CHECKED_WHY }))
     );
     const { heldReasonOf, LeftOutTally } = await import('../gallery/page-export-held');
-    const answer = { held: new Map([[url, NOT_CHECKED_WHY]]), checkNotReady: false };
+    const answer = { held: new Map([[url, NOT_CHECKED_WHY]]), checkNote: '' };
     const reason = heldReasonOf(answer, [url], { marksOnly: [url] });
     assert.ok(reason);
     const tally = new LeftOutTally();
@@ -467,6 +467,8 @@ describe('what a page is told before it builds a file', () => {
     const { recordAdultHeldFile } = await import('../sqlite/adult-held');
     other();
     recordAdultHeldFile('bob', 'a-record', { file: result.image }, 'withheld');
+    const { nobodyInThem } = await import('./clean-stills-harness');
+    await nobodyInThem();
     await forget();
     const urls = [result.url, KEPT];
     const { body } = await pageAnswer(who, [result.url]);

@@ -156,8 +156,18 @@ for (const mode of MODES) {
       const reply = { confidence: 95, people: 1, youngestAge: serverSays === 'yes' ? 35 : 15 };
       verdicts.setServerGateAskForTests(
         async () =>
-          ({ available: true, reply: { answer: serverSays, ...reply, bare: 'no' } }) as never
+          ({ available: true, reply: { answer: serverSays, ...reply, bare: serverSays === 'no' ? 'yes' : 'no' } }) as never
       );
+      // (The files' own checks ask the same model.)
+      const untraced = await import('./untraced-file-check-server');
+      const bare = serverSays === 'no' ? 'yes' : 'no';
+      untraced.setUntracedCheckDepsForTests({
+        classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+        ask: async () =>
+          ({ available: true, reply: { answer: serverSays, ...reply, bare } }) as never,
+        askClip: async () => null,
+        log: () => undefined,
+      });
       return {
         made,
         settle: async () => {

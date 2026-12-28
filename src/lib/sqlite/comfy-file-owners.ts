@@ -70,6 +70,7 @@ export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-full-check',
   'adult-job-rating',
   'adult-job-rating-since',
+  'adult-job-tool',
   'adult-seals',
   'adult-hash-rollout',
   'comfy-input-sha',

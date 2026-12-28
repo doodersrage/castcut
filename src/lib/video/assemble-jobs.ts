@@ -410,7 +410,8 @@ export async function startFilmAssembleJob(
     if (!(error instanceof InlineSoundNotCheckedError)) throw error;
     throw new Error(`This film can't be made: ${error.message}`, { cause: error });
   });
-  const heldIndex = await adultHeldIndexForShots(input.userId, asked.shots, asked.sounds);
+  const over = [...asked.sounds, { url: input.logo?.url ?? undefined }];
+  const heldIndex = await adultHeldIndexForShots(input.userId, asked.shots, over);
   if (heldIndex.unreadable) {
     const { adultRegisterUnreadableMessage } = await import('../gallery/adult-check');
     throw new Error(adultRegisterUnreadableMessage());
@@ -420,7 +421,7 @@ export async function startFilmAssembleJob(
     throw new Error(adultUnreadShotMessage());
   }
   const held = adultHeldShots(asked.shots, heldIndex);
-  const soundsHeld = asked.sounds.filter(ref => heldIndex.held(ref));
+  const soundsHeld = over.filter(ref => heldIndex.held(ref));
   const heldSounds = soundsHeld.length + ((await soundContentHeld(input.userId, asked)) ? 1 : 0);
   if (held.length > 0 || heldSounds > 0) {
     const { adultHeldBlockedMessage, adultHeldShotTitles, adultLegacyFilmNote } =

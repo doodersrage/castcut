@@ -131,6 +131,17 @@ function passed(m: Loaded, name: string, on: ('age' | 'bare')[] = ['age', 'bare'
     'the adult check passed it'
   );
 }
+/**
+ * On record that nobody is in it: enough for a still that needs no full check, and never for one
+ * that does.
+ */
+function plainStill(m: Loaded, ...contents: (string | Buffer | [key: string, bytes: Buffer])[]) {
+  for (const of of contents) {
+    const [key, sha256] = typeof of === 'string' ? [keyOf(m, of), contentOf(of)] : Array.isArray(of) ? [of[0], sha(of[1])] : [`f:${sha(of).slice(0, 32)}`, sha(of)];
+    m.owners.writeComfyFileCheck(key, sha256, 'clear', 'the picture read as clean');
+    m.verdicts.writeGateVerdict(`gate:${key}`, sha256, 'clear', ['bare'], m.verdicts.NOBODY_WHY);
+  }
+}
 const keyOf = (m: Loaded, name: string, type = 'output') => m.check.adultFileKey(file(name, type))!;
 /** Asked once so that its checks run, then again with their answers. */
 async function leaves(m: Loaded, who: Who, url: string, kept?: string): Promise<string[]> {
@@ -204,16 +215,18 @@ for (const mode of MODES) {
       assert.deepEqual(await waysOut(who, made), EVERYWHERE);
     });
 
-    it('guard: a result of an ordinary still needs the picture read only', async () => {
+    it('guard: a result of an ordinary still needs no full check', async () => {
       const { m, who } = await begin(mode, PLAIN);
       const made = result(m, who, RESULT, [TAKE]);
+      plainStill(m, TAKE, RESULT);
       assert.deepEqual(await waysOut(who, made), EVERYWHERE);
       assert.equal(asked.length, 0);
     });
 
-    it('guard: a result with no source on record needs the picture read only', async () => {
+    it('guard: a result with no source on record needs no full check', async () => {
       const { m, who } = await begin(mode);
       const made = result(m, who, RESULT, []);
+      plainStill(m, RESULT);
       assert.deepEqual(await waysOut(who, made), EVERYWHERE);
       assert.equal(asked.length, 0);
     });
@@ -275,6 +288,7 @@ for (const mode of MODES) {
           images: [file(name)],
           parentGalleryEntryId: parent,
         });
+        plainStill(m, 'plain.png', name);
         answers = new Set();
         assert.equal((await leaves(m, who, view(name))).length === 0, waits, name);
         assert.equal(askedAbout(name).length > 0, waits, name);
@@ -293,6 +307,7 @@ for (const mode of MODES) {
         m.owners.recordComfyFileOwner(file(name), who.userId ?? '', 'before');
         m.owners.recordComfyJobOwner(`job-of-${name}`, who.userId ?? '', { origin: 'before' });
         m.verdicts.markEntryConfirmed(who.userId, `row-${name}`, contentOf(name));
+        plainStill(m, name);
         if (from.length) m.held.recordAdultHeldDerived(who.userId, from.map(sourceOf), [file(name)]);
         answers = new Set();
         assert.equal((await leaves(m, who, view(name))).length === 0, waits, name);
@@ -335,6 +350,12 @@ for (const mode of MODES) {
       ] as const) {
         const bytes = picture(id);
         const url = await keep(m, who, 'extend', id, bytes, {}, row);
+        await m.untraced.untracedChecksIdle();
+        // (Checked as itself, or by the name its row has for it.)
+        const { keptFileRef } = await import('./kept-media-address');
+        const own = m.check.adultFileKey(keptFileRef(who.userId ?? '', id, 0, 'kept.png'))!;
+        plainStill(m, 'plain.png', [own, bytes], [keyOf(m, `castcut-extend-${id}.png`), bytes]);
+        asked = [];
         answers = new Set();
         assert.deepEqual(await leaves(m, who, url, id), waits ? [] : COPY, id);
         assert.equal(asked.some(each => each.sha256 === sha(bytes)), waits, id);
@@ -440,7 +461,8 @@ for (const mode of MODES) {
       m.ready.setPictureCheckReadyForTests(true);
       passed(m, TAKE);
       const made = result(m, who, RESULT, []);
-      assert.equal((await leaves(m, who, made.url)).length > 0, true, 'by the picture read');
+      plainStill(m, RESULT);
+      assert.equal((await leaves(m, who, made.url)).length > 0, true, 'with no full check');
       m.held.recordAdultHeldDerived(who.userId, [sourceOf(TAKE)], [file(RESULT)]);
       asked = [];
       const { cloudUploadBytesLeaving, storedContentsLeaving } = await import(
@@ -481,6 +503,7 @@ for (const mode of MODES) {
       const made = result(m, who, RESULT, []);
       const bytes = new Uint8Array(comfyFiles.get(RESULT)!);
       const send = () => cloudUploadBytesLeaving({ userId: who.userId, bytes, mime: 'image/png' });
+      plainStill(m, RESULT);
       assert.equal(await send(), 'go');
       await leaves(m, who, made.url);
       assert.deepEqual([await send(), asked.length], ['go', 0], 'the control');
@@ -552,6 +575,7 @@ for (const mode of MODES) {
         const made = result(m, who, name, []);
         const key = keyOf(m, name);
         storeLink(m, who, `file:${key}`, { k: [key], src: [key, `h:${h ?? contentOf(name)}`], t: 1 });
+        plainStill(m, name);
         answers = new Set();
         assert.equal((await leaves(m, who, made.url)).length === 0, waits, name);
         assert.equal(askedAbout(name).length > 0, waits, name);
@@ -566,6 +590,7 @@ for (const mode of MODES) {
         ['of-a-recording.png', 'd'.repeat(64), false],
       ] as const) {
         const made = result(m, who, name, [{ sha256 }]);
+        plainStill(m, name);
         answers = new Set();
         assert.equal((await leaves(m, who, made.url)).length === 0, waits, name);
         assert.equal(askedAbout(name).length > 0, waits, name);
@@ -837,6 +862,7 @@ for (const mode of MODES) {
       const { m, who } = await begin(mode);
       passed(m, TAKE);
       const made = result(m, who, RESULT, []);
+      plainStill(m, RESULT);
       const goes = async () => {
         await m.egress.untracedAddressLeaving(made.url, { userId: who.userId });
         await m.untraced.untracedChecksIdle();
@@ -904,7 +930,8 @@ for (const mode of MODES) {
               { prompt: PLAIN, status: 'completed', queuedAt: 1, completedAt: 2, comfyUrl: COMFY, ...row, ...extra } as never,
             ]) as never
           );
-        answers = new Set();
+        if (!needs) plainStill(m, TAKE);
+        answers = needs ? new Set() : null;
         save({ adultCheck: { state: 'pending', at: 2, classify: true } });
         save({});
         await m.release.adultReleasesIdle();

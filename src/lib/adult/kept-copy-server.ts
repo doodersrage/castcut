@@ -24,7 +24,11 @@ import { givingWay } from '../server/give-way';
  * passed it, or can't tell. Neither leaves; whoever asks counts it and says why.
  */
 
-import { comfyReaderForOwner, untracedFileState } from '../comfyui/file-read-server';
+import {
+  comfyReaderForOwner,
+  pictureCheckApplies,
+  untracedFileState,
+} from '../comfyui/file-read-server';
 import { resolveComfyFileAccessFor } from '../comfyui/file-access-server';
 import {
   OWNED_ENGINE_IDS,
@@ -56,13 +60,16 @@ import {
   readGalleryThumbFile,
   readIdentityFile,
 } from '../gallery/media-store';
+import { keptGalleryFile } from '../gallery/kept-files';
 import { ownSaveMadeOf } from '../gallery/own-saves';
 import {
   adultHeldContentElsewhere,
   adultEntryLinks,
   adultFileLinkedFor,
+  adultFileMadeFrom,
   adultFileSources,
   adultHeldElsewhere,
+  galleryRowsListing,
   adultKeptCopySources,
   recordAdultHeldDerived,
   recordAdultKeptCopy,
@@ -77,18 +84,25 @@ import { nudityClassifierEnabled } from './nudity-classifier';
 import { mayBeUntracedAddress, readToLeave } from './untraced-egress-server';
 import { adultHeldIndexFor } from '../gallery/adult-held-server';
 import {
-  fullCheckOf,
+  contentFullCheck,
   keptCopyFullCheck,
+  restsOnOrdinary,
+  stillNeedOf,
   untracedCheckKey,
   untracedHoldFailureCount,
 } from './untraced-file-check-server';
 import {
+  NOT_ORDINARY_WHY,
+  bareAnswerStands,
+  contentWaitsForPerson,
+  gateAnswersOnContent,
+  gateAnswersOnFile,
   gateKeyOf,
-  gatePassedFile,
-  gateVerdictCovers,
   readGateVerdict,
   refusedContents,
   refusedFile,
+  ageUnsettled,
+  stillAnswered,
   unsettledContents,
 } from './server-verdict-server';
 import { engineOfViewPath } from '../engine/engine-view-type';
@@ -205,6 +219,38 @@ function keptEntryRefs(owner: string | null, entryId: string) {
 }
 
 type KeptOriginal = { entryId: string; index: number; source: FileRef };
+
+/**
+ * An entry's pictures, by the key each is checked under: ComfyUI's files, or the app's own copies of
+ * what a tool saved. May throw.
+ */
+export function stillsOfEntry(
+  owner: string,
+  entryId: string
+): { key: string; name: string; index: number; file: FileRef | null }[] {
+  const row = readGalleryEntryForCheck(owner, entryId);
+  if (!row || row === 'unreadable' || isOwnedEngineId(row.engineId?.trim() ?? '')) return [];
+  const kept = keptGalleryFileIndexes({ userId: owner || null, entryId }).originals;
+  const named = ownSaveMadeOf(row) ? [] : [...keptOriginalsOf(row)];
+  const own = kept.filter(index => !named.some(([, copy]) => copy.index === index));
+  return [
+    ...named.map(([key, { index, source }]) => ({
+      ...{ key, name: source.filename, index, file: source },
+    })),
+    ...own.flatMap(index => {
+      const where = { userId: owner || null, entryId, index };
+      const file = keptFileRef(
+        owner,
+        entryId,
+        index,
+        // (Not its bytes: a whole library is listed by this.)
+        keptGalleryFile(where)?.filename ?? ''
+      );
+      const key = adultFileKey(file);
+      return key ? [{ key, name: file.filename, index, file: null }] : [];
+    }),
+  ].filter(({ name }) => pictureCheckApplies(name, null));
+}
 
 /** Which of a row's pictures is a copy of each ComfyUI file it names, by the file's key. */
 function keptOriginalsOf(row: KeptSource & { id: string }): Map<string, KeptOriginal> {
@@ -411,49 +457,105 @@ function sourceKeys(url: string): { key: string; checkKey: string }[] {
     .map(key => ({ key, checkKey: untracedCheckKey(key, engine) }));
 }
 
-/** Did the full check pass this content under this name, on what it needs to be asked? */
-function gatePassed(key: string, sha256: string, bare: boolean): boolean {
-  const gate = readGateVerdict(gateKeyOf(key), sha256);
-  return (
-    gateVerdictCovers(gate, { clip: true, bare: false }) ||
-    gateVerdictCovers(gate, { clip: false, bare })
-  );
-}
+/** Did the server's own check pass this content under this name, on what it needs to be asked? */
+const gatePassed = (key: string, sha256: string, need: { full: boolean; skin: boolean }) =>
+  stillAnswered(readGateVerdict(gateKeyOf(key), sha256), { full: need.full, bare: need.skin });
 
 /** A stored yes, of the strength this file needs, about what the link says it held. */
 function passedThen(url: string, contents: Contents): boolean {
   return sourceKeys(url).some(({ key, checkKey }) => {
     const engine = checkKey === key ? null : 'another';
-    const need = fullCheckOf(key, engine);
-    const { bare } = need;
+    const name = comfyRefFromViewUrl(url)?.filename;
+    const need = stillNeedOf(key, { engine, name });
     return [...contents].some(sha256 => {
       if (unsettledContents().has(sha256)) return false;
-      const full = gatePassed(key, sha256, bare);
+      const full = gatePassed(key, sha256, need);
       const read = readComfyFileCheck(checkKey, sha256)?.state;
-      return full ? read !== 'withheld' : read === 'clear' && !bare && !need.full;
+      return full ? read !== 'withheld' : read === 'clear' && need.clean;
     });
   });
 }
 
+/** Does an answer on record keep what was made from this in, though the file is gone? */
+function waitsForReview(key: string, contents: Contents): boolean {
+  return contents.size > 0
+    ? [...contents].some(contentWaitsForPerson)
+    : gateAnswersOnFile(key).some(answer => bareAnswerStands(answer) || ageUnsettled(answer));
+}
+
 /**
- * A source that is gone: its link and the answers on record decide, and whether what is left needs
- * the full check.
+ * Does this content wait by an answer on record: not clearly adult, or bare skin where the files on
+ * record with it are asked about that? For what has the content and names no file any more: of a
+ * scene that may show nudity, it doesn't wait for bare skin.
  */
-function goneSource(keys: readonly string[], contents: Contents): SourceAnswer {
-  const answer: SourceAnswer = said('unknown');
+const contentWaitsByAnswer = (sha256: string): boolean =>
+  contentNotClearlyAdult(sha256) ||
+  (gateAnswersOnContent(sha256).some(bareAnswerStands) && contentFullCheck(sha256).bare);
+const contentNotClearlyAdult = (sha256: string): boolean =>
+  gateAnswersOnContent(sha256).some(
+    answer => bareAnswerStands(answer) && answer.why === NOT_ORDINARY_WHY
+  );
+
+/** Did the server's own check pass this file then, or this content under any name? */
+function passedOnRecord(key: string, contents: Contents, need: { full: boolean; skin: boolean }) {
+  if (contents.size === 0) {
+    const answers = gateAnswersOnFile(key);
+    const asks = { full: need.full, bare: need.skin };
+    return answers.length > 0 && answers.every(answer => stillAnswered(answer, asks));
+  }
+  return [...contents].some(
+    sha256 =>
+      gatePassed(key, sha256, need) ||
+      gateAnswersOnContent(sha256).some(answer =>
+        stillAnswered(answer, { full: need.full, bare: need.skin })
+      )
+  );
+}
+
+/**
+ * The app's own kept originals of a file that is gone, asked about in its place: those with the
+ * content the link knows, if it does. The strictest; null: there is none.
+ */
+function keptInstead(key: string, contents: Contents, asked: Asked): LeavingVerdict | null {
+  let verdict: LeavingVerdict | null = null;
+  for (const { owner, id } of galleryRowsListing(key)) {
+    const copy = keptEntryRefs(owner || null, id).copies.get(key);
+    if (!copy) continue;
+    const where = { userId: owner || null, entryId: id, index: copy.index };
+    const file = readGalleryOriginalFile(where);
+    if (!file || (contents.size > 0 && !contents.has(sha256Hex(file.buffer)))) continue;
+    const state = keptFileCheckState({
+      ...{ owner, entryId: id, index: copy.index, source: copy.source },
+      ...{ engineId: null, link: false },
+      ...(asked.knownOnly ? { knownOnly: true } : {}),
+    });
+    const said = state === 'withheld' ? 'adult' : state === 'clear' ? 'go' : 'waiting';
+    verdict = stricter<LeavingVerdict>(verdict ?? 'go', said);
+  }
+  return verdict;
+}
+
+/**
+ * A source that is gone: its link and the answers on record decide, then the app's own copy of it,
+ * and whether what is left needs the full check.
+ */
+function goneSource(keys: readonly string[], contents: Contents, asked: Asked): SourceAnswer {
+  let answer: SourceAnswer = said('unknown');
   for (const key of keys) {
     if (!key.startsWith('f:')) continue;
     if (contents.size === 0 && refusedFile(key)) return said('adult');
-    const { full, bare } = fullCheckOf(key);
-    if (!full) continue;
-    // Only a pass for the content the link knows.
-    const passed =
-      contents.size > 0
-        ? [...contents].some(sha256 => gatePassed(key, sha256, bare))
-        : gatePassedFile(key, bare);
-    if (passed) continue;
-    answer.full = true;
-    answer.bare ||= bare;
+    if (waitsForReview(key, contents)) {
+      answer = stricterMadeFrom<SourceVerdict>(answer, said('waiting'));
+      continue;
+    }
+    const need = stillNeedOf(key);
+    if (need.clean || passedOnRecord(key, contents, need)) continue;
+    const kept = keptInstead(key, contents, asked);
+    if (kept) {
+      answer = stricterMadeFrom<SourceVerdict>(answer, said(kept));
+      continue;
+    }
+    answer = { ...answer, full: true, bare: answer.bare || need.skin };
   }
   return answer;
 }
@@ -492,7 +594,11 @@ async function askAddressNow(
 ): Promise<SourceAnswer> {
   const { owner, index } = asked;
   const kept = keptMediaOf(url);
-  if (kept?.identity) return said(identityLockLeaving(owner, index) ?? 'unknown');
+  if (kept?.identity) {
+    // Replaced or removed since: it says nothing about what was made from the one before.
+    if (!(await identityLockIs(owner, contents))) return contentAlone(contents);
+    return said(identityLockLeaving(owner, index) ?? 'unknown');
+  }
   if (kept) return said(await sourceLeaving(kept.entryId, asked));
   let made = await toolSourceLeaving(url, asked);
   if (!sees && !made.full && !mayBeUntracedAddress(url)) return made;
@@ -519,7 +625,7 @@ async function askAddressNow(
   } else if (read.why === 'gone') {
     const keys = adultRefKeys({ url });
     // What it needed because of its own sources is needed by what is left of it.
-    answer = stricterMadeFrom<SourceVerdict>(made, goneSource(keys, contents));
+    answer = stricterMadeFrom<SourceVerdict>(made, goneSource(keys, contents, asked));
   } else if (
     contents.size === 0 &&
     sourceKeys(url).some(each => refusedFile(each.key, each.checkKey))
@@ -572,7 +678,8 @@ async function toolSourceLeaving(url: string, asked: Asked): Promise<MadeFromAns
     // An answer on record about what it was made from.
     const refused = link.hashes.size > 0 ? refusedContents() : null;
     if (refused && [...link.hashes].some(hash => refused.has(hash))) return said('adult');
-    if ([...link.hashes].some(hash => unsettledContents().has(hash))) add(said('waiting'));
+    if ([...link.hashes].some(hash => unsettledContents().has(hash) || contentWaitsByAnswer(hash)))
+      add(said('waiting'));
     const next = { ...asked, path: [...asked.path, name] };
     for (const address of link.addresses) {
       add(await askAddress(address, next, { contents: link.hashes }));
@@ -582,7 +689,9 @@ async function toolSourceLeaving(url: string, asked: Asked): Promise<MadeFromAns
       link.owner === asked.owner ? next : { ...next, owner: link.owner, judged: new Map() };
     for (const entryId of link.entries) add(await askEntry(entryId, link.hashes, theirs));
     for (const { key, address } of link.files) {
-      add(address ? await askFound(address, link.hashes, next) : goneSource([key], link.hashes));
+      add(
+        address ? await askFound(address, link.hashes, next) : goneSource([key], link.hashes, next)
+      );
     }
   }
   if (answer.verdict === 'waiting') {
@@ -603,7 +712,9 @@ async function askFound(address: string, contents: Contents, asked: Asked): Prom
   const answer = await askAddress(address, asked, { contents, sees });
   // (Out of reach, and passed then: about what the link says it held.)
   if (answer.verdict !== 'go' || contents.size === 0 || !content) return answer;
-  return contents.has(content) ? answer : goneSource(adultRefKeys({ url: address }), contents);
+  return contents.has(content)
+    ? answer
+    : goneSource(adultRefKeys({ url: address }), contents, asked);
 }
 
 /** askFound, for a source its link names by its entry. */
@@ -629,7 +740,7 @@ async function askEntry(entryId: string, contents: Contents, asked: Asked): Prom
       if (found.verdict !== 'unknown') return found;
     }
   }
-  return goneSource(refs.flatMap(adultRefKeys), contents);
+  return goneSource(refs.flatMap(adultRefKeys), contents, asked);
 }
 
 /**
@@ -826,6 +937,8 @@ export function keptFileCheck(input: {
   const original = input.small ? null : readGalleryOriginalFile(where);
   const kept = original ?? readGalleryThumbFile(where);
   if (!kept) return undefined;
+  // A small copy beside its original: a frame of it, when that is a clip.
+  const ofClip = input.small === true && isOfClip(where);
   const unknownType = kept.contentType === 'application/octet-stream';
   const extension = /\.[a-z0-9]{1,8}$/i.exec(original?.filename ?? '')?.[0] ?? '';
   const checked =
@@ -860,6 +973,7 @@ export function keptFileCheck(input: {
       return again.buffer;
     },
     ...(original && source && engineId ? { engine: engineId } : {}),
+    ...(ofClip ? { ofClip: true } : {}),
     ...(input.requeue ? { requeue: true } : {}),
     ...(input.knownOnly ? { knownOnly: true } : {}),
     // A copy of a job's output the app queued: it waits for the server's own check, said as that.
@@ -916,6 +1030,14 @@ function pictureTypeOf(bytes: Buffer): string | null {
   return /^\ufeff?\s*</.test(text) && /<(?:\w+:)?svg[\s>]/i.test(text) ? 'image/svg+xml' : null;
 }
 
+const isClipBytes = (bytes: Buffer) => pictureTypeOf(bytes)?.startsWith('video/') === true;
+
+/** Is this file's original a clip, by its bytes? */
+const isOfClip = (where: Parameters<typeof readGalleryOriginalFile>[0]): boolean => {
+  const original = readGalleryOriginalFile(where);
+  return original !== null && isClipBytes(original.buffer);
+};
+
 /** Sound, a mesh or plain words by the file's own bytes: nothing the picture check could read. */
 function soundOrMesh(bytes: Buffer): boolean {
   const start = bytes.subarray(0, 4096);
@@ -955,10 +1077,10 @@ function linkedSourceOf(
   const ownKey = adultFileKey(own);
   const sources = adultKeptCopySources(owner, entryId);
   const keys = sources.filter(key => key.startsWith('f:') && key !== ownKey);
-  const needs = keys.map(key => fullCheckOf(key));
+  const needs = keys.map(key => stillNeedOf(key));
   const gate = {
     ...(needs.some(need => need.full) ? { needsGate: true } : {}),
-    ...(needs.some(need => need.bare) ? { bare: true } : {}),
+    ...(needs.some(need => need.skin) ? { bare: true } : {}),
   };
   const rank = { clear: 0, pending: 1, withheld: 2 };
   let found: { fileKey: string; engine?: string; rank: number } | null = null;
@@ -1258,6 +1380,16 @@ async function entryLeaving(
         check(index, null, null, false);
       }
     }
+    // A still a tool made: asked about itself too, not only what it was made from.
+    if (row && madeOf === 'source' && own) {
+      for (const index of new Set([...files.originals, ...files.thumbs])) {
+        const where = { userId: owner || null, entryId, index };
+        const kept = readGalleryOriginalFile(where) ?? readGalleryThumbFile(where);
+        // (Told by its bytes: only a still.)
+        const clip = !kept || isClipBytes(kept.buffer) || soundOrMesh(kept.buffer);
+        if (!clip) check(index, null, null, false);
+      }
+    }
     const source: KeptSource | null = row ?? sent ?? null;
     const engine = source?.engineId?.trim() ?? '';
     const engineId = isOwnedEngineId(engine) ? engine : null;
@@ -1301,7 +1433,11 @@ async function entryLeaving(
       for (const index of renewed.keys()) if (!read.has(index)) check(index, null, null, false);
       // A small copy that did, beside its original: nothing else reads it.
       for (const index of files.thumbs) {
-        const own = originals.has(index) ? needOfContent(owner, entryId, index, 'small') : null;
+        const own = originals.has(index)
+          ? needOfContent(owner, entryId, index, 'small', () =>
+              isOfClip({ userId: owner || null, entryId, index })
+            )
+          : null;
         if (own) tell(index, smallCopyState(owner, entryId, index, own));
       }
     } else {
@@ -1334,7 +1470,9 @@ async function entryLeaving(
         // A small copy with new content, beside its original: nothing else reads it.
         const own =
           kept.originals.includes(index) && kept.thumbs.includes(index)
-            ? needOfContent(owner, entryId, index, 'small')
+            ? needOfContent(owner, entryId, index, 'small', () =>
+                isOfClip({ userId: owner || null, entryId, index })
+              )
             : null;
         if (own) {
           const asks = { full: need.full, bare: need.bare || own.bare };
@@ -1388,23 +1526,45 @@ export function linkIdentityLock(
   ]);
 }
 
-/** May the identity lock go? Null: there is none. */
-export function identityLockLeaving(
+/** Why the identity lock stays: its hold or its own check, or what is known of its content. */
+type IdentityLockAnswer = {
+  verdict: LeavingVerdict;
+  why?: 'held' | 'content' | 'not clearly adult';
+};
+
+/**
+ * May the identity lock go, and if not, why? It is an exact copy: one linked to what it was saved
+ * from goes only if its content could go by itself. Null: there is none. `knownOnly`: a check of a
+ * linked one isn't started.
+ */
+function identityLockAnswer(
   ownerId: string | null | undefined,
-  index: AdultHeldIndex
-): LeavingVerdict | null {
+  index: AdultHeldIndex,
+  { knownOnly = false } = {}
+): IdentityLockAnswer | null {
   const owner = scopeOf(ownerId);
   try {
     const lock = readIdentityFile({ userId: owner || null });
     if (!lock) return null;
-    if (index.unreadable) return 'adult';
+    if (index.unreadable) return { verdict: 'adult', why: 'held' };
     const file = identityLockRef(owner);
     const sha256 = sha256Hex(lock.buffer);
     const ref = { ...identityLockAddress(owner), sha256 };
     const held = index.held(ref);
-    if (held && !heldForPictureCheckOnly(index, ref)) return 'adult';
-    if (!held && adultFileLinkedFor(owner, file, sha256)) return 'go';
-    // What it was saved from waits for its check, or was never recorded: these bytes' own check.
+    if (held && !heldForPictureCheckOnly(index, ref)) return { verdict: 'adult', why: 'held' };
+    const linked = adultFileLinkedFor(owner, file, sha256);
+    const byContent = linked && !held;
+    if (refusedContents().has(sha256)) return { verdict: 'adult', why: 'content' };
+    if (contentNotClearlyAdult(sha256)) return { verdict: 'waiting', why: 'not clearly adult' };
+    if (unsettledContents().has(sha256) || contentWaitsByAnswer(sha256))
+      return { verdict: 'waiting', why: byContent ? 'content' : 'held' };
+    const asks = linked ? contentFullCheck(sha256) : null;
+    if (asks && byContent) {
+      const key = adultFileKey(file)!;
+      const { clean } = stillNeedOf(key, { now: sha256 });
+      if (asks.asks ? asks.passed && !restsOnOrdinary(key) : clean) return { verdict: 'go' };
+    }
+    // Not asked yet, or what it was saved from waits or was never recorded: these bytes' own check.
     const state = untracedFileState({
       file,
       sha256,
@@ -1415,13 +1575,78 @@ export function identityLockLeaving(
         if (!again) throw new Error('the file is gone');
         return again.buffer;
       },
+      ...(asks?.full ? { needsGate: true } : {}),
+      ...(asks?.asks && asks.bare ? { bare: true } : {}),
+      ...(byContent && knownOnly ? { knownOnly: true } : {}),
     });
-    if (state === 'withheld') return 'adult';
-    return state === 'clear' ? 'go' : 'waiting';
+    if (state === 'withheld') return { verdict: 'adult', why: 'content' };
+    if (state === 'clear') return { verdict: 'go' };
+    return { verdict: 'waiting', why: byContent ? 'content' : 'held' };
   } catch (error) {
     console.error('[file-owner] the identity lock could not be checked before it left:', error);
-    return 'adult';
+    return { verdict: 'adult', why: 'held' };
   }
+}
+
+/** May the identity lock go? Null: there is none. */
+export const identityLockLeaving = (
+  owner: string | null | undefined,
+  index: AdultHeldIndex
+): LeavingVerdict | null => identityLockAnswer(owner, index)?.verdict ?? null;
+
+/**
+ * May a shot be made from the identity lock here, and if not, why? One that only waits by what is
+ * known of its content may: the shot waits with it. Not one that isn't clearly adult.
+ */
+export function identityLockForShot(
+  owner: string | null | undefined,
+  index: AdultHeldIndex
+): LeavingVerdict {
+  const { verdict, why } = identityLockAnswer(owner, index, { knownOnly: true }) ?? {
+    verdict: 'go' as const,
+  };
+  if (why === 'not clearly adult') return 'adult';
+  return verdict === 'waiting' && why === 'content' ? 'go' : verdict;
+}
+
+/**
+ * The identity lock as stored and what it was saved from, for what is made from it: both are
+ * recorded with it. Throws when its link can't be read.
+ */
+export function identityLockSources(
+  ownerId: string | null | undefined
+): { url: string; bytes: Uint8Array }[] {
+  const owner = scopeOf(ownerId);
+  const lock = readIdentityFile({ userId: owner || null });
+  if (!lock) return [];
+  const bytes = new Uint8Array(lock.buffer);
+  const linked = adultFileLinkedFor(owner, identityLockRef(owner), sha256Hex(bytes));
+  const from = linked ? adultFileMadeFrom(owner, identityLockAddress(owner).url!) : [];
+  return ['/api/gallery/media/identity', ...from].map(url => ({ url, bytes }));
+}
+
+/**
+ * Is the identity lock still the picture a link says it held? As stored, or turned
+ * upright. Not known: yes, so it is asked about.
+ */
+async function identityLockIs(ownerId: string | null, contents: Contents): Promise<boolean> {
+  if (contents.size === 0) return true;
+  const lock = readIdentityFile({ userId: scopeOf(ownerId) || null });
+  if (!lock) return false;
+  if (contents.has(sha256Hex(lock.buffer))) return true;
+  try {
+    const { uprightStill } = await import('../media/arrival-server');
+    return contents.has(sha256Hex(await uprightStill(lock.buffer)));
+  } catch {
+    return true;
+  }
+}
+
+/** A source known by its content only: what that needs and has no pass for, its copies need. */
+function contentAlone(contents: Contents): SourceAnswer {
+  const open = [...contents].map(contentFullCheck).filter(need => need.asks && !need.passed);
+  const bare = open.some(need => need.bare);
+  return { ...said<SourceVerdict>('unknown'), full: open.length > 0, bare };
 }
 
 /** identityLockLeaving, saying apart what stays only because it couldn't be told. */

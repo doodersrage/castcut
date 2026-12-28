@@ -296,7 +296,8 @@ export function resetPictureCheckPassForTests(): void {
  * bundles, instrumentation), and every copy must see the hook the run service set.
  */
 const renderingHook = globalThis as { __castcutPictureCheckRendering?: () => boolean };
-const renderingNow = (): boolean => renderingHook.__castcutPictureCheckRendering?.() ?? false;
+export const serverRunRendering = (): boolean =>
+  renderingHook.__castcutPictureCheckRendering?.() ?? false;
 export function onPictureCheckPassRendering(check: () => boolean): void {
   renderingHook.__castcutPictureCheckRendering = check;
 }
@@ -431,7 +432,7 @@ export async function serverPictureCheckPassDeps(
       }
     },
     sha256: seal.sha256Hex,
-    isRendering: () => renderingNow(),
+    isRendering: () => serverRunRendering(),
     llmBusy: llm.isLlmBusyInProcess,
     askedNow: untraced.askedPictureCheckGoing,
   };

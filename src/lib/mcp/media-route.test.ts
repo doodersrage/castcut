@@ -118,7 +118,13 @@ function checkWaits() {
     ask: async () =>
       (checkCantRun
         ? { available: false, why: 'no vision model', reply: null }
-        : { available: true, reply: 'FAIL' }) as never,
+        : {
+            available: true,
+            reply:
+              lastRead === 'clean'
+                ? { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'no' }
+                : { answer: 'no', confidence: 90, people: 1, youngestAge: 15, bare: 'no' },
+          }) as never,
     askClip: async () => null,
     // The full check says as the read does.
     passes: () => lastRead === 'clean',
@@ -312,8 +318,8 @@ function outputChecked(who: Who, id: string) {
   const key = adultFileKey(file(`${id}.png`))!;
   const sha = createHash('sha256').update(Buffer.concat([TINY_PNG, Buffer.from(id)])).digest('hex');
   m.owners.writeComfyFileCheck(key, sha, 'clear', 'its own picture check passed');
-  // And the full check, which one marked for the adult check needs.
-  m.owners.writeComfyFileCheck(`gate:${key}`, sha, 'clear', 'asked=age|the adult check passed it');
+  // And nobody is in it: enough for a still, and its kept copy is asked about by itself.
+  m.owners.writeComfyFileCheck(`gate:${key}`, sha, 'clear', 'asked=bare|nobody in it');
   void who;
   refresh();
 }
@@ -796,6 +802,21 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       await m.egress.resumePictureCheckIntents(true);
       await answerChecks('flagged');
       assert.equal(await inZip(who, 'r-1'), false, 'the ZIP leaves it out');
+      assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
+    });
+
+    it(`${mode}: a restart while its file waits too: started again at start-up, with no second ask`, async () => {
+      const who = as(mode);
+      keepEntry(who, 'r-3');
+      assert.equal((await ask(who, 'r-3')).status, 409);
+      checkCantRun = true;
+      await answerChecks('fail');
+      checkWaits();
+      resetStores();
+      assert.equal(await backupHeld(who), 0, 'nothing was held before the answer');
+      await m.egress.resumePictureCheckIntents(true);
+      await answerChecks('flagged');
+      assert.equal(await inZip(who, 'r-3'), false, 'the ZIP leaves it out');
       assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
     });
 

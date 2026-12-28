@@ -26,8 +26,8 @@ import {
 import { keptFileRef } from './kept-media-address';
 import {
   filmFileNeedOf,
-  fullCheckOf,
   keptCopyFullCheck,
+  stillNeedOf,
   takesNeed,
 } from './untraced-file-check-server';
 
@@ -83,9 +83,9 @@ export function needWithoutRow(
   }
 }
 
-/** Does a job on record or a link say that this file is asked about skin? */
-const skinCalledFor = (fileKey: string): boolean =>
-  fullCheckOf(fileKey).bare || filmFileNeedOf(fileKey).mustStayClothed;
+/** Does a job on record, a Gallery row or a link say that this file is asked about skin? */
+const skinCalledFor = (fileKey: string, ofClip = false): boolean =>
+  stillNeedOf(fileKey)[ofClip ? 'bare' : 'skin'] || filmFileNeedOf(fileKey).mustStayClothed;
 
 /**
  * What a kept file with new content needs before it leaves, for an entry that has a Gallery
@@ -99,7 +99,9 @@ export function needOfContent(
   owner: string,
   entryId: string,
   index: number,
-  part: KeptPart
+  part: KeptPart,
+  /** Is it the small copy of a clip? It is then asked about as that. */
+  ofClip: () => boolean = () => false
 ): { full: boolean; bare: boolean } | null {
   const [renewed, arrived] = [keptFileMarkKey, keptArrivalMarkKey].map(name => {
     const key = name(owner, entryId, index, part);
@@ -117,7 +119,9 @@ export function needOfContent(
         renewed?.full === true || arrived?.full === true || sources.full || take?.full !== false,
       bare:
         sources.bare ||
-        (renewed ? told.length === 0 || told.includes(true) : files.some(skinCalledFor)),
+        (renewed
+          ? told.length === 0 || told.includes(true)
+          : files.some(key => skinCalledFor(key, ofClip()))),
     };
   } catch {
     return { full: true, bare: true };

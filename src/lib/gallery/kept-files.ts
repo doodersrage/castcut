@@ -69,6 +69,22 @@ export function originalMetaFileName(index: number): string {
   return index === 0 ? 'original.meta.json' : `original-${index}.meta.json`;
 }
 
+/** What is kept beside an original: its type and its name (none: nothing readable there). */
+export function originalDetails(
+  dir: string,
+  index: number
+): { contentType?: string; filename?: string } {
+  try {
+    const meta = JSON.parse(
+      fs.readFileSync(path.join(dir, originalMetaFileName(index)), 'utf8')
+    ) as { contentType?: unknown; filename?: unknown } | null;
+    const text = (value: unknown) => (typeof value === 'string' && value.trim()) || undefined;
+    return { contentType: text(meta?.contentType), filename: text(meta?.filename) };
+  } catch {
+    return {};
+  }
+}
+
 /** The folder an entry's kept files are in. Null: no name for a folder. */
 export function keptGalleryFolder(input: {
   userId?: string | null;
@@ -92,15 +108,7 @@ export function keptGalleryFile(input: {
     const thumb = path.join(dir, thumbFileName(index));
     return fs.existsSync(thumb) ? { path: thumb, small: true } : null;
   }
-  let filename: string | undefined;
-  try {
-    const meta = JSON.parse(
-      fs.readFileSync(path.join(dir, originalMetaFileName(index)), 'utf8')
-    ) as { filename?: unknown };
-    if (typeof meta.filename === 'string') filename = meta.filename.trim() || undefined;
-  } catch {
-    // No name kept with it.
-  }
+  const { filename } = originalDetails(dir, index);
   return { path: original, small: false, ...(filename ? { filename } : {}) };
 }
 

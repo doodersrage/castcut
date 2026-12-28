@@ -3,6 +3,7 @@
  * on a stand-in ComfyUI, then its source is held and let go. With sign-in off and on.
  */
 
+import { cleanStillsPass } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -251,6 +252,15 @@ function reset() {
   m.seal.resetAdultSealCaches();
 }
 
+/** The picture check reads everything as clean, and the vision model gives no answer. */
+const NO_MODEL = {
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+    ask: async () => ({ reply: 'FAIL', ok: false }) as never,
+    askClip: async () => null,
+    passes: () => true,
+    log: () => undefined,
+  };
+
 beforeEach(() => {
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-tool-links-'));
@@ -272,14 +282,7 @@ beforeEach(() => {
   inputs.forgetKnownComfyInputs();
   globalThis.fetch = comfy as typeof fetch;
   reset();
-  // The picture check passes what it reads, with no model.
-  m.untraced.setUntracedCheckDepsForTests({
-    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
-    ask: async () => ({ reply: 'FAIL', ok: false }) as never,
-    askClip: async () => null,
-    passes: () => true,
-    log: () => undefined,
-  });
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass(NO_MODEL));
 });
 
 afterEach(async () => {
@@ -751,8 +754,10 @@ for (const [mode, { userId }] of MODES) {
           return (await leavesBy(who, made)).length;
         };
         assert.ok((await ways()) >= 5, 'guard: an ordinary source, the picture read is enough');
+        // Asked again about what these words ask: no answer kept, and the vision model gives none.
+        m.db.getStudioDb().prepare('DELETE FROM comfy_file_checks').run();
+        m.untraced.setUntracedCheckDepsForTests(NO_MODEL);
         await words('A nude woman, explicit.');
-        // The vision model gives no answer here.
         assert.equal(await ways(), 0);
       });
     }

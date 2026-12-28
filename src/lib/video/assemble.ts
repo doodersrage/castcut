@@ -700,7 +700,7 @@ export async function refuseServerHeldFilmShots(shots: readonly FilmPlaylistShot
         said,
         answer.takeWaits ? waiting.TAKE_WAITS_TOGETHER_NOTE : '',
         answer.sourceWaits ? waiting.SOURCE_WAITS_NOTE : '',
-        answer.checkNotReady ? waiting.PICTURE_CHECK_NOT_READY_NOTE : '',
+        answer.checkNote,
       ]
         .filter(Boolean)
         .join(' ')

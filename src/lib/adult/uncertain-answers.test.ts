@@ -564,7 +564,7 @@ for (const mode of MODES) {
       });
     });
 
-    it('the row’s job is of a Suggestive scene, the file’s own asks for nudity: asked about skin', async () => {
+    it('the row’s job is of a Suggestive scene, the file’s own asks for nudity: asked about skin, and it waits', async () => {
       const who = userOf(mode);
       await pictureCheckAnswers();
       await words('A nude figure study.', 'job-of-the-file');
@@ -579,7 +579,7 @@ for (const mode of MODES) {
       await answering([BARE], async () => {
         await pushes(who);
         assert.match((await row())?.reason ?? '', /^asked=age,bare\|/);
-        assert.deepEqual(await holdStates(who), ['withheld']);
+        assert.deepEqual(await holdStates(who), ['pending']);
       });
     });
 

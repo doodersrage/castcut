@@ -17,6 +17,7 @@ import {
   view,
   type Who,
 } from '../adult/copies-of-held-harness';
+import { stillHasNobody } from '../adult/clean-stills-harness';
 
 setUpExits();
 
@@ -58,7 +59,7 @@ function take(who: Who, name: string, pictures: readonly string[] = [name], more
   for (const each of pictures) {
     comfyFiles.set(file(each).filename, body(each));
     m.owners.recordComfyFileOwner(file(each), owner, 'output', { promptId: `job-${name}` });
-    m.owners.writeComfyFileCheck(key(each), sha(each), 'clear', 'read as clean');
+    stillHasNobody(m.owners, key(each), sha(each));
   }
   m.submitted.recordSubmittedGraph({
     promptId: `job-${name}`,
@@ -476,7 +477,7 @@ for (const mode of MODES) {
       for (const name of ['x', 'y']) {
         comfyFiles.set(file(name).filename, picture(name));
         m.owners.recordComfyFileOwner(file(name), who.userId ?? '', 'upload');
-        m.owners.writeComfyFileCheck(key(name), sha(name), 'clear', 'read as clean');
+        stillHasNobody(m.owners, key(name), sha(name));
       }
       take(who, 'film', ['film'], {
         promptId: 'film-film',

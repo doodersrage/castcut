@@ -69,7 +69,12 @@ import {
   waitsForServerCheck,
 } from './untraced-waiting';
 import { contentsThatStay } from './server-verdict-server';
-import { storedFilePassStands, untracedCheckKey } from './untraced-file-check-server';
+import { ADULT_NO_MODEL_PICTURE, adultModelMissing } from './adult-check-model-server';
+import {
+  storedFilePassStands,
+  untracedCheckKey,
+  withoutQuickRetry,
+} from './untraced-file-check-server';
 import { isAuthEnabled } from '../auth/store';
 import { keptContentStamp } from './kept-file-content-server';
 import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
@@ -757,7 +762,7 @@ export async function untracedReviewRefusal(
   const key = `${ownerId ?? ''}\u0000${entryId}\u0000${stamp}`;
   const known = reviewAnswers.get(key);
   if (known && now - known.at < REVIEW_SHARE_ANSWER_MS) return known.refused?.clone() ?? null;
-  let refused = await untracedFilmShareRefusal(ownerId, entryId);
+  let refused = await withoutQuickRetry(() => untracedFilmShareRefusal(ownerId, entryId));
   if (refused?.status === 409) {
     const said = (await refused.clone().json()) as { untracedWaiting?: number };
     if (!said.untracedWaiting) refused = apiError(REVIEW_WITHHELD_MESSAGE, 410);
@@ -853,12 +858,12 @@ export async function keptPictureLeaving(input: {
       index,
       comfyUrl: input.comfyUrl ?? getComfyUiBaseUrl(),
     });
-    if (verdict !== 'go' || !input.unmarked) return verdict;
+    if (verdict === 'adult' || !input.unmarked) return verdict;
     // Not linked to the entry (recordAdultKeptCopy): while it waits, or once it passes, an ask
     // from outside changes nothing in how a ZIP, a backup or the Gallery judge it.
     const checked = keptFileCheck(selfCheck);
     const state = checked?.state;
-    if (state === 'clear') return verdict;
+    if (state === 'clear' || (!checked && verdict === 'waiting')) return verdict;
     if (state === 'pending' && checked) {
       // Kept in the server's store: its answer, whenever it comes (after a restart too, asked
       // again or not), holds the entry if it is withheld. Not kept: the picture isn't sent.
@@ -930,7 +935,10 @@ export async function pictureWaitingAnswer(kept?: {
     ));
   await refreshPictureCheckReady();
   return {
-    message: withPictureCheckState(withTakeNote(PICTURE_WAITING_MESSAGE, another)),
+    message:
+      !pictureCheckNotReady() && adultModelMissing()
+        ? withTakeNote(ADULT_NO_MODEL_PICTURE, another)
+        : withPictureCheckState(withTakeNote(PICTURE_WAITING_MESSAGE, another)),
     retryAfterSec: pictureCheckNotReady()
       ? Math.round(UNTRACED_RETRY_AFTER_MS / 1000)
       : PICTURE_WAITING_RETRY_SEC,

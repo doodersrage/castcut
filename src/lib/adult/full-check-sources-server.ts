@@ -46,6 +46,7 @@ import {
   readGateVerdict,
   sceneMustStayClothed,
   stillQuestionsFor,
+  ordinaryNotAdult,
   type GateVerdict,
 } from './server-verdict-server';
 
@@ -423,8 +424,11 @@ class Walk {
     });
   }
 
-  /** The files these were made from, and theirs, and so on: the keys the full check answers under. */
-  answerKeys(start: readonly string[]): Set<string> {
+  /**
+   * The files these were made from, and theirs, and so on: the keys the full check answers under.
+   * `contents`: filled with those the links name.
+   */
+  answerKeys(start: readonly string[], contents?: Set<string>): Set<string> {
     const gates = new Set<string>();
     const seen = new Set(start);
     const waiting = [...start];
@@ -445,6 +449,7 @@ class Walk {
         }
       }
       for (const each of next) {
+        if (each.startsWith('h:')) contents?.add(each.slice(2));
         if (seen.has(each) || each.startsWith('h:')) continue;
         seen.add(each);
         waiting.push(each);
@@ -596,4 +601,24 @@ export function sourceAnswerOn(
     if (covers) found ??= answer;
   }
   return found;
+}
+
+/** The Gallery rows with this id, whoever's, as stored. Throws when they can't be read. */
+export const entryRows = (entryId: string, own: OwnNeeds): ComfyGalleryEntry[] =>
+  onWalk(own, at => at.rowsOf(entryId).map(({ row }) => row));
+
+/**
+ * Was one of these (`of`: a file's key, or an entry's) made from an ordinary picture that didn't
+ * read as clearly adult (ordinaryNotAdult), through any step? Throws when that can't be read.
+ */
+export function madeFromOrdinary(of: readonly string[], own: OwnNeeds): boolean {
+  const ordinary = ordinaryNotAdult();
+  if (ordinary.contents.size === 0) return false;
+  const contents = new Set<string>();
+  const itself = new Set(of.map(gateKeyOf));
+  const keys = onWalk(own, at => at.answerKeys(of, contents));
+  return (
+    [...keys].some(key => !itself.has(key) && ordinary.keys.has(key)) ||
+    [...contents].some(sha256 => ordinary.contents.has(sha256))
+  );
 }

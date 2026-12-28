@@ -7,6 +7,7 @@
  * sign-in off and on.
  */
 
+import { cleanStillsPass } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -316,7 +317,7 @@ beforeEach(() => {
   // asked about stays waiting.
   checkAnswer = null;
   waitingReads = [];
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: bytes =>
       new Promise(resolve => {
         const answer = () =>
@@ -338,7 +339,7 @@ beforeEach(() => {
     askClip: async () => null,
     passes: () => false,
     log: () => undefined,
-  });
+  }));
 });
 
 afterEach(async () => {
@@ -1226,13 +1227,13 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
     it(`${mode}: when the check can't run, the upload is held (waiting, with why)`, async () => {
       const who = as(mode);
       // No classifier and no vision model: the read is 'unknown', the gate unavailable.
-      m.untraced.setUntracedCheckDepsForTests({
+      m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
         classify: async () => ({ flag: 'unknown', why: 'no model' }) as never,
         ask: async () => ({ available: false, why: 'no vision model' }) as never,
         askClip: async () => null,
         passes: () => false,
         log: () => undefined,
-      });
+      }));
       const before = m.held.adultPendingCountForUser(who.userId);
       const name = await uploadOwn(who, 'unchecked.png', withText(png, 'unchecked', 'upload'));
       const url = view(name, 'input');

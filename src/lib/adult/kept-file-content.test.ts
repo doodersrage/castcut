@@ -60,6 +60,8 @@ const media = (id: string, index = 0) =>
   `/api/gallery/media/${id}?variant=original${index ? `&index=${index}` : ''}`;
 const WAYS = ['page', 'film', 'zip', 'cloud', 'review', 'backup', 'bundle'];
 const ADULT = 'A nude woman, explicit.';
+/** The bytes of a film: no picture, and a video track. */
+const FILM = 'not a picture sharp can read, hdlr\0\0\0\0\0\0\0\0vide';
 
 /** The contents the picture check read, and those the full check was asked about. */
 let read: string[] = [];
@@ -86,7 +88,8 @@ beforeEach(async () => {
     classify: async bytes => {
       read.push(sha(bytes));
       await over;
-      return { flag: clean ? 'clean' : 'adult', score: clean ? 0.01 : 0.99 } as never;
+      const frames = Buffer.from(bytes).includes(FILM) ? { frames: 3 } : {};
+      return { flag: clean ? 'clean' : 'adult', score: clean ? 0.01 : 0.99, ...frames } as never;
     },
     ask: async (_image, clothed) => {
       fully += 1;
@@ -95,7 +98,7 @@ beforeEach(async () => {
       const reply = { answer: says, confidence: 95, people: 1, bare, youngestAge: says === 'yes' ? 30 : 12 };
       return (says ? { available: true, reply } : { available: false, reply: null }) as never;
     },
-    askClip: async () => null,
+    askClip: async (bytes, _at, ask) => (Buffer.from(bytes).includes(FILM) ? ask('a frame') : null),
     log: () => undefined,
   });
 });
@@ -526,6 +529,21 @@ for (const mode of MODES)
       assert.deepEqual(await leaves(who, id), []);
     });
 
+    it('a session plate made from a take whose scene must stay clothed: asked about bare skin, each by itself', async () => {
+      const who = userOf(mode);
+      await take(who, 'own-take');
+      jobSays('job-own-take', 'suggestive');
+      assert.deepEqual(await leaves(who, 'own-take'), WAYS);
+      skinAsked = [];
+      const dressed = await savedPlate(who, picture('a dressed plate'), view('own-take.png'));
+      assert.deepEqual(await leaves(who, dressed), WAYS);
+      bare = 'yes';
+      const undressed = await savedPlate(who, picture('a bare plate'), view('own-take.png'));
+      assert.deepEqual(await leaves(who, undressed), []);
+      assert.deepEqual(skinAsked, [true, true]);
+      assert.deepEqual(await leaves(who, dressed), WAYS);
+    });
+
     for (const bundle of [false, true]) {
       const from = bundle ? 'a bundle' : 'a backup';
       const move = async (who: Who, id: string) => {
@@ -534,12 +552,16 @@ for (const mode of MODES)
         movedRow(who, id);
         return bytes;
       };
-      it(`a take moved here with ${from}: checked by itself, and bare skin isn’t asked about`, async () => {
+      it(`a take moved here with ${from}: checked by itself, and asked about bare skin too`, async () => {
+        const who = userOf(mode);
+        await checkedFirst(who, 'moved', await move(who, 'moved'));
+        assert.equal(skinAsked.includes(true), true);
+      });
+      it(`a take moved here with ${from}, bare skin on it: it stays`, async () => {
         const who = userOf(mode);
         bare = 'yes';
-        await checkedFirst(who, 'moved', await move(who, 'moved'));
-        assert.equal(fully > 0, true);
-        assert.equal(skinAsked.includes(true), false);
+        await move(who, 'moved');
+        assert.deepEqual(await leaves(who, 'moved'), []);
       });
       it(`a take moved here with ${from}, whose job here must stay clothed: it stays`, async () => {
         const who = userOf(mode);
@@ -551,9 +573,9 @@ for (const mode of MODES)
       });
       it(`a take moved here with ${from}, then another content saved: asked about bare skin too`, async () => {
         const who = userOf(mode);
-        bare = 'yes';
         await move(who, 'moved');
         assert.deepEqual(await leaves(who, 'moved'), WAYS);
+        bare = 'yes';
         assert.equal(await upload(who, 'moved', picture('something else')), 200);
         assert.deepEqual(await leaves(who, 'moved'), []);
         assert.equal(skinAsked.at(-1), true);
@@ -572,7 +594,7 @@ for (const mode of MODES)
       it(`a lost film with bare skin whose small copy is here comes back from ${from}, and goes`, async () => {
         const who = userOf(mode);
         bare = 'yes';
-        const film = Buffer.from('not a picture sharp can read');
+        const film = Buffer.from(FILM);
         const small = await smallOf(picture('a frame'));
         m.media.persistGalleryThumbFile({ userId: who.userId, entryId: 'moved', buffer: small });
         movedRow(who, 'moved');
@@ -586,7 +608,6 @@ for (const mode of MODES)
 
     it('a take moved here, copied for a restored entry: the copy is asked the same', async () => {
       const who = userOf(mode);
-      bare = 'yes';
       const [from, to] = [
         '0f8fad5b-d9cb-469f-a165-70867728950e',
         '1f8fad5b-d9cb-469f-a165-70867728950e',
@@ -635,7 +656,7 @@ for (const mode of MODES)
     for (const passes of [true, false])
       it(`only its small copy here, then a take’s own file saved again: it ${passes ? 'goes' : 'stays when refused'}`, async () => {
         const who = userOf(mode);
-        [clean, says, bare] = [passes, passes ? 'yes' : 'no', 'yes'];
+        [clean, says] = [passes, passes ? 'yes' : 'no'];
         const bytes = picture('the take moved');
         const small = await smallOf(bytes);
         m.media.persistGalleryThumbFile({ userId: who.userId, entryId: 'moved', buffer: small });

@@ -94,7 +94,8 @@ function checksSay(m: Loaded, read: Read | ((bytes: Uint8Array) => Read), full: 
       asked.full += 1;
       return (full ? { available: true, reply } : { available: false, reply: null }) as never;
     },
-    askClip: async () => null,
+    askClip: async (bytes, _at, ask) =>
+      Buffer.from(bytes).includes('.mp4') ? ask('a frame') : null,
     passes: said => (said as { answer?: string } | null)?.answer === 'yes',
     log: () => undefined,
   });
@@ -144,7 +145,8 @@ for (const mode of MODES) {
           const { m, who } = await begin(mode);
           old(m, who, name, { prompt });
           assert.deepEqual(await firstAndThen(m, who, name), [0, ALL]);
-          assert.equal(asked.full > 0, prompt === ADULT);
+          // (A still is asked about age and bare skin whatever its words are.)
+          assert.equal(asked.full > 0, prompt === ADULT || name === 'old.png');
         });
         it(`${name}, ${what}, no mark on its row: it stays when its check says no`, async () => {
           const { m, who } = await begin(mode);
@@ -169,6 +171,8 @@ for (const mode of MODES) {
       old(m, who, 'old.png', { adultCheck: { state: 'passed', at: 2 } });
       const sha = m.sha(comfyFiles.get('old.png')!);
       m.verdicts.markEntryConfirmed(who.userId, idOf('old.png'), sha);
+      const key = `gate:${m.check.adultFileKey(output('old.png'))!}`;
+      m.verdicts.writeGateVerdict(key, sha, 'clear', ['age', 'bare'], 'it passed');
       assert.deepEqual(await firstAndThen(m, who, 'old.png'), [ALL, ALL]);
       assert.deepEqual(asked, { read: 0, full: 0 });
     });
@@ -475,7 +479,7 @@ for (const mode of MODES) {
   });
 
   describe(`the background picture check on files from saved data (${mode})`, () => {
-    it('reads them, newest first; a clean one then goes at once', async () => {
+    it('reads them, newest first; a still read as clean is then asked about', async () => {
       const { m, who } = await begin(mode);
       old(m, who, 'older.png', { at: 10 });
       old(m, who, 'newer.mp4', { at: 20 });
@@ -492,8 +496,10 @@ for (const mode of MODES) {
         total: 2,
       });
       asked.read = 0;
-      for (const name of ['older.png', 'newer.mp4']) assert.equal(await ways(who, name), ALL);
+      assert.equal(await ways(who, 'newer.mp4'), ALL);
       assert.deepEqual(asked, { read: 0, full: 0 });
+      assert.deepEqual(await firstAndThen(m, who, 'older.png'), [0, ALL]);
+      assert.equal(asked.full, 1);
     });
 
     it('leaves one that needs the full check, or reads as adult, to its way out', async () => {

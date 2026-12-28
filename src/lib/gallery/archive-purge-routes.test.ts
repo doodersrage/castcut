@@ -12,6 +12,7 @@ import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { adultFileKey } from './adult-check';
+import { stillPassed } from '../adult/clean-stills-harness';
 
 /** The stand-in engine's files, by `subfolder/filename`. One not here can't be read. */
 let engineFiles: Record<string, string> = {};
@@ -193,12 +194,7 @@ function keepPicture(owner: string | null, entry: ComfyGalleryEntry, bytes: stri
   // P3 item 5: a job's output gets the server's picture check before it first leaves. These
   // tests are about what the ZIP carries: that check stands in as already passed for the kept
   // copy's own bytes (checked as its source file).
-  m.owners.writeComfyFileCheck(
-    adultFileKey(entry.images![0]!)!,
-    createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
-    'clear',
-    'its own picture check passed'
-  );
+  stillPassed(m.owners, adultFileKey(entry.images![0]!)!,     createHash('sha256').update(Buffer.from(bytes)).digest('hex'), 'its own picture check passed');
 }
 
 const unreadable = (filename: string) => void delete engineFiles[`/${filename}`];
@@ -327,13 +323,11 @@ for (const signedIn of [false, true]) {
       // Its own check already passed (else it waits for that, said as waiting).
       const { adultFileKey } = await import('./adult-check');
       const { sha256Hex } = await import('./adult-seal-server');
-      const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
       const subfolder = `gallery-media/${owner || '_global'}/more`;
-      writeComfyFileCheck(
+      stillPassed(
+        m.owners,
         adultFileKey({ filename: 'original-1.png', subfolder, type: 'kept' })!,
-        sha256Hex(Buffer.from('the second picture')),
-        'clear',
-        'passed'
+        sha256Hex(Buffer.from('the second picture'))
       );
       const more = take('more');
       m.gallery.upsertGalleryEntries(owner ?? '', [more]);

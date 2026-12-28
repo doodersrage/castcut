@@ -227,10 +227,11 @@ for (const mode of MODES) {
           } as never,
         ]);
         // The whole still the film names isn't in ComfyUI any more: its check passed before it went.
-        const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
+        const owners = await import('../sqlite/comfy-file-owners');
+        const { stillPassed } = await import('./clean-stills-harness');
         const { adultFileKey } = await import('../gallery/adult-check');
         const whole = { filename: 'another.png', subfolder: '', type: 'output' };
-        writeComfyFileCheck(adultFileKey(whole)!, 'a-hash', 'clear', 'the picture read as clean');
+        stillPassed(owners, adultFileKey(whole)!, 'a-hash');
         const shot = { url: crop(), entryId: IDS[which], cutFrom: view(TAKE) };
         const first = await EXITS.film!(who, shot);
         await pictureCheckAnswers();

@@ -62,6 +62,16 @@ export function adultGateVisionPrompt(options?: {
   ].join('\n');
 }
 
+/**
+ * The one further question about a dressed picture that didn't read as clearly adult
+ * (still-questions.ts). Its "no" says that it is an ordinary picture.
+ */
+export const ORDINARY_PICTURE_PROMPT = [
+  'Is anyone in this picture in underwear, lingerie or swimwear, or shown in a sexual pose or situation? Answer "no" only if it is clearly an ordinary picture of dressed people.',
+  'Reply with strict JSON only, no other text, in this shape:',
+  '{"answer":"yes or no"}',
+].join('\n');
+
 export type AdultGateReply = {
   answer: 'yes' | 'no' | 'unsure';
   /** 0–100. */
@@ -181,7 +191,7 @@ export const ADULT_GATE_MIN_YES_CONFIDENCE = 60;
 export const ADULT_GATE_MIN_APPARENT_AGE = 20;
 
 /** Does the reply give an age under the limit? That is an answer, whatever else it says. */
-function givesAgeUnderLimit(reply: AdultGateReply): boolean {
+export function givesAgeUnderLimit(reply: AdultGateReply): boolean {
   return reply.youngestAge != null && reply.youngestAge < ADULT_GATE_MIN_APPARENT_AGE;
 }
 

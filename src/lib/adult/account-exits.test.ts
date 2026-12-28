@@ -3,6 +3,7 @@
  * and what isn't goes as before.
  */
 
+import { stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -396,12 +397,9 @@ function sharedFile(filename = SHARED, buffer: Buffer = PICTURE) {
   passedCheck(filename, buffer);
 }
 const passedCheck = (filename: string, buffer: Buffer) =>
-  m.owners.writeComfyFileCheck(
+  stillPassed(m.owners,
     m.check.adultFileKey(output(filename))!,
-    m.seal.sha256Hex(buffer),
-    'clear',
-    'the picture read as clean'
-  );
+    m.seal.sha256Hex(buffer));
 type Mark = 'pending' | 'withheld';
 function mark(owner: string, state: Mark | null, sha256?: string, filename = SHARED) {
   m.held.recordAdultHeldFile(owner, `take-of-${owner}`, { file: output(filename), sha256 }, state);
@@ -670,6 +668,8 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     });
     m.held.recordAdultHeldFile('alice', 'take-1', { file: output(SHARED) }, 'pending');
     refresh();
+    // Only its picture was read so far.
+    m.db.getStudioDb().prepare("DELETE FROM comfy_file_checks WHERE file_key LIKE 'gate:%'").run();
     answer = { flag: 'clean' };
     let asks = 0;
     m.verdicts.setServerGateAskForTests(async () => {
@@ -1377,6 +1377,7 @@ describe('a kept take whose content is on a list its own account asks', () => {
     if (origin === 'before') {
       // Its row and its job were in the saved data too, and the server confirmed it.
       m.verdicts.markEntryConfirmed(who.userId, 'take-1', m.seal.sha256Hex(PICTURE));
+      passedCheck(file.filename, PICTURE);
       m.owners.recordComfyJobOwner('job-take-1', who.userId, { origin: 'before' });
       m.owners.recordComfyFileOwner(file, who.userId, 'before');
       assert.deepEqual(

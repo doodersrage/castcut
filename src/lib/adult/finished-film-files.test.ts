@@ -239,6 +239,9 @@ for (const mode of MODES) {
       save(m, who, 'one.png');
       comfyFiles.delete('one.png');
       m.verdicts.writePictureClear(keyOf(m, 'one.png'), SHA, CLEAN);
+      // (And nobody is in it: enough for a still that needs no full check.)
+      const why = m.verdicts.NOBODY_WHY;
+      m.verdicts.writeGateVerdict(gateKeyOf(m, 'one.png'), SHA, 'clear', ['bare'], why);
       assert.deepEqual(await statuses(m, who, shotOf('one.png')), GOES);
       save(m, who, 'one.png', { prompt: ADULT });
       assert.deepEqual(await statuses(m, who, shotOf('one.png')), UNCHECKED);

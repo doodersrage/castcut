@@ -258,6 +258,7 @@ for (const mode of MODES) {
       const who = userOf(mode);
       await pictureCheckAnswers();
       const { held, says } = still(who, content);
+      answer = YES;
       assert.equal(held, false);
       await says();
       assert.deepEqual(await waysOut(who, STILL), EVERYWHERE);

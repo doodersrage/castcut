@@ -35,7 +35,10 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   **comfyui_controlnet_aux** (DWPose). Both bars (50% pose, 30% face) are starting values.
   The gesture / posture questions, the adult check and the shoe check need a vision model and
   are skipped without one — except the adult check: without it, adult stills stay hidden and
-  wait for it, never shown unchecked.
+  wait for it, never shown unchecked, and ordinary stills are shown but can't leave the app.
+- **A clean read by the picture check isn't enough for a still to leave the app.** The stills
+  Castcut makes, and ones whose job isn't known, are also asked about age and bare skin by the vision
+  model, once. With no vision model they wait. A clip follows the still it was made from.
 - **The picture check is a second trigger, not a guarantee.** The local nudity classifier
   (Falconsai ViT, threshold 0.1) that sends a take to the adult check whatever its prompt said
   missed 0 of 34 nude stills and 0 of 13 nude clips on 160 labelled pictures from one real

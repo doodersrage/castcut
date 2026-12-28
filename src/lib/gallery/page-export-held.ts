@@ -16,7 +16,6 @@ import {
   adultRegisterUnreadableMessage,
 } from './adult-check';
 import {
-  PICTURE_CHECK_NOT_READY_NOTE,
   SOURCE_WAITS_NOTE,
   TAKE_WAITS_TOGETHER_NOTE,
   NOT_CHECKED_WHY,
@@ -33,7 +32,7 @@ import {
 export type ServerHeldAnswer = {
   held: ReadonlyMap<string, string | undefined>;
   /** One waits, and the check can't run here yet. */
-  checkNotReady: boolean;
+  checkNote: string;
   /** One waits only because another picture of its take does. */
   takeWaits?: boolean;
   /** One waits, and what it was made from does too. */
@@ -84,14 +83,14 @@ export async function askServerHeld(
   const fetcher = options.fetcher ?? fetch;
   const asked = [...new Set(urls.map(url => url.trim()).filter(heldAskable))];
   const held = new Map<string, string | undefined>();
-  let checkNotReady = false;
+  let checkNote = '';
   let takeWaits = false;
   let sourceWaits = false;
   for (let start = 0; start < asked.length; start += ADULT_HELD_ASK_MAX) {
     const batch = asked.slice(start, start + ADULT_HELD_ASK_MAX);
     let body: {
       held?: unknown;
-      pictureCheckNotReady?: unknown;
+      checkNote?: unknown;
       takeWaitsTogether?: unknown;
       sourceWaits?: unknown;
     };
@@ -112,13 +111,13 @@ export async function askServerHeld(
       if (typeof item?.url !== 'string') continue;
       held.set(item.url, typeof item.why === 'string' && item.why ? item.why : undefined);
     }
-    if (body.pictureCheckNotReady === true) checkNotReady = true;
+    if (typeof body.checkNote === 'string') checkNote = body.checkNote;
     if (body.takeWaitsTogether === true) takeWaits = true;
     if (body.sourceWaits === true) sourceWaits = true;
   }
   return {
     held,
-    checkNotReady,
+    checkNote,
     ...(takeWaits ? { takeWaits } : {}),
     ...(sourceWaits ? { sourceWaits } : {}),
   };
@@ -208,7 +207,7 @@ export class LeftOutTally {
   private unread = 0;
   private notChecked = 0;
   private readonly computed = new Map<string, number>();
-  private checkNotReady = false;
+  private checkNote = '';
   private takeWaits = false;
   private sourceWaits = false;
 
@@ -225,7 +224,7 @@ export class LeftOutTally {
 
   /** The server said the check can't run here yet (said after what waits). */
   noteAnswer(answer: ServerHeldAnswer): void {
-    if (answer.checkNotReady) this.checkNotReady = true;
+    this.checkNote ||= answer.checkNote;
     if (answer.takeWaits) this.takeWaits = true;
     if (answer.sourceWaits) this.sourceWaits = true;
   }
@@ -271,7 +270,7 @@ export class LeftOutTally {
       waiting,
       waiting && this.takeWaits ? TAKE_WAITS_TOGETHER_NOTE : '',
       waiting && this.sourceWaits ? SOURCE_WAITS_NOTE : '',
-      waiting && this.checkNotReady ? PICTURE_CHECK_NOT_READY_NOTE : '',
+      waiting && this.checkNote,
     ]
       .filter(Boolean)
       .join(' ');

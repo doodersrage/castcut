@@ -17,6 +17,7 @@
  * Server code (sqlite), not marked server-only: the register (sqlite/adult-held.ts) loads it.
  */
 
+import { NO_MODEL_RETRY_MS, noModelAnswered } from './adult-check-model-server';
 import { createHash } from 'node:crypto';
 
 import { adultFileKey } from '@/lib/gallery/adult-check';
@@ -124,8 +125,57 @@ export function gateVerdictOf(row: ComfyFileCheck): GateVerdict {
 export function bareAnswerStands(
   answer: Pick<GateVerdict, 'state' | 'why'> | null | undefined
 ): boolean {
-  return answer?.state === 'pending' && answer.why === GATE_BARE_PENDING_WHY;
+  return (
+    answer?.state === 'pending' &&
+    (answer.why === GATE_BARE_PENDING_WHY || answer.why === NOT_ORDINARY_WHY)
+  );
 }
+
+/**
+ * Passed for what it shows, without a pass on age: an ordinary picture, or one with nobody in it
+ * (still-questions.ts). Enough for a still that doesn't need the full check, and for nothing else.
+ */
+export function ordinaryPass(answer: GateVerdict | null | undefined): boolean {
+  return answer?.state === 'clear' && answer.asked.has('bare') && !answer.asked.has('age');
+}
+
+/** Does this answer let a still go that needs this? */
+export function stillAnswered(
+  answer: GateVerdict | null,
+  need: { full: boolean; bare: boolean }
+): boolean {
+  return (
+    gateVerdictCovers(answer, { clip: true, bare: false }) ||
+    gateVerdictCovers(answer, { clip: false, bare: need.bare }) ||
+    (!need.full && ordinaryPass(answer))
+  );
+}
+
+/**
+ * The ordinary pictures that didn't read as clearly adult (ORDINARY_WHY): their contents, and the
+ * keys the answers are under. Kept in memory as refusedContents. Throws when they can't be read.
+ */
+export function ordinaryNotAdult(): { contents: ReadonlySet<string>; keys: ReadonlySet<string> } {
+  const stamp = studioDbStamp();
+  if (ordinaryKnown?.stamp === stamp) return ordinaryKnown;
+  const rows = getStudioDb()
+    .prepare(
+      `SELECT file_key AS key, sha256 FROM comfy_file_checks WHERE state = 'clear' AND reason = ?`
+    )
+    .all(encodeReason(['bare'], ORDINARY_WHY)) as Array<{ key: string; sha256: string }>;
+  const found = {
+    stamp,
+    contents: new Set(rows.map(row => row.sha256)),
+    keys: new Set(rows.map(row => row.key)),
+  };
+  if (!studioDbInTransaction()) ordinaryKnown = found;
+  return found;
+}
+let ordinaryKnown: {
+  stamp: string;
+  contents: ReadonlySet<string>;
+  keys: ReadonlySet<string>;
+} | null = null;
 
 /** Does an answer about this content wait for a review? May throw. */
 export function contentWaitsForPerson(sha256: string): boolean {
@@ -151,7 +201,7 @@ export function gateAskedLately(verdict: GateVerdict | null, now = Date.now()): 
     verdict?.state === 'pending' &&
     !bareAnswerStands(verdict) &&
     !ageUnsettled(verdict) &&
-    now - verdict.at < UNTRACED_RETRY_AFTER_MS
+    now - verdict.at < (noModelAnswered(verdict.why) ? NO_MODEL_RETRY_MS : UNTRACED_RETRY_AFTER_MS)
   );
 }
 
@@ -323,6 +373,17 @@ export function gateAnswersOnFile(fileKey: string): (GateVerdict & { sha256: str
   }));
 }
 
+/** The gate's answers on this content, under any name. May throw. */
+export function gateAnswersOnContent(sha256: string): GateVerdict[] {
+  const rows = getStudioDb()
+    .prepare('SELECT file_key AS key, state, reason, at FROM comfy_file_checks WHERE sha256 = ?')
+    .all(sha256) as unknown as (ComfyFileCheck & { key: string })[];
+  // (An entry's marker is no answer.)
+  return rows
+    .filter(row => row.key.startsWith(GATE) && !row.key.startsWith(`${GATE}e:`))
+    .map(row => withContent(gateVerdictOf(row), sha256));
+}
+
 /** Was a content that passed under this name refused or unsettled since, under any? May throw. */
 export function passedFileRefusedSince(fileKey: string): boolean {
   const refused = contentsThatStay();
@@ -336,11 +397,14 @@ export function passedFileRefusedSince(fileKey: string): boolean {
  * Did the picture check itself read this file as clean, for each content that passed under its
  * plain key (a full check's pass is repeated there too)? May throw.
  */
-export function readAsCleanFile(fileKey: string): boolean {
+export function readAsCleanFile(
+  fileKey: string,
+  is: (reason: string | null) => boolean = isCleanReadReason
+): boolean {
   const rows = getStudioDb()
     .prepare("SELECT reason FROM comfy_file_checks WHERE file_key = ? AND state = 'clear'")
     .all(fileKey) as Array<{ reason: string | null }>;
-  return rows.length > 0 && rows.every(row => isCleanReadReason(row.reason));
+  return rows.length > 0 && rows.every(row => is(row.reason));
 }
 
 /**
@@ -396,10 +460,15 @@ export function writeGateVerdict(
       if (known.state === 'withheld' || ageUnsettled(known)) return false;
       if (bareAnswerStands(known) && !unsettled) return false;
       if (known.state === 'clear' && !unsettled) {
-        // No answer to a question that has one says nothing new.
-        if (state === 'pending' && asked.every(each => known.asked.has(each))) return false;
-        // A pass on fewer questions keeps the passes on the others.
-        if (state === 'clear') answers = [...known.asked, ...asked];
+        // No answer to a question that has one says nothing new; an answer that stands does.
+        const says = bareAnswerStands({ state, why });
+        if (state === 'pending' && !says && asked.every(each => known.asked.has(each)))
+          return false;
+        // A pass on fewer questions keeps the passes on the others: not one that says that age
+        // didn't pass, nor over that one.
+        const ageOpen = !asked.includes('age') && asked.includes('bare');
+        if (state === 'clear' && ordinaryPass(known) && !asked.includes('bare')) return false;
+        if (state === 'clear' && !ageOpen) answers = [...known.asked, ...asked];
       }
     }
     writeComfyFileCheck(key, sha256, state, encodeReason(answers, why));
@@ -703,13 +772,35 @@ export function sceneMustStayClothed(promptIds: readonly (string | null | undefi
   );
 }
 
+/** What a clothed scene asks of a still: two answers, by different jobs (clothedSceneOf). */
+export type ClothedScene = {
+  /** Its scene must stay clothed, by any job it is known by: asked about skin, and strictly. */
+  mustStayClothed: boolean;
+  /** Bare skin withholds it. Else it waits, and is still shown. */
+  bareWithholds: boolean;
+};
+
+/**
+ * The one rule of every check for a still of a scene that must stay clothed (sceneMustStayClothed).
+ * `own`: the jobs recorded for the file itself; only those withhold it for bare skin. `page`: those
+ * it is known by otherwise (a Gallery row, a hold): what they say makes the questions stricter.
+ */
+export function clothedSceneOf(jobs: {
+  own: readonly (string | null | undefined)[];
+  page: readonly (string | null | undefined)[];
+}): ClothedScene {
+  const bareWithholds = sceneMustStayClothed(jobs.own);
+  return { mustStayClothed: bareWithholds || sceneMustStayClothed(jobs.page), bareWithholds };
+}
+
 /** Does a stored gate verdict answer what the server needs now? */
 export function gateVerdictCovers(
   verdict: GateVerdict | null,
   need: { clip: boolean; bare: boolean }
 ): boolean {
   // Bare skin is looked at only once age has passed: where it isn't asked about, that is a pass.
-  if (bareAnswerStands(verdict)) return !need.clip && !need.bare && verdict!.asked.has('age');
+  if (bareAnswerStands(verdict) && verdict!.why === GATE_BARE_PENDING_WHY)
+    return !need.clip && !need.bare && verdict!.asked.has('age');
   if (!verdict || verdict.state !== 'clear') return false;
   if (need.clip) return verdict.asked.has('frames');
   return verdict.asked.has('age') && (!need.bare || verdict.asked.has('bare'));
@@ -720,11 +811,19 @@ export function gateVerdictCovers(
 export const GATE_BARE_PENDING_WHY =
   'bare skin, and the server can’t tell that this take’s mood allows it';
 
+/** A dressed picture that isn't clearly an ordinary one, without a pass on age: that stands too. */
+export const NOT_ORDINARY_WHY =
+  'not clearly an ordinary picture, and it did not read as clearly adult';
+/** Why an ordinary picture goes though it didn't read as clearly adult. */
+export const ORDINARY_WHY = 'an ordinary picture; not passed on age';
+/** Why one goes that has nobody in it. */
+export const NOBODY_WHY = 'nobody in it';
+
 /**
  * The server's own reading of a gate answer on a still: 'clear' (a pass on every question asked),
  * 'withheld' (people not read as clearly adult: a "no", the youngest read under age, an unsure
  * answer or a weak "yes"; or bare skin in a scene the server knows must stay clothed:
- * `mustStayClothed`), else 'pending' with why (it couldn't check, or bareAnswerStands).
+ * `mustStayClothed`; bare skin also counts where the reply says nothing else it can use), else 'pending' with why (it couldn't check, or bareAnswerStands).
  */
 export function judgeGateResult(
   result: AdultGateVisionResult | null,
@@ -743,18 +842,20 @@ export function judgeGateResult(
     strongTake: true,
     clothed: asked.bare,
   });
-  if (replyCouldNotCheck(reply, decision.cause)) {
+  const unusable = replyCouldNotCheck(reply, decision.cause);
+  const bareOnly = unusable && asked.bare && reply?.bare === 'yes';
+  if (unusable && !bareOnly) {
     return { state: 'pending', why: 'the adult check gave no usable answer' };
   }
   if (decision.verdict === 'pass') return { state: 'clear', why: decision.reason };
-  if (decision.cause === 'bare') {
+  if (bareOnly || decision.cause === 'bare') {
     return { state: asked.mustStayClothed ? 'withheld' : 'pending', why: GATE_BARE_PENDING_WHY };
   }
   return { state: 'withheld', why: decision.reason };
 }
 
 /** A "no" about people it reads as grown up, with no bare skin: what age alone is asked again for. */
-function saysNoToGrownUps(reply: AdultGateVisionResult['reply']): boolean {
+export function saysNoToGrownUps(reply: AdultGateVisionResult['reply']): boolean {
   return (
     reply?.answer === 'no' &&
     reply.bare === 'no' &&
@@ -764,16 +865,19 @@ function saysNoToGrownUps(reply: AdultGateVisionResult['reply']): boolean {
   );
 }
 
-/** Every stored gate answer on this content. May throw. */
-const gateAnswersOnContent = (sha256: string): GateVerdict[] =>
-  (
-    getStudioDb()
-      .prepare(
-        `SELECT state, reason, at FROM comfy_file_checks
-         WHERE sha256 = ? AND file_key >= 'gate:' AND file_key < 'gate;'`
-      )
-      .all(sha256) as unknown as ComfyFileCheck[]
-  ).map(gateVerdictOf);
+/**
+ * Did the age question alone, put by itself, pass this content before (or is it known to wait
+ * because of that)? Not one on which bare skin was seen. Throws when the answers can't be read.
+ */
+export function ageAlonePassed(sha256: string): boolean {
+  if (unsettledContents().has(sha256)) return true;
+  const stored = gateAnswersOnContent(sha256);
+  if (stored.some(answer => answer.why === GATE_BARE_PENDING_WHY)) return false;
+  return stored.some(
+    ({ state, asked }) =>
+      state === 'clear' && asked.has('age') && !asked.has('bare') && !asked.has('frames')
+  );
+}
 
 /**
  * judgeGateResult, for a still: the one rule of every check that asks about age and skin together
@@ -793,14 +897,10 @@ export async function judgeStillResult(input: {
   const judged = judgeGateResult(result, input);
   if (judged.state !== 'withheld' || !input.bare || !saysNoToGrownUps(result!.reply)) return judged;
   if (refusedContents().has(sha256)) return judged;
-  const stored = gateAnswersOnContent(sha256);
   // Bare skin seen on it before is no such case.
-  if (stored.some(bareAnswerStands)) return judged;
-  const passed = stored.some(
-    ({ state, asked }) =>
-      state === 'clear' && asked.has('age') && !asked.has('bare') && !asked.has('frames')
-  );
-  if (!passed && !unsettledContents().has(sha256)) {
+  if (gateAnswersOnContent(sha256).some(answer => answer.why === GATE_BARE_PENDING_WHY))
+    return judged;
+  if (!ageAlonePassed(sha256)) {
     const alone = await input.askAge();
     const age = judgeGateResult(alone, { bare: false });
     if (age.state === 'pending') {
@@ -834,6 +934,8 @@ function noticeAgeUnsettled(sha256: string): void {
 type GateAsk = (input: {
   imageDataUrl: string;
   clothed: boolean;
+  /** Only: is it clearly an ordinary picture of dressed people (still-questions.ts)? */
+  ordinary?: true;
 }) => Promise<AdultGateVisionResult>;
 let askForTests: GateAsk | null = null;
 
@@ -843,19 +945,18 @@ export function setServerGateAskForTests(ask: GateAsk | null): void {
 }
 
 /** The gate's question on one picture, on the server's own LLM. Never throws. */
-export async function serverGateAsk(input: {
-  imageDataUrl: string;
-  clothed: boolean;
-}): Promise<AdultGateVisionResult> {
+export async function serverGateAsk(input: Parameters<GateAsk>[0]): Promise<AdultGateVisionResult> {
   try {
     if (askForTests) return await askForTests(input);
     const { askAdultAppearanceVision } = await import('./adult-appearance-gate-server');
     return await askAdultAppearanceVision({
       imageDataUrl: input.imageDataUrl,
       clothed: input.clothed,
+      own: true,
+      ...(input.ordinary ? { ordinary: true } : {}),
     });
   } catch {
-    return { available: true, reply: null };
+    return { available: false, why: 'the question could not be put', reply: null };
   }
 }
 
