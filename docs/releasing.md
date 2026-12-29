@@ -8,7 +8,7 @@ The first tagged GitHub Release was [`Initial-Release`](https://github.com/doode
 
 ## When to release
 
-At most one release a day, gathering what has merged since the last one. Three kinds of fix don't wait for it: a fix for a serious gap in the adult gate, a security fix, and a fix for lost work.
+At most one release a day, gathering what has merged since the last one. Three kinds of fix don't wait for it: a fix for a serious gap in the adult gate, a security fix outside the gate, and a fix for lost work.
 
 A release carries at most one data change: a change that moves, rewrites or adds stored fields. The owner agrees to such a release first, with the result of a dry run on a copy and the way back. Every other daily release starts without asking.
 
