@@ -439,7 +439,16 @@ const poseJson = (bodies: number) =>
  * it. A run uploads, posts and waits on one of them.
  */
 describe('a run stays on one ComfyUI (#558)', () => {
-  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response; failed?: boolean; bodies?: number; hold?: boolean };
+  type Host = {
+    inputs: Set<string>;
+    jobs: Set<string>;
+    posted: string[];
+    refuse?: () => Response;
+    failed?: boolean;
+    bodies?: number;
+    holdFrom?: number;
+    heldCount?: number;
+  };
   let hosts: Record<string, Host>;
   /** Every step, as "step host". */
   let steps: string[];
@@ -521,7 +530,8 @@ describe('a run stays on one ComfyUI (#558)', () => {
       }
       if (job) {
         steps.push(`wait ${url.origin}`);
-        const held = at.hold && at.posted.indexOf(job) >= 1;
+        const held = at.holdFrom !== undefined && at.posted.indexOf(job) >= at.holdFrom;
+        if (held) at.heldCount = (at.heldCount ?? 0) + 1;
         return Response.json(
           !held && at.jobs.has(job)
             ? {
@@ -538,7 +548,8 @@ describe('a run stays on one ComfyUI (#558)', () => {
         );
       }
       if (url.pathname === '/queue') {
-        const running = at.hold ? at.posted.slice(1).map(id => [0, id]) : [];
+        const running =
+          at.holdFrom !== undefined ? at.posted.slice(at.holdFrom).map(id => [0, id]) : [];
         return Response.json({ queue_running: running, queue_pending: [] });
       }
       if (url.pathname === '/view') {
@@ -711,7 +722,12 @@ describe('a run stays on one ComfyUI (#558)', () => {
         await asAdultRun(bundle);
       }
       // Hold the take back on the stand-in ComfyUI until the in-flight snapshot is taken (#960).
-      for (const host of Object.values(hosts)) host.hold = true;
+      // In "checked" the take is the first job (index 0); in the others the dressed plate is index 0.
+      const holdFrom = ends === 'checked' ? 0 : 1;
+      for (const host of Object.values(hosts)) {
+        host.holdFrom = holdFrom;
+        host.heldCount = 0;
+      }
       let inFlight: unknown = null;
       try {
         m.bundles.writeRunBundle('global', 'run-1', bundle);
@@ -720,12 +736,22 @@ describe('a run stays on one ComfyUI (#558)', () => {
           const state = m.patches.readRunState('global', 'run-1') as {
             sceneTool?: { run?: { log?: { event: string }[] } };
           } | null;
-          if (!state?.sceneTool?.run?.log?.some(line => line.event === 'queued')) return false;
+          const log = state?.sceneTool?.run?.log ?? [];
+          if (!log.some(line => line.event === 'queued')) return false;
           inFlight = structuredClone(state);
           return true;
         }, 'the take was never queued');
+        const totalHeld = Object.values(hosts).reduce((sum, host) => sum + (host.heldCount ?? 0), 0);
+        assert.ok(totalHeld > 0, `${ends}: expected take to be held in flight when snapshot was taken`);
+        const snapshotLog =
+          (inFlight as { sceneTool?: { run?: { log?: { event: string }[] } } })?.sceneTool?.run
+            ?.log ?? [];
+        assert.ok(
+          !snapshotLog.some(line => line.event === 'completed' || line.event === 'failed'),
+          `${ends}: snapshot must not already contain a finished take`
+        );
       } finally {
-        for (const host of Object.values(hosts)) host.hold = false;
+        for (const host of Object.values(hosts)) host.holdFrom = undefined;
       }
       await until(() => !m.service.serverRunActive('global', 'run-1'), 'the run never ended');
       const [first] = hostsOf('post');
