@@ -193,6 +193,10 @@ export function nlePackageMessage(made: {
     .join(' ');
 }
 
+/** Sounds that "Export for an editor" leaves out today (Part of #843). */
+export const NLE_MISSING_SOUNDS_LINE =
+  'Not included: Effects-track sounds, room tones, music cues, ambience, and recorded narration.';
+
 export function nleReadme(
   input: NleTimelineInput & { droppedShots?: number; musicLeftOut?: boolean }
 ): string {
@@ -218,6 +222,7 @@ export function nleReadme(
       ? `  crossfades (${input.crossfadeSec} s in Castcut) — select all edits and add a cross dissolve (Resolve: Ctrl+T)`
       : '  (no crossfades in this cut)',
     '  the title card, still motion (slow zoom) and framing crops — Castcut drew those while encoding',
+    `  ${NLE_MISSING_SOUNDS_LINE}`,
     ...(input.droppedShots
       ? [
           `  ${input.droppedShots} shot(s) Castcut could not fetch (held only in the browser it was cut in)`,

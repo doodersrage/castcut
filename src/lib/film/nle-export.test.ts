@@ -83,6 +83,9 @@ describe('film-nle-export', () => {
     assert.match(readme, /1 shot\(s\) Castcut could not fetch/);
     assert.doesNotMatch(readme, /music (track )?.*could not|music was left out/i);
     assert.match(nleReadme({ ...timeline, musicLeftOut: true }), /music/i);
+    for (const part of [/Effects-track sounds/i, /room tones/i, /music cues/i, /ambience/i, /recorded narration/i]) {
+      assert.match(readme, part);
+    }
   });
 
   it('says on the page when the music was left out', () => {

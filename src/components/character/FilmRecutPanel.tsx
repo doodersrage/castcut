@@ -8,7 +8,7 @@ import FilmReviewShare from '@/components/character/FilmReviewShare';
 import { cutRecipeSummary, isCutRecipe } from '@/lib/video/cut-recipe';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { recipeShapeAndSize, recutFilm } from '@/lib/film/recut';
-import { nlePackageMessage } from '@/lib/film/nle-export';
+import { NLE_MISSING_SOUNDS_LINE, nlePackageMessage } from '@/lib/film/nle-export';
 import { recutQuestion } from '@/lib/film/recut-left-out';
 import { FILM_SHAPES, normalizeFilmShape, type FilmShape } from '@/lib/video/resolution';
 
@@ -186,11 +186,17 @@ export default function FilmRecutPanel({
           variant="ghost"
           disabled={busy}
           data-testid="film-export-editor"
-          title="A zip with the shots and a timeline for DaVinci Resolve, Premiere Pro or Final Cut, plus subtitles"
+          title={`A zip with the shots, music, timeline (DaVinci Resolve, Premiere Pro or Final Cut), and subtitles. ${NLE_MISSING_SOUNDS_LINE}`}
           onClick={() => void exportForEditor()}
         >
           Export for an editor
         </Button>
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="film-export-missing-sounds"
+        >
+          {NLE_MISSING_SOUNDS_LINE}
+        </p>
       </div>
       {status ? (
         <p

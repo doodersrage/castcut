@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { NLE_MISSING_SOUNDS_LINE } from '../film/nle-export';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from '../gallery/zip-stream';
 import { buildEdl, buildFcpxml, projectMediaName, type ProjectClip } from './cut-project-export';
 import { fetchFilmShotBytes } from './shot-fetch';
@@ -248,6 +249,7 @@ export async function packCutProject(input: {
         'Shots butt together here — add transitions, grade and effects in your editor.',
         'Colour: Rec. 709, limited range. The FCPXML says so; an EDL cannot, so with the EDL set the',
         'project to Rec. 709 yourself. Each clip says how it is coded in its own file.',
+        NLE_MISSING_SOUNDS_LINE,
         '',
       ].join('\n')
     );
