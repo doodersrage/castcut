@@ -26,7 +26,7 @@ import {
 import { readGalleryEntryForCheck } from '@/lib/sqlite/gallery';
 import { keptMediaOf } from './kept-media-address';
 import type { ReadFrom } from './read-from-server';
-import { hashedSource, sourceRefs } from './tool-output-server';
+import { hashedSource, sourceRefs, type ToolOutputSource } from './tool-output-server';
 
 export type NamedSource =
   | { kind: 'none' }
@@ -122,6 +122,38 @@ export function linkNamedSources(
     }
     return false;
   }
+}
+
+/**
+ * What a picture the page sends for a look at it (cut out, its face found) is made from: its own
+ * content, and the pictures it names as an upload does (`sourceUrl` fields). Those can only add a
+ * wait to its copy in ComfyUI: a withheld one doesn't refuse the look, it holds the copy. Another
+ * site's address is not asked for anything: its picture is the one that was sent.
+ */
+export async function postedPictureFrom(
+  request: Request,
+  form: FormData,
+  bytes: Uint8Array
+): Promise<{ sources: ToolOutputSource; link: (file: UploadedFile) => void }> {
+  const origin = new URL(request.url).origin;
+  const named: Exclude<NamedSource, { kind: 'refused' }>[] = [];
+  for (const url of new Set(form.getAll('sourceUrl').map(each => String(each).trim()))) {
+    if (!isAppMediaViewAddress(url, origin) && !ownPathUrl(url, origin)) continue;
+    const source = await namedSourceOf(request, url);
+    if (source.kind !== 'refused') named.push(source);
+    else {
+      const owner = isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null;
+      named.push({ kind: 'link', url, owner, bytes: null, readFrom: null });
+    }
+  }
+  return {
+    sources: { bytes, readFrom: null },
+    link: file => {
+      if (!linkNamedSources(named, file)) {
+        throw new Error('What the picture was made from could not be recorded.');
+      }
+    },
+  };
 }
 
 /** The page's answer; `sourceRefused` tells it from an ordinary failure (ComfyUI is off). */

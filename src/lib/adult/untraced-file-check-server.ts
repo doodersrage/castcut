@@ -23,7 +23,7 @@ import {
   recordAdultHeldFile,
 } from '@/lib/sqlite/adult-held';
 import { SERVER_CHECK_HOLD_WHY } from './untraced-waiting';
-import { otherVersionsOf } from '@/lib/sqlite/picture-versions';
+import { otherVersionsOf, versionsOf } from '@/lib/sqlite/picture-versions';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
 import { settlePictureCheckIntents } from '@/lib/sqlite/picture-check-intents';
 import { ownSaveMadeOf } from '@/lib/gallery/own-saves';
@@ -53,6 +53,7 @@ import {
   entryRows,
   entrySourcesNeed,
   fileSourcesNeed,
+  contentMadeFromOrdinary,
   madeFromOrdinary,
   needsOfTakes,
   sourceAnswerOn,
@@ -97,9 +98,11 @@ import {
   gateAnswersOnContent,
   gateAnswersOnFile,
   gateWithheldFile,
+  ordinaryNotAdult,
   ordinaryPass,
   passedFileRefusedSince,
   readAsCleanFile,
+  waitsUnderOtherKeys,
   writeFileCheckUnlessWithheld,
   writeGateVerdict,
   type GateAsked,
@@ -222,12 +225,56 @@ const rowsOfEntry = (entryId: string) => entryRows(entryId, OWN_NEEDS);
 
 /**
  * Was it made from an ordinary picture that didn't read as clearly adult (still-questions.ts)? An
- * adult picture then stays, though it passes by itself. `copyOf`: its entry (`e:…`). Never throws:
- * not known is yes.
+ * adult picture then stays, though it passes by itself. `copyOf`: its entry (`e:…`). `now`: the
+ * content it has, where that is known: what the other files with that picture were made from counts
+ * too. Never throws: not known is yes.
  */
-export function restsOnOrdinary(fileKey: string, copyOf?: string): boolean {
+export function restsOnOrdinary(fileKey: string, copyOf?: string, now?: string | null): boolean {
+  const of = [fileKey, ...(copyOf ? [copyOf] : [])];
   try {
-    return madeFromOrdinary([fileKey, ...(copyOf ? [copyOf] : [])], OWN_NEEDS);
+    if (madeFromOrdinary(of, OWN_NEEDS)) return true;
+    return now ? contentMadeFromOrdinary(now, OWN_NEEDS, of) : false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Is this an adult picture by its content: a file on record with it, or with another version of the
+ * picture, needs the full check, or passed by neither a clean read nor as an ordinary picture? May
+ * throw.
+ */
+function adultByContent(sha256: string): boolean {
+  if (contentFullCheck(sha256).full) return true;
+  return versionsOf(sha256).some(each =>
+    contentFullCheck(each).files.some(key => {
+      const gate = readGateVerdict(gateKeyOf(key), each);
+      const read = readComfyFileCheck(key, each);
+      if (gate?.state !== 'clear' && read?.state !== 'clear') return false;
+      return !ordinaryPass(gate) && !isCleanReadReason(read?.reason);
+    })
+  );
+}
+
+/**
+ * Does a picture that passed stay all the same: an adult one, made from an ordinary picture that
+ * didn't read as clearly adult (restsOnOrdinary)? The one place that says so. `adult`: it counts as
+ * one by its own name. Else by its content (`contents`: what it has, or may have), and then a file
+ * that is only a copy of it is no source. Never throws: not known is yes.
+ */
+export function staysWithOrdinary(
+  adult: boolean,
+  contents: readonly string[],
+  fileKey?: string | null,
+  copyOf?: string
+): boolean {
+  try {
+    if (ordinaryNotAdult().contents.size === 0) return false;
+    const of = [fileKey, copyOf].flatMap(each => each || []);
+    if (adult && madeFromOrdinary(of, OWN_NEEDS)) return true;
+    return contents.some(
+      each => (adult || adultByContent(each)) && contentMadeFromOrdinary(each, OWN_NEEDS, of)
+    );
   } catch {
     return true;
   }
@@ -279,6 +326,17 @@ export function waitsByAnotherVersion(sha256: string): boolean {
   if (others.length === 0) return false;
   if (anyWaitsForPerson(others, GATE_BARE_PENDING_WHY)) return true;
   return anyWaitsForPerson(others) && contentFullCheck(sha256).bare;
+}
+
+/**
+ * Does an answer on this very content under another name keep it waiting? As for another version:
+ * bare skin only where the files on record with it are asked about that, looked up each time, never
+ * written down. `own`: the keys the file's own answers are under; the caller goes by those first.
+ * Throws when it can't be read.
+ */
+export function waitsUnderAnotherName(sha256: string, own: readonly string[] = []): boolean {
+  if (waitsUnderOtherKeys(sha256, own, GATE_BARE_PENDING_WHY)) return true;
+  return waitsUnderOtherKeys(sha256, own) && contentFullCheck(sha256).bare;
 }
 
 /** What an entry was made from asks of the copies kept for it. Not known is yes. */
@@ -373,10 +431,12 @@ export function storedFilePassStands(
   if (comfyFileCheckOpen(fileKey) || gateWithheldFile(fileKey)) return false;
   if (passedFileRefusedSince(fileKey)) return false;
   if (comfyFileContentsSeen(fileKey).some(waitsByAnotherVersion)) return false;
+  const contents = now ? [now] : comfyFileContentsSeen(fileKey);
+  if (contents.some(each => waitsUnderAnotherName(each, [fileKey]))) return false;
   const need = stillNeedOf(fileKey, at);
-  // An adult picture stays with an ordinary one it was made from (restsOnOrdinary).
+  // An adult picture stays with an ordinary one it was made from (staysWithOrdinary).
   const read = readAsCleanFile(fileKey);
-  if ((need.full || !read) && restsOnOrdinary(fileKey, at.of && `e:${at.of}`)) return false;
+  if (staysWithOrdinary(need.full || !read, contents, fileKey, at.of && `e:${at.of}`)) return false;
   const full = gateAnswersOnFile(fileKey);
   const passes = full.filter(
     answer => gateCoversFile(answer, fileKey, bare) || (!need.full && ordinaryPass(answer))
@@ -724,7 +784,8 @@ export function ensureUntracedFileCheck(input: {
   const isClip = input.ofClip === true || need.clip || isCleanClipReason(known?.reason);
   // It passed: unless it is an adult picture made from an ordinary one that isn't clearly adult.
   const passed = (byGate: boolean): ComfyFileCheckState => {
-    if (!(needsGate || byGate) || !restsOnOrdinary(fileKey, input.copyOf)) return 'clear';
+    if (!staysWithOrdinary(needsGate || byGate, [input.sha256], fileKey, input.copyOf))
+      return 'clear';
     if (!input.knownOnly) hold(held, 'pending', input.sha256);
     return 'pending';
   };
@@ -784,6 +845,8 @@ export function ensureUntracedFileCheck(input: {
       return 'pending';
     }
   }
+  // The same picture waits for a person under another name: before any pass, and nothing is asked.
+  if (waitsUnderAnotherName(input.sha256, [fileKey, checkKey])) return 'pending';
   if (needsGate || (asksStill && gateAnswered)) {
     // A clean picture read isn't enough: only the gate's own verdict on these bytes.
     if (known?.state === 'withheld') return 'withheld';

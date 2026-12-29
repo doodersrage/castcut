@@ -223,17 +223,22 @@ for (const mode of MODES) {
       assert.equal(copyReads, 0);
     });
 
-    it('nobody was seen in it: that stands, and it is read once in ten minutes', async () => {
-      const { who } = await begin(mode);
+    it('nobody was seen in it: that stands for the picture too, neither is read for it again, and a pass in its place lets both go', async () => {
+      const { who, every } = await begin(mode);
       const { SAW_NOBODY } = await import('./untraced-file-check');
       const reason = `held for the adult check: it read as adult; ${SAW_NOBODY}`;
       const at = Date.now() - 11 * MINUTE;
       m.owners.writeComfyFileCheck(keyOf(COPY), sum(), 'pending', reason, at);
-      assert.deepEqual([await ways(who), copyReads], [[], 1]);
-      assert.deepEqual([await ways(who), copyReads], [[], 1]);
-      m.again.resetCopyChecksForTests();
-      assert.deepEqual([await ways(who), copyReads], [[], 2]);
+      for (let i = 0; i < 2; i += 1) {
+        assert.deepEqual([await ways(who), copyReads], [[], 0]);
+        m.again.resetCopyChecksForTests();
+      }
       assert.deepEqual([asked, holdOf(COPY)], [0, 'pending']);
+      // The copy is read when it is used, passes, and nothing is left of the wait.
+      m.owners.writeComfyFileCheck(keyOf(COPY), sum(), 'pending', 'not read yet', at);
+      await ways(who);
+      assert.deepEqual(await ways(who), every);
+      assert.equal(holdOf(COPY), undefined);
     });
 
     for (const type of ['jpeg', 'webp'] as const) {

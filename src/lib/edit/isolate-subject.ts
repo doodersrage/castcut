@@ -5,7 +5,7 @@ import {
   plateUrl,
   refuseSharedPlate,
 } from '../gallery/shared-plate';
-import { madeFrom } from '../media/file-source';
+import { appendUploadSources, madeFrom, uploadSources } from '../media/file-source';
 import { IDENTITY_MEDIA_URL } from '../gallery/media-client';
 import { stampedUploadName } from '../storage/upload-name';
 import { notePageRead } from '../media/page-read-source';
@@ -250,6 +250,8 @@ export async function isolateSubjectOnFill(
   const body = new FormData();
   const uploadName = filename.trim() || 'isolate.png';
   body.append('image', source, uploadName);
+  // What it was read from: its copy in ComfyUI follows that.
+  appendUploadSources(body, uploadSources(undefined, source));
   body.append('fill', `${fill.r},${fill.g},${fill.b}`);
   // The server mattes in ComfyUI (BiRefNet) when it can — on the ComfyUI the player set up.
   const { loadComfyUiSettings } = await import('../comfyui/settings');

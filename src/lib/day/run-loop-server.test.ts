@@ -5042,6 +5042,28 @@ describe('the take a run keeps, and what the adult check’s list says of it', (
           'no'
         );
       },
+      'the same picture waits for a person under another name': c => {
+        c.row();
+        c.yes();
+        c.m.verdicts.writeGateVerdict(
+          c.m.verdicts.gateFileKey(file('elsewhere'))!,
+          c.sha(c.id),
+          'pending',
+          ['age', 'bare'],
+          c.m.verdicts.NOT_ORDINARY_WHY
+        );
+      },
+      'the same picture waits under another name, and a second picture has no answer': c => {
+        c.row({ images: [file(c.id), file(`${c.id}-b`)] });
+        c.yes();
+        c.m.verdicts.writeGateVerdict(
+          c.m.verdicts.gateFileKey(file('elsewhere'))!,
+          c.sha(c.id),
+          'pending',
+          ['age', 'bare'],
+          c.m.verdicts.NOT_ORDINARY_WHY
+        );
+      },
       'a yes for other bytes under its name': c => {
         c.row({ adultCheck: { state: 'passed', at: 1, sha256: c.sha('older bytes') } });
         c.yes(c.id, ['age', 'bare'], 'older bytes');

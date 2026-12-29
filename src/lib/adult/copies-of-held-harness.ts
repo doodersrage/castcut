@@ -631,24 +631,8 @@ export async function archive(who: Who, body: Record<string, unknown>): Promise<
   return Buffer.from(await got.arrayBuffer()).toString('latin1');
 }
 
-/**
- * Which ways out let this address leave now: a ComfyUI file's, or a kept copy's (`kept`: its id).
- * `mayFail`: one that says it could not read what it goes by (503, no archive) let nothing leave.
- */
-export async function leavesBy(
-  who: Who,
-  url: string,
-  kept?: string,
-  mayFail = false
-): Promise<string[]> {
-  const archived = async (body: Record<string, unknown>) => {
-    try {
-      return await archive(who, body);
-    } catch (error) {
-      if (mayFail && (error as Error).message === 'an archive: 503') return '';
-      throw error;
-    }
-  };
+/** The ways out that ask about this address and nothing else: all but a backup and a Cast bundle. */
+export async function leavesByItself(who: Who, url: string): Promise<string[]> {
   forgetMemos();
   const headers = { 'content-type': 'application/json', ...cookieOf(who) };
   const out: string[] = [];
@@ -698,6 +682,29 @@ export async function leavesBy(
       readEntries: () => [cut],
     }));
   if (!review) out.push('review');
+  return out;
+}
+
+/**
+ * Which ways out let this address leave now: a ComfyUI file's, or a kept copy's (`kept`: its id).
+ * (The last two ask about every kept picture there is, not only this one: leavesByItself.)
+ * `mayFail`: one that says it could not read what it goes by (503, no archive) let nothing leave.
+ */
+export async function leavesBy(
+  who: Who,
+  url: string,
+  kept?: string,
+  mayFail = false
+): Promise<string[]> {
+  const archived = async (body: Record<string, unknown>) => {
+    try {
+      return await archive(who, body);
+    } catch (error) {
+      if (mayFail && (error as Error).message === 'an archive: 503') return '';
+      throw error;
+    }
+  };
+  const out = await leavesByItself(who, url);
   // The Pictures backup and a Cast bundle.
   const files = kept ? [] : [fileOf(url)];
   const name = kept ? `gallery-media/${kept}/` : `comfy/output/${fileOf(url).filename}`;

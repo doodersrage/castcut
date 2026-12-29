@@ -428,13 +428,59 @@ class Walk {
   }
 
   /**
+   * What the files on record with this content, or with another version of the picture, were made
+   * from, and the entries that list them (`also`: names of the picture too). Those files are the
+   * picture itself, and no source of it: a link of a copy names them beside the picture's own
+   * content. Throws when one of those links can't be read.
+   */
+  sourcesOfContent(sha256: string, also: readonly string[] = []): string[] {
+    const versions = versionsOf(sha256);
+    const own = new Set(versions.map(each => `h:${each}`));
+    const from = new Set<string>();
+    /** Named beside the picture's own content: a source, unless it is one of those files. */
+    const beside = new Set<string>();
+    const itself = new Set([...also, ...versions.flatMap(each => this.filesWith(each))]);
+    const add = (id: string, self: string) => {
+      if (this.links.unread.has(id)) throw new Error('a link could not be read');
+      for (const { link } of this.links.byId.get(id) ?? []) {
+        const hashes = link.src.filter(key => key.startsWith('h:'));
+        const to = hashes.some(hash => own.has(hash)) ? beside : from;
+        for (const key of link.src) if (key !== self && !own.has(key)) to.add(key);
+      }
+    };
+    // (One added on the way is looked at too.)
+    for (const name of itself) {
+      if (name.startsWith('e:')) add(`made:${name.slice(2)}`, name);
+      if (!name.startsWith('f:')) continue;
+      add(`file:${name}`, name);
+      // (A kept copy's link names the file it is a copy of, which is no source.)
+      for (const { id } of galleryRowsListing(name)) itself.add(`e:${id}`);
+    }
+    for (const key of beside) if (!itself.has(key)) from.add(key);
+    return [...from];
+  }
+
+  /**
    * The files these were made from, and theirs, and so on: the keys the full check answers under.
-   * `contents`: filled with those the links name.
+   * `contents`: filled with those the links name; what the other files with one of them, or with
+   * another version of that picture, were made from then counts too.
    */
   answerKeys(start: readonly string[], contents?: Set<string>): Set<string> {
     const gates = new Set<string>();
-    const seen = new Set(start);
-    const waiting = [...start];
+    const seen = new Set<string>();
+    const waiting: string[] = [];
+    const add = (each: string) => {
+      if (each.startsWith('h:')) {
+        const sha256 = each.slice(2);
+        if (!contents || contents.has(sha256)) return;
+        contents.add(sha256);
+        this.sourcesOfContent(sha256).forEach(add);
+      } else if (!seen.has(each)) {
+        seen.add(each);
+        waiting.push(each);
+      }
+    };
+    start.forEach(add);
     for (let key = waiting.pop(); key !== undefined; key = waiting.pop()) {
       if (key.startsWith('f:')) gates.add(gateKeyOf(key));
       const next: string[] = [];
@@ -451,12 +497,7 @@ class Walk {
           for (const at of (row.images ?? []).keys()) gates.add(gateKeptKey(owner, id, at));
         }
       }
-      for (const each of next) {
-        if (each.startsWith('h:')) contents?.add(each.slice(2));
-        if (seen.has(each) || each.startsWith('h:')) continue;
-        seen.add(each);
-        waiting.push(each);
-      }
+      next.forEach(add);
     }
     return gates;
   }
@@ -627,11 +668,31 @@ export const entryRows = (entryId: string, own: OwnNeeds): ComfyGalleryEntry[] =
  * read as clearly adult (ordinaryNotAdult), through any step? Throws when that can't be read.
  */
 export function madeFromOrdinary(of: readonly string[], own: OwnNeeds): boolean {
+  return anyOrdinary(own, of, () => of);
+}
+
+/**
+ * The same of a picture by its content (Walk.sourcesOfContent), `of` the names it is asked about
+ * under. That the picture itself reads as ordinary says nothing here.
+ */
+export function contentMadeFromOrdinary(
+  sha256: string,
+  own: OwnNeeds,
+  of: readonly string[] = []
+): boolean {
+  return anyOrdinary(own, of, at => at.sourcesOfContent(sha256, of));
+}
+
+function anyOrdinary(
+  own: OwnNeeds,
+  of: readonly string[],
+  start: (at: Walk) => readonly string[]
+): boolean {
   const ordinary = ordinaryNotAdult();
   if (ordinary.contents.size === 0) return false;
   const contents = new Set<string>();
   const itself = new Set(of.map(gateKeyOf));
-  const keys = onWalk(own, at => at.answerKeys(of, contents));
+  const keys = onWalk(own, at => at.answerKeys(start(at), contents));
   return (
     [...keys].some(key => !itself.has(key) && ordinary.keys.has(key)) ||
     [...contents].flatMap(versionsOf).some(sha256 => ordinary.contents.has(sha256))
