@@ -388,7 +388,7 @@ export function resolveDayPlateForIsolate(input: {
   const overrideUrl = input.cache.plateImageUrl?.trim() || '';
   const overrideFilename = input.cache.plateImageFilename?.trim() || '';
   if (
-    input.cache.referenceIsolated === true &&
+    (input.cache.plateIsolateFailedKey?.trim() || '') !== sourceKey &&
     overrideKey === sourceKey &&
     (overrideUrl || overrideFilename) &&
     cacheHoldsCutout(base, input.cache)
@@ -454,8 +454,8 @@ export function dayPlateIsolatePending(input: {
   // Its cut-out failed (no matte to be had): the photo goes as it is, not held for ever.
   if ((input.cache.plateIsolateFailedKey?.trim() || '') === sourceKey) return false;
   return !(
-    input.cache.referenceIsolated === true &&
     (input.cache.plateIsolateSourceKey?.trim() || '') === sourceKey &&
+    Boolean(input.cache.plateImageUrl?.trim() || input.cache.plateImageFilename?.trim()) &&
     cacheHoldsCutout(input.basePlate, input.cache)
   );
 }

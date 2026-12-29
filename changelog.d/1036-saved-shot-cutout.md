@@ -1,0 +1,1 @@
+- Shot: a saved Shot now uses the cut-out that belongs to its photo even when the page's cut-out switch isn't saved with it (#1036).
