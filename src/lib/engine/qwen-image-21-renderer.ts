@@ -414,7 +414,7 @@ export function withoutDroppedReferences(
   if (dropped.length === 0) return prompt;
   const ordinals = ['first', 'second', 'third'];
   const mentionsDropped = (sentence: string) =>
-    /pose map/i.test(sentence) ||
+    /pose map|\bskeleton\s+lines\b|\bcolored\s+dots\b/i.test(sentence) ||
     dropped.some(
       slot =>
         sentence.includes(`<image${slot}>`) ||
@@ -424,7 +424,9 @@ export function withoutDroppedReferences(
   // they go: the sentence before them went too, and with it "never paste that photo or its plain
   // wall into the scene" (27 of 41 of the user's nude duos, 2026-12-01).
   const withoutJoinedCues = (sentence: string) => {
-    if (!mentionsDropped(sentence)) return sentence;
+    if (!mentionsDropped(sentence)) {
+      return sentence.replace(/touching where the skeletons touch,?\s*/gi, '');
+    }
     const cues = sentence.search(JOINED_RAPID_CUES_RE);
     const own = cues > 0 ? sentence.slice(0, cues) : '';
     return own.trim() && !mentionsDropped(own) ? `${own}.` : '';
