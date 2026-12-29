@@ -93,6 +93,15 @@ describe('local-server idle timer across module copies (#971)', () => {
     const copyA = await import('./local-server.ts?copy=a' as string);
     const copyB = await import('./local-server.ts?copy=b' as string);
 
+    // Simulate Castcut having started this child in the current run.
+    const host = globalThis as Record<symbol, { child: unknown; starting: null; lastUsed: number; idleTimer: null }>;
+    host[Symbol.for('castcut.localLlm.runtime')] = {
+      child: { pid: 999999 },
+      starting: null,
+      lastUsed: 0,
+      idleTimer: null,
+    };
+
     // Copy A uses the server at t = 0.
     fakeNow = 1_000_000;
     killedPids = [];
@@ -113,5 +122,27 @@ describe('local-server idle timer across module copies (#971)', () => {
     fakeNow = 1_000_000 + 30 * 60_000;
     for (const tick of intervals) tick();
     assert.deepEqual(killedPids, [999999], 'should stop once idle past 15 min from last use');
+  });
+
+  it('never starts an idle timer or kills a stored pid belonging to another process', async () => {
+    const stateFile = path.join(tmpDir, 'llm', 'state.json');
+    const prev = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Record<string, unknown>;
+    // Use our own live pid (guaranteed to be node, not the stored llama-server file).
+    fs.writeFileSync(stateFile, JSON.stringify({ ...prev, pid: process.pid }));
+    intervals.length = 0;
+    killedPids = [];
+
+    const mod = await import('./local-server.ts?copy=c' as string);
+    // Reset shared runtime so this test starts with no child started by Castcut.
+    const host = globalThis as Record<symbol, unknown>;
+    delete host[Symbol.for('castcut.localLlm.runtime')];
+
+    fakeNow = 2_000_000;
+    await mod.ensureLocalLlm();
+    assert.equal(intervals.length, 0, 'must not start idle timer for another process');
+
+    const stopped = await mod.stopLocalLlm();
+    assert.equal(stopped, false, 'must refuse to kill a stored pid running another program');
+    assert.deepEqual(killedPids, [], 'nothing is killed');
   });
 });

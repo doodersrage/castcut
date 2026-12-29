@@ -9,7 +9,7 @@
  * NSFWVision model did in LM Studio.
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -301,6 +301,32 @@ async function healthy(): Promise<boolean> {
   }
 }
 
+/** True only when `pid` is confirmed to be running the stored `serverPath` binary. */
+function pidRunsStoredServer(pid: number, serverPath: string | undefined): boolean {
+  if (!serverPath || !Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    const expected = fs.realpathSync(/* turbopackIgnore: true */ serverPath);
+    if (process.platform === 'linux') {
+      return fs.readlinkSync(/* turbopackIgnore: true */ `/proc/${pid}/exe`) === expected;
+    }
+    if (process.platform === 'darwin') {
+      const out = execFileSync('ps', ['-p', String(pid), '-o', 'comm='], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (!out) return false;
+      try {
+        return fs.realpathSync(/* turbopackIgnore: true */ out) === expected;
+      } catch {
+        return out === expected;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function watchIdle(): void {
   const rt = runtime();
   if (rt.idleTimer) return;
@@ -315,7 +341,10 @@ export async function ensureLocalLlm(): Promise<void> {
   const rt = runtime();
   rt.lastUsed = Date.now();
   if (await healthy()) {
-    watchIdle();
+    const state = readState();
+    if (rt.child?.pid || (state.pid && pidRunsStoredServer(state.pid, state.serverPath))) {
+      watchIdle();
+    }
     return;
   }
   if (rt.starting) return rt.starting;
@@ -372,8 +401,14 @@ export async function ensureLocalLlm(): Promise<void> {
 export async function stopLocalLlm(): Promise<boolean> {
   const rt = runtime();
   rt.lastUsed = 0;
-  const pid = rt.child?.pid ?? readState().pid;
-  if (!pid) return false;
+  let pid: number | undefined;
+  if (rt.child?.pid) {
+    pid = rt.child.pid;
+  } else {
+    const state = readState();
+    if (!state.pid || !pidRunsStoredServer(state.pid, state.serverPath)) return false;
+    pid = state.pid;
+  }
   try {
     process.kill(pid);
   } catch {
