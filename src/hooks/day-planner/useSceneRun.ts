@@ -10,7 +10,7 @@ import {
   applyServerRunTakes,
   askServerRun,
   pullServerRunPatches,
-  sendRunBundle,
+  sendRunBundleWithReason,
 } from '@/lib/day/run-patches-client';
 import {
   claimServerRunLease,
@@ -1084,9 +1084,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
             // Changed while it waited (cancelled, paused, replaced): this Start is dropped.
             const latestRun = runRef.current;
             if (!latestRun || latestRun.id !== run.id || latestRun.state !== run.state) return;
-            refused = (await sendRunBundle(bundle))
-              ? await askServerRun(run.id, 'start')
-              : 'its inputs did not reach the server';
+            const sendError = await sendRunBundleWithReason(bundle);
+            refused = sendError ?? (await askServerRun(run.id, 'start'));
           } catch (error) {
             refused = error instanceof Error ? error.message : 'its inputs could not be captured';
           }
