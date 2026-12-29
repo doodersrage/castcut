@@ -145,6 +145,16 @@ describe('intimate-prompt-clarify', () => {
     assert.match(out, /CLOTHING LOCK CRITICAL|suggestive heat/i);
   });
 
+  it('does not stamp duo or cross-person contact locks when no partner is mentioned', () => {
+    const out = reinforceIntimateStillPrompt(
+      'She grips the window frame with both hands, arching back as dawn spills across the glass, robe slipping to her thighs.'
+    );
+    assert.doesNotMatch(
+      out,
+      /Two adults: Cast lead|Cross-person touch|no self-grab|no role-reversed/i
+    );
+  });
+
   it('locks adult Day stills against invented book/reading props', () => {
     const out = reinforceIntimateStillPrompt(
       'MOOD: intimate duo sex still\nPARTNERS: Exactly TWO adults\nbeat: missionary on a rumpled bed with afternoon light through blinds'

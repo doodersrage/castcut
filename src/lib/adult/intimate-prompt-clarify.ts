@@ -1537,8 +1537,18 @@ export function reinforceIntimateStillPrompt(
   }
   // Compact wall/chaise/chair/doggy recipes already carry headcount / pose / contact — don't re-stack locks.
   if (!compactRecipe) {
-    if (
+    // Only stamp duo headcount / cross-person touch locks when the prompt actually mentions a
+    // second person — a solo Story beat without "alone"/"solo" otherwise got "Two adults: ...
+    // no self-grab, no role-reversed hands" under a one-skeleton pose map.
+    const affirmativeNext = stripNegatedClauses(next);
+    const duoPrompt =
       !solo &&
+      (DUO_BEAT_RE.test(affirmativeNext) ||
+        /\b(?:you|your|yours)\b/i.test(affirmativeNext) ||
+        (/\b(?:he|his|him)\b/i.test(affirmativeNext) &&
+          /\b(?:she|her|hers)\b/i.test(affirmativeNext)));
+    if (
+      duoPrompt &&
       !/never twins|Two adults: Cast lead|no twin people|Exactly TWO adults|Exactly two adults/i.test(
         next
       )
@@ -1552,7 +1562,7 @@ export function reinforceIntimateStillPrompt(
     ) {
       next = `${next} ${INTIMATE_POSE_LOCK}`;
     }
-    if (!solo && !/Cross-person touch|two separate bodies|no floating third hand/i.test(next)) {
+    if (duoPrompt && !/Cross-person touch|two separate bodies|no floating third hand/i.test(next)) {
       next = `${next} ${INTIMATE_CONTACT_LOCK}`;
     }
   }
