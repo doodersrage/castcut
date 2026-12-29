@@ -577,6 +577,7 @@ async function keyframeEditor(
           personChanged: changed,
           faceOff,
           handsOver,
+          facesUnchecked: !counts,
           moved,
         });
         if (betterKeyframeDraft(score, best?.score ?? null)) {
