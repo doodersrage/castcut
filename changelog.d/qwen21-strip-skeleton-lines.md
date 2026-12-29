@@ -1,0 +1,1 @@
+- Fixed Qwen-Image 2.1 prompts keeping leftover skeleton instructions (`"Never draw the skeleton lines, colored dots, or black background into the photo."` and `"touching where the skeletons touch"`) after dropping a two-person pose map in `withoutDroppedReferences`.
