@@ -439,7 +439,7 @@ const poseJson = (bodies: number) =>
  * it. A run uploads, posts and waits on one of them.
  */
 describe('a run stays on one ComfyUI (#558)', () => {
-  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response; failed?: boolean; bodies?: number };
+  type Host = { inputs: Set<string>; jobs: Set<string>; posted: string[]; refuse?: () => Response; failed?: boolean; bodies?: number; hold?: boolean };
   let hosts: Record<string, Host>;
   /** Every step, as "step host". */
   let steps: string[];
@@ -521,8 +521,9 @@ describe('a run stays on one ComfyUI (#558)', () => {
       }
       if (job) {
         steps.push(`wait ${url.origin}`);
+        const held = at.hold && at.posted.indexOf(job) >= 1;
         return Response.json(
-          at.jobs.has(job)
+          !held && at.jobs.has(job)
             ? {
                 [job]: {
                   status: at.failed
@@ -537,7 +538,8 @@ describe('a run stays on one ComfyUI (#558)', () => {
         );
       }
       if (url.pathname === '/queue') {
-        return Response.json({ queue_running: [], queue_pending: [] });
+        const running = at.hold ? at.posted.slice(1).map(id => [0, id]) : [];
+        return Response.json({ queue_running: running, queue_pending: [] });
       }
       if (url.pathname === '/view') {
         const name = url.searchParams.get('filename') ?? '';
@@ -708,17 +710,23 @@ describe('a run stays on one ComfyUI (#558)', () => {
       if (ends === 'checked') {
         await asAdultRun(bundle);
       }
-      m.bundles.writeRunBundle('global', 'run-1', bundle);
-      assert.deepEqual(m.service.startServerRun('global', 'run-1', APP), { ok: true, started: true });
+      // Hold the take back on the stand-in ComfyUI until the in-flight snapshot is taken (#960).
+      for (const host of Object.values(hosts)) host.hold = true;
       let inFlight: unknown = null;
-      await until(() => {
-        const state = m.patches.readRunState('global', 'run-1') as {
-          sceneTool?: { run?: { log?: { event: string }[] } };
-        } | null;
-        if (!state?.sceneTool?.run?.log?.some(line => line.event === 'queued')) return false;
-        inFlight = structuredClone(state);
-        return true;
-      }, 'the take was never queued');
+      try {
+        m.bundles.writeRunBundle('global', 'run-1', bundle);
+        assert.deepEqual(m.service.startServerRun('global', 'run-1', APP), { ok: true, started: true });
+        await until(() => {
+          const state = m.patches.readRunState('global', 'run-1') as {
+            sceneTool?: { run?: { log?: { event: string }[] } };
+          } | null;
+          if (!state?.sceneTool?.run?.log?.some(line => line.event === 'queued')) return false;
+          inFlight = structuredClone(state);
+          return true;
+        }, 'the take was never queued');
+      } finally {
+        for (const host of Object.values(hosts)) host.hold = false;
+      }
       await until(() => !m.service.serverRunActive('global', 'run-1'), 'the run never ended');
       const [first] = hostsOf('post');
       const second = first === COMFY ? SECOND : COMFY;
