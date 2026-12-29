@@ -265,10 +265,21 @@ export function startLocalLlmInstall(modelId: string): Job {
 
 // ── Run ────────────────────────────────────────────────────────────────────────────────────
 
-let child: ChildProcess | null = null;
-let starting: Promise<void> | null = null;
-let lastUsed = 0;
-let idleTimer: ReturnType<typeof setInterval> | null = null;
+// Shared across Next.js route bundles so one bundle's old idle timer never stops the LLM while
+// another bundle is using it (#971).
+type Runtime = {
+  child: ChildProcess | null;
+  starting: Promise<void> | null;
+  lastUsed: number;
+  idleTimer: ReturnType<typeof setInterval> | null;
+};
+
+const RUNTIME_KEY = Symbol.for('castcut.localLlm.runtime');
+const runtime = (): Runtime => {
+  const host = globalThis as Record<symbol, Runtime | undefined>;
+  host[RUNTIME_KEY] ??= { child: null, starting: null, lastUsed: 0, idleTimer: null };
+  return host[RUNTIME_KEY]!;
+};
 
 const baseUrl = () => `http://127.0.0.1:${PORT}`;
 
@@ -291,21 +302,26 @@ async function healthy(): Promise<boolean> {
 }
 
 function watchIdle(): void {
-  if (idleTimer) return;
-  idleTimer = setInterval(() => {
-    if (lastUsed && Date.now() - lastUsed > IDLE_STOP_MS) void stopLocalLlm();
+  const rt = runtime();
+  if (rt.idleTimer) return;
+  rt.idleTimer = setInterval(() => {
+    if (rt.lastUsed && Date.now() - rt.lastUsed > IDLE_STOP_MS) void stopLocalLlm();
   }, 60_000);
-  idleTimer.unref?.();
+  rt.idleTimer.unref?.();
 }
 
 /** Start the server if it isn't running, and wait until its model is loaded. */
 export async function ensureLocalLlm(): Promise<void> {
-  lastUsed = Date.now();
-  if (await healthy()) return;
-  if (starting) return starting;
+  const rt = runtime();
+  rt.lastUsed = Date.now();
+  if (await healthy()) {
+    watchIdle();
+    return;
+  }
+  if (rt.starting) return rt.starting;
   const state = readState();
   if (!installed(state)) throw new Error('The built-in LLM is not installed (Settings → LLM).');
-  starting = (async () => {
+  rt.starting = (async () => {
     const args = [
       '-m',
       state.modelPath!,
@@ -323,17 +339,17 @@ export async function ensureLocalLlm(): Promise<void> {
       '--alias',
       LOCAL_LLM_ALIAS,
     ];
-    child = spawn(/* turbopackIgnore: true */ state.serverPath!, args, {
+    rt.child = spawn(/* turbopackIgnore: true */ state.serverPath!, args, {
       cwd: path.dirname(state.serverPath!),
       stdio: 'ignore',
     });
-    child.on('exit', () => {
-      child = null;
+    const owned = rt.child;
+    owned.on('exit', () => {
+      if (rt.child === owned) rt.child = null;
     });
     // Don't leave it running (and holding GPU memory) when Castcut itself stops.
-    const owned = child;
     process.once('exit', () => owned.kill());
-    writeState({ ...readState(), pid: child.pid });
+    writeState({ ...readState(), pid: owned.pid });
     // Loading an 8B model and its projector takes a few seconds to a minute.
     const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
@@ -341,27 +357,29 @@ export async function ensureLocalLlm(): Promise<void> {
         watchIdle();
         return;
       }
-      if (!child) throw new Error('The built-in LLM stopped while loading (see Settings → LLM).');
+      if (!rt.child)
+        throw new Error('The built-in LLM stopped while loading (see Settings → LLM).');
       await new Promise(resolve => setTimeout(resolve, 1_000));
     }
     throw new Error('The built-in LLM did not finish loading in 3 minutes.');
   })().finally(() => {
-    starting = null;
+    rt.starting = null;
   });
-  return starting;
+  return rt.starting;
 }
 
 /** Stop the server (frees its GPU memory); the next request starts it again. */
 export async function stopLocalLlm(): Promise<boolean> {
-  lastUsed = 0;
-  const pid = child?.pid ?? readState().pid;
+  const rt = runtime();
+  rt.lastUsed = 0;
+  const pid = rt.child?.pid ?? readState().pid;
   if (!pid) return false;
   try {
     process.kill(pid);
   } catch {
     // already gone
   }
-  child = null;
+  rt.child = null;
   writeState({ ...readState(), pid: undefined });
   return true;
 }
