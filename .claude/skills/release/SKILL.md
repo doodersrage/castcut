@@ -12,8 +12,8 @@ The full guide is `docs/releasing.md`. A release publishes a GitHub Release, the
 
 - **One release a day at most.** It gathers what has merged since the last one. The daily release
   needs no question to the owner.
-- **At once, also on a day that had its release:** a fix for the adult gate, a security fix, or a
-  fix for lost work. Prepare a gate or security fix privately and run the full checks on that commit
+- **At once, also on a day that had its release:** a fix for a serious gap in the adult gate (see
+  `CLAUDE.md`), a security fix, or a fix for lost work. Prepare a gate or security fix privately and run the full checks on that commit
   before it is public. Open the pull request in neutral words, then merge and release at once. The
   details are published only after the image and installers are confirmed, and the owner is told
   when they are.
