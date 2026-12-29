@@ -317,30 +317,31 @@ test('Alerts list opens completely inside the viewport at every width (#1034)', 
   await alertsBtn.click();
   await expect(panel).toBeVisible();
 
-  for (const width of [1440, 900, 768, 390, 320]) {
+  const widths = [1440, 900, 768, 390, 320] as const;
+  const checked: number[] = [];
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(250);
-    const btnBox = await alertsBtn.boundingBox().catch(() => null);
+    const btnBox = await alertsBtn.boundingBox();
     if (!btnBox || btnBox.x < 0) {
       // Below the desktop breakpoint the sidebar is tucked off-screen behind the menu button.
-      const menuBtn = page.getByTestId('mobile-nav-toggle').or(
-        page.getByRole('button', { name: /menu|navigation/i })
-      ).first();
-      if (await menuBtn.isVisible().catch(() => false)) {
-        await menuBtn.click();
-        await page.waitForTimeout(300);
-      } else {
-        continue;
-      }
+      const menuBtn = page.getByRole('button', { name: 'Open navigation menu' });
+      await expect(menuBtn, `Open navigation menu button at ${width}px`).toBeVisible();
+      await menuBtn.click();
+      await page.waitForTimeout(350);
     }
-    const openBtnBox = await alertsBtn.boundingBox().catch(() => null);
-    if (!openBtnBox || openBtnBox.x < 0) continue;
-    if (!(await panel.isVisible().catch(() => false))) {
+    const openBtnBox = await alertsBtn.boundingBox();
+    expect(openBtnBox, `Alerts button box at ${width}px`).not.toBeNull();
+    expect(openBtnBox!.x, `Alerts button visible at ${width}px`).toBeGreaterThanOrEqual(0);
+    if (!(await panel.isVisible())) {
       await alertsBtn.click();
     }
+    await expect(panel, `Alerts panel visible at ${width}px`).toBeVisible();
     const box = await panel.boundingBox();
     expect(box, `panel box at ${width}px`).not.toBeNull();
     expect(box!.x, `panel left edge at ${width}px`).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width, `panel right edge at ${width}px`).toBeLessThanOrEqual(width + 1);
+    checked.push(width);
   }
+  expect(checked).toEqual([...widths]);
 });
