@@ -56,7 +56,7 @@ beforeEach(async () => {
 });
 
 const shaOf = (name: string) => createHash('sha256').update(comfyFiles.get(name)!).digest('hex');
-const PASSED = 'the adult check passed it';
+const PASSED = 'the adult check passed it, ages read';
 /** A full pass, or a clean read alone, on record under its own name. */
 function passes(key: string, sha256: string, how: 'the full check' | 'a clean read'): void {
   if (how === 'the full check')

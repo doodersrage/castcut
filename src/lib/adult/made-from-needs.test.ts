@@ -128,7 +128,7 @@ function passed(m: Loaded, name: string, on: ('age' | 'bare')[] = ['age', 'bare'
     contentOf(name),
     'clear',
     on,
-    'the adult check passed it'
+    'the adult check passed it, ages read'
   );
 }
 /**
@@ -390,7 +390,7 @@ for (const mode of MODES) {
       assert.equal(waits(), 1);
       const before = asked.length;
       for (const [on, bytes] of [[['age'], sha256], [['age', 'bare'], 'e'.repeat(64)]] as const) {
-        m.verdicts.writeGateVerdict(`gate:${key}`, bytes, 'clear', on, 'the adult check passed it');
+        m.verdicts.writeGateVerdict(`gate:${key}`, bytes, 'clear', on, 'the adult check passed it, ages read');
         m.untraced.endOwnWaitOnFullPass(key, bytes);
         assert.equal(waits(), 1, `${on.join()} is not enough`);
       }
@@ -703,7 +703,7 @@ for (const mode of MODES) {
         contentOf('staged.png'),
         'clear',
         ['age'],
-        'the adult check passed it'
+        'the adult check passed it, ages read'
       );
       assert.equal(m.untraced.storedFilePassStands(keyOf(m, 'staged.png', 'input')), false);
       answers = new Set();
@@ -769,7 +769,7 @@ for (const mode of MODES) {
         contentOf('alone.png'),
         'clear',
         ['age'],
-        'the adult check passed it'
+        'the adult check passed it, ages read'
       );
       assert.equal(m.untraced.storedFilePassStands(key), false, 'asked about skin in a film');
     });

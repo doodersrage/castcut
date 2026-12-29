@@ -20,11 +20,12 @@ import 'server-only';
  * (upload-parse.ts also admits application/octet-stream and an unnamed type).
  */
 
+import { isEarlierAgePass } from './age-passes';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';
 import { adultHeldContentElsewhere } from '@/lib/sqlite/adult-held';
 import { sha256Hex } from '@/lib/gallery/adult-seal-server';
-import { readComfyFileCheck } from '@/lib/sqlite/comfy-file-owners';
+import { readComfyFileCheck, readStoredFileCheck } from '@/lib/sqlite/comfy-file-owners';
 import {
   contentWaitsForPerson,
   gateKeyOf,
@@ -111,7 +112,10 @@ export function storedContentsLeaving(
     const said = contents.map(sha256 => {
       const held = contentHeld(userId, sha256);
       if (held) return held;
-      const state = readComfyFileCheck(checkKeyOf(sha256), sha256)?.state;
+      const row = readStoredFileCheck(checkKeyOf(sha256), sha256);
+      if (row && isEarlierAgePass(row))
+        return untracedCheckWaiting(checkKeyOf(sha256), sha256) ? 'waiting' : 'again';
+      const state = row?.state;
       if (state === 'withheld') return 'adult';
       const need = contentFullCheck(sha256);
       if (need.asks && !need.passed && !passedAsSent(sha256, need)) {

@@ -100,7 +100,7 @@ async function fromSavedData(who: Who): Promise<Who> {
   // (Confirmed on both questions: a still is asked about both.)
   const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
   const key = (await verdictsOf()).gateFileKey(file)!;
-  writeComfyFileCheck(key, confirmed, 'clear', 'asked=age,bare|it passed');
+  writeComfyFileCheck(key, confirmed, 'clear', 'asked=age,ages,bare|it passed');
   assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file), confirmed), false);
   // Only for those bytes; not read yet: it is read.
   assert.equal(queuedOutputNeedsLeaveCheck(file, comfyFileOwners(file), sha(Buffer.from('x'))), true);

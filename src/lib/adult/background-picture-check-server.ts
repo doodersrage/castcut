@@ -369,7 +369,11 @@ export async function listPictureCheckWaiting(
       const oldPass =
         entry.adultCheck?.state === 'passed' &&
         !entry.adultCheck.inherited &&
-        !verdicts.entryConfirmed(row.owner, row.id);
+        !verdicts.entryConfirmed(
+          row.owner,
+          row.id,
+          files.flatMap(file => adultFileKey(file) ?? [])
+        );
       const unchecked = files.filter(file => {
         const key = adultFileKey(file);
         if (!key || hasVerdict.get(key)) return false;

@@ -415,7 +415,10 @@ for (const mode of MODES) {
             assert.deepEqual(await holdStates(who), [stays]);
             // A clear answer to the page's own ask doesn't replace it.
             await pageAsks(who, TAKE);
-            assert.deepEqual(await stored(TAKE), before);
+            const after = await stored(TAKE);
+            // (A wait for bare skin says from then on that age was asked about once more: age-passes.ts.)
+            const reason = after?.reason?.replace('age,ages,', 'age,');
+            assert.deepEqual([after?.state, reason], [before?.state, before?.reason]);
             assert.deepEqual(await out(who, TAKE), []);
           } else {
             assert.ok(asked() > 0);
@@ -547,7 +550,7 @@ for (const mode of MODES) {
         await push(who, TAKE, 'pending');
         await pageAsks(who, TAKE);
         await pageAsks(who, TAKE, false);
-        assert.match((await row())?.reason ?? '', /^asked=age,bare\|/);
+        assert.match((await row())?.reason ?? '', /^asked=age,ages,bare\|/);
         await push(who, TAKE, 'passed');
         await settled();
         assert.equal(asked(), 2);
@@ -600,7 +603,7 @@ for (const mode of MODES) {
       writeJobRating(JOB, 'suggestive', Date.now());
       await answering([BARE], async () => {
         await pushes(who);
-        assert.match((await row())?.reason ?? '', /^asked=age,bare\|/);
+        assert.match((await row())?.reason ?? '', /^asked=age,ages,bare\|/);
         assert.deepEqual(await holdStates(who), ['pending']);
       });
     });

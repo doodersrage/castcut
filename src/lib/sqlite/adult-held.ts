@@ -580,8 +580,8 @@ export function galleryRowSpeaksForFile(
   return rowsListingFile(owners, fileKey).some(
     row =>
       (sha256 === undefined
-        ? entryConfirmed(row.owner, row.id)
-        : entryConfirmedWith(row.owner, row.id, sha256)) &&
+        ? entryConfirmed(row.owner, row.id, [fileKey])
+        : entryConfirmedWith(row.owner, row.id, sha256, [fileKey])) &&
       comfyJobFromSavedData(row.job, row.owner)
   );
 }
@@ -659,7 +659,8 @@ export function markFilesListedLate(
       const owners = before.map(each => each.owner);
       const listing = rowsListingFile(owners, key);
       const already = listing.some(each => each.id === row.id && each.owner === rowOwner);
-      if (already || (listing.length > 0 && !entryConfirmed(rowOwner, row.id!))) continue;
+      if (already || (listing.length > 0 && !entryConfirmed(rowOwner, row.id!, fileKeysOf(row))))
+        continue;
       markAdultFileOwnCheck(key);
       const marked = row.adultCheck?.state && !onlyWaitsForPictureRead(row.adultCheck);
       if (marked || rowReadsAdult(row)) markAdultFileFullCheck(image);
@@ -768,6 +769,10 @@ export function adultUnconfirmedPassRegisterFor(
   return withOpenContentsReadOnce(() => unconfirmedPassRegisterFor(owner));
 }
 
+/** The files a row lists as its pictures. */
+const fileKeysOf = (row: AdultLegacyFilmRow): string[] =>
+  (row.images ?? []).flatMap(image => adultFileKey(image) ?? []);
+
 function unconfirmedPassRegisterFor(owner: string | null | undefined): AdultHeldRegister {
   const trimmed = owner?.trim() ?? '';
   const rowOwner = trimmed === '_global' ? '' : trimmed;
@@ -790,13 +795,9 @@ function unconfirmedPassRegisterFor(owner: string | null | undefined): AdultHeld
             // The server's own marker: its release step confirmed the entry, on bytes it read.
             (row.adultCheck?.state === 'passed' &&
               !row.adultCheck.inherited &&
-              !entryConfirmed(rowOwner, row.id!)) ||
+              !entryConfirmed(rowOwner, row.id!, fileKeysOf(row))) ||
             // Whatever its mark: the server's answer on its picture is that it waits.
-            entryUnsettled(
-              rowOwner,
-              row.id!,
-              (row.images ?? []).flatMap(image => adultFileKey(image) ?? [])
-            )
+            entryUnsettled(rowOwner, row.id!, fileKeysOf(row))
         )
         .map(row => row.id!)
     );
@@ -906,7 +907,7 @@ function adultComputedRegisterFor(owner: string | null | undefined): AdultHeldRe
     const state = entry?.adultCheck?.state;
     if (!entry?.id || !state || state === 'passed') continue;
     // Checked by the server since, on bytes it read: the page's next save brings its mark.
-    if (state === 'pending' && entryConfirmed(rowOwner, entry.id)) continue;
+    if (state === 'pending' && entryConfirmed(rowOwner, entry.id, fileKeysOf(entry))) continue;
     extra.push([
       `${adultEntryHoldId(entry.id)}\u0000saved`,
       {
@@ -1504,7 +1505,8 @@ function settleHoldsOwed(owner: string | null | undefined): AdultReleaseAsk[] {
           return [{ id, adultCheck: { state: 'withheld', at: 0 } }];
         }
         // Checked by the server since, on bytes it read: no new hold of its own.
-        return entry.adultCheck?.state === 'pending' && entryConfirmed(rowOwner, id)
+        return entry.adultCheck?.state === 'pending' &&
+          entryConfirmed(rowOwner, id, fileKeysOf(entry))
           ? [{ ...entry, adultCheck: { ...entry.adultCheck, state: 'passed' } }]
           : [entry];
       });

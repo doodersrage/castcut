@@ -332,17 +332,17 @@ export async function olderPicturesDeps(
     // (Known by now as a clip, by its bytes.)
     if (need.clean || need.clip) return true;
     if (verdicts.gateWithheldFile(key) || verdicts.noUnderKey(key)) return true;
-    return verdicts
-      .gateAnswersOnFile(key)
-      .some(
-        answer =>
-          verdicts.stillAnswered(answer, { full: need.full, bare: need.skin }) ||
-          (answer.asked.has('bare') &&
-            answer.state === 'pending' &&
-            (verdicts.bareAnswerStands(answer) ||
-              verdicts.ageUnsettled(answer) ||
-              sawNobodyIn(answer.why)))
-      );
+    return verdicts.gateAnswersOnFile(key).some(
+      answer =>
+        verdicts.stillAnswered(answer, { full: need.full, bare: need.skin }) ||
+        // (Passed on age before: asked about again on its way out, not all at once here.)
+        answer.earlier !== undefined ||
+        (answer.asked.has('bare') &&
+          answer.state === 'pending' &&
+          (verdicts.bareAnswerStands(answer) ||
+            verdicts.ageUnsettled(answer) ||
+            sawNobodyIn(answer.why)))
+    );
   };
 
   const ask = async (picture: OlderPicture) => {

@@ -441,7 +441,7 @@ export function letGo(who: Who): void {
       const file = { filename, subfolder: '', type: 'output' };
       if (!keys.includes(m.check.adultFileKey(file) ?? '')) continue;
       const sha256 = createHash('sha256').update(bytes).digest('hex');
-      const why = 'the adult check passed it';
+      const why = 'the adult check passed it, ages read';
       m.verdicts.writeGateVerdict(
         m.verdicts.gateFileKey(file)!,
         sha256,

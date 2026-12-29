@@ -23,6 +23,7 @@
  * Pure over injected steps (untraced-file-check-server.ts runs them on the server).
  */
 
+import { AGE_PASS_REASON } from './age-passes';
 import { nudityReadReason, type NudityRead } from './nudity-classifier';
 import type { StillFinding } from './still-questions';
 import type { AdultGateVisionResult } from './adult-appearance-gate-server';
@@ -102,7 +103,7 @@ export type UntracedFileSteps = {
 };
 
 /** The reason of a file the gate itself passed. */
-export const GATE_PASSED_REASON = 'the adult check passed it';
+export const GATE_PASSED_REASON = AGE_PASS_REASON;
 
 export async function checkUntracedFile(steps: UntracedFileSteps): Promise<UntracedFileVerdict> {
   steps.hold('pending');
