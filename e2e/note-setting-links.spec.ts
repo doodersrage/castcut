@@ -299,3 +299,48 @@ test('a finished Make longer notice links Get models, in the tray and in Alerts'
   await alertsLink.click();
   await expect(page).toHaveURL(/\/settings\?tab=comfyui&section=model-assets&models=get$/);
 });
+
+// #1034: the Alerts panel must open wholly inside the viewport (not cut off past the left edge).
+test('Alerts list opens completely inside the viewport at every width (#1034)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await gotoStable(page, '/day');
+  await dismissBlockingOverlays(page);
+  const dismissOffline = page.getByTestId('llm-offline-dismiss');
+  if (await dismissOffline.isVisible().catch(() => false)) {
+    await dismissOffline.click();
+  }
+  const alertsBtn = page.getByRole('button', { name: /^Alerts/ });
+  const panel = page.getByTestId('notification-bell-panel');
+  await expect(alertsBtn).toBeVisible({ timeout: 30_000 });
+  await alertsBtn.click();
+  await expect(panel).toBeVisible();
+
+  for (const width of [1440, 900, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(250);
+    const btnBox = await alertsBtn.boundingBox().catch(() => null);
+    if (!btnBox || btnBox.x < 0) {
+      // Below the desktop breakpoint the sidebar is tucked off-screen behind the menu button.
+      const menuBtn = page.getByTestId('mobile-nav-toggle').or(
+        page.getByRole('button', { name: /menu|navigation/i })
+      ).first();
+      if (await menuBtn.isVisible().catch(() => false)) {
+        await menuBtn.click();
+        await page.waitForTimeout(300);
+      } else {
+        continue;
+      }
+    }
+    const openBtnBox = await alertsBtn.boundingBox().catch(() => null);
+    if (!openBtnBox || openBtnBox.x < 0) continue;
+    if (!(await panel.isVisible().catch(() => false))) {
+      await alertsBtn.click();
+    }
+    const box = await panel.boundingBox();
+    expect(box, `panel box at ${width}px`).not.toBeNull();
+    expect(box!.x, `panel left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, `panel right edge at ${width}px`).toBeLessThanOrEqual(width + 1);
+  }
+});
