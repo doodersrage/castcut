@@ -9,6 +9,20 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.87.0] - 2026-12-29
+
+- A copy that Castcut knows is the same picture now follows the same rule as the picture itself about what it was made from, whichever of the two is checked first.
+- When a picture waits for a decision, an exact copy of it under another name waits too.
+- Fixed `reinforceIntimateStillPrompt` stamping `Two adults: Cast lead …` and `Cross-person touch only … no self-grab, no role-reversed hands` onto solo Story stills that don't mention a partner (and leaking those phrases into downstream H3 clip prompts): duo locks now require an affirmative partner cue in the prompt.
+- Fixed Qwen-Image 2.1 prompts keeping leftover skeleton instructions (`"Never draw the skeleton lines, colored dots, or black background into the photo."` and `"touching where the skeletons touch"`) after dropping a two-person pose map in `withoutDroppedReferences`.
+
+### Commits
+
+- fix(adult): require partner cue before stamping duo/contact locks (#1050)
+- Changelog wording
+- A copy of a picture follows the picture
+- fix(qwen21): strip leftover skeleton instructions when duo pose map is dropped (#1047)
+
 ## [v4.86.0] - 2026-12-28
 
 - Mask editor: painting a mask over an older take that still waits for the picture check now starts that check. Once the take passes, try the mask again and it works (#1035).

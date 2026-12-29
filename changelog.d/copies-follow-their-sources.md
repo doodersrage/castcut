@@ -1,2 +1,0 @@
-- A copy that Castcut knows is the same picture now follows the same rule as the picture itself about what it was made from, whichever of the two is checked first.
-- When a picture waits for a decision, an exact copy of it under another name waits too.

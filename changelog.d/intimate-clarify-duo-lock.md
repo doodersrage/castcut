@@ -1,1 +1,0 @@
-- Fixed `reinforceIntimateStillPrompt` stamping `Two adults: Cast lead …` and `Cross-person touch only … no self-grab, no role-reversed hands` onto solo Story stills that don't mention a partner (and leaking those phrases into downstream H3 clip prompts): duo locks now require an affirmative partner cue in the prompt.
