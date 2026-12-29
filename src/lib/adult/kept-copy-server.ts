@@ -88,11 +88,12 @@ import { adultHeldIndexFor } from '../gallery/adult-held-server';
 import {
   contentFullCheck,
   keptCopyFullCheck,
-  restsOnOrdinary,
+  staysWithOrdinary,
   stillNeedOf,
   untracedCheckKey,
   untracedHoldFailureCount,
   waitsByAnotherVersion,
+  waitsUnderAnotherName,
 } from './untraced-file-check-server';
 import {
   NOT_ORDINARY_WHY,
@@ -517,7 +518,10 @@ export function packedContentLeaving(
   if (own === 'adult' || other === 'withheld') return 'adult';
   const waits = own === 'waiting' || other || unsettledContents().has(sha256);
   // (Looked up in what is known of all: a ZIP asks about thousands.)
-  const answered = waitingContents().has(sha256) && contentWaitsByAnswer(sha256);
+  // Nobody seen in it is in no such list for the content itself.
+  const answered =
+    (waitingContents().has(sha256) && contentWaitsByAnswer(sha256)) ||
+    waitsUnderAnotherName(sha256);
   return waits || answered ? 'waiting' : 'go';
 }
 
@@ -1742,7 +1746,8 @@ function identityLockAnswer(
     if (asks && byContent) {
       const key = adultFileKey(file)!;
       const { clean } = stillNeedOf(key, { now: sha256 });
-      if (asks.asks ? asks.passed && !restsOnOrdinary(key) : clean) return { verdict: 'go' };
+      if ((asks.asks ? asks.passed : clean) && !staysWithOrdinary(asks.asks, [sha256], key))
+        return { verdict: 'go' };
     }
     // Not asked yet, or what it was saved from waits or was never recorded: these bytes' own check.
     const state = untracedFileState({

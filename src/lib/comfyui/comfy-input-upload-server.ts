@@ -150,6 +150,8 @@ export type UploadMadeFrom =
   | {
       sources: PictureSource | readonly PictureSource[];
       owner?: string | null;
+      /** Records more of what it is made from, after those. Throws when it can't. */
+      link?: (file: UploadedFile) => void | Promise<void>;
     }
   /** The caller records it itself, under the name it is given. Throws when it can't. */
   | {
@@ -163,10 +165,11 @@ export type UploadMadeFrom =
 /** Record `madeFrom` for a file about to be sent. Throws when it can't be. */
 async function recordMadeFrom(madeFrom: UploadMadeFrom, file: UploadedFile): Promise<void> {
   if (typeof madeFrom === 'string' || 'noPicture' in madeFrom) return;
-  if ('link' in madeFrom) return madeFrom.link(file);
+  if (!('sources' in madeFrom)) return madeFrom.link(file);
   const owner = madeFrom.owner === undefined ? await currentComfyOwner() : madeFrom.owner;
   const { linkToolOutput } = await import('@/lib/adult/tool-output-server');
   linkToolOutput(adultListOwner(owner) || null, madeFrom.sources, [file]);
+  await madeFrom.link?.(file);
 }
 
 /**

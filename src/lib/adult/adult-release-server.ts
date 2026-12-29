@@ -92,7 +92,9 @@ import {
   readPictureBytesNow,
   isClipName,
   restsOnOrdinary,
+  staysWithOrdinary,
   waitsByAnotherVersion,
+  waitsUnderAnotherName,
 } from './untraced-file-check-server';
 import { noteAdultModel, noteAdultReply } from './adult-check-model-server';
 import { askAboutStill } from './still-questions';
@@ -128,7 +130,6 @@ import {
   writeGateVerdict,
   writePictureClear,
   type GateAsked,
-  type GateVerdict,
 } from './server-verdict-server';
 
 const FETCH_TIMEOUT_MS = 60_000;
@@ -503,12 +504,15 @@ const answersOn = (source: Source, keys: readonly string[]) =>
   [...new Set([source.gateKey, ...keys])].flatMap(key => readGateVerdict(key, source.sha256) ?? []);
 
 const ANOTHER_VERSION = 'another version of this picture was refused, or waits';
+const ANOTHER_NAME = 'the same picture waits under another name';
 
 /**
  * What the answers on record say of one source, nothing asked; null: a question is still open.
- * Throws when what was refused can't be read.
+ * `keys`: every name the take's pictures have an answer under. Throws when what was refused can't be
+ * read.
  */
-function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[]): Found | null {
+function storedAnswer(source: Source, need: Need, keys: readonly string[]): Found | null {
+  const known = answersOn(source, keys);
   const withheld = known.find(gate => gate.state === 'withheld');
   if (withheld) return { state: 'withheld', why: withheld.why };
   if (refusedItself(source.sha256))
@@ -535,18 +539,23 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
       gateVerdictCovers(gate, { clip: true, bare: false }) ||
       (!need.frames && stillAnswered(gate, { full: !need.picture, bare: need.bare }))
   );
-  if (covering) return { state: 'clear', why: covering.why };
+  // Its own answers come first; a wait for the same picture under another name before any pass.
+  const elsewhere: Found | null = waitsUnderAnotherName(source.sha256, [source.gateKey, ...keys])
+    ? { state: 'pending', why: ANOTHER_NAME }
+    : null;
+  if (covering && !elsewhere) return { state: 'clear', why: covering.why };
   if (source.file) {
     const picture = readPictureVerdict(source.file, source.sha256);
     if (picture === 'withheld') return { state: 'withheld', why: 'the picture check withheld it' };
-    const own = ownCheckSawNobody(source.file, source.sha256);
-    if (own) return { state: 'pending', why: own };
+    const nobodyIn = ownCheckSawNobody(source.file, source.sha256);
+    if (nobodyIn) return { state: 'pending', why: nobodyIn };
+    if (elsewhere) return elsewhere;
     const key = adultFileKey(source.file)!;
     const read = picture === 'clear' ? readComfyFileCheck(key, source.sha256) : null;
     if (cleanIsEnough(read, need, [source.file.filename]))
       return { state: 'clear', why: 'the picture check cleared it' };
   }
-  return null;
+  return elsewhere;
 }
 
 /**
@@ -555,13 +564,14 @@ function storedAnswer(source: Source, need: Need, known: readonly GateVerdict[])
  */
 async function judgeSource(source: Source, need: Need, keys: readonly string[]): Promise<Found> {
   const found = await judgeSourceItself(source, need, keys);
-  if (found.state !== 'clear' || !need.ordinary) return found;
+  if (found.state !== 'clear') return found;
   // An adult picture made from an ordinary one that isn't clearly adult stays, though it passed.
   const key = source.file && adultFileKey(source.file);
   const read = key ? readComfyFileCheck(key, source.sha256) : null;
-  return need.picture && (!read || isCleanReadReason(read.reason))
-    ? found
-    : { state: 'pending', why: MADE_FROM_ORDINARY };
+  const adult = !(need.picture && (!read || isCleanReadReason(read.reason)));
+  return (adult && need.ordinary) || staysWithOrdinary(adult, [source.sha256], key)
+    ? { state: 'pending', why: MADE_FROM_ORDINARY }
+    : found;
 }
 const MADE_FROM_ORDINARY = 'made from an ordinary picture that did not read as clearly adult';
 
@@ -573,7 +583,7 @@ async function judgeSourceItself(
   const known = answersOn(source, keys);
   // (An age question alone doesn't take back that it didn't read as clearly adult.)
   const need = known.some(ordinaryPass) ? { ...given, bare: true } : given;
-  const stored = storedAnswer(source, need, known);
+  const stored = storedAnswer(source, need, keys);
   const bare = known.some(gate => gate.state === 'withheld')
     ? undefined
     : known.find(bareAnswerStands);
@@ -926,9 +936,7 @@ export async function onlyConfirmationLeft(
       const names = answeredUnder(named, sources);
       if ([...files, ...names].some(noUnderKey)) return false;
       const need = questionsFor(named, pictures, row, record, needs);
-      return sources.every(
-        source => storedAnswer(source, need, answersOn(source, names))?.state === 'clear'
-      );
+      return sources.every(source => storedAnswer(source, need, names)?.state === 'clear');
     });
   } catch (error) {
     console.error('[adult-release] what a take waits for could not be read:', error);

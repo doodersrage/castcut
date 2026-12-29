@@ -4,6 +4,7 @@
  */
 
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
+import { appendUploadSources, uploadSources } from '@/lib/media/file-source';
 import type { FaceLocateResult } from '@/lib/face/locate';
 
 /** One detection per plate (by its bytes) for the page's life. */
@@ -53,6 +54,8 @@ export async function locateFaceOnPlateBlob(
     if (!size) return null;
     const form = new FormData();
     form.append('image', blob, 'plate.png');
+    // What it was read from: its copy in ComfyUI follows that.
+    appendUploadSources(form, uploadSources(undefined, blob));
     form.append('width', String(size.width));
     form.append('height', String(size.height));
     const comfyUrl = options?.comfyUrl?.trim() || loadComfyUiSettings().apiUrl?.trim();

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import sharp from 'sharp';
 import {
   COMFY,
   MODES,
@@ -15,6 +16,7 @@ import {
   picture,
   setUpExits,
   signIn,
+  upload,
   userOf,
   view,
   type Who,
@@ -282,6 +284,41 @@ for (const mode of MODES)
         const asked = [opened, framesAsked];
         assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
         assert.deepEqual([opened, framesAsked], asked);
+      });
+
+    for (const [how, reason] of [
+      ['an ordinary picture', () => m.verdict.ORDINARY_WHY],
+      ['a clearly adult one', () => 'clearly adult'],
+    ] as const)
+      it(`a shot is the app’s converted copy of a still made from ${how}: the film ${how === 'an ordinary picture' ? 'stays' : 'goes'}`, async () => {
+        const who = userOf(mode);
+        const flat = { width: 64, height: 32, channels: 3 as const, background: '#aa3333' };
+        const turned = sharp({ create: flat }).withMetadata({ orientation: 6 });
+        const copy = await upload(who, 'a-copy.jpg', await turned.jpeg().toBuffer());
+        // The still it is a copy of, of a scene that must stay clothed, and what that was made from.
+        for (const name of ['the-still.png', 'source.png']) {
+          made(who, name);
+          if (name === 'the-still.png') comfyFiles.set(name, await turned.clone().jpeg().toBuffer());
+          const file = { filename: name, subfolder: '', type: 'output' };
+          const why = name === 'source.png' ? reason() : 'clearly adult';
+          const key = m.verdict.gateKeyOf(m.check.adultFileKey(file)!);
+          m.verdict.writeGateVerdict(key, sha(comfyFiles.get(name)!), 'clear', ['bare'], why);
+        }
+        m.graphs.recordSubmittedGraph({
+          promptId: 'job-of-the-still.png',
+          graph: { '1': { class_type: 'CLIPTextEncode', inputs: { text: 'a room in the evening' } } },
+          scene: { rating: 'suggestive' } as never,
+        });
+        save(who, row('the-still', ['the-still.png'], { promptId: 'job-of-the-still.png' }));
+        const source = { url: view('source.png') };
+        const file = { filename: 'the-still.png', subfolder: '', type: 'output' };
+        m.register.recordAdultHeldDerived(who.userId, [source], [file]);
+        filmOf(who, { shots: [...shotsOf(who), { url: view(copy, 'input') }] });
+        for (let i = 0; i < 2; i += 1) await goesBy(who);
+        const stays = how === 'an ordinary picture';
+        assert.deepEqual((await goesBy(who)).sort(), stays ? [] : [...ALL].sort());
+        const said = why(who);
+        assert.equal(stays ? said !== null && said.length > 0 : said === null, true, 'says why');
       });
 
     it('its file refused: withheld, and not asked about again', async () => {

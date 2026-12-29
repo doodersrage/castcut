@@ -294,6 +294,21 @@ export function waitingContents(): ReadonlySet<string> {
   return openContents().waiting;
 }
 
+/**
+ * Does an answer on this very content, under another name than these (`own`: check keys), wait for a
+ * person? The caller goes by the file's own answers first. `but`: not one for this reason. Throws as
+ * above.
+ */
+export function waitsUnderOtherKeys(sha256: string, own: readonly string[], but?: string): boolean {
+  const answers = openContents().standing.get(sha256);
+  if (!answers) return false;
+  const itself = new Set(own.map(nameOfKey));
+  return answers.some(({ name, why }) => why !== but && !itself.has(name));
+}
+
+/** What an answer's key is about: a file, a kept copy, an entry; the gate's answers and a file's own alike. */
+const nameOfKey = (key: string) => key.replace(/^gate:/, '').replace(/^(kept:.*):\d+$/, '$1');
+
 /** The contents that go no way out, whoever asks: refused, or unsettled. Throws as above. */
 export function contentsThatStay(): ReadonlySet<string> {
   return openContents().both;
@@ -317,11 +332,12 @@ export function entryUnsettled(
 /**
  * `names`: what the unsettled contents were asked about as (a file, a kept copy, an entry).
  * `itself`, `unsettledItself`: those that aren't there by another version of the picture only.
+ * `standing`: the answers that wait for a person (waitStands), by the content each is about.
  */
 type OpenContents = Record<
   'refused' | 'unsettled' | 'waiting' | 'both' | 'names' | 'itself' | 'unsettledItself',
   ReadonlySet<string>
->;
+> & { standing: ReadonlyMap<string, { name: string; why: string }[]> };
 function openContents(): OpenContents {
   // Taken before reading: a write meanwhile makes the next ask read again.
   const stamp = studioDbStamp();
@@ -337,6 +353,7 @@ function openContents(): OpenContents {
   const unsettled = new Set<string>();
   const waiting = new Set<string>();
   const sawNobody = new Set<string>();
+  const standing = new Map<string, { name: string; why: string }[]>();
   for (const row of rows) {
     const answer = row.key.startsWith(GATE)
       ? gateVerdictOf(row)
@@ -345,6 +362,10 @@ function openContents(): OpenContents {
     else if (ageUnsettled(answer)) unsettled.add(row.sha256);
     if (bareAnswerStands(answer)) waiting.add(row.sha256);
     if (sawNobodyIn(answer.why)) sawNobody.add(row.sha256);
+    if (waitStands(answer)) {
+      const known = standing.get(row.sha256) ?? [];
+      standing.set(row.sha256, [...known, { name: nameOfKey(row.key), why: answer.why }]);
+    }
   }
   // An answer that keeps one version of a picture in keeps the others in. (A pass is its own.)
   const versions = pictureVersions();
@@ -364,11 +385,12 @@ function openContents(): OpenContents {
              WHERE sha256 IN (SELECT value FROM json_each(?))`
           )
           .all(JSON.stringify([...unsettled])) as { key: string }[]);
-  const names = new Set(
-    named.map(({ key }) => key.replace(/^gate:/, '').replace(/^(kept:.*):\d+$/, '$1'))
-  );
+  const names = new Set(named.map(({ key }) => nameOfKey(key)));
   const both = new Set([...refused, ...unsettled]);
-  const contents = { refused, unsettled, waiting, both, names, itself, unsettledItself };
+  const contents = {
+    ...{ refused, unsettled, waiting, both, names, itself, unsettledItself },
+    standing,
+  };
   // What a transaction reads may still be undone.
   if (!studioDbInTransaction()) openKnown = { stamp, contents };
   if (oneReading) oneReading.known = { stamp, contents };

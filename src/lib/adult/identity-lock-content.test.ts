@@ -826,3 +826,70 @@ for (const mode of MODES)
       assert.deepEqual(await twice(who, url), WAYS);
     });
   });
+
+for (const mode of MODES)
+  describe(`a face picture and what it was made from (${mode})`, () => {
+    /** An ordinary picture that was passed though not clearly adult: the still was made from it. */
+    function fromOrdinary(who: Who) {
+      comfyFiles.set('source.png', picture('an ordinary picture'));
+      own(who, 'source.png');
+      const at = [gateOf('source.png'), sha(comfyFiles.get('source.png')!)] as const;
+      m.verdicts.writeGateVerdict(...at, 'clear', ['bare'], m.verdicts.ORDINARY_WHY);
+      const source = [{ url: view('source.png') }];
+      m.register.recordAdultHeldDerived(who.userId, source, [ref(`${STILL}.png`)]);
+    }
+    const passed = () =>
+      m.verdicts.writeGateVerdict(
+        ...[gateOf(`${STILL}.png`), sha(picture('the still')), 'clear' as const],
+        ...[['age', 'bare'] as const, 'clearly adult']
+      );
+    /** The still again under another name, of a clean scene: this one's own words ask nothing. */
+    function photo(who: Who) {
+      comfyFiles.set('photo.png', picture('the still'));
+      job('job-photo', 'clean');
+      own(who, 'photo.png', 'job-photo');
+      save(who, 'photo', ['photo.png']);
+    }
+
+    it('saved from an ordinary photo: it goes', async () => {
+      const who = userOf(mode);
+      photo(who);
+      await saveLock(who, 'an upload');
+      assert.deepEqual(await lockTwice(who), LOCK_WAYS);
+    });
+
+    for (const how of ['its address', 'an upload'] as const)
+      it(`saved from a still made from an ordinary picture, by ${how}: it stays`, async () => {
+        const who = userOf(mode);
+        still(who, { recorded: true });
+        fromOrdinary(who);
+        passed();
+        await saveLock(who, how);
+        assert.deepEqual(await lockTwice(who), []);
+        assert.deepEqual(await lockTwice(who), []);
+      });
+
+    it('saved from a photo with the same picture as such a still: it stays', async () => {
+      const who = userOf(mode);
+      still(who, { recorded: true });
+      fromOrdinary(who);
+      passed();
+      photo(who);
+      const key = m.check.adultFileKey(ref('photo.png'))!;
+      const read = 'the picture read as clean (nudity score 0.01)';
+      m.owners.writeComfyFileCheck(key, sha(picture('the still')), 'clear', read);
+      await saveLock(who, 'an upload');
+      assert.deepEqual(await lockTwice(who), []);
+    });
+
+    it('the same, the source clearly adult: it goes', async () => {
+      const who = userOf(mode);
+      still(who, { recorded: true });
+      fromOrdinary(who);
+      const at = [gateOf('source.png'), sha(comfyFiles.get('source.png')!)] as const;
+      m.verdicts.writeGateVerdict(...at, 'clear', ['bare'], 'clearly adult');
+      passed();
+      await saveLock(who, 'an upload');
+      assert.deepEqual(await lockTwice(who), LOCK_WAYS);
+    });
+  });
