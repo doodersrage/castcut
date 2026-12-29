@@ -12,10 +12,16 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const written: string[] = [];
 const queued: unknown[] = [];
+let duringRun: (() => void) | null = null;
 mock.module('./own-call', {
   namedExports: {
     postOwnRoute: async (route: string) => {
       written.push(route);
+      if (duringRun) {
+        const fn = duringRun;
+        duringRun = null;
+        fn();
+      }
       const prompt = 'A woman by the window.';
       return Response.json({ prompt, results: [{ prompt }] });
     },
@@ -56,6 +62,7 @@ beforeEach(async () => {
   m.auth.invalidateAuthStoreCache();
   written.length = 0;
   queued.length = 0;
+  duringRun = null;
   logged = [];
   console.warn = (...said: unknown[]) => void logged.push(said.map(String).join(' '));
   restart();
@@ -183,4 +190,35 @@ describe('a scheduled campaign that runs', () => {
       assert.equal(stored('ann').scheduledCampaign!.lastRunAt! > 7, true);
     });
   }
+
+  it('keeps an edit saved while the campaign is running (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    duringRun = () => {
+      const current = stored('ann').scheduledCampaign!;
+      m.auth.updateUserProfile('ann', {
+        scheduledCampaign: { ...current, count: 5, intervalMin: 30 },
+      });
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    const saved = stored('ann').scheduledCampaign!;
+    assert.equal(saved.count, 5);
+    assert.equal(saved.intervalMin, 30);
+    assert.equal(saved.lastRunAt! > 7, true);
+  });
+
+  it('keeps the campaign switched off when disabled while running (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    duringRun = () => {
+      const current = stored('ann').scheduledCampaign!;
+      m.auth.updateUserProfile('ann', {
+        scheduledCampaign: { ...current, enabled: false },
+      });
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    const saved = stored('ann').scheduledCampaign!;
+    assert.equal(saved.enabled, false);
+    assert.equal(saved.lastRunAt! > 7, true);
+  });
 });
