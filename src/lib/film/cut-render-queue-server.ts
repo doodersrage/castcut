@@ -18,7 +18,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
-import { jobOwnerRefusal } from '../auth/run-owner-server';
+import { jobOwnerRefusalWithRetry } from '../auth/run-owner-server';
 import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
 import { titledShots } from '../adult/film-sounds';
@@ -61,7 +61,7 @@ export type CutRenderQueueDeps = {
   pollMs: number;
   now: () => number;
   /** Why a render may not run for the account that lined it up; null: it may (jobOwnerRefusal). */
-  refusal: (userId: string | null | undefined) => string | null;
+  refusal: (userId: string | null | undefined) => string | null | Promise<string | null>;
   /** Say that a render ended (sqlite/server-notices.ts). */
   notify: (notice: Parameters<typeof addServerNotice>[0]) => void;
 };
@@ -97,7 +97,7 @@ const defaultDeps: CutRenderQueueDeps = {
   dataDir: () => resolvePromptDataDir(),
   pollMs: 1000,
   now: () => Date.now(),
-  refusal: userId => jobOwnerRefusal(userId, 'lined it up'),
+  refusal: userId => jobOwnerRefusalWithRetry(userId, 'lined it up'),
   notify: addServerNotice,
 };
 
@@ -111,12 +111,16 @@ function renderFileNames(entry: CutRender): string[] {
 }
 
 export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
+  /** Changed from what it is at that moment, never from a copy read before an await (#969). */
   let list: CutRender[] | null = null;
+  let loading: Promise<void> | null = null;
   let pumping: Promise<void> | null = null;
   let closed = false;
   /** The film encodes this queue started and still holds (the jobs status counts them once). */
   const encodes = new Set<string>();
   let saving: Promise<void> = Promise.resolve();
+  /** Since when the list can't be written; null while saves work. */
+  let unsavedSince: number | null = null;
 
   const file = (name: string) => path.join(/* turbopackIgnore: true */ deps.dir(), name);
   const indexFile = () => file('queue.json');
@@ -124,25 +128,50 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
 
   async function load(): Promise<CutRender[]> {
     if (list) return list;
-    const raw = await fs
+    // Read once per process, by the first looks together: anything left running went with the last.
+    loading ??= fs
       .readFile(indexFile(), 'utf8')
       .then(text => JSON.parse(text) as unknown)
-      .catch(() => []);
-    // Read once per process: anything left running went with the last one.
-    list = cutRendersAfterRestart(normalizeCutRenders(raw));
-    return list;
+      .catch(() => [])
+      .then(raw => {
+        list = cutRendersAfterRestart(normalizeCutRenders(raw));
+      });
+    await loading;
+    return list ?? [];
   }
 
-  /** Written one at a time, through a temporary file (never half a list). */
+  /**
+   * Written one at a time, through a temporary file (never half a list). One that fails is said,
+   * and the next is tried all the same.
+   */
   function save(): Promise<void> {
     const snapshot = JSON.stringify(list ?? [], null, 1);
     saving = saving.then(async () => {
-      await fs.mkdir(deps.dir(), { recursive: true });
-      const tmp = `${indexFile()}.tmp`;
-      await fs.writeFile(tmp, snapshot);
-      await fs.rename(tmp, indexFile());
+      try {
+        await fs.mkdir(deps.dir(), { recursive: true });
+        const tmp = `${indexFile()}.tmp`;
+        await fs.writeFile(tmp, snapshot);
+        await fs.rename(tmp, indexFile());
+        unsavedSince = null;
+      } catch (error) {
+        sayUnsaved(error);
+      }
     });
-    return saving.catch(() => undefined);
+    return saving;
+  }
+
+  /** No one owns it: with sign-in on, the administrator is told. One key until a save works. */
+  function sayUnsaved(error: unknown): void {
+    console.warn('Could not save the Cut render queue:', error);
+    unsavedSince ??= deps.now();
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    deps.notify({
+      key: `render-queue-unsaved:${unsavedSince}`,
+      title: 'Cut’s render queue couldn’t be saved',
+      body: `It goes on for now, but after a restart it would be as it was last saved. Check that the data folder has free space and can be written to${code ? ` (${code})` : ''}.`,
+      href: '/cut',
+      tone: 'danger',
+    });
   }
 
   function patch(id: string, change: Partial<CutRender>): CutRender | null {
@@ -187,9 +216,9 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     const current = await load();
     const gone = new Set(expiredCutRenders(current, deps.now()));
     if (gone.size === 0) return;
-    for (const entry of current) if (gone.has(entry.id)) await removeFiles(entry);
     list = (list ?? current).filter(entry => !gone.has(entry.id));
     await save();
+    for (const entry of current) if (gone.has(entry.id)) await removeFiles(entry);
   }
 
   /** Move a finished job's film into the queue's folder (copy when it is on another disk). */
@@ -312,7 +341,8 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       try {
         for (;;) {
           if (closed) return;
-          const next = nextCutRender(await load());
+          await load();
+          const next = nextCutRender(list ?? []);
           if (!next) return;
           // Another film encode first (a Cut film the page is waiting on).
           if (deps.busy()) {
@@ -322,7 +352,14 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
             await wait(deps.pollMs * 2);
             continue;
           }
-          const why = deps.refusal(next.userId);
+          const checked = deps.refusal(next.userId);
+          const waited = typeof checked === 'object' && checked !== null;
+          const why = waited ? await checked : checked;
+          if (waited) {
+            if (closed) return;
+            if (nextCutRender(list ?? [])?.id !== next.id) continue;
+            if (!why && deps.busy()) continue;
+          }
           if (why) {
             await refuse(next, why);
             continue;
@@ -351,12 +388,17 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       userId: string | null;
       origin?: string;
     }): Promise<CutRender> {
-      const current = await load();
+      await load();
       const asked = await filmAsAsked(input.request, input.userId);
       const contents = await filmContents(input.request, asked);
       const id = newCutRenderId(deps.now());
       await fs.mkdir(deps.dir(), { recursive: true });
-      await fs.writeFile(requestFile(id), JSON.stringify(input.request));
+      try {
+        await fs.writeFile(requestFile(id), JSON.stringify(input.request));
+      } catch (error) {
+        await fs.rm(requestFile(id), { force: true }).catch(() => undefined);
+        throw error;
+      }
       const entry: CutRender = {
         id,
         label: input.label.trim().slice(0, 80) || 'Film',
@@ -374,7 +416,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
           contents
         ),
       };
-      list = [...(list ?? current), entry];
+      list = [...(list ?? []), entry];
       await save();
       void pump();
       return entry;
@@ -400,11 +442,11 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
 
     /** A waiting or finished render, with its files; a running one can't be taken out. */
     async remove(id: string): Promise<'removed' | 'running' | 'missing'> {
-      const current = await load();
-      const entry = current.find(item => item.id === id);
+      await load();
+      const entry = list?.find(item => item.id === id);
       if (!entry) return 'missing';
       if (entry.status === 'running') return 'running';
-      list = current.filter(item => item.id !== id);
+      list = (list ?? []).filter(item => item.id !== id);
       await save();
       await removeFiles(entry);
       return 'removed';

@@ -228,6 +228,28 @@ describe('a talking clip whose line wasn’t read in the kept voice says so (#28
     assert.deepEqual(asked, []);
     assert.equal(result.voiceReadNote, undefined);
   });
+
+  it('carries stillCheckNote through animateKeptWithChecks on the page (#993)', async () => {
+    const { animateKeptWithChecks, withVoiceNote } = await import('./animate-kept');
+    const logs: Array<{ kind: string; detail: string }> = [];
+    const note = 'Framing could not be checked (detector offline).';
+    await animateKeptWithChecks({
+      name: 'Kitchen',
+      line: '',
+      steps: {
+        animateOnce: async () => withVoiceNote(true, undefined, note),
+        kept: () => ({ clipUrl: '/clip.mp4', clipPromptId: 'clip-1' }),
+        hear: async () => ({ wrong: false }),
+        drift: async () => ({ drifted: false, reasons: [] }),
+        recordChecks: () => {},
+        log: (kind, detail) => logs.push({ kind, detail }),
+      },
+    });
+    assert.ok(
+      logs.some(entry => entry.kind === 'animated' && entry.detail === `Kitchen: ${note}`),
+      `expected stillCheckNote in logs, got: ${JSON.stringify(logs)}`
+    );
+  });
 });
 
 describe('a talking clip that can’t take a delivery says what it is (#281)', () => {

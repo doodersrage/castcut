@@ -12,7 +12,7 @@ import { ROLL_VARIATION_LABEL, rollVariationLabel } from '@/lib/app/tool-ui-labe
 import { accentFocusClass, accentRingClass } from '@/lib/app/tool-theme';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
 import { ChipButton, FieldDivider, FieldLabel } from '@/components/ui/Field';
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import type { RegionalPromptSegment } from '@/lib/prompt/regional-prompt-builder';
 import type { useCharacterToolOrchestration } from '@/hooks/useCharacterToolOrchestration';
 
@@ -207,15 +207,18 @@ export function CharacterToolHintsGenerateSection(vm: Props) {
         error={error ?? generateDisabledReason}
       >
         {sceneMode !== 'compose' ? (
-          <Button
-            variant="secondary"
-            disabled={!mounted || Boolean(generateDisabledReason)}
+          <StepButton
+            disabledReason={
+              !mounted
+                ? 'Wait for the page to finish loading.'
+                : generateDisabledReason || undefined
+            }
             loading={loading}
             loadingLabel="Rolling batch variations"
             onClick={() => void generate(true)}
           >
             Batch {sceneMode === 'duo' ? (toolSettings.batchCount ?? 3) : soloBatchCount}
-          </Button>
+          </StepButton>
         ) : null}
       </SceneGenerateFooter>
     </>

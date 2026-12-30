@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { SelectInput } from '@/components/ui/Field';
 import Dialog from '@/components/ui/Dialog';
 import { galleryEntryPrimaryViewUrl, getGalleryEntryById } from '@/lib/gallery/comfyui-gallery';
@@ -113,10 +114,9 @@ function GalleryPoseDialog({ entryId, onClose }: { entryId: string; onClose: () 
               </optgroup>
             ))}
           </SelectInput>
-          <Button
+          <StepButton
             size="sm"
-            variant="secondary"
-            disabled={!pose}
+            disabledReason={!pose ? 'Wait for the pose to load.' : undefined}
             data-testid="gallery-pose-save"
             onClick={() => {
               if (!pose) return;
@@ -129,7 +129,7 @@ function GalleryPoseDialog({ entryId, onClose }: { entryId: string; onClose: () 
             }}
           >
             Save
-          </Button>
+          </StepButton>
         </div>
       </div>
 
@@ -152,10 +152,15 @@ function GalleryPoseDialog({ entryId, onClose }: { entryId: string; onClose: () 
                   </option>
                 ))}
               </SelectInput>
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={!pose || !picked[group.id]}
+                disabledReason={
+                  !pose
+                    ? 'Wait for the pose to load.'
+                    : !picked[group.id]
+                      ? 'Pick a target first.'
+                      : undefined
+                }
                 data-testid={`gallery-pose-${group.id}`}
                 onClick={() => {
                   if (!pose) return;
@@ -164,7 +169,7 @@ function GalleryPoseDialog({ entryId, onClose }: { entryId: string; onClose: () 
                 }}
               >
                 Use
-              </Button>
+              </StepButton>
             </div>
           </div>
         ) : null

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { renderCastExpressions } from '@/lib/character/expression-sheet-client';
 import type { CharacterRecord } from '@/lib/character/os';
 import { resolveFittingPlateFromCharacter } from '@/lib/character/plate';
@@ -20,15 +20,15 @@ export default function CastExpressionSheetButton({ character }: { character: Ch
   const filename = plate?.filename?.trim();
   return (
     <span className="inline-flex flex-col">
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={!filename || status !== null}
+      <CardAction
+        label={status ?? 'Expression sheet'}
+        loading={status !== null}
+        disabledReason={!filename ? 'Add a plate first.' : undefined}
         data-testid="cast-expression-sheet"
         title={
           filename
             ? 'The plate as six feelings — the face held through each — rendered (about three minutes), then on one page'
-            : 'Needs a plate first'
+            : undefined
         }
         onClick={() => {
           if (!filename) return;
@@ -60,7 +60,7 @@ export default function CastExpressionSheetButton({ character }: { character: Ch
         }}
       >
         {status ?? 'Expression sheet'}
-      </Button>
+      </CardAction>
       {error ? <span className="type-caption text-[var(--tint-danger-text)]">{error}</span> : null}
     </span>
   );

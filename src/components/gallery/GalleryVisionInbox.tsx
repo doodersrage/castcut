@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { StepButton } from '@/components/ui/clickables';
 import { aestheticScoreFromVisionRating } from '@/lib/vision/aesthetic-score';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { updateComfyGalleryEntryById } from '@/lib/gallery/comfyui-gallery';
@@ -158,10 +159,10 @@ function VisionInboxItem({
         >
           {result ? 'Re-analyze' : 'Analyze'}
         </button>
-        <button
-          type="button"
-          className="ui-btn-secondary ui-btn-sm text-xs"
-          disabled={!suggested || loading}
+        <StepButton
+          size="sm"
+          busy={loading}
+          disabledReason={!suggested ? 'Run Analyze first to get a suggestion.' : undefined}
           onClick={() => {
             if (!suggested) {
               return;
@@ -182,7 +183,7 @@ function VisionInboxItem({
           }}
         >
           Apply suggestion
-        </button>
+        </StepButton>
         <button type="button" className="ui-btn-ghost ui-btn-sm text-xs" onClick={onSkip}>
           Skip
         </button>

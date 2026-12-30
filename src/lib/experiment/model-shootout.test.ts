@@ -90,7 +90,7 @@ describe('model-shootout', async () => {
         models: ['sdxl', 'sd1.5'],
         seed: 42,
       });
-      assert.deepEqual(result, { queued: 2, held: 0, errors: [] });
+      assert.deepEqual(result, { queued: 2, held: 0, notAdded: 0, errors: [] });
       assert.equal(resolveQueueParams.mock.calls.length, 2);
       for (const call of resolveQueueParams.mock.calls) {
         const arg = call.arguments[0] as { base?: { seed?: string } };
@@ -102,7 +102,7 @@ describe('model-shootout', async () => {
     it('counts a held job without queuing it', async () => {
       holdImpl = async () => ({ held: true, count: 1 });
       const result = await queueSameSeedShootout({ prompt: 'x', models: ['sdxl'], seed: 1 });
-      assert.deepEqual(result, { queued: 0, held: 1, errors: [] });
+      assert.deepEqual(result, { queued: 0, held: 1, notAdded: 0, errors: [] });
     });
 
     it('records a per-model error and continues when the queue request fails', async () => {
@@ -112,7 +112,7 @@ describe('model-shootout', async () => {
         releaseLiveSocket: () => {},
       });
       const result = await queueSameSeedShootout({ prompt: 'x', models: ['sdxl'], seed: 1 });
-      assert.deepEqual(result, { queued: 0, held: 0, errors: ['boom'] });
+      assert.deepEqual(result, { queued: 0, held: 0, notAdded: 0, errors: ['boom'] });
     });
 
     it('records a generic error message when the queue request fails without one', async () => {
@@ -131,7 +131,7 @@ describe('model-shootout', async () => {
         return { profile: 'final', runtime: (input as { runtime?: unknown }).runtime, downgraded: false };
       };
       const result = await queueSameSeedShootout({ prompt: 'x', models: ['sdxl', 'sd1.5'], seed: 1 });
-      assert.deepEqual(result, { queued: 1, held: 0, errors: ['vram probe failed'] });
+      assert.deepEqual(result, { queued: 1, held: 0, notAdded: 0, errors: ['vram probe failed'] });
     });
   });
 
@@ -153,6 +153,7 @@ describe('model-shootout', async () => {
       assert.deepEqual(result, {
         queued: 0,
         held: 0,
+        notAdded: 0,
         errors: ['No family peers for not-a-real-model-id'],
         models: [],
       });

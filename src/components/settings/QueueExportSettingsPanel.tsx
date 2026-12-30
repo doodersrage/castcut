@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { useAuth } from '@/hooks/useAuth';
 import type { PublicQueueExportConfig } from '@/lib/queue/export-types';
 
@@ -76,12 +76,10 @@ export default function QueueExportSettingsPanel() {
           placeholder="/var/lib/prompt-studio/queue-export"
         />
       </label>
-      <Button
-        type="button"
-        variant="secondary"
+      <StepButton
         size="sm"
         loading={saving}
-        disabled={config?.envWins}
+        disabledReason={config?.envWins ? 'Set by the server environment.' : undefined}
         onClick={() => {
           setSaving(true);
           setStatus(null);
@@ -113,7 +111,7 @@ export default function QueueExportSettingsPanel() {
         }}
       >
         Save export path
-      </Button>
+      </StepButton>
       {status ? <p className="text-xs text-[var(--text-muted)]">{status}</p> : null}
     </div>
   );

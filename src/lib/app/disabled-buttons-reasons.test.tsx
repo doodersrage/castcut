@@ -100,4 +100,26 @@ describe('disabled buttons say why across the 5 updated components', () => {
     assert.match(out, /role="tooltip"[^>]*>No held Best jobs\./);
     assert.match(out, /role="tooltip"[^>]*>No pending jobs to poll\./);
   });
+
+  it('ComfyClusterSettingsPanel Remove button asks before removing a host', () => {
+    const source = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/settings/ComfyClusterSettingsPanel.tsx'),
+      'utf8'
+    );
+    const dangerBlock = source.match(/<DangerAction[\s\S]*?>\s*Remove\s*<\/DangerAction>/);
+    assert.ok(dangerBlock, 'expected DangerAction Remove button');
+    assert.doesNotMatch(dangerBlock[0], /confirm=\{null\}/, 'Remove must ask before removing');
+    assert.match(dangerBlock[0], /confirm=\{\{[\s\S]*what:\s*'Remove'/);
+  });
+
+  it('clickables preserve both data-testid and testId props', () => {
+    assert.match(
+      renderToStaticMarkup(<StepButton data-testid="from-attr">Go</StepButton>),
+      /data-testid="from-attr"/
+    );
+    assert.match(
+      renderToStaticMarkup(<StepButton testId="from-prop">Go</StepButton>),
+      /data-testid="from-prop"/
+    );
+  });
 });

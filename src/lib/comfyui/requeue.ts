@@ -77,6 +77,7 @@ import {
   holdMaxGenerateJob,
   shouldHoldMaxUntilIdle,
 } from '../queue/held-max-queue';
+import { jobsWaitingPart } from '../app/toast';
 import {
   fetchComfyVramSnapshot,
   guardQueueQualityForVram,
@@ -199,7 +200,7 @@ async function resolveEnhanceQualityProfile(input: {
   force?: boolean;
   onStatus?: (message: string) => void;
 }): Promise<
-  | { action: 'hold' }
+  | { action: 'hold'; result: RequeueComfyJobResult }
   | {
       action: 'queue';
       qualityProfile: Extract<QueueQualityProfile, 'final' | 'max'>;
@@ -217,12 +218,13 @@ async function resolveEnhanceQualityProfile(input: {
           kind: input.kind,
           qualityProfile: 'max',
         });
-        input.onStatus?.(
-          held
-            ? 'Max held until ComfyUI queue is idle (Queue → Orchestration).'
-            : heldMaxFullMessage(1)
-        );
-        return { action: 'hold' };
+        if (!held) {
+          const error = heldMaxFullMessage(1);
+          input.onStatus?.(error);
+          return { action: 'hold', result: { ok: false, error } };
+        }
+        input.onStatus?.('Max held until ComfyUI queue is idle (Queue → Orchestration).');
+        return { action: 'hold', result: { ok: true, held: true } };
       }
     }
   }
@@ -273,7 +275,7 @@ export async function requeueUpscaleFromGalleryEntry(
     onStatus: options.onStatus,
   });
   if (resolved.action === 'hold') {
-    return { ok: true, held: true };
+    return resolved.result;
   }
   const qualityProfile = resolved.qualityProfile;
   const vramDowngraded = resolved.vramDowngraded;
@@ -573,7 +575,7 @@ export async function requeueMoireCleanFromGalleryEntry(
     onStatus: options?.onStatus,
   });
   if (resolved.action === 'hold') {
-    return { ok: true, held: true };
+    return resolved.result;
   }
   const profile = resolved.qualityProfile;
   if (!options?.force && galleryEntryAlreadyEnrichedForUpscale(entry, profile)) {
@@ -744,7 +746,7 @@ export async function requeueRefineFromGalleryEntry(
     onStatus: options?.onStatus,
   });
   if (resolved.action === 'hold') {
-    return { ok: true, held: true };
+    return resolved.result;
   }
   const profile = resolved.qualityProfile;
 
@@ -1088,6 +1090,8 @@ export async function requeueFaceDetailFromGalleryEntry(
 
 export type BulkUpscaleGalleryResult = {
   queued: number;
+  /** Held until ComfyUI is idle: not sent yet, and not in `queued`. */
+  waiting: number;
   failed: number;
   skipped: number;
   errors: string[];
@@ -1103,6 +1107,7 @@ export async function bulkUpscaleGalleryEntries(
   onStatus?: (message: string) => void
 ): Promise<BulkUpscaleGalleryResult> {
   let queued = 0;
+  let waiting = 0;
   let failed = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -1122,7 +1127,9 @@ export async function bulkUpscaleGalleryEntries(
       qualityProfile,
       onStatus: undefined,
     });
-    if (result.ok) {
+    if (result.ok && result.held) {
+      waiting += 1;
+    } else if (result.ok) {
       queued += 1;
     } else {
       failed += 1;
@@ -1132,10 +1139,10 @@ export async function bulkUpscaleGalleryEntries(
 
   const detail = errors.length > 0 ? ` · ${errors.slice(0, 3).join(' · ')}` : '';
   onStatus?.(
-    `Bulk upscale finished · ${queued} queued · ${skipped} skipped · ${failed} failed${detail}`
+    `Bulk upscale finished · ${queued} queued${jobsWaitingPart(waiting)} · ${skipped} skipped · ${failed} failed${detail}`
   );
 
-  return { queued, failed, skipped, errors };
+  return { queued, waiting, failed, skipped, errors };
 }
 
 export async function bulkMoireCleanGalleryEntries(
@@ -1144,6 +1151,7 @@ export async function bulkMoireCleanGalleryEntries(
   onStatus?: (message: string) => void
 ): Promise<BulkUpscaleGalleryResult> {
   let queued = 0;
+  let waiting = 0;
   let failed = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -1163,7 +1171,9 @@ export async function bulkMoireCleanGalleryEntries(
       qualityProfile,
       onStatus: undefined,
     });
-    if (result.ok) {
+    if (result.ok && result.held) {
+      waiting += 1;
+    } else if (result.ok) {
       queued += 1;
     } else {
       failed += 1;
@@ -1173,10 +1183,10 @@ export async function bulkMoireCleanGalleryEntries(
 
   const detail = errors.length > 0 ? ` · ${errors.slice(0, 3).join(' · ')}` : '';
   onStatus?.(
-    `Bulk moiré clean finished · ${queued} queued · ${skipped} skipped · ${failed} failed${detail}`
+    `Bulk moiré clean finished · ${queued} queued${jobsWaitingPart(waiting)} · ${skipped} skipped · ${failed} failed${detail}`
   );
 
-  return { queued, failed, skipped, errors };
+  return { queued, waiting, failed, skipped, errors };
 }
 
 export async function bulkRefineGalleryEntries(
@@ -1185,6 +1195,7 @@ export async function bulkRefineGalleryEntries(
   onStatus?: (message: string) => void
 ): Promise<BulkUpscaleGalleryResult> {
   let queued = 0;
+  let waiting = 0;
   let failed = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -1203,7 +1214,9 @@ export async function bulkRefineGalleryEntries(
       qualityProfile,
       onStatus: undefined,
     });
-    if (result.ok) {
+    if (result.ok && result.held) {
+      waiting += 1;
+    } else if (result.ok) {
       queued += 1;
     } else {
       failed += 1;
@@ -1213,10 +1226,10 @@ export async function bulkRefineGalleryEntries(
 
   const detail = errors.length > 0 ? ` · ${errors.slice(0, 3).join(' · ')}` : '';
   onStatus?.(
-    `Bulk refine finished · ${queued} queued · ${skipped} skipped · ${failed} failed${detail}`
+    `Bulk refine finished · ${queued} queued${jobsWaitingPart(waiting)} · ${skipped} skipped · ${failed} failed${detail}`
   );
 
-  return { queued, failed, skipped, errors };
+  return { queued, waiting, failed, skipped, errors };
 }
 
 async function requeueCloudJobFromEntry(

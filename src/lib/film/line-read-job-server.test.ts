@@ -196,4 +196,54 @@ describe('Cut’s lines read by the server (stage 1, narration lines)', () => {
       ['Line 5.', 'Line 5.']
     );
   });
+
+  it('quiet read-ahead job refused: does not post a second lines: notice (#997)', async () => {
+    const prevAuth = process.env.PROMPT_AUTH_ENABLED;
+    process.env.PROMPT_AUTH_ENABLED = 'true';
+    try {
+      const job = startLineReadJob({ lines: [line(6)], label: 'x', owner: null, quiet: true });
+      await waitFor(() => getLineReadJob(job.id)?.status === 'error');
+      assert.match(getLineReadJob(job.id)?.error ?? '', /^Not read: /);
+      const notices = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices;
+      assert.deepEqual(
+        notices.filter(n => n.key === `lines:${job.id}`),
+        []
+      );
+    } finally {
+      if (prevAuth === undefined) delete process.env.PROMPT_AUTH_ENABLED;
+      else process.env.PROMPT_AUTH_ENABLED = prevAuth;
+    }
+  });
+
+  it('refused before first line says "Not read"; refused partway says "The rest were not read" (#997)', async () => {
+    const prevAuth = process.env.PROMPT_AUTH_ENABLED;
+    process.env.PROMPT_AUTH_ENABLED = 'true';
+    try {
+      // 0 lines read before refusal.
+      const beforeFirst = startLineReadJob({ lines: [line(10), line(11)], label: 'A', owner: null });
+      await waitFor(() => getLineReadJob(beforeFirst.id)?.status === 'error');
+      assert.match(getLineReadJob(beforeFirst.id)?.error ?? '', /^Not read: /);
+      const n0 = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices.find(
+        n => n.key === `lines:${beforeFirst.id}`
+      );
+      assert.equal(n0?.title, 'Lines for A were not read');
+
+      // 1 line read before refusal (simulate sign-in turned on mid-job).
+      process.env.PROMPT_AUTH_ENABLED = 'false';
+      setLineReaderForTest(async () => {
+        process.env.PROMPT_AUTH_ENABLED = 'true';
+        return { url: '/a.wav' };
+      });
+      const partway = startLineReadJob({ lines: [line(12), line(13)], label: 'B', owner: null });
+      await waitFor(() => getLineReadJob(partway.id)?.status === 'error');
+      assert.match(getLineReadJob(partway.id)?.error ?? '', /^The rest were not read: /);
+      const n1 = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices.find(
+        n => n.key === `lines:${partway.id}`
+      );
+      assert.equal(n1?.title, 'The rest of the lines for B were not read');
+    } finally {
+      if (prevAuth === undefined) delete process.env.PROMPT_AUTH_ENABLED;
+      else process.env.PROMPT_AUTH_ENABLED = prevAuth;
+    }
+  });
 });

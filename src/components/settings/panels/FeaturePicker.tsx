@@ -8,6 +8,7 @@ import {
   type AppFeatureId,
 } from '@/lib/auth/features';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 
 export default function FeaturePicker({
   value,
@@ -38,26 +39,32 @@ export default function FeaturePicker({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="tint"
-          tone="success"
-          type="button"
-          disabled={disabled || allAllowed}
+        <StepButton
+          size="sm"
+          disabledReason={
+            disabled
+              ? 'Read-only right now.'
+              : allAllowed
+                ? 'All sections are already allowed.'
+                : undefined
+          }
           onClick={() => setBlocked([])}
-          className="rounded-full px-3 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-40"
         >
           Allow all
-        </Button>
-        <Button
-          variant="tint"
-          tone="danger"
-          type="button"
-          disabled={disabled || allBlocked}
+        </StepButton>
+        <StepButton
+          size="sm"
+          disabledReason={
+            disabled
+              ? 'Read-only right now.'
+              : allBlocked
+                ? 'All sections are already blocked.'
+                : undefined
+          }
           onClick={() => setBlocked([...ALL_FEATURE_IDS])}
-          className="rounded-full px-3 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-40"
         >
           Block all
-        </Button>
+        </StepButton>
         <span className="type-caption text-[var(--text-muted)]">
           {allowedCount} of {ALL_FEATURE_IDS.length} sections allowed
         </span>

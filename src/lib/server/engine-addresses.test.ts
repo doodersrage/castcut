@@ -4,6 +4,9 @@
  * Every fetch here is stubbed: nothing is sent anywhere, 127.0.0.1:8188 included.
  */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import {
   canonicalServiceAddress,
@@ -294,5 +297,77 @@ describe('pictures the server fetches', () => {
     assert.equal(await loadPictureAsStored('/\\10.0.0.5:6379/a.png', { appOrigin: origin }), null);
     assert.equal(await loadPictureAsStored('//10.0.0.5:6379/a.png', { appOrigin: origin }), null);
     assert.deepEqual(fetched, []);
+  });
+});
+
+describe('a saved address list that can’t be read (#970)', () => {
+  const ADDRESS = 'http://10.0.0.21:8188';
+  const keep = process.env.PROMPT_DATA_DIR;
+  let dir = '';
+  let db: typeof import('../sqlite/studio-db');
+  before(async () => {
+    db = await import('../sqlite/studio-db');
+  });
+  beforeEach(() => {
+    db.closeStudioDb();
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-addresses-'));
+    process.env.PROMPT_DATA_DIR = dir;
+  });
+  afterEach(() => {
+    db.closeStudioDb();
+    if (keep === undefined) delete process.env.PROMPT_DATA_DIR;
+    else process.env.PROMPT_DATA_DIR = keep;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const row = () =>
+    (
+      db
+        .getStudioDb()
+        .prepare("SELECT json FROM kv WHERE scope = 'global' AND key = 'engine-addresses'")
+        .get() as { json: string } | undefined
+    )?.json;
+  const store = (json: string) =>
+    db
+      .getStudioDb()
+      .prepare("UPDATE kv SET json = ? WHERE scope = 'global' AND key = 'engine-addresses'")
+      .run(json);
+  const ask = async (method: 'POST' | 'DELETE', url: string) => {
+    const routes = await import('../../app/api/engine-addresses/route');
+    const origin = 'http://127.0.0.1:47949';
+    const response = await routes[method](
+      new Request(`${origin}/api/engine-addresses`, {
+        method,
+        headers: { 'content-type': 'application/json', origin },
+        body: JSON.stringify({ kind: 'comfyui', url }),
+      })
+    );
+    return { status: response.status, error: ((await response.json()) as { error?: string }).error };
+  };
+
+  for (const [what, json] of [
+    ['cut short', `{"comfyui":["${ADDRESS}"`],
+    ['not a list', `{"comfyui":"${ADDRESS}"}`],
+    ['not an object', '"x"'],
+  ] as const) {
+    it(`${what}: saving and forgetting are refused with a reason, and it stays as it is`, async () => {
+      saveEngineAddress('comfyui', ADDRESS);
+      store(json);
+      assert.equal(isConfiguredComfyUiAddress(CONFIGURED), true, 'the server’s own address still works');
+      for (const method of ['POST', 'DELETE'] as const) {
+        const answer = await ask(method, 'http://10.0.0.22:8188');
+        assert.equal(answer.status, 409, method);
+        assert.match(answer.error ?? '', /saved engine addresses can’t be read, so nothing was changed/, method);
+        assert.match(answer.error ?? '', /Set the address where Castcut is started/, method);
+        assert.doesNotMatch(answer.error ?? '', /backup/i, method);
+        assert.equal(row() === json, true, `${method}: untouched`);
+      }
+    });
+  }
+
+  it('none saved yet, or saved before a kind existed: read as empty, and saving works', async () => {
+    assert.equal((await ask('POST', ADDRESS)).status, 200);
+    store(`{"comfyui":["${ADDRESS}"]}`);
+    saveEngineAddress('trainer', 'http://10.0.0.23:7860');
+    assert.equal(isConfiguredComfyUiAddress(ADDRESS), true);
   });
 });

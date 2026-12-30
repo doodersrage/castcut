@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { MainButton, StepButton } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { queueCastLookPlate } from '@/lib/cast/plate-queue';
@@ -58,16 +59,16 @@ export default function CastLookGenerateControl({
 
   if (!open) {
     return (
-      <Button
-        variant="secondary"
+      <StepButton
         size="sm"
-        disabled={disabled || busy}
+        loading={busy}
+        disabledReason={disabled ? 'Wait for the current action to finish.' : undefined}
         data-testid="cast-look-generate-open"
         title="Render a new plate for this look from the Cast's description and face"
         onClick={() => setOpen(true)}
       >
         {hasPlate ? 'Generate new plate' : 'Generate plate'}
-      </Button>
+      </StepButton>
     );
   }
   return (
@@ -87,15 +88,27 @@ export default function CastLookGenerateControl({
           }}
         />
       </label>
-      <Button
-        variant={hasPlate ? 'secondary' : 'primary'}
-        size="sm"
-        disabled={disabled || busy}
-        data-testid="cast-look-generate"
-        onClick={() => void generate()}
-      >
-        {busy ? 'Queueing…' : 'Generate'}
-      </Button>
+      {hasPlate ? (
+        <StepButton
+          size="sm"
+          loading={busy}
+          disabledReason={disabled ? 'Wait for the current action to finish.' : undefined}
+          data-testid="cast-look-generate"
+          onClick={() => void generate()}
+        >
+          {busy ? 'Queueing…' : 'Generate'}
+        </StepButton>
+      ) : (
+        <MainButton
+          size="sm"
+          loading={busy}
+          disabledReason={disabled ? 'Wait for the current action to finish.' : undefined}
+          data-testid="cast-look-generate"
+          onClick={() => void generate()}
+        >
+          {busy ? 'Queueing…' : 'Generate'}
+        </MainButton>
+      )}
       {hasPlate ? (
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => setOpen(false)}>
           Cancel

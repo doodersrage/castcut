@@ -1,0 +1,1 @@
+- Cut: if the render queue can't be saved, for example because the disk is full, Castcut says so and tries again at the next save; until now every later save was skipped without a word. A render added just after a restart is no longer lost (#969).

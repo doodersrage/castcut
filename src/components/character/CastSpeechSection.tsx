@@ -1,8 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { castUndoLoss, listFullUndoText, restoreListItem } from '@/lib/character/cast-loss';
 import { pushAppToast } from '@/lib/app/toast';
@@ -148,14 +147,15 @@ export default function CastSpeechSection({
                   if (event.key === 'Enter') addPronunciation();
                 }}
               />
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={!word.trim() || !sayAs.trim()}
+                disabledReason={
+                  !word.trim() || !sayAs.trim() ? 'Enter the word and how to say it.' : undefined
+                }
                 onClick={addPronunciation}
               >
                 Add
-              </Button>
+              </StepButton>
             </div>
           ) : null}
           {example ? <p className="type-caption text-[var(--text-muted)]">{example}</p> : null}
@@ -244,9 +244,13 @@ export default function CastSpeechSection({
                   if (event.key === 'Enter') addPhrase();
                 }}
               />
-              <Button size="sm" variant="secondary" disabled={!phrase.trim()} onClick={addPhrase}>
+              <StepButton
+                size="sm"
+                disabledReason={!phrase.trim() ? 'Enter a line first.' : undefined}
+                onClick={addPhrase}
+              >
                 Add
-              </Button>
+              </StepButton>
             </div>
           ) : null}
         </div>

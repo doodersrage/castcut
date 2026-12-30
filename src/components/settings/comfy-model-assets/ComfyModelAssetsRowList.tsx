@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { COMFY_ASSET_KIND_LABELS, type ComfyAssetKind } from '@/lib/comfyui/comfy-asset-kinds';
 import {
   formatBytes,
@@ -99,27 +99,27 @@ export function ComfyModelAssetsRowList({
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-1.5">
                       {installing && job ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
+                        <StepButton
                           size="sm"
-                          disabled={busyId === job.id}
+                          loading={busyId === job.id}
+                          loadingLabel="Cancelling…"
                           onClick={() => void jobAction(job.id, 'cancel')}
                         >
-                          {busyId === job.id ? 'Cancelling…' : 'Cancel'}
-                        </Button>
+                          Cancel
+                        </StepButton>
                       ) : null}
                       {row.downloadable && row.status !== 'installed' ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
+                        <StepButton
                           size="sm"
-                          disabled={
-                            !rootConfigured ||
-                            !rootWritable ||
-                            busyId === row.id ||
-                            Boolean(installing) ||
-                            row.status === 'root-missing'
+                          loading={busyId === row.id || Boolean(installing)}
+                          disabledReason={
+                            !rootConfigured
+                              ? 'Set the models folder first.'
+                              : !rootWritable
+                                ? 'Models folder is not writable.'
+                                : row.status === 'root-missing'
+                                  ? 'Models folder does not exist.'
+                                  : undefined
                           }
                           onClick={() =>
                             job && (job.status === 'error' || job.status === 'cancelled')
@@ -136,7 +136,7 @@ export function ComfyModelAssetsRowList({
                               : busyId === row.id
                                 ? 'Starting…'
                                 : 'Install'}
-                        </Button>
+                        </StepButton>
                       ) : null}
                     </div>
                   </div>

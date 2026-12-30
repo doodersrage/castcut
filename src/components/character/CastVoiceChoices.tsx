@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction, MainButton, StepButton } from '@/components/ui/clickables';
 import {
   CAST_VOICE_AUDITION_COUNT,
   CAST_VOICE_AUDITIONS,
@@ -144,21 +145,37 @@ export function CastVoiceAuditionButton({ choices }: { choices: CastVoiceChoices
   const noPicture = !choices.plateUrl;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
-        size="sm"
-        variant={voice ? 'secondary' : 'primary'}
-        loading={choices.running}
-        loadingLabel="Rendering auditions"
-        disabled={choices.running || choices.busy || noPicture}
-        title={noPicture ? 'Give this Cast a picture first.' : undefined}
-        aria-describedby={
-          noPicture ? `cast-voice-needs-picture-${choices.character.id}` : undefined
-        }
-        data-testid="cast-voice-audition"
-        onClick={() => void choices.audition()}
-      >
-        {voice ? 'Hear other voices' : 'Audition voices'}
-      </Button>
+      {voice ? (
+        <StepButton
+          size="sm"
+          loading={choices.running}
+          loadingLabel="Rendering auditions"
+          busy={choices.busy}
+          disabledReason={noPicture ? 'Give this Cast a picture first.' : undefined}
+          aria-describedby={
+            noPicture ? `cast-voice-needs-picture-${choices.character.id}` : undefined
+          }
+          testId="cast-voice-audition"
+          onClick={() => void choices.audition()}
+        >
+          Hear other voices
+        </StepButton>
+      ) : (
+        <MainButton
+          size="sm"
+          loading={choices.running}
+          loadingLabel="Rendering auditions"
+          busy={choices.busy}
+          disabledReason={noPicture ? 'Give this Cast a picture first.' : undefined}
+          aria-describedby={
+            noPicture ? `cast-voice-needs-picture-${choices.character.id}` : undefined
+          }
+          testId="cast-voice-audition"
+          onClick={() => void choices.audition()}
+        >
+          Audition voices
+        </MainButton>
+      )}
       {noPicture ? (
         <span
           id={`cast-voice-needs-picture-${choices.character.id}`}
@@ -178,27 +195,23 @@ export function CastVoiceOwnRecording({ choices }: { choices: CastVoiceChoicesSt
   return (
     <div className="space-y-1" data-testid="cast-voice-own">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
-          disabled={choices.busy || choices.recording}
-          data-testid="cast-voice-upload"
+          busy={choices.busy || choices.recording}
+          testId="cast-voice-upload"
           onClick={() => fileRef.current?.click()}
         >
           Use my own recording
-        </Button>
+        </StepButton>
         {choices.canRecord ? (
-          <Button
-            size="sm"
-            variant="ghost"
+          <CardAction
+            label="Record"
             loading={choices.recording}
             loadingLabel="Recording — talk for 6 seconds"
-            disabled={choices.busy || choices.recording}
-            data-testid="cast-voice-record"
+            busy={choices.busy}
+            testId="cast-voice-record"
             onClick={() => void choices.record()}
-          >
-            Record
-          </Button>
+          />
         ) : null}
         <input
           ref={fileRef}

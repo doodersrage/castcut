@@ -495,6 +495,20 @@ export function listAllowedFeatures(user: AuthUser | null): AppFeatureId[] | 'al
   return ALL_FEATURE_IDS.filter(feature => !blocked.has(feature));
 }
 
+/**
+ * Keep the stored scheduled campaign's `lastRunAt` (owned by the server) when saving a campaign
+ * sent from a page. If the stored account has no `lastRunAt`, the key is omitted rather than
+ * copying the page's value.
+ */
+export function campaignWithStoredLastRun(
+  incoming: AuthUser['scheduledCampaign'],
+  stored: AuthUser['scheduledCampaign']
+): AuthUser['scheduledCampaign'] {
+  if (!incoming) return undefined;
+  const { lastRunAt: _ignored, ...rest } = incoming;
+  return stored?.lastRunAt !== undefined ? { ...rest, lastRunAt: stored.lastRunAt } : rest;
+}
+
 export function updateUserProfile(
   userId: string,
   input: {

@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { useEffect, useState } from 'react';
 import type { ComfyUiSettings } from '@/lib/comfyui/settings';
 import { formatModelCheckpointMap, formatModelVaeMap } from '@/lib/model/checkpoint-map';
@@ -348,10 +349,8 @@ export default function SettingsWorkflowMapPanel({
               Gallery → Face detail).
             </p>
           </details>
-          <Button
-            variant="outline"
-            type="button"
-            disabled={!sharedMounted}
+          <StepButton
+            disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
             onClick={() => {
               const suggested = suggestWorkflowDefaultsByCategory(loadComfyWorkflowFiles());
               const merged = mergeModelWorkflowMap(
@@ -365,10 +364,10 @@ export default function SettingsWorkflowMapPanel({
                 `Applied ${countMappedModels(merged)} model→workflow mappings from workflow filenames.`
               );
             }}
-            className="mt-3 rounded-lg px-4 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
+            className="mt-3"
           >
             Apply smart defaults by category
-          </Button>
+          </StepButton>
         </>
       )}
     </ToolSection>

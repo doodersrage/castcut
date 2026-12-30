@@ -1,1 +1,0 @@
-- Profile: the save result (saved or refused) now appears beside the Save profile button and is announced to screen readers (#991).

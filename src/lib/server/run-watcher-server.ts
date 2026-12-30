@@ -25,9 +25,13 @@ import {
   readRunWatchState,
   requeuedJobOf,
 } from '@/lib/sqlite/run-watch-jobs';
-import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
+import {
+  isConfiguredComfyUiAddress,
+  savedEngineAddressesReadable,
+} from '@/lib/server/engine-addresses';
 import { readSceneRun, readSceneRuns, writeSceneRun } from '@/lib/sqlite/scene-runs';
-import { runOwnerRefusal } from '@/lib/auth/run-owner-server';
+import { addServerNotice } from '@/lib/sqlite/server-notices';
+import { ownerOfRunScope, runOwnerRefusal } from '@/lib/auth/run-owner-server';
 import { getStudioDb } from '@/lib/sqlite/studio-db';
 import { comfyJobOwners } from '@/lib/sqlite/comfy-file-owners';
 import { noteQueuedComfyJob } from '@/lib/comfyui/file-owner-server';
@@ -96,14 +100,8 @@ export async function requeueLostJob(
   const graph = readSubmittedGraph(promptId);
   if (!graph) return null;
   if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) {
-    // Stay unclaimed so the job can still be queued again if the address is configured later,
-    // and note the refusal once in the run log ("What it did").
-    const why = `its ComfyUI address (${graph.comfyUrl}) is not configured`;
-    const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
-    const run = readSceneRun(owner.scope, owner.runId) as
-      (Record<string, unknown> & { log?: Array<{ detail?: unknown }>; updatedAt: number }) | null;
-    const alreadyNoted = Array.isArray(run?.log) && run.log.some(entry => entry?.detail === detail);
-    if (!alreadyNoted) notSentAgain(promptId, owner, why, now);
+    // Stays unclaimed, so the job can still be queued again once the address is set again.
+    noteAddressGone(promptId, owner, graph.comfyUrl, now);
     return null;
   }
   if (!claimJobRequeue(promptId, now)) return null;
@@ -181,15 +179,53 @@ export async function requeueLostJob(
 /** RUN_LOG_MAX (day/scene-run.ts, Play's): the newest log lines a run keeps. */
 const RUN_LOG_KEPT = 200;
 
-/** A lost job not sent again for its account: said once in the server's log and in What it did. */
-function notSentAgain(
-  promptId: string,
-  owner: { runId: string; sceneId: string; scope: string },
-  why: string,
-  now: number
-) {
+type TakeOwner = { runId: string; sceneId: string; scope: string };
+
+/** A lost job not sent again for its account: said once in the server's log and in the run's record. */
+function notSentAgain(promptId: string, owner: TakeOwner, why: string, now: number) {
   const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
   console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail}`);
+  noteInRun(owner, detail, now);
+}
+
+/** Take and reason said by this process already: a page that saves its copy of the run drops the line. */
+const addressGoneNoted = new Set<string>();
+
+/**
+ * A take on a ComfyUI address this server isn't configured with isn't asked about or sent again.
+ * Said in the app as a notice, once per run and reason, to the run's account; and once per take
+ * and reason in the run's record on the server, which the page doesn't read. Neither names the
+ * address (that is in the server's log).
+ */
+function noteAddressGone(promptId: string, owner: TakeOwner, comfyUrl: string, now: number) {
+  const unreadable = !savedEngineAddressesReadable();
+  const noted = `${promptId}:${unreadable ? 'unreadable' : 'unset'}`;
+  if (addressGoneNoted.has(noted)) return;
+  addressGoneNoted.add(noted);
+  const run = readSceneRun(owner.scope, owner.runId) as { label?: unknown; log?: unknown } | null;
+  const label = typeof run?.label === 'string' ? run.label.trim() : '';
+  addServerNotice({
+    key: `run-watch-address:${owner.scope}:${owner.runId}:${unreadable ? 'unreadable' : 'unset'}`,
+    owner: ownerOfRunScope(owner.scope),
+    title: `Some takes of ${label ? `the run “${label}”` : 'this run'} aren’t followed: ${
+      unreadable
+        ? 'the saved engine addresses can’t be read.'
+        : 'their ComfyUI address is no longer set in Settings.'
+    }`,
+    body: unreadable
+      ? 'Set the address where Castcut is started (COMFYUI_API_URL or COMFYUI_POOL), and Castcut looks for them again.'
+      : 'Add it there again and Castcut looks for them again.',
+    tone: 'danger',
+  });
+  const detail = unreadable
+    ? `Take ${promptId} isn’t followed: the saved engine addresses can’t be read.`
+    : `Take ${promptId} isn’t followed: its ComfyUI address is no longer set in Settings. Add it there again and Castcut looks for the take again.`;
+  if (Array.isArray(run?.log) && run.log.some(entry => entry?.detail === detail)) return;
+  console.warn(`[run-watch] ${owner.runId} (${owner.scope}): ${detail} (${comfyUrl})`);
+  noteInRun(owner, detail, now);
+}
+
+function noteInRun(owner: TakeOwner, detail: string, now: number) {
   try {
     const run = readSceneRun(owner.scope, owner.runId) as
       (Record<string, unknown> & { log?: unknown; updatedAt: number }) | null;
@@ -202,7 +238,7 @@ function notSentAgain(
       updatedAt: at,
     });
   } catch (error) {
-    console.error(`[run-watch] ${owner.runId}: could not note the job not sent again:`, error);
+    console.error(`[run-watch] ${owner.runId}: could not note this in the run: ${detail}`, error);
   }
 }
 
@@ -224,8 +260,9 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
     .filter(
       ({ run }) => run.state === 'handed' && now - run.updatedAt < WATCH_RUNS_UPDATED_WITHIN_MS
     );
-  const runs = watched.map(({ run }) => run);
-  const takes = runs.flatMap(run => runTakesOut(run));
+  const takes = watched.flatMap(({ scope, run }) =>
+    runTakesOut(run).map(take => ({ ...take, scope }))
+  );
   if (!takes.length) return tick;
   const state = readRunWatchState(takes.map(take => take.promptId));
   // Each take's job now (through its re-queues), asked once.
@@ -236,6 +273,10 @@ export async function tickRunWatcher(deps: RunWatchDeps = {}): Promise<RunWatchT
     for (let hops = 0; state.requeued.has(id) && hops < 8; hops += 1) id = state.requeued.get(id)!;
     if (jobs.has(id) || state.landed.has(id)) continue;
     const comfyUrl = readSubmittedGraph(id)?.comfyUrl;
+    if (comfyUrl && !isConfiguredComfyUiAddress(comfyUrl)) {
+      noteAddressGone(id, take, comfyUrl, now);
+      continue;
+    }
     try {
       const answer = await status(id, comfyUrl);
       const job = jobOf(answer);

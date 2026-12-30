@@ -72,6 +72,7 @@ export default function ScheduledBatchRunner() {
           }
 
           const queuedPromptIds: string[] = [];
+          let waiting: string | null = null;
           if (config.autoQueueComfyUi && prompts.length > 0) {
             const negativePrompt = await resolveQueueNegativePrompt({
               model,
@@ -79,7 +80,8 @@ export default function ScheduledBatchRunner() {
               tool: 'scheduled-batch',
             });
             const { guardQueueQualityForVram } = await import('@/lib/queue/vram-queue-guard');
-            const { maybeHoldMaxGenerateJobs } = await import('@/lib/queue/held-max-queue');
+            const { heldMaxCounts, maybeHoldMaxGenerateJobs, notifyHeldMaxFull } =
+              await import('@/lib/queue/held-max-queue');
             const baseRuntime = resolveRuntimeForQueue(model, 'scheduled-batch');
             const vramGuard = await guardQueueQualityForVram({ runtime: baseRuntime });
             const runtime = vramGuard.runtime ?? baseRuntime;
@@ -108,6 +110,8 @@ export default function ScheduledBatchRunner() {
                   : {}),
               })),
             });
+            waiting = heldMaxCounts(held.count, held.skipped ?? 0);
+            if (held.skipped) notifyHeldMaxFull(held.skipped);
             if (!held.held) {
               const rating = queueRatingOf({ tool: config.target });
               const queued = await postComfyUiPrompt({
@@ -193,15 +197,19 @@ export default function ScheduledBatchRunner() {
           }
 
           saveScheduledBatchConfig({ ...config, lastRunAt: Date.now() });
+          const generated = `Generated ${prompts.length} prompts`;
+          const queuedCount = queuedPromptIds.length;
           void dispatchWebhook({
             event: 'scheduled.batch.run',
             tool: 'scheduled-batch',
             model,
-            queued: prompts.length,
+            queued: config.autoQueueComfyUi ? queuedCount : prompts.length,
             completedAt: Date.now(),
-            message: config.autoQueueComfyUi
-              ? `Generated ${prompts.length} prompts and queued to ComfyUI`
-              : `Generated ${prompts.length} prompts`,
+            message: !config.autoQueueComfyUi
+              ? generated
+              : queuedCount === prompts.length
+                ? `${generated} and queued to ComfyUI`
+                : `${generated}: ${[`${queuedCount} queued to ComfyUI`, waiting].filter(Boolean).join(', ')}`,
           });
         } finally {
           runningRef.current = false;

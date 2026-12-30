@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { COMFY_ASSET_JOBS_UPDATED_EVENT } from '@/lib/comfyui/comfy-asset-events';
 import { civitaiBaseModelForStudioModel, type CivitaiLoraSearchHit } from '@/lib/lora/civitai-lora';
 import { restartComfyUi } from '@/lib/comfyui/queue-control';
@@ -319,9 +320,14 @@ export default function LoraSearchDownloadPanel({
             />
             Include NSFW
           </label>
-          <Button type="submit" size="sm" loading={searching} disabled={query.trim().length < 2}>
+          <StepButton
+            type="submit"
+            size="sm"
+            loading={searching}
+            disabledReason={query.trim().length < 2 ? 'Enter at least 2 characters.' : undefined}
+          >
             Search
-          </Button>
+          </StepButton>
         </div>
       </form>
       {error ? <p className="text-xs ui-status-danger">{error}</p> : null}
@@ -385,16 +391,14 @@ export default function LoraSearchDownloadPanel({
                     {hit.filename}
                   </code>
                 </div>
-                <Button
-                  type="button"
+                <StepButton
                   size="sm"
-                  variant="secondary"
-                  disabled={Boolean(downloading) || inLibrary}
+                  disabledReason={inLibrary ? 'Already in your library.' : undefined}
                   loading={busyVersionId === hit.versionId || Boolean(downloading)}
                   onClick={() => void install(hit)}
                 >
                   {inLibrary ? 'In library' : job?.status === 'complete' ? 'Installed' : 'Install'}
-                </Button>
+                </StepButton>
               </li>
             );
           })}

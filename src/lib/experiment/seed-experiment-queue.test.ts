@@ -122,7 +122,7 @@ describe('seed-experiment-queue', async () => {
   });
 
   it('counts held jobs without queuing them', async () => {
-    holdImpl = async () => ({ held: true });
+    holdImpl = async () => ({ held: true, count: 1 });
     const result = await queueSeedExperiment({ prompt: 'x', model: 'sdxl', count: 3 });
     assert.equal(result.queued, 0);
     assert.equal(result.held, 3);

@@ -13,7 +13,7 @@ import { qwenOfficialMediumSizeLadder } from '../model/resolution-defaults';
 import { loadActiveProjectId } from '../prompt/projects';
 import { resolveQueueParams } from '../queue/params-settings';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
-import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
+import { maybeHoldMaxGenerateJobs, notifyHeldMaxFull } from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
 import { experimentSource, type ExperimentSource } from './source-take';
 
@@ -37,6 +37,8 @@ export async function queueParamExperiment(input: {
 }): Promise<{
   queued: number;
   held: number;
+  /** Not held: the waiting list was full. */
+  notAdded: number;
   labels: string[];
   redirectedAxis?: ParamExperimentAxis;
 }> {
@@ -83,6 +85,7 @@ export async function queueParamExperiment(input: {
   const labels: string[] = [];
   let queued = 0;
   let held = 0;
+  let notAdded = 0;
 
   for (let index = 0; index < values.length; index += 1) {
     const value = values[index]!;
@@ -126,7 +129,8 @@ export async function queueParamExperiment(input: {
       ],
     });
     if (hold.held) {
-      held += 1;
+      held += hold.count;
+      notAdded += hold.skipped ?? 0;
       continue;
     }
 
@@ -164,5 +168,6 @@ export async function queueParamExperiment(input: {
     queued += 1;
   }
 
-  return { queued, held, labels, redirectedAxis };
+  if (notAdded > 0) notifyHeldMaxFull(notAdded);
+  return { queued, held, notAdded, labels, redirectedAxis };
 }

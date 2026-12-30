@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import ActionMenu from '@/components/ui/ActionMenu';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import SideSheet from '@/components/ui/SideSheet';
 import { saveCharacterMoodBoard, type CharacterRecord } from '@/lib/character/os';
 import {
@@ -57,15 +58,18 @@ export default function CastMoodBoard({
             Shot and Story. Reference only; it changes no render.
           </p>
         </div>
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
-          disabled={board.length >= MOOD_BOARD_MAX}
+          disabledReason={
+            board.length >= MOOD_BOARD_MAX
+              ? `Mood board holds ${MOOD_BOARD_MAX} pictures. Remove one first.`
+              : undefined
+          }
           data-testid="cast-mood-board-add"
           onClick={() => setPicking(true)}
         >
           Pin from Gallery
-        </Button>
+        </StepButton>
       </div>
       {board.length ? (
         <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">

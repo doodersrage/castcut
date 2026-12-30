@@ -1,1 +1,0 @@
-- Fixed nude H3/intimate clip prompts keeping inline suit/outerwear references (e.g. `"The man in the dark suit leans in …"` alongside `"Both stay completely nude"`): `stripClipWardrobeMentions` now strips inline `"in a/the … <garment>"` phrases and recognizes `suit`, `tuxedo`, `blazer`, `jacket`, `coat`, `vest`, `sweater`, `hoodie`, and `tie`.

@@ -9,6 +9,7 @@ import { GALLERY_PAGE_SIZE_ALL, GALLERY_PAGE_SIZE_OPTIONS } from '@/lib/gallery/
 import type { ComfyGalleryFilter } from '@/lib/gallery/comfyui-gallery';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
 import { FilterChip } from '@/components/gallery/GalleryFilterChip';
+import { StepButton } from '@/components/ui/clickables';
 
 export type GalleryFiltersAdvancedPanelProps = {
   filter: ComfyGalleryFilter;
@@ -306,20 +307,18 @@ export function GalleryFiltersAdvancedPanel({
                 })
               }
             />
-            <button
-              type="button"
-              disabled={backfillLoading}
-              onClick={() => void runVisionBackfill()}
-              className={`ui-btn-ghost ui-btn-sm text-xs rounded-xl border border-[var(--tint-info-border)] bg-[var(--tint-info-bg)] transition hover:bg-[var(--tint-info-bg)] hover:border-[var(--tint-info-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] disabled:opacity-40 ${
-                backfillLoading ? 'text-[var(--text-muted)]' : 'text-[var(--tint-info-text)]'
-              }`}
-            >
-              {backfillLoading
-                ? backfillProgress
+            <StepButton
+              size="sm"
+              loading={backfillLoading}
+              loadingLabel={
+                backfillProgress
                   ? `Tagging ${backfillProgress.completed}/${backfillProgress.total}`
                   : 'Tagging…'
-                : 'Tag untagged'}
-            </button>
+              }
+              onClick={() => void runVisionBackfill()}
+            >
+              Tag untagged
+            </StepButton>
             {filter.semanticSearch && embeddingSearchUnavailable ? (
               <span className="rounded-[var(--radius-full)] border border-[var(--tint-warning-border)] bg-[var(--tint-warning-bg)] px-2.5 py-1 text-3xs text-[var(--tint-warning-text)]">
                 Semantic search needs LLM embeddings — using text match

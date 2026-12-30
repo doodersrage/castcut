@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { ToolSection } from '@/components/ui/ToolPageShell';
+import { heldMaxCounts } from '@/lib/queue/held-max-queue';
 import { DEFAULT_SHOOTOUT_MODELS, queueSameSeedShootout } from '@/lib/experiment/model-shootout';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 
@@ -57,9 +58,14 @@ export default function ModelShootoutPanel() {
           className="ui-input w-full max-w-xs"
         />
       </label>
-      <Button
-        variant="secondary"
-        disabled={!prompt.trim() || models.length === 0}
+      <StepButton
+        disabledReason={
+          !prompt.trim()
+            ? 'Enter a prompt first.'
+            : models.length === 0
+              ? 'Pick at least one model.'
+              : undefined
+        }
         onClick={() => {
           void queueSameSeedShootout({
             prompt: prompt.trim(),
@@ -77,7 +83,7 @@ export default function ModelShootoutPanel() {
             setStatus(
               [
                 `Queued ${result.queued}`,
-                result.held > 0 ? `held ${result.held} Max` : null,
+                heldMaxCounts(result.held, result.notAdded, ' Max'),
                 result.errors.length > 0 ? result.errors.join(' · ') : 'Check Gallery.',
               ]
                 .filter(Boolean)
@@ -87,7 +93,7 @@ export default function ModelShootoutPanel() {
         }}
       >
         Queue shootout
-      </Button>
+      </StepButton>
       {status ? <p className="mt-2 text-sm text-[var(--tint-success-text)]">{status}</p> : null}
     </ToolSection>
   );
