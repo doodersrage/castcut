@@ -84,4 +84,24 @@ describe('the sound format of a clip written as AAC (#756)', () => {
     assert.equal(args[args.indexOf('-af') + 1], 'volume=-24dB');
     assert.equal(args.at(-1), 'quiet.bin');
   });
+
+  it('Make longer: sound added to a first clip', async () => {
+    const { firstClipSoundArgs } = await import('./extend-server');
+    const args = firstClipSoundArgs({
+      clip: 'clip.mp4',
+      sound: 'room.mp4',
+      tone: false,
+      filter: '[1:a]anull[a]',
+      out: 'out.mp4',
+    });
+    assertClipSound(args, '256k');
+    assert.equal(args.at(-1), 'out.mp4');
+  });
+
+  it('a kept voice clip shifted in pitch', async () => {
+    const { voiceAnchorPitchArgs } = await import('../cast/voice-anchor-server');
+    const args = voiceAnchorPitchArgs('in.mp4', 1.12, 'out.mp4');
+    assertClipSound(args, '256k');
+    assert.equal(args.at(-1), 'out.mp4');
+  });
 });

@@ -1379,13 +1379,25 @@ async function soundLongParts(
   const filter = input.hadSound
     ? `[0:a]atrim=end=${head},asetpts=PTS-STARTPTS[a0];[1:a]atrim=start=${input.firstSec.toFixed(3)},asetpts=PTS-STARTPTS[a1];[a0][a1]acrossfade=d=${SOUND_FADE}[a]`
     : `[1:a]anull[a]`;
-  await run(ffmpeg, [
+  await run(ffmpeg, firstClipSoundArgs({ clip: input.clip, sound, tone, filter, out: input.out }));
+  return input.out;
+}
+
+/** ffmpeg args attaching `sound` to the first clip (`extend-server.ts`, #756). */
+export function firstClipSoundArgs(input: {
+  clip: string;
+  sound: string;
+  tone: boolean;
+  filter: string;
+  out: string;
+}): string[] {
+  return [
     '-y',
     '-i',
     input.clip,
-    ...(tone ? ['-f', 'lavfi', '-i', sound] : ['-i', sound]),
+    ...(input.tone ? ['-f', 'lavfi', '-i', input.sound] : ['-i', input.sound]),
     '-filter_complex',
-    filter,
+    input.filter,
     '-map',
     '0:v',
     '-map',
@@ -1396,12 +1408,12 @@ async function soundLongParts(
     'aac',
     '-b:a',
     PIECE_AUDIO_BITRATE,
+    ...CLIP_AUDIO_FORMAT_ARGS,
     '-shortest',
     '-movflags',
     '+faststart',
     input.out,
-  ]);
-  return input.out;
+  ];
 }
 
 /** What a part was heard saying, or why it couldn't be heard (#240: never read as a pass). */

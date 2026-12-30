@@ -244,22 +244,7 @@ export async function shiftVoiceAnchor(input: {
   const ratio = VOICE_SHIFT[input.direction];
   return inTempDir(async at => {
     await fs.writeFile(/* turbopackIgnore: true */ at('in.mp4'), kept);
-    await run(ffmpeg, [
-      '-y',
-      '-v',
-      'error',
-      '-i',
-      at('in.mp4'),
-      '-af',
-      `aresample=48000,asetrate=48000*${ratio},aresample=48000,atempo=${(1 / ratio).toFixed(4)}`,
-      '-c:v',
-      'copy',
-      '-c:a',
-      'aac',
-      '-b:a',
-      AUDIO_BITRATE,
-      at('out.mp4'),
-    ]);
+    await run(ffmpeg, voiceAnchorPitchArgs(at('in.mp4'), ratio, at('out.mp4')));
     return keepVoiceClip({
       baseUrl: input.baseUrl,
       userId: input.userId,
@@ -267,4 +252,25 @@ export async function shiftVoiceAnchor(input: {
       madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept, readFrom: null },
     });
   });
+}
+
+/** ffmpeg args shifting a kept voice clip's pitch (`voice-anchor-server.ts`, #756). */
+export function voiceAnchorPitchArgs(input: string, ratio: number, out: string): string[] {
+  return [
+    '-y',
+    '-v',
+    'error',
+    '-i',
+    input,
+    '-af',
+    `aresample=48000,asetrate=48000*${ratio},aresample=48000,atempo=${(1 / ratio).toFixed(4)}`,
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    AUDIO_BITRATE,
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    out,
+  ];
 }
