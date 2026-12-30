@@ -1,1 +1,1 @@
-- Gallery: when many takes finish together, the page now asks the server's health once instead of once per take, avoiding rate-limit errors (#512).
+- Gallery: when many takes finish together, Castcut now checks the server once instead of once per take, so saves are no longer rejected for asking too often (#512).

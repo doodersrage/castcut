@@ -1,1 +1,1 @@
-- Cut: Preview the mix now plays level points, pitch-kept speed changes, reversed clips, and hand-set J/L cuts like the finished film, and says when a clip's sound couldn't be checked or played (#509).
+- Cut: Preview the mix now plays volume changes, speed changes without shifting pitch, reversed clips and overlapping audio cuts the same way as the finished film, and tells you when a clip's sound couldn't be checked or played (#509).
