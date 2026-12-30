@@ -732,6 +732,64 @@ describe('keyframe drafts: unchecked is not clean (2026-12-06)', () => {
     assert.equal(betterKeyframeDraft(missed, unchecked), false);
   });
 
+  it('a failed face/hand count marks the draft unchecked without adding redraws (#993)', () => {
+    const score = scoreKeyframeDraft({ ...base, facesUnchecked: true } as never);
+    assert.equal(score.extra, 0);
+    assert.equal(keyframeDraftClean(score), false);
+    assert.equal(keyframeDraftWorthRedrawing(score), false);
+    assert.deepEqual(score.unchecked, ['faces and hands not checked (the detector did not answer)']);
+    assert.equal(betterKeyframeDraft(scoreKeyframeDraft(base), score), true);
+  });
+
+  it('passes the real detector reason and marks partial face-only or hand-only counts unchecked (#993)', () => {
+    const missing = scoreKeyframeDraft({
+      ...base,
+      countUnchecked: 'faces and hands not checked (detector not installed)',
+    } as never);
+    assert.deepEqual(missing.unchecked, [
+      'faces and hands not checked (detector not installed)',
+    ]);
+    assert.equal(keyframeDraftWorthRedrawing(missing), false);
+
+    const noFaces = scoreKeyframeDraft({
+      ...base,
+      countUnchecked: 'faces not checked (the detector did not answer)',
+    } as never);
+    assert.deepEqual(noFaces.unchecked, ['faces not checked (the detector did not answer)']);
+
+    const noHands = scoreKeyframeDraft({
+      ...base,
+      countUnchecked: 'hands not checked (the detector did not answer)',
+    } as never);
+    assert.deepEqual(noHands.unchecked, ['hands not checked (the detector did not answer)']);
+  });
+
+  it('extendKeyframeChecks reports detector reason alone, both with LLM failure, and preserves old jobs (#993)', () => {
+    const detectorOnly = extendKeyframeChecks({
+      keyframeUnchecked: ['part 2: faces and hands not checked (detector not installed)'],
+    });
+    assert.match(
+      detectorOnly?.unchecked?.[0]?.detail ?? '',
+      /part 2 — faces and hands not checked \(detector not installed\)/
+    );
+    assert.doesNotMatch(detectorOnly?.unchecked?.[0]?.detail ?? '', /the LLM failed/i);
+
+    const both = extendKeyframeChecks({
+      keyframeUnchecked: [
+        'part 2: new things in the place not checked (the LLM timed out)',
+        'part 2: hands not checked (the detector did not answer)',
+      ],
+      keyframeUncheckedReason: 'timeout',
+    });
+    assert.match(both?.unchecked?.[0]?.detail ?? '', /the LLM timed out/);
+    assert.match(both?.unchecked?.[0]?.detail ?? '', /hands not checked \(the detector did not answer\)/);
+
+    const oldJob = extendKeyframeChecks({
+      keyframeUnchecked: ['part 3: new things in the place not checked (the LLM timed out)'],
+    });
+    assert.equal(oldJob?.unchecked?.[0]?.detail, 'part 3 — the LLM failed');
+  });
+
   it('the job records an unchecked keyframe entry and says so', () => {
     const job = {
       keyframeUnchecked: ['part 3: new things in the place not checked (the LLM timed out)'],
