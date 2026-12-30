@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { ChipButton } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import type { SharedToolSettings } from '@/lib/settings/cache';
@@ -154,15 +155,13 @@ export default function LlmModelDefaultsPanel({
           <span>2 · wild</span>
         </div>
         {typeof tempOverride === 'number' ? (
-          <Button
-            variant="underline"
-            type="button"
-            disabled={!sharedMounted}
+          <CardAction
+            label="Reset temperature to server default"
+            disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
             onClick={() => updateSharedSettings({ sessionLlmTemperature: undefined })}
-            className="text-xs text-[var(--accent-text)] underline-offset-auto disabled:opacity-50"
           >
             Reset temperature to server default
-          </Button>
+          </CardAction>
         ) : null}
       </div>
 

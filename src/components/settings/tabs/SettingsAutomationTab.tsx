@@ -8,6 +8,7 @@ import {
   type EmbeddingSearchHealth,
 } from '@/lib/search/embedding-search-health';
 import type { WebhookSettings } from '@/lib/settings/webhook-settings';
+import { DangerAction } from '@/components/ui/clickables';
 import {
   clearWebhookLog,
   retryWebhookLogEntry,
@@ -174,16 +175,22 @@ export default function SettingsAutomationTab({
               ))}
             </select>
           </label>
-          <Button
-            variant="secondary"
-            disabled={webhookLog.length === 0}
+          <DangerAction
+            confirm={{
+              what: 'Clear',
+              lost: [
+                `${webhookLog.length} webhook log entr${webhookLog.length === 1 ? 'y' : 'ies'}`,
+              ],
+              confirmLabel: 'Clear log',
+            }}
+            disabledReason={webhookLog.length === 0 ? 'Webhook log is empty.' : undefined}
             onClick={() => {
               clearWebhookLog();
               setStatus('Cleared webhook log.');
             }}
           >
             Clear log
-          </Button>
+          </DangerAction>
         </div>
         {filteredWebhookLog.length === 0 ? (
           <EmptyState

@@ -3,6 +3,7 @@
 import type { AuthGroup } from '@/lib/auth/types';
 import type { SharedProject } from '@/lib/storage/shared-projects-store';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 
@@ -72,15 +73,13 @@ export default function UsersAdminSharedProjectsPanel({
           );
         })}
       </div>
-      <Button
-        type="button"
-        variant="secondary"
+      <StepButton
         className="mb-4"
-        disabled={!sharedProjectDraft.name.trim()}
+        disabledReason={!sharedProjectDraft.name.trim() ? 'Enter a project name first.' : undefined}
         onClick={() => void onPublishProject()}
       >
         Publish project
-      </Button>
+      </StepButton>
       <ul className="space-y-2">
         {sharedProjects.map(project => (
           <li

@@ -3,7 +3,8 @@
 import { restartComfyUi } from '@/lib/comfyui/queue-control';
 import { SETTINGS_TOOL_ACCENT } from '@/components/settings/tabs/settings-tool-shared';
 import { accentButtonClass } from '@/components/ui/ToolPageShell';
-import { PrimaryButton, Button } from '@/components/ui/Button';
+import { Button } from '@/components/ui/Button';
+import { MainButton } from '@/components/ui/clickables';
 import type { SettingsComfyConnectionPanelProps } from '@/components/settings/panels/settings-comfy-connection-types';
 
 const ACCENT = SETTINGS_TOOL_ACCENT;
@@ -28,13 +29,12 @@ export function SettingsComfyConnectionActionsFooter({
 }: Props) {
   return (
     <div className="flex flex-wrap gap-2 text-sm">
-      <PrimaryButton
-        accentClassName={accentButtonClass(ACCENT)}
-        disabled={!mounted}
+      <MainButton
+        disabledReason={!mounted ? 'Wait for settings to load.' : undefined}
         onClick={handleSaveComfySettings}
       >
         Save ComfyUI settings
-      </PrimaryButton>
+      </MainButton>
       <Button
         variant="outline"
         type="button"

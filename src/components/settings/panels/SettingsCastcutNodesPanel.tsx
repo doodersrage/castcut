@@ -5,6 +5,7 @@ import { UI_LABELS } from '@/lib/app/ui-labels';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { Button } from '@/components/ui/Button';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import {
   CASTCUT_NODES_BENEFITS,
   CASTCUT_NODES_DOCS_URL,
@@ -408,35 +409,40 @@ export default function SettingsCastcutNodesPanel({
                   everyone using this ComfyUI. It takes a minute or two to come back.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={!restartGate.allowed}
+                  <DangerAction
+                    confirm={null}
+                    disabledReason={
+                      !restartGate.allowed ? 'ComfyUI is busy rendering right now.' : undefined
+                    }
                     onClick={() => void restart()}
                     data-testid="castcut-nodes-restart-confirm"
                   >
                     {restartGate.allowed ? 'Restart now' : restartGate.label}
-                  </Button>
+                  </DangerAction>
                   <Button size="sm" variant="ghost" onClick={() => setPhase({ kind: 'idle' })}>
                     Cancel
                   </Button>
                 </div>
               </div>
             ) : (
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={busy || !restartGate.allowed}
+                loading={busy}
+                disabledReason={
+                  !restartGate.allowed
+                    ? 'ComfyUI is rendering — wait until it finishes.'
+                    : undefined
+                }
                 onClick={() => setPhase({ kind: 'confirm-restart' })}
                 data-testid="castcut-nodes-restart-open"
                 title={
                   restartGate.allowed
                     ? 'Restart ComfyUI through ComfyUI-Manager to load the nodes'
-                    : 'ComfyUI is rendering — the restart would stop it'
+                    : undefined
                 }
               >
                 {restartGate.label}
-              </Button>
+              </StepButton>
             )}
           </div>
         ) : null}
