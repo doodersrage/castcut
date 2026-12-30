@@ -10,7 +10,12 @@ import { adultAgeLine, neutralizeYouthWords } from '../adult/adult-age-safeguard
  * This keeps the first frame: locked camera, one steady motion for the pose, calm faces.
  */
 const CLIP_GARMENT_RE =
-  /\b(?:corset|bodice|garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|chemise|lingerie|bra|panties|thong|bodysuit|teddy|gown|nightgown|dress|skirt|shorts|jeans|trousers|pants|shirt|blouse|robe|suit|tuxedo|blazer|jacket|coat|vest|sweater|hoodie|tie|heels|boots)\b/i;
+  /\b(?:corset|bodice|garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|chemise|lingerie|bra|panties|thong|bodysuit|teddy|gown|nightgown|dress|skirt|shorts|jeans|trousers|pants|shirt|blouse|robe|tuxedo|blazer|jacket|vest|sweater|hoodie|heels|boots)\b/i;
+
+// "suit", "coat", and "tie" are also common verbs ("his hands tie her hair back", "to suit her",
+// "oil to coat her skin"), so only treat them as garments when preceded by a noun cue.
+const AMBIGUOUS_GARMENT_NOUN_RE =
+  /\b(?:a|an|the|his|her|their|its|my|your|our|this|that|these|those|no|some|same|other)\s+(?:(?:dark|light|black|white|red|blue|green|grey|gray|navy|brown|tan|beige|crimson|gold|silver|silk|satin|wool|linen|velvet|leather|tweed|pinstripe|tailored|fitted|crisp|sharp|clean|long|short|heavy|thin|thick|open|buttoned|unbuttoned|loosened|loose|tight|formal|evening|business|three-piece|double-breasted|bow|neck|winter|rain|fur|trench|house|dressing|bath)\s+){0,2}(?:suit|coat|tie)\b/i;
 
 const INLINE_GARMENT_PHRASE_RE =
   /\s+in\s+(?:a|an|the)\s+(?:[a-z-]+\s+){0,2}(?:suit|tuxedo|blazer|jacket|coat|vest|sweater|hoodie|dress|shirt|blouse|robe|corset|bodysuit|lingerie)\b/gi;
@@ -25,7 +30,9 @@ export function stripClipWardrobeMentions(text: string): string {
   for (let i = 0; i < parts.length; i += 2) {
     const rawClause = parts[i] ?? '';
     const clause = rawClause.replace(INLINE_GARMENT_PHRASE_RE, '');
-    if (!clause.trim() || CLIP_GARMENT_RE.test(clause)) continue;
+    if (!clause.trim() || CLIP_GARMENT_RE.test(clause) || AMBIGUOUS_GARMENT_NOUN_RE.test(clause)) {
+      continue;
+    }
     if (kept.length > 0 && parts[i - 1]) {
       kept.push(parts[i - 1]!);
     }
