@@ -26,10 +26,15 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
-import { castOfStorySession, clearListedScenes, saveLateBible } from '@/lib/story/roleplay-library';
-import { sayLateBible } from '@/lib/story/story-notices';
+import {
+  castOfStorySession,
+  clearListedScenes,
+  saveLateBible,
+  watchOpenBible,
+} from '@/lib/story/roleplay-library';
+import { sayBibleNotUsed, sayLateBible } from '@/lib/story/story-notices';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
-import { askedStory, isStillAskedStory } from '@/lib/story/story-question';
+import { askedStory, isAskedStory, isStillAskedStory } from '@/lib/story/story-question';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import type { RoleplayHandFallback } from '@/lib/story/roleplay-hand-note';
 
@@ -67,7 +72,8 @@ type UseRoleplayBioFlowOptions = {
   photoOnly?: boolean;
   /**
    * The session Story is on now (useStorySessionGuard). A bible written for a lead who is no
-   * longer the one playing is not started — it would open in the new lead's session.
+   * longer the one playing is not started — it would open in the new lead's session. It goes on
+   * its own Cast.
    */
   sessionRef?: MutableRefObject<string | undefined>;
 };
@@ -210,6 +216,7 @@ export function useRoleplayBioFlow({
       const askedCast = activeStoryCastId() ?? null;
       const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });
       const bibleCast = castOfStorySession(writtenFor ?? '');
+      const bibleChanged = watchOpenBible(bibleCast);
       try {
         const response = await fetch('/api/roleplay', {
           method: 'POST',
@@ -222,11 +229,17 @@ export function useRoleplayBioFlow({
         if (!response.ok || !data.bio) {
           throw new Error(data.error ?? 'Could not write a bio.');
         }
-        if (sessionRef && sessionRef.current !== writtenFor) {
-          // The Cast changed while it was written: this bible is the previous lead's.
+        const now = { sessionId: sessionRef?.current, story: storyRef.current };
+        // A story getting its first id is the same story; one that is a Cast's is another.
+        const sameStory = writtenFor
+          ? now.sessionId === writtenFor
+          : !castOfStorySession(now.sessionId ?? '') && isAskedStory(asked, now);
+        if (sessionRef && !sameStory && now.sessionId !== writtenFor) {
+          // Another one was opened while it was written: this bible is the previous lead's.
+          if (bibleCast) sayLateBible(bibleCast.name, saveLateBible(bibleCast, data.bio));
+          else sayBibleNotUsed();
           return;
         }
-        const now = { sessionId: sessionRef?.current, story: storyRef.current };
         if (leftRef.current && bibleCast) {
           const outcome = saveLateBible(bibleCast, data.bio);
           if (outcome !== 'saved' || !isStillAskedStory(asked, now)) {
@@ -238,6 +251,9 @@ export function useRoleplayBioFlow({
           throw new Error(
             'The story has changed since, so its scenes were kept. The new bible was not used.'
           );
+        }
+        if (!leftRef.current && bibleChanged()) {
+          throw new Error('The bible has changed since, so the new one was not used.');
         }
         // Only now: had the writer failed, the story would still be there.
         clearListedScenes(sessionRef?.current, storyRef.current);

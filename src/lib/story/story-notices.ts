@@ -45,6 +45,15 @@ export function sayLateBible(name: string, outcome: 'saved' | 'changed' | 'gone'
   });
 }
 
+/** A bible written for a story that is no Cast's, with another one open by now. */
+export function sayBibleNotUsed(): void {
+  pushSystemTrayMessage({
+    text: 'Another story was opened while a new bible was written, so the new bible was not used.',
+    ttlMs: 20_000,
+    always: true,
+  });
+}
+
 /** A "yes" to a question about a story (story-question.ts) or bible that has changed since. */
 export function sayNothingCleared(what: 'story' | 'bible' = 'story'): void {
   pushSystemTrayMessage({

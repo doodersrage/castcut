@@ -1,0 +1,1 @@
+- Story: a new bible that is ready after you opened another Cast's story is saved on the Cast it was written for, and you're told. It no longer disappears without a word. If that Cast's bible was changed meanwhile, or you changed the bible in Story, your change stays and the new one isn't used (#980).

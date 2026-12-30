@@ -1078,6 +1078,23 @@ export function syncRoleplayLibraryBioFromCharacter(character: CharacterRecord):
   });
 }
 
+const bibleText = (value: unknown) => JSON.stringify(normalizeBio(value) ?? null);
+
+/**
+ * The open story's bible and its Cast's, as they are when a new one is asked for. The answer: has a
+ * person changed either since? The open one saved onto its Cast, or the Cast's shown in Story, is
+ * no change.
+ */
+export function watchOpenBible(cast: CharacterRecord | undefined): () => boolean {
+  const open = () => bibleText(loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).bio);
+  const before = [open(), bibleText(cast?.bio)];
+  return () => {
+    const now = [open()];
+    if (cast) now.push(bibleText(getCharacter(cast.id)?.bio));
+    return now.some(text => !before.includes(text));
+  };
+}
+
 /**
  * A new bible asked for in Story that was ready after Story was left goes to the Cast it was asked
  * for, if that Cast still has the bible it had then.
@@ -1086,10 +1103,9 @@ export function saveLateBible(
   asked: CharacterRecord,
   bio: RoleplayBio
 ): 'saved' | 'changed' | 'gone' {
-  const text = (value: unknown) => JSON.stringify(normalizeBio(value) ?? null);
   const now = getCharacter(asked.id);
   if (!now) return 'gone';
-  if (text(now.bio) !== text(asked.bio)) return 'changed';
+  if (bibleText(now.bio) !== bibleText(asked.bio)) return 'changed';
   const saved = saveCharacterBio(asked.id, bio);
   if (!saved) return 'gone';
   syncRoleplayLibraryBioFromCharacter(saved);

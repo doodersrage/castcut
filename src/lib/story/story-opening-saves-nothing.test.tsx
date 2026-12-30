@@ -109,6 +109,7 @@ type Story = {
   undoLastScene: () => Promise<void>;
   playScene: (scene: RoleplayScene) => Promise<void>;
   writeBio: () => Promise<void>;
+  error: string | null;
   /** A scene written again, its still or its clip made again. */
   rewrite: (scene: RoleplayStoryBeat) => Promise<void>;
   still: (scene: RoleplayStoryBeat) => Promise<void>;
@@ -205,6 +206,7 @@ function DeskStory() {
       undoLastScene: vm.session.undoLastScene,
       playScene: vm.sceneFlow.playScene,
       writeBio: vm.bioFlow.writeBio,
+      error: vm.error,
       rewrite: vm.beatEdit.rewriteBeat,
       still: beat => vm.beatQueue.queueBeat(beat, { retry: true }),
       clip: beat => vm.beatQueue.queueBeatMotion(beat, { retry: true }),
@@ -256,6 +258,7 @@ function PhoneStory() {
       updateToolSettings: vm.updateToolSettings,
       playScene: vm.playScene,
       writeBio: vm.writeBio,
+      error: vm.error,
       rewrite: vm.beatEdit.rewriteBeat,
       still: beat => vm.queueBeat(beat, { retry: true }),
       clip: async beat => void vm.retryClip(beat),
@@ -2079,6 +2082,118 @@ describe('what a person clears stays cleared, what they write is saved', () => {
           `on the server${when}`
         );
       }
+    });
+
+    const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    /** A new bible asked for in the open story, and its answer. */
+    async function askBible() {
+      notices.clear();
+      let answer = (_: Response) => {};
+      writer = () => new Promise(done => (answer = done));
+      await act(async () => void story!.writeBio());
+      writer = async () => Response.json({ error: 'No writer.' }, { status: 500 });
+      return async () => {
+        await act(async () => answer(Response.json({ bio: NEW })));
+        await autosave();
+        return [...notices.values()].filter(text => text.includes('new'));
+      };
+    }
+    /** Story stays open, and its session goes to another Cast's. */
+    const switchTo = (id: string) =>
+      act(async () => {
+        activate(id);
+        story!.updateToolSettings({ ...getRoleplayLibrarySession(`cast-${id}`)!.snapshot });
+      });
+
+    for (const [what, meanwhile, kept, said] of [
+      ['', () => {}, 'sings', `The new bible for ${NAMES[0]} is saved on the Cast. The scenes in Story were kept.`],
+      [
+        ', whose bible was edited meanwhile',
+        () => {
+          const own = { ...getCharacter(CAST)!.bio!, personality: 'counts stars' };
+          syncRoleplayLibraryBioFromCharacter(saveCharacterBio(CAST, own)!);
+        },
+        'counts stars',
+        `The bible for ${NAMES[0]} has changed since, so the new one was not used.`,
+      ],
+      [
+        ', who was removed meanwhile',
+        () => forgetCastWithStorySession(CAST),
+        undefined,
+        `${NAMES[0]} is no longer in your Cast, so the new bible was not used.`,
+      ],
+    ] as const)
+      it(`${page}: a new bible arrives with another Cast picked in the open Story${what}`, async () => {
+        openBrowser(await begin());
+        await load();
+        await open();
+        await ready();
+        await autosave();
+        const others = structuredClone(getCharacter('lead-2')!.bio);
+        const arrives = await askBible();
+        await switchTo('lead-2');
+        await autosave();
+        assert.equal(draft().activeSessionId, 'cast-lead-2');
+        await act(async () => meanwhile());
+        const [reel, open2] = [shown(), structuredClone(draft().bio)];
+        assert.deepEqual(await arrives(), [said]);
+        assert.equal(getCharacter(CAST)?.bio?.personality, kept, "the Cast's");
+        if (kept) {
+          assert.equal(listed()?.snapshot.bio?.personality, kept, 'its saved story');
+          assert.deepEqual(wordsOf(listed()), TOLD, 'its scenes');
+        }
+        assert.deepEqual(getCharacter('lead-2')!.bio, others, "the other Cast's");
+        assert.deepEqual([shown(), draft().bio], [reel, open2], 'the open story');
+      });
+
+    it(`${page}: a new bible arrives, the bible was edited in Story meanwhile: the edit stays`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await open();
+      await ready();
+      await autosave();
+      const arrives = await askBible();
+      const edited = { ...draft().bio!, personality: 'counts stars' };
+      await act(async () => story!.updateToolSettings({ bio: edited }));
+      await autosave();
+      await arrives();
+      assert.equal(draft().bio?.personality, 'counts stars', 'in Story');
+      assert.equal(getCharacter(CAST)?.bio?.personality, 'counts stars', "the Cast's");
+      assert.deepEqual(shown(), TOLD, 'the scenes');
+      assert.equal(story!.error, 'The bible has changed since, so the new one was not used.');
+    });
+
+    it(`${page}: a story without an id gets one while its new bible is written: it is used`, async () => {
+      openBrowser(await begin());
+      await load();
+      await open();
+      await ready();
+      await act(async () => story!.updateToolSettings({ activeSessionId: undefined }));
+      const arrives = await askBible();
+      await act(async () => story!.updateToolSettings({ activeSessionId: 'rp-own' }));
+      await settled();
+      await arrives();
+      assert.equal(draft().bio?.personality, 'sings');
+      assert.equal(shown().length, 1, 'its opening scene');
+    });
+
+    it(`${page}: a new bible for a story without an id, a Cast picked meanwhile: said, and no Cast gets it`, async () => {
+      openBrowser(await begin());
+      await load();
+      await open();
+      await ready();
+      await autosave();
+      await act(async () => story!.updateToolSettings({ activeSessionId: undefined }));
+      const bibles = () => [CAST, 'lead-2'].map(id => getCharacter(id)!.bio?.personality);
+      const before = bibles();
+      const arrives = await askBible();
+      await switchTo('lead-2');
+      await settled();
+      assert.deepEqual(await arrives(), [
+        'Another story was opened while a new bible was written, so the new bible was not used.',
+      ]);
+      assert.deepEqual(bibles(), before);
     });
 
     it(`${page}: Start over with a new bible that couldn't be written`, async () => {
