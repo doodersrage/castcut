@@ -664,18 +664,13 @@ for (const [name, page] of [
       await same(was, 'after a reload');
     });
 
-    // Today the edit is laid on the stored draft, which is Lead 0's by then.
-    it(
-      'the message is missed, the bible is edited, a reload: the bible is on Lead 2 only',
-      { todo: 'Lead 0 gets the bible of Lead 2' },
-      async () => {
-        const was = await missed(() =>
-          story!.edit({ bio: { ...story!.draft.bio!, personality: 'a new sentence' } })
-        );
-        was[2].cast.bio.personality = 'a new sentence';
-        was[2].story.bio.personality = 'a new sentence';
-        await same(was, 'after a reload');
-      }
-    );
+    it('the message is missed, the bible is edited, a reload: the bible is on Lead 2 only', async () => {
+      const was = await missed(() =>
+        story!.edit({ bio: { ...story!.draft.bio!, personality: 'a new sentence' } })
+      );
+      was[2].cast.bio.personality = 'a new sentence';
+      was[2].story.bio.personality = 'a new sentence';
+      await same(was, 'after a reload');
+    });
   });
 }
