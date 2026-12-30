@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   buildEdl,
@@ -83,6 +85,9 @@ describe('film-nle-export', () => {
     assert.match(readme, /1 shot\(s\) Castcut could not fetch/);
     assert.doesNotMatch(readme, /music (track )?.*could not|music was left out/i);
     assert.match(nleReadme({ ...timeline, musicLeftOut: true }), /music/i);
+    for (const part of [/Effects-track sounds/i, /room tones/i, /music cues/i, /ambience/i, /recorded narration/i]) {
+      assert.match(readme, part);
+    }
   });
 
   it('says on the page when the music was left out', () => {
@@ -94,3 +99,15 @@ describe('film-nle-export', () => {
     assert.match(less, /The music was left out/);
   });
 });
+
+  it('includes NLE_MISSING_SOUNDS_LINE in Cut README and visibly beside both export buttons (#843)', () => {
+    const repo = process.cwd();
+    const cutServer = fs.readFileSync(path.join(repo, 'src/lib/video/cut-project-export-server.ts'), 'utf8');
+    assert.match(cutServer, /NLE_MISSING_SOUNDS_LINE/);
+
+    const cutRoom = fs.readFileSync(path.join(repo, 'src/components/cut/CutRoom.tsx'), 'utf8');
+    assert.match(cutRoom, /data-testid="cut-export-missing-sounds"[\s\S]*\{NLE_MISSING_SOUNDS_LINE\}/);
+
+    const recutPanel = fs.readFileSync(path.join(repo, 'src/components/character/FilmRecutPanel.tsx'), 'utf8');
+    assert.match(recutPanel, /data-testid="film-export-missing-sounds"[\s\S]*\{NLE_MISSING_SOUNDS_LINE\}/);
+  });

@@ -1,0 +1,1 @@
+- Starter short: the starter's own note now stays saved and shown instead of being overwritten by the starter Look's text (#1007).

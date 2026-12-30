@@ -132,7 +132,9 @@ export default function ServiceDiscoveryCard({
                     and restart {PRODUCT_NAME}:
                   </span>
                   <span className="flex flex-wrap items-center gap-2">
-                    <code className="rounded bg-[var(--bg-base)] px-1.5 py-0.5">{line}</code>
+                    <code className="min-w-0 max-w-full break-all rounded bg-[var(--bg-base)] px-1.5 py-0.5">
+                      {line}
+                    </code>
                     <Button
                       size="sm"
                       variant="ghost"

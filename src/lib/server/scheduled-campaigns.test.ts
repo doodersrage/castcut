@@ -12,10 +12,16 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 const written: string[] = [];
 const queued: unknown[] = [];
+let duringRun: (() => void) | null = null;
 mock.module('./own-call', {
   namedExports: {
     postOwnRoute: async (route: string) => {
       written.push(route);
+      if (duringRun) {
+        const fn = duringRun;
+        duringRun = null;
+        fn();
+      }
       const prompt = 'A woman by the window.';
       return Response.json({ prompt, results: [{ prompt }] });
     },
@@ -40,6 +46,7 @@ let logged: string[] = [];
 const load = async () => ({
   db: await import('../sqlite/studio-db'),
   auth: await import('../auth/store'),
+  tables: await import('../sqlite/tables'),
   notices: await import('../sqlite/server-notices'),
   storage: await import('../storage/user-server-storage'),
   maintenance: await import('./server-user-maintenance'),
@@ -56,6 +63,7 @@ beforeEach(async () => {
   m.auth.invalidateAuthStoreCache();
   written.length = 0;
   queued.length = 0;
+  duringRun = null;
   logged = [];
   console.warn = (...said: unknown[]) => void logged.push(said.map(String).join(' '));
   restart();
@@ -183,4 +191,101 @@ describe('a scheduled campaign that runs', () => {
       assert.equal(stored('ann').scheduledCampaign!.lastRunAt! > 7, true);
     });
   }
+
+  it('keeps an edit saved while the campaign is running (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    duringRun = () => {
+      const current = stored('ann').scheduledCampaign!;
+      m.auth.updateUserProfile('ann', {
+        scheduledCampaign: { ...current, count: 5, intervalMin: 30 },
+      });
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    const saved = stored('ann').scheduledCampaign!;
+    assert.equal(saved.count, 5);
+    assert.equal(saved.intervalMin, 30);
+    assert.equal(saved.lastRunAt! > 7, true);
+  });
+
+  it('keeps an edit written straight to the table while the auth cache is warm (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    duringRun = () => {
+      m.auth.listUsers();
+      m.tables.saveUsers(
+        m.tables.loadUsers().map(u =>
+          u.id === 'ann'
+            ? {
+                ...u,
+                scheduledCampaign: { ...u.scheduledCampaign!, count: 5, intervalMin: 30 },
+              }
+            : u
+        )
+      );
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    const saved = stored('ann').scheduledCampaign!;
+    assert.equal(saved.count, 5);
+    assert.equal(saved.intervalMin, 30);
+    assert.equal(saved.lastRunAt! > 7, true);
+  });
+
+  it('skips a deleted or disabled account and still runs a third account’s campaign (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    account('bea', { target: 'topics' });
+    account('cy', { target: 'topics' });
+    const [first, second, third] = m.auth.listUsersWithCampaigns().map(u => u.id);
+    duringRun = () => {
+      m.auth.listUsers();
+      m.tables.saveUsers(
+        m.tables
+          .loadUsers()
+          .filter(u => u.id !== first)
+          .map(u => (u.id === second ? { ...u, enabled: false } : u))
+      );
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 2);
+    assert.equal(
+      m.tables.loadUsers().some(u => u.id === first),
+      false
+    );
+    assert.equal(stored(second!).enabled, false);
+    assert.equal(stored(second!).scheduledCampaign!.lastRunAt, 7);
+    assert.equal(stored(third!).scheduledCampaign!.lastRunAt! > 7, true);
+  });
+
+  it('re-checks rights from the fresh account when a feature is revoked during another run (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    account('bea', { target: 'topics' });
+    const [, second] = m.auth.listUsersWithCampaigns().map(u => u.id);
+    duringRun = () => {
+      m.auth.listUsers();
+      m.tables.saveUsers(
+        m.tables.loadUsers().map(u =>
+          u.id === second ? { ...u, blockedFeatures: ['comfyui-api'] } : u
+        )
+      );
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    assert.equal(stored(second!).scheduledCampaign!.lastRunAt, 7);
+    assert.equal(told().some(n => n === FEATURE || (typeof n === 'string' && n.includes(FEATURE))), true);
+  });
+
+  it('keeps the campaign switched off when disabled while running (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    duringRun = () => {
+      const current = stored('ann').scheduledCampaign!;
+      m.auth.updateUserProfile('ann', {
+        scheduledCampaign: { ...current, enabled: false },
+      });
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    const saved = stored('ann').scheduledCampaign!;
+    assert.equal(saved.enabled, false);
+    assert.equal(saved.lastRunAt! > 7, true);
+  });
 });

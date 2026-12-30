@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { MainButton } from '@/components/ui/clickables';
 import { TextArea, TextInput } from '@/components/ui/Field';
 
 type ReviewComment = { id: string; at: number; name: string; text: string; timeSec?: number };
@@ -148,14 +148,15 @@ export default function FilmReviewPage({ token }: { token: string }) {
             <input type="checkbox" checked={pin} onChange={event => setPin(event.target.checked)} />
             Pin to where the film is now
           </label>
-          <Button
+          <MainButton
             size="sm"
-            variant="primary"
-            disabled={!text.trim() || sending}
+            loading={sending}
+            loadingLabel="Sending…"
+            disabledReason={!text.trim() ? 'Write a comment first.' : null}
             onClick={() => void send()}
           >
-            {sending ? 'Sending…' : 'Send comment'}
-          </Button>
+            Send comment
+          </MainButton>
         </div>
         {error ? <p className="ui-alert-danger type-caption">{error}</p> : null}
       </section>

@@ -295,7 +295,7 @@ export function SceneReading({
   const [open, setOpen] = useState(false);
   return (
     <details
-      className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-2 py-1"
+      className="min-w-0 break-words rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-2 py-1"
       data-testid={`script-scene-${scene.id}`}
       onToggle={event => setOpen(event.currentTarget.open)}
     >

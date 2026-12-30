@@ -133,6 +133,8 @@ async function installDeclares(page: Page, objectInfo: Record<string, unknown> |
 }
 
 test('Edit 2511: a fourth picture on the encoder no longer fails the take', async ({ page }) => {
+  // Reset any node list an earlier spec left cached on the server (#1008).
+  await installDeclares(page, null);
   const { status, prompt, queueNotes } = await queueGraph(
     page,
     stillGraph({

@@ -149,10 +149,11 @@ describe('play jump-in helpers', () => {
     const scene = () => loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
     startStarterPlayFilm({ name: 'Nova' });
     assert.deepEqual(shortSwitchAsks(day(), scene()), []);
-    // /day?from=look&starter=1 saves the starter Look's notes.
+    // /day?from=look&starter=1 leaves the starter note instead of overwriting it with the Look's text (#1007).
+    const starterNote = day().notes;
     const look = lookPackNotes(buildStarterLookPack('c1'));
     saveToolSettings('day', lookNotesPatch(look, day(), scene()));
-    assert.equal(day().notes, look);
+    assert.equal(day().notes, starterNote);
     assert.deepEqual(shortSwitchAsks(day(), scene()), []);
     for (const kind of ['new-day', 'theme', 'new-outfit'] as const) {
       applyRemixDayFilmState({ kind, themeId: kind === 'theme' ? 'workday' : null });

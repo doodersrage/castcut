@@ -376,8 +376,19 @@ describe('the email address on Profile', () => {
     await press(SAVE);
     assert.equal(user().email, 'hal@example.com');
     assert.equal(has('Current password is required to change your email address.'), true);
+    const saveParent = button(SAVE)!.parentNode!;
+    const refusal = all(saveParent).find(node => props(node)['data-testid'] === 'profile-save-status');
+    assert.ok(refusal, 'refusal appears beside Save profile');
+    assert.equal(props(refusal).role, 'alert');
+    assert.equal(refusal.textContent, 'Current password is required to change your email address.');
     await type('Current password', FIRST);
     await press(SAVE);
     assert.deepEqual([user().email, has('Profile saved.')], ['other@example.com', true]);
+    const savedMsg = all(button(SAVE)!.parentNode!).find(
+      node => props(node)['data-testid'] === 'profile-save-status'
+    );
+    assert.ok(savedMsg, 'success message appears beside Save profile');
+    assert.equal(props(savedMsg).role, 'status');
+    assert.equal(savedMsg.textContent, 'Profile saved.');
   });
 });

@@ -6,6 +6,7 @@
  * films sit under it to re-cut, export or share.
  */
 
+import { NLE_MISSING_SOUNDS_LINE } from '@/lib/film/nle-export';
 import { FILM_PRESET_SIZE, filmResolutionForCutOptions } from '@/lib/video/resolution';
 import CutPartRender from '@/components/cut/CutPartRender';
 import CutFoley from '@/components/cut/CutFoley';
@@ -1479,11 +1480,17 @@ export default function CutRoom() {
                               loading={exporting}
                               loadingLabel="Packing"
                               data-testid="cut-export-project"
-                              title="This cut as a project for Final Cut, DaVinci Resolve or Premiere: the media, an FCPXML and an EDL timeline (and the subtitles) in one .zip"
+                              title={`This cut as a project for Final Cut, DaVinci Resolve or Premiere: the shots, music, FCPXML, EDL, and subtitles in one .zip. ${NLE_MISSING_SOUNDS_LINE}`}
                               onClick={() => void exportProject()}
                             >
                               Export for an editor
                             </Button>
+                            <p
+                              className="type-caption text-[var(--text-muted)]"
+                              data-testid="cut-export-missing-sounds"
+                            >
+                              {NLE_MISSING_SOUNDS_LINE}
+                            </p>
                             {exportError ? (
                               <p
                                 className="type-caption text-[var(--tint-danger-text)]"

@@ -1083,6 +1083,10 @@ export type KeyframeDraftChecks = {
   faceOff: number;
   /** Hands over two a person (0 when not counted). */
   handsOver: number;
+  /** True when the face/hand detector could not answer (#993). */
+  facesUnchecked?: boolean;
+  /** Specific unchecked note for a failed or partial face/hand count (#993). */
+  countUnchecked?: string | null;
   /** Share of the picture that changed (0–1). */
   moved: number;
 };
@@ -1136,6 +1140,13 @@ export function scoreKeyframeDraft(checks: KeyframeDraftChecks): KeyframeDraftSc
   );
   unanswered('new things in the place', checks.adds);
   unanswered('what is worn or held', checks.personChanged);
+  // Record a failed face/hand count as unchecked without pushing to uncheckedReasons so the number
+  // of redraws is unchanged (#993).
+  if (checks.countUnchecked) {
+    unchecked.push(checks.countUnchecked);
+  } else if (checks.facesUnchecked) {
+    unchecked.push('faces and hands not checked (the detector did not answer)');
+  }
   return { extra, misses, unchecked, uncheckedReasons };
 }
 
@@ -1252,6 +1263,18 @@ export function extendKeyframeChecks(
       ? job.keyframeUncheckedReason
       : 'other';
   const parts = uncheckedParts(lines);
+  const detectorRe = /\b(?:faces and hands|faces|hands) not checked \([^)]+\)/i;
+  const detectorNotes = [
+    ...new Set(
+      lines.map(line => line.match(detectorRe)?.[0]).filter((x): x is string => Boolean(x))
+    ),
+  ];
+  const hasLlmLine = lines.some(line => !detectorRe.test(line));
+  const detailText = detectorNotes.length
+    ? hasLlmLine || job.keyframeUncheckedReason
+      ? `${LLM_FALLBACK_REASON_TEXT[reason]}; ${detectorNotes.join('; ')}`
+      : detectorNotes.join('; ')
+    : LLM_FALLBACK_REASON_TEXT[reason];
   const checks: Omit<GalleryPlayChecks, 'at'> = {
     ...(miss ? { keyframeMiss: miss } : {}),
     ...(lines.length
@@ -1261,8 +1284,10 @@ export function extendKeyframeChecks(
               'keyframe',
               reason,
               parts.length
-                ? `${partsSaid(parts)} — ${LLM_FALLBACK_REASON_TEXT[reason]}`
-                : undefined,
+                ? `${partsSaid(parts)} — ${detailText}`
+                : detectorNotes.length
+                  ? detailText
+                  : undefined,
               at
             ),
           ],
