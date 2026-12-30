@@ -795,7 +795,7 @@ describe('a line read runs for the account that asked for it', () => {
 
       assert.deepEqual(sent, ['mine']);
       assert.deepEqual([job.status, job.done, job.failed], ['error', 2, 2]);
-      assert.match(job.error ?? '', /^Not read: /);
+      assert.match(job.error ?? '', /^The rest were not read: /);
       assert.match(job.error ?? '', words);
       assert.match(job.error ?? '', /The cut itself is unchanged\.$/);
       assert.deepEqual(saidTo('boss', true, id), [job.error]);

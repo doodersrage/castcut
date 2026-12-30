@@ -193,14 +193,14 @@ function refuse(job: Entry, why: string): void {
   job.failed += job.total - job.done;
   job.done = job.total;
   job.status = 'error';
-  job.error = `Not read: ${why}. The cut itself is unchanged.`;
+  job.error = `The rest were not read: ${why}. The cut itself is unchanged.`;
   job.updatedAt = Date.now();
   record(job);
   addServerNotice({
     key: `lines:${job.id}`,
     // No one's: with sign-in on the administrators read it (server-notices.ts).
     owner: null,
-    title: `Lines for ${job.label} were not read`,
+    title: `The rest of the lines for ${job.label} were not read`,
     body: job.error,
     href: '/cut',
     tone: 'danger',
