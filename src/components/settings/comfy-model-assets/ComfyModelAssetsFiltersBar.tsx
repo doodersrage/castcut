@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { ChipButton } from '@/components/ui/Field';
 import { COMFY_ASSET_KIND_LABELS, COMFY_ASSET_KIND_ORDER } from '@/lib/comfyui/comfy-asset-kinds';
 import type { ComfyModelAssetsViewModel } from '@/components/settings/comfy-model-assets/useComfyModelAssets';
@@ -80,17 +81,24 @@ export function ComfyModelAssetsFiltersBar({
         >
           Refresh
         </Button>
-        <Button
-          type="button"
-          variant="secondary"
+        <StepButton
           size="sm"
-          disabled={loading || !rootConfigured || !rootWritable || downloadableMissing === 0}
+          loading={loading}
+          disabledReason={
+            !rootConfigured
+              ? 'Set the models folder first.'
+              : !rootWritable
+                ? 'Models folder is not writable.'
+                : downloadableMissing === 0
+                  ? 'No missing downloadable files.'
+                  : undefined
+          }
           onClick={() => void installMissingForModel()}
         >
           Install missing
           {forcedModelId || filterCurrentModel ? ' for model' : ''}
           {downloadableMissing > 0 ? ` (${downloadableMissing})` : ''}
-        </Button>
+        </StepButton>
       </div>
 
       <div className="flex flex-wrap gap-1.5">

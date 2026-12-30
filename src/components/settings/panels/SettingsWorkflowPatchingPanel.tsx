@@ -13,6 +13,7 @@ import {
 import { SETTINGS_TOOL_ACCENT } from '@/components/settings/tabs/settings-tool-shared';
 import { CollapsibleSection, ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { Button } from '@/components/ui/Button';
+import { MainButton, StepButton } from '@/components/ui/clickables';
 
 const ACCENT = SETTINGS_TOOL_ACCENT;
 
@@ -77,19 +78,27 @@ export default function SettingsWorkflowPatchingPanel({
       <div className="mb-4 flex flex-wrap gap-2">
         {QUEUE_BEHAVIOR_PROFILES.map(profile => {
           const selected = activeProfile === profile.id;
-          return (
-            <Button
+          return selected ? (
+            <MainButton
               key={profile.id}
-              type="button"
-              variant={selected ? 'primary' : 'secondary'}
               size="sm"
-              disabled={!sharedMounted}
+              disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
               onClick={() => applyProfile(profile.id)}
               title={profile.description}
             >
               {profile.label}
-              {selected ? ' ✓' : ''}
-            </Button>
+              {' ✓'}
+            </MainButton>
+          ) : (
+            <StepButton
+              key={profile.id}
+              size="sm"
+              disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
+              onClick={() => applyProfile(profile.id)}
+              title={profile.description}
+            >
+              {profile.label}
+            </StepButton>
           );
         })}
         {activeProfile === null ? (

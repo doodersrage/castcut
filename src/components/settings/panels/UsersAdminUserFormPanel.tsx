@@ -2,7 +2,7 @@
 
 import type { AuthGroup, AuthUserPublic } from '@/lib/auth/types';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import FeaturePicker from '@/components/settings/panels/FeaturePicker';
 import type { UserFormState } from '@/hooks/useUsersAdminState';
@@ -202,14 +202,16 @@ export default function UsersAdminUserFormPanel({
         <Button type="button" onClick={() => void onSaveUser()}>
           Save user
         </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!userForm.email.trim() && !selectedUser?.email}
+        <StepButton
+          disabledReason={
+            !userForm.email.trim() && !selectedUser?.email
+              ? 'Enter an email address first.'
+              : undefined
+          }
           onClick={() => void onInviteUser()}
         >
           {selectedUser ? 'Send invite / reset email' : 'Invite by email'}
-        </Button>
+        </StepButton>
         {selectedUser && selectedUser.role !== 'admin' ? (
           <>
             <Button
