@@ -1,1 +1,0 @@
-- Script: very long words in a scene now wrap inside the scene instead of making the whole page wider (#958).

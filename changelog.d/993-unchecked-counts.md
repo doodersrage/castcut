@@ -1,1 +1,0 @@
-- Make it longer: a keyframe whose face and hand count failed is now reported as not checked instead of clean, without changing the number of redraws (Part of #993).

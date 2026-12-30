@@ -1,1 +1,0 @@
-- Cast bundle import: the message now uses the bundle's own counts (including files left out when it was made) instead of counting only the 200-name list, and notes when an older bundle's list may be higher (#1013).

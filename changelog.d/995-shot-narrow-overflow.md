@@ -1,1 +1,0 @@
-- Shot: the desktop page no longer scrolls sideways in windows of 900 px and narrower; the action bar wraps and the Light menu shrinks to fit (#995).
