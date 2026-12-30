@@ -31,7 +31,7 @@ type Setup = {
   draft?: Partial<RoleplayToolCache>;
   search: string;
   /** What the person does once Story has opened and saved itself. */
-  then?: (story: Opened) => void;
+  then?: (story: Opened) => void | Promise<void>;
 };
 type Result = {
   before: CharacterRecord[];
@@ -191,7 +191,9 @@ before(async () => {
         // Until nothing has changed for three times the autosave's wait, and for enough turns that
         // a busy machine cannot use that time up in one of them.
         let quietSince = Date.now();
+        const giveUp = quietSince + 5_000;
         for (let turns = 0; turns < 40 || Date.now() - quietSince < 140; turns += 1) {
+          assert.ok(Date.now() < giveUp, 'Story never comes to rest');
           if (dirty) {
             dirty = false;
             at = 0;
@@ -207,7 +209,7 @@ before(async () => {
       };
       await settle();
       if (setup.then) {
-        setup.then(story);
+        await setup.then(story);
         // The draft is stored right after the event, before the page draws again.
         await Promise.resolve();
         await settle();
@@ -514,5 +516,30 @@ describe('what a person changes in Story still reaches the Cast', () => {
     assert.equal(record(result.after, 'b').setting, 'a night train');
     assert.deepEqual(record(result.after, 'a'), record(result.before, 'a'));
     assertStoryOn(result, record(result.before, 'a'));
+  });
+});
+
+describe('Story left open comes to rest', () => {
+  it('does not go on saving after the settings were read again', async () => {
+    const active = cast('a', 'Aldous', true);
+    const { loadSettingsCache, SETTINGS_CACHE_UPDATED_EVENT } =
+      await import('@/lib/settings/cache');
+    let time: number | undefined;
+    await openStory({
+      casts: [active],
+      active: 'a',
+      draft: draftOf(active),
+      search: '',
+      then: async () => {
+        // Past the 2 s in which Story does not read the settings again after its own change; then
+        // as when the server's copy arrives.
+        await new Promise(resolve => setTimeout(resolve, 2_200));
+        time = loadSettingsCache().updatedAt;
+        window.dispatchEvent(new Event(SETTINGS_CACHE_UPDATED_EVENT));
+        await new Promise(resolve => setTimeout(resolve, 400));
+        assert.equal(loadSettingsCache().updatedAt, time);
+      },
+    });
+    assert.ok(time);
   });
 });
