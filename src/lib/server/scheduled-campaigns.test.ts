@@ -46,6 +46,7 @@ let logged: string[] = [];
 const load = async () => ({
   db: await import('../sqlite/studio-db'),
   auth: await import('../auth/store'),
+  tables: await import('../sqlite/tables'),
   notices: await import('../sqlite/server-notices'),
   storage: await import('../storage/user-server-storage'),
   maintenance: await import('./server-user-maintenance'),
@@ -205,6 +206,54 @@ describe('a scheduled campaign that runs', () => {
     assert.equal(saved.count, 5);
     assert.equal(saved.intervalMin, 30);
     assert.equal(saved.lastRunAt! > 7, true);
+  });
+
+  it('keeps an edit written straight to the table while the auth cache is warm (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    duringRun = () => {
+      m.auth.listUsers();
+      m.tables.saveUsers(
+        m.tables.loadUsers().map(u =>
+          u.id === 'ann'
+            ? {
+                ...u,
+                scheduledCampaign: { ...u.scheduledCampaign!, count: 5, intervalMin: 30 },
+              }
+            : u
+        )
+      );
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    const saved = stored('ann').scheduledCampaign!;
+    assert.equal(saved.count, 5);
+    assert.equal(saved.intervalMin, 30);
+    assert.equal(saved.lastRunAt! > 7, true);
+  });
+
+  it('does not resurrect a deleted or disabled account, and still runs another account’s campaign (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    account('bea', { target: 'topics' });
+    duringRun = () => {
+      m.auth.listUsers();
+      m.tables.saveUsers(
+        m.tables
+          .loadUsers()
+          .filter(u => u.id !== 'ann')
+          .map(u =>
+            u.id === 'bea'
+              ? { ...u, scheduledCampaign: { ...u.scheduledCampaign!, enabled: false } }
+              : u
+          )
+      );
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    assert.equal(
+      m.tables.loadUsers().some(u => u.id === 'ann'),
+      false
+    );
+    assert.equal(stored('bea').scheduledCampaign!.enabled, false);
   });
 
   it('keeps the campaign switched off when disabled while running (#990, #998)', async () => {
