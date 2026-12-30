@@ -38,7 +38,7 @@ it('bundle with manifest counts uses leftOutAtExport and does not double-count m
   const missingAtExport = Array.from({ length: 200 }, (_, i) => `pic-${i}.png`);
   const leftOutAtExport =
     '250 ComfyUI pictures are not in this backup: they were not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made.';
-  const result = await importWith({ leftOutAtExport, missingAtExport, errors: ['bad.png: disk full'] });
+  const result = await importWith({ leftOutAtExport, missingCountAtExport: 250, missingAtExport, errors: ['bad.png: disk full'] });
   assert.match(result.note, /250 ComfyUI pictures are not in this backup/);
   assert.deepEqual(result.missing, ['bad.png']);
 });
@@ -48,4 +48,21 @@ it('older bundle without manifest counts keeps missingAtExport and notes when th
   const result = await importWith({ missingAtExport });
   assert.equal(result.missing.length, 200);
   assert.match(result.note, /may be higher/i);
+});
+
+it('keeps missingAtExport and may-be-higher note when leftOutAtExport has no comfyMissing count (#1013)', async () => {
+  const leftOutAtExport = '1 unknown file was left out when this backup was made.';
+  const three = await importWith({
+    leftOutAtExport,
+    missingAtExport: ['a.png', 'b.png', 'c.png'],
+  });
+  assert.match(three.note, /1 unknown file was left out/);
+  assert.deepEqual(three.missing, ['a.png', 'b.png', 'c.png']);
+
+  const twoHundred = await importWith({
+    leftOutAtExport,
+    missingAtExport: Array.from({ length: 200 }, (_, i) => `pic-${i}.png`),
+  });
+  assert.equal(twoHundred.missing.length, 200);
+  assert.match(twoHundred.note, /may be higher/i);
 });

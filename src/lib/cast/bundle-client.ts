@@ -423,9 +423,11 @@ export async function importCastBundle(
   const added = addCastFromBundle(data);
   const notWritten = restoreNotWrittenMessage(status);
   const leftOut = status.leftOutAtExport?.trim() ?? '';
+  const hasMissingCount =
+    typeof status.missingCountAtExport === 'number' && status.missingCountAtExport > 0;
   const missingAtExport = status.missingAtExport ?? [];
   const truncatedListNote =
-    !leftOut && missingAtExport.length >= 200
+    !hasMissingCount && missingAtExport.length >= 200
       ? 'The bundle lists at most 200 missing names, so the total may be higher.'
       : '';
   const extraNotes = [notWritten, leftOut, truncatedListNote].filter(Boolean).join(' ');
@@ -434,7 +436,7 @@ export async function importCastBundle(
     note: `${added.note}${extraNotes ? ` ${extraNotes}` : ''}`,
     status,
     missing: [
-      ...(leftOut ? [] : missingAtExport),
+      ...(hasMissingCount ? [] : missingAtExport),
       ...status.errors.map(error => error.split(':')[0] ?? error),
     ],
   };
