@@ -1,5 +1,6 @@
 'use client';
 
+import { sayIfSceneGone } from '@/hooks/roleplay/story-page-left';
 import { useCallback, useState } from 'react';
 import {
   leadIsMan,
@@ -42,6 +43,7 @@ export function useStoryCloseUps(options: UseRoleplayBeatQueueOptions) {
           setError('The close-ups did not finish — check the queue and try again.');
           return;
         }
+        sayIfSceneGone(storyRef, beat);
         const latest =
           storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
         updateToolSettings({

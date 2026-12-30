@@ -81,9 +81,7 @@ export function useStoryShotReframe(options: UseRoleplayBeatQueueOptions) {
       if (!latest || latest.promptId?.trim() !== promptId) return;
       const next = patch(latest);
       if (!next) return;
-      const story = patchRoleplayStoryBeat(storyRef.current, latest, next);
-      storyRef.current = story;
-      updateToolSettings({ story });
+      updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, latest, next) });
     };
     void (async () => {
       try {

@@ -13,6 +13,7 @@ import {
 } from '../comfyui/comfy-input-upload-server';
 import { keepComfyInputCopy } from '../comfyui/input-store-server';
 import { transcribeInComfy } from '../comfyui/comfy-utility-graph-server';
+import { CLIP_AUDIO_FORMAT_ARGS } from '../clip/audio-args';
 import { voiceAnchorWindow, VOICE_ANCHOR_MIN_DB } from '../clip/extend';
 import { H3_VOICE_CLIP_FRAMES } from '../engine/h3-renderer';
 import { randomUUID } from 'node:crypto';
@@ -108,6 +109,36 @@ async function keepVoiceClip(input: {
   return uploaded.name;
 }
 
+/** ffmpeg's arguments cutting the voice clip out of `clip`, from `startSec`. */
+export function voiceAnchorCutArgs(clip: string, startSec: number, out: string): string[] {
+  const seconds = H3_VOICE_CLIP_FRAMES / 24;
+  return [
+    '-y',
+    '-v',
+    'error',
+    '-ss',
+    startSec.toFixed(3),
+    '-i',
+    clip,
+    '-frames:v',
+    String(H3_VOICE_CLIP_FRAMES),
+    '-vf',
+    'scale=-2:512',
+    '-af',
+    `afade=t=in:d=${ANCHOR_FADE_SEC},afade=t=out:st=${(seconds - ANCHOR_FADE_SEC).toFixed(3)}:d=${ANCHOR_FADE_SEC}`,
+    '-c:v',
+    'libx264',
+    '-crf',
+    '12',
+    '-c:a',
+    'aac',
+    '-b:a',
+    AUDIO_BITRATE,
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    out,
+  ];
+}
+
 /** The voice clip of `clip` (a local file) uploaded to ComfyUI; null when it barely speaks. */
 export async function voiceAnchorClip(input: {
   ffmpeg: string;
@@ -139,30 +170,7 @@ export async function voiceAnchorClip(input: {
   const seconds = H3_VOICE_CLIP_FRAMES / 24;
   const loudest = voiceAnchorWindow(samples, rate, seconds);
   if (loudest.db < VOICE_ANCHOR_MIN_DB) return null;
-  await run(input.ffmpeg, [
-    '-y',
-    '-v',
-    'error',
-    '-ss',
-    loudest.start.toFixed(3),
-    '-i',
-    input.clip,
-    '-frames:v',
-    String(H3_VOICE_CLIP_FRAMES),
-    '-vf',
-    'scale=-2:512',
-    '-af',
-    `afade=t=in:d=${ANCHOR_FADE_SEC},afade=t=out:st=${(seconds - ANCHOR_FADE_SEC).toFixed(3)}:d=${ANCHOR_FADE_SEC}`,
-    '-c:v',
-    'libx264',
-    '-crf',
-    '12',
-    '-c:a',
-    'aac',
-    '-b:a',
-    AUDIO_BITRATE,
-    input.out,
-  ]);
+  await run(input.ffmpeg, voiceAnchorCutArgs(input.clip, loudest.start, input.out));
   const kept = await keepVoiceClip({
     baseUrl: input.baseUrl,
     userId: input.userId,
@@ -236,22 +244,7 @@ export async function shiftVoiceAnchor(input: {
   const ratio = VOICE_SHIFT[input.direction];
   return inTempDir(async at => {
     await fs.writeFile(/* turbopackIgnore: true */ at('in.mp4'), kept);
-    await run(ffmpeg, [
-      '-y',
-      '-v',
-      'error',
-      '-i',
-      at('in.mp4'),
-      '-af',
-      `aresample=48000,asetrate=48000*${ratio},aresample=48000,atempo=${(1 / ratio).toFixed(4)}`,
-      '-c:v',
-      'copy',
-      '-c:a',
-      'aac',
-      '-b:a',
-      AUDIO_BITRATE,
-      at('out.mp4'),
-    ]);
+    await run(ffmpeg, voiceAnchorPitchArgs(at('in.mp4'), ratio, at('out.mp4')));
     return keepVoiceClip({
       baseUrl: input.baseUrl,
       userId: input.userId,
@@ -259,4 +252,25 @@ export async function shiftVoiceAnchor(input: {
       madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept, readFrom: null },
     });
   });
+}
+
+/** ffmpeg args shifting a kept voice clip's pitch (`voice-anchor-server.ts`, #756). */
+export function voiceAnchorPitchArgs(input: string, ratio: number, out: string): string[] {
+  return [
+    '-y',
+    '-v',
+    'error',
+    '-i',
+    input,
+    '-af',
+    `aresample=48000,asetrate=48000*${ratio},aresample=48000,atempo=${(1 / ratio).toFixed(4)}`,
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    AUDIO_BITRATE,
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    out,
+  ];
 }

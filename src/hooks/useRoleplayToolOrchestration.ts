@@ -73,6 +73,7 @@ export function useRoleplayToolOrchestration() {
   const { updateToolSettings, sessionRef } = useStorySessionGuard({
     activeSessionId: toolSettings.activeSessionId,
     storyRef,
+    mounted,
     updateToolSettings: updateToolSettingsUnguarded,
     onSessionChange: clearScenes,
   });
@@ -98,6 +99,7 @@ export function useRoleplayToolOrchestration() {
     shared,
     toolSettings,
     updateToolSettings,
+    sessionRef,
     setError,
   });
 
@@ -224,6 +226,7 @@ export function useRoleplayToolOrchestration() {
 
   const beatEdit = useStoryBeatEdit({
     storyRef,
+    sessionRef,
     story: toolSettings.story,
     updateToolSettings,
     bio,
@@ -288,6 +291,7 @@ export function useRoleplayToolOrchestration() {
     selectedModel,
     lastPrompt,
     busy,
+    sessionRef,
     reference,
     film,
     beatQueue,

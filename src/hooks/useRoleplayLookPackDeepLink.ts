@@ -1,7 +1,7 @@
 'use client';
 
 import { realKitId } from '@/lib/fitting/outfit-handoff';
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { roleplayWatchPlaylist } from '@/lib/film/character-film';
 import {
   applyCharacterRecord,
@@ -15,6 +15,8 @@ import { storySeedFromDay } from '@/lib/day/story-seed';
 import { roleplayLookPlateFieldsFromCharacter } from '@/lib/fitting/room';
 import { applyLookPackToRoleplaySettings, loadLookPack, saveLookPack } from '@/lib/look/pack';
 import {
+  ROLEPLAY_LIBRARY_UPDATED_EVENT,
+  listedStoryToShow,
   noteStoryOpened,
   resolveRoleplayContinueFromCharacter,
   startNewRoleplaySession,
@@ -28,6 +30,9 @@ import { castIdForStorySession, storyHasOtherCastBeats } from '@/lib/story/sessi
 import { loadSettingsCache, loadToolSettings, type SharedToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/settings';
+import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
+import { sayScenesNotKept } from '@/lib/story/story-notices';
+import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 
 type UseRoleplayLookPackDeepLinkOptions = {
   mounted: boolean;
@@ -36,6 +41,24 @@ type UseRoleplayLookPackDeepLinkOptions = {
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
   onMessage?: (message: string) => void;
 };
+
+/**
+ * The draft gives way to the Cast's saved story: say so when an unwritten scene goes with it. What
+ * a person typed is nowhere else, so the message keeps those words until it is dismissed. Shown
+ * with Activity notifications off too.
+ */
+function sayUnwrittenSceneGone(
+  draft: RoleplayToolCache,
+  cast: ReturnType<typeof getCharacter>,
+  leaving = false
+): void {
+  if (!draft.story?.length) return;
+  const whose = `${cast?.characterName?.trim() || cast?.name || 'This Cast'}'s`;
+  const text = leaving
+    ? `${whose} saved story was kept. The scene that wasn't written yet was not.`
+    : `${whose} saved story is open again. The scene that wasn't written yet was not kept.`;
+  sayScenesNotKept(text, draft.story);
+}
 
 /**
  * What a Cast change clears from the stored draft (scrubPlayToolCachesOnCastChange), when it is
@@ -95,7 +118,11 @@ function bindStoryToCast(
   // Cast's session and, with the autosave, onto its record (#643).
   if (!shouldSyncRoleplaySessionToCharacter(characterId, liveStory.activeSessionId)) {
     // Same Cast session — still refresh bible/persona from Cast (source of truth).
-    openDraft(withRoleplayCacheFromCastCharacter(liveStory, record));
+    const saved = listedStoryToShow(liveStory)
+      ? resolveRoleplayContinueFromCharacter(characterId)
+      : null;
+    if (saved?.ok) sayUnwrittenSceneGone(liveStory, record);
+    openDraft(saved?.ok ? saved.cache : withRoleplayCacheFromCastCharacter(liveStory, record));
     return;
   }
   const expectedSession = roleplayLibraryIdForCharacter(characterId);
@@ -116,6 +143,9 @@ function bindStoryToCast(
       Boolean(liveName) &&
       !castNames.includes(liveName));
   if (liveIsAnotherLead) {
+    if (listedStoryToShow(liveStory)) {
+      sayUnwrittenSceneGone(liveStory, getCharacter(liveCastId ?? ''), true);
+    }
     saveOpenStory(liveStory);
   }
   const result = resolveRoleplayContinueFromCharacter(characterId);
@@ -285,6 +315,32 @@ export function useRoleplayLookPackDeepLink({
     }
     noteStoryOpened(opened());
   }, [mounted, activeCharacterId, castRoster, onMessage, updateDraft, updateShared]);
+
+  // The startup load can bring the open Cast's story in after Story opened an empty one for it.
+  const showListedStory = useCallback(() => {
+    const id = boundCastRef.current;
+    const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    if (!id || draft.activeSessionId !== roleplayLibraryIdForCharacter(id)) return;
+    if (!listedStoryToShow(draft)) return;
+    const saved = resolveRoleplayContinueFromCharacter(id);
+    if (!saved.ok) return;
+    sayUnwrittenSceneGone(draft, getCharacter(id));
+    updateDraft(saved.cache);
+    // It is what Story opened now, not an edit.
+    noteStoryOpened({ ...draft, ...saved.cache });
+  }, [updateDraft]);
+  useEffect(() => {
+    if (!mounted) return;
+    // After the page's own edits are stored: a scene written this moment is not replaced.
+    const check = () => scheduleAfterCommit(showListedStory);
+    // A load writes the list without its event; every load ends in the sync status.
+    const stop = subscribeSyncStatus(check);
+    window.addEventListener(ROLEPLAY_LIBRARY_UPDATED_EVENT, check);
+    return () => {
+      stop();
+      window.removeEventListener(ROLEPLAY_LIBRARY_UPDATED_EVENT, check);
+    };
+  }, [mounted, showListedStory]);
 
   // The active Cast can change after the page opened: picked on another tab, or (on a fresh
   // browser or a phone) arriving from the server a moment after the first render, when this page

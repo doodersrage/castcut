@@ -7,6 +7,8 @@
  * Client-safe: the plan and the graph only (realism-server.ts runs it).
  */
 
+import { CLIP_AUDIO_FORMAT_ARGS } from './audio-args';
+
 export const CLIP_REALISM_SAVE_NODE = '40';
 
 export const CLIP_REALISM_MODELS = {
@@ -203,4 +205,39 @@ export function clipRealismJoinFilter(chunks: ClipRealismChunk[], fps: number): 
     last = label;
   });
   return parts.join(';');
+}
+
+/** ffmpeg's arguments joining the rendered chunks, with `sound`'s own sound (if any) put back. */
+export function clipRealismJoinArgs(input: {
+  parts: readonly string[];
+  chunks: ClipRealismChunk[];
+  fps: number;
+  sound: string;
+  out: string;
+}): string[] {
+  return [
+    '-y',
+    ...input.parts.flatMap(part => ['-i', part]),
+    '-i',
+    input.sound,
+    '-filter_complex',
+    clipRealismJoinFilter(input.chunks, input.fps),
+    '-map',
+    '[out]',
+    '-map',
+    `${input.parts.length}:a?`,
+    '-c:v',
+    'libx264',
+    '-crf',
+    '14',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    '-shortest',
+    input.out,
+  ];
 }

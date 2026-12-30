@@ -39,6 +39,10 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
 - **A clean read by the picture check isn't enough for a still to leave the app.** The stills
   Castcut makes, and ones whose job isn't known, are also asked about age and bare skin by the vision
   model, once. With no vision model they wait. A clip follows the still it was made from.
+- **Work from before v4.88.0 is asked about once more.** Pictures, clips and films that the full
+  adult check passed in an earlier version are asked again the first time they leave the app. The
+  first export or backup of older work can take longer, or leave some out until they have been
+  checked. Keep the vision model running for it.
 - **The picture check is a second trigger, not a guarantee.** The local nudity classifier
   (Falconsai ViT, threshold 0.1) that sends a take to the adult check whatever its prompt said
   missed 0 of 34 nude stills and 0 of 13 nude clips on 160 labelled pictures from one real

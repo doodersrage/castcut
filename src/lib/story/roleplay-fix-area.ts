@@ -13,6 +13,8 @@ import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
 import { findGalleryEntryForStill, recordFixAreaInGallery } from '@/lib/edit/fix-area-gallery';
 import { patchRoleplayStoryBeat, type RoleplayStoryBeat } from '@/lib/story/roleplay';
 import { addRoleplayFixedTakePatch } from '@/lib/story/roleplay-gallery-takes';
+import { isInGallery, sceneTakeNotAdded } from '@/lib/story/scene-take-notices';
+import { sceneFull } from '@/lib/story/scene-takes';
 import { comfyViewUrlForStill, isComfyViewUrl } from '@/lib/comfyui/still-comfy-url';
 
 export function buildStoryFixAreaTarget(input: {
@@ -26,7 +28,8 @@ export function buildStoryFixAreaTarget(input: {
   const latest =
     storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
   const shown = latest.stillStatus === 'completed' ? latest.imageUrl?.trim() : '';
-  if (!shown) return null;
+  // The card's menu says why on a full scene.
+  if (!shown || sceneFull(latest, 'still')) return null;
   const gallery = loadComfyGallery();
   const takeUrl = comfyViewUrlForStill({ promptId: latest.promptId }, gallery);
   const comfyUrl = isComfyViewUrl(shown) ? shown : takeUrl;
@@ -48,6 +51,13 @@ export function buildStoryFixAreaTarget(input: {
         storyRef.current.find(entry => entry.id === latest.id && entry.at === latest.at) ?? null;
       if (!current || current.promptId !== latest.promptId) {
         throw new Error('The scene changed while the fix rendered — nothing was replaced.');
+      }
+      if (sceneFull(current, 'still')) {
+        // The fix stays in the dialog. The Gallery keeps one of it, however often it is used.
+        if (!isInGallery(result.promptId)) await recordFixAreaInGallery(parent, result);
+        const { promptId } = result;
+        const what = 'the fixed one';
+        throw new Error(sceneTakeNotAdded({ title: current.title, kind: 'still', what, promptId }));
       }
       void recordFixAreaInGallery(parent, result);
       updateToolSettings({

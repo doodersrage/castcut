@@ -5,6 +5,8 @@
  * SeedVR2 and frame_interpolation repos. Client-safe: the graph and the plan only.
  */
 
+import { CLIP_AUDIO_FORMAT_ARGS } from './audio-args';
+
 export const CLIP_FINISH_SAVE_NODE = '40';
 
 export const CLIP_FINISH_MODELS = {
@@ -129,6 +131,66 @@ export function clipFinishJoinFilter(count: number): string {
   );
   const inputs = Array.from({ length: count }, (_, index) => `[v${index}]`).join('');
   return `${parts.join(';')};${inputs}concat=n=${count}:v=1:a=0[v]`;
+}
+
+/** ffmpeg's arguments for the MP4 ComfyUI reads: even sides, H.264, the clip's sound if it has any. */
+export function clipFinishInputArgs(source: string, out: string): string[] {
+  return [
+    '-y',
+    '-i',
+    source,
+    '-vf',
+    'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+    '-c:v',
+    'libx264',
+    '-crf',
+    '12',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    out,
+  ];
+}
+
+/** ffmpeg's arguments joining the finished chunks, with `sound`'s own sound (if any) put back. */
+export function clipFinishJoinArgs(input: {
+  parts: readonly string[];
+  sound: string;
+  fps: number;
+  out: string;
+}): string[] {
+  return [
+    '-y',
+    ...input.parts.flatMap(file => ['-i', file]),
+    '-i',
+    input.sound,
+    '-filter_complex',
+    clipFinishJoinFilter(input.parts.length),
+    '-map',
+    '[v]',
+    '-map',
+    `${input.parts.length}:a?`,
+    '-c:v',
+    'libx264',
+    '-crf',
+    '14',
+    '-pix_fmt',
+    'yuv420p',
+    '-r',
+    String(input.fps),
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    ...CLIP_AUDIO_FORMAT_ARGS,
+    '-movflags',
+    '+faststart',
+    input.out,
+  ];
 }
 
 /**

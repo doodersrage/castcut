@@ -2,7 +2,8 @@
 
 import { plateUrl, shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { sourcesOf } from '@/lib/media/file-source';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { photoIsOfOpenStory, watchPhotoStory } from '@/lib/story/late-photo';
 import { useGalleryHandoff } from '@/hooks/useGalleryHandoff';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
@@ -37,6 +38,8 @@ export type RoleplayReferenceApplyInput = {
   imageUrl?: string;
   filename?: string;
   isolate?: boolean;
+  /** The page began it by itself. */
+  auto?: boolean;
 };
 
 type UseRoleplayReferenceImageOptions = {
@@ -57,6 +60,7 @@ type UseRoleplayReferenceImageOptions = {
   >;
   toolSettings: Pick<
     RoleplayToolCache,
+    | 'activeSessionId'
     | 'playAs'
     | 'isolateSubject'
     | 'referenceImageUrl'
@@ -67,6 +71,8 @@ type UseRoleplayReferenceImageOptions = {
     | 'extraHints'
   >;
   updateToolSettings: (partial: Partial<RoleplayToolCache>) => void;
+  /** The session Story is on now (useStorySessionGuard). */
+  sessionRef?: MutableRefObject<string | undefined>;
   setError: (message: string | null) => void;
 };
 
@@ -76,6 +82,7 @@ export function useRoleplayReferenceImage({
   shared,
   toolSettings,
   updateToolSettings,
+  sessionRef,
   setError,
 }: UseRoleplayReferenceImageOptions) {
   const [referencePreviewUrl, setReferencePreviewUrl] = useState<string | null>(null);
@@ -133,6 +140,18 @@ export function useRoleplayReferenceImage({
       setIsolateStatus(null);
       setError(null);
       const localPreview = file ? URL.createObjectURL(file) : imageUrl || null;
+      const name = input.filename?.trim() || file?.name || 'the one you picked';
+      const isAnotherStory = watchPhotoStory(sessionRef, input.auto ? undefined : name);
+      /** Another photo came after it, or another story was opened: nothing of it is used. */
+      const isLate = () => {
+        if (gen !== isolateGenRef.current) return true;
+        if (!isAnotherStory()) return false;
+        clearReferencePreview();
+        setIsolateStatus(null);
+        // The open story's own photo may still have to be cut out.
+        autoIsolateAttemptedRef.current = false;
+        return true;
+      };
       if (localPreview) {
         setReferencePreviewUrl(previous => {
           if (previous?.startsWith('blob:') && previous !== localPreview) {
@@ -164,7 +183,7 @@ export function useRoleplayReferenceImage({
               lastModified: Date.now(),
             });
           })());
-        if (gen !== isolateGenRef.current) {
+        if (isLate()) {
           return;
         }
         const originalUploaded = await resolveQueueInputImage({
@@ -173,7 +192,7 @@ export function useRoleplayReferenceImage({
           filename: originalName,
           model: shared.model,
         });
-        if (gen !== isolateGenRef.current) {
+        if (isLate()) {
           return;
         }
         const originalFilename = originalUploaded?.filename?.trim();
@@ -202,7 +221,7 @@ export function useRoleplayReferenceImage({
             file: sourceFile,
             filename: originalFilename,
           });
-          if (gen !== isolateGenRef.current) {
+          if (isLate()) {
             return;
           }
           queueUrl = originalDurable || originalUrl;
@@ -210,7 +229,7 @@ export function useRoleplayReferenceImage({
           setIsolateStatus('Isolating subject on white…');
           try {
             const cutout = await isolateSubjectOnWhite(sourceFile, originalName);
-            if (gen !== isolateGenRef.current) {
+            if (isLate()) {
               return;
             }
             const cutoutUploaded = await resolveQueueInputImage({
@@ -229,7 +248,7 @@ export function useRoleplayReferenceImage({
               file: cutout,
               filename: cutoutFilename,
             });
-            if (gen !== isolateGenRef.current) {
+            if (isLate()) {
               return;
             }
             const cutoutPreview = URL.createObjectURL(cutout);
@@ -245,6 +264,7 @@ export function useRoleplayReferenceImage({
           } catch (err) {
             // Refused because of the picture itself: the page keeps what it has.
             if (err instanceof UploadSourceRefused) throw err;
+            if (isLate()) return;
             isolated = false;
             setIsolateStatus(null);
             setError(
@@ -262,7 +282,7 @@ export function useRoleplayReferenceImage({
           }
         }
 
-        if (gen !== isolateGenRef.current) {
+        if (isLate()) {
           return;
         }
         if (isolated && localPreview?.startsWith('blob:')) {
@@ -285,7 +305,7 @@ export function useRoleplayReferenceImage({
         }
         setIsolateStatus(isolated ? 'Subject isolated on white.' : null);
       } catch (err) {
-        if (gen !== isolateGenRef.current) {
+        if (isLate()) {
           return;
         }
         clearReferencePreview();
@@ -300,6 +320,7 @@ export function useRoleplayReferenceImage({
     [
       clearReferencePreview,
       isolateSubject,
+      sessionRef,
       setError,
       shared.activeCharacterId,
       shared.model,
@@ -376,6 +397,7 @@ export function useRoleplayReferenceImage({
     if (!mounted || playAs !== 'photo' || referenceUploading) {
       return;
     }
+    if (!photoIsOfOpenStory(sessionRef, toolSettings.activeSessionId)) return;
     if (!isolateSubject) {
       autoIsolateAttemptedRef.current = false;
       return;
@@ -398,6 +420,7 @@ export function useRoleplayReferenceImage({
       imageUrl: originalUrl || IDENTITY_MEDIA_URL,
       filename: originalFilename || 'roleplay-ref.png',
       isolate: true,
+      auto: true,
     }).catch(err => {
       setError(err instanceof Error ? err.message : 'Could not isolate that photo.');
     });
@@ -411,7 +434,9 @@ export function useRoleplayReferenceImage({
     referenceOriginalFilename,
     referenceOriginalUrl,
     referenceUploading,
+    sessionRef,
     setError,
+    toolSettings.activeSessionId,
     toolSettings.referenceIsolated,
   ]);
 

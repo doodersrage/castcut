@@ -107,7 +107,16 @@ const STEPS: Record<string, () => Promise<unknown>> = {
           autoQueue: false,
           setError,
         } as never,
-        { roleplayCharacterQueueFields: () => ({}), castRef: { current: {} } } as never
+        {
+          roleplayCharacterQueueFields: () => ({}),
+          castRef: { current: {} },
+          isElsewhere: () => false,
+          // Its story is open: the result goes on its scene.
+          landResult: (_began: unknown, patch: Record<string, unknown>) => {
+            storyRef.current = [{ ...storyRef.current[0], ...patch }];
+            return true;
+          },
+        } as never
       );
     await queueBeatMotion(beat as never, { source: { imageUrl: CLIP, fromClip: true } });
     return storyRef.current[0]!.clipStatus ?? null;

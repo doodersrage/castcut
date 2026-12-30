@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RoleplayStoryBeat } from './roleplay';
+import { addRoleplayFixedTakePatch } from './roleplay-gallery-takes';
 import { withStoryOutfitImageClothes, salvageJsonArrayObjects,
   appendRoleplayStoryBeat,
   continueRoleplayScenes,
@@ -1052,7 +1053,7 @@ describe('roleplay parsers', () => {
     assert.equal(later.story[0]?.stillTakes?.[1]?.imageUrl, '/view/2b.png');
   });
 
-  it('caps archived still takes when retrying', () => {
+  it('takes no still off a full scene for a new one', () => {
     const stillTakes = Array.from({ length: MAX_ROLEPLAY_STILL_TAKES }, (_, index) => ({
       promptId: `job-${index}`,
       imageUrl: `/view/${index}.png`,
@@ -1071,7 +1072,11 @@ describe('roleplay parsers', () => {
       stillTakeIndex: 7,
     };
     assert.equal(roleplayStillTakes(beat).length, MAX_ROLEPLAY_STILL_TAKES);
-    const retrying = beginRoleplayStillRetryPatch(beat);
+    assert.deepEqual(beginRoleplayStillRetryPatch(beat), {});
+    const fixed = { promptId: 'fixed', imageUrl: '/view/fixed.png' };
+    assert.deepEqual(addRoleplayFixedTakePatch(beat, fixed), {});
+    const seven = { ...beat, stillTakes: stillTakes.slice(1), stillTakeIndex: 6 };
+    const retrying = beginRoleplayStillRetryPatch(seven);
     assert.equal(retrying.stillTakes?.length, MAX_ROLEPLAY_STILL_TAKES);
     assert.equal(retrying.stillTakes?.[0]?.promptId, 'job-1');
     assert.equal(retrying.stillTakes?.at(-1)?.stillStatus, 'writing');
@@ -1162,7 +1167,7 @@ describe('roleplay parsers', () => {
     assert.equal(later.story[0]?.clipTakes?.[1]?.clipUrl, '/view/clip-2b.mp4');
   });
 
-  it('caps archived clip takes when retrying', () => {
+  it('takes no clip off a full scene for a new one', () => {
     const clipTakes = Array.from({ length: MAX_ROLEPLAY_CLIP_TAKES }, (_, index) => ({
       clipPromptId: `clip-${index}`,
       clipUrl: `/view/clip-${index}.mp4`,
@@ -1181,7 +1186,9 @@ describe('roleplay parsers', () => {
       clipTakeIndex: 7,
     };
     assert.equal(roleplayClipTakes(beat).length, MAX_ROLEPLAY_CLIP_TAKES);
-    const retrying = beginRoleplayClipRetryPatch(beat);
+    assert.deepEqual(beginRoleplayClipRetryPatch(beat), {});
+    const seven = { ...beat, clipTakes: clipTakes.slice(1), clipTakeIndex: 6 };
+    const retrying = beginRoleplayClipRetryPatch(seven);
     assert.equal(retrying.clipTakes?.length, MAX_ROLEPLAY_CLIP_TAKES);
     assert.equal(retrying.clipTakes?.[0]?.clipPromptId, 'clip-1');
     assert.equal(retrying.clipTakes?.at(-1)?.clipStatus, 'writing');

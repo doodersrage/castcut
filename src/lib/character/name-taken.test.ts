@@ -84,10 +84,13 @@ describe('a save never removes another Cast to take its name', () => {
     });
   });
 
-  it('opening that import in Story, which saves itself', () => {
+  it('a scene written for that import in Story, which saves itself', () => {
     withMockLocalStorage(() => {
       wrenAndHerImport();
-      const persisted = persistRoleplayLibraryFromCache(storyOf('copy'));
+      assert.equal(persistRoleplayLibraryFromCache(storyOf('copy')), null, 'opening saves nothing');
+      assert.deepEqual(names(), ['copy: Wren (imported)', 'wren: Wren']);
+      const story = [{ id: 'one', title: 'One', blurb: 'She opens the door.', at: 1 }];
+      const persisted = persistRoleplayLibraryFromCache({ ...storyOf('copy'), story });
       assert.ok(persisted, 'Story saved the session');
       upsertCharacterFromRoleplaySession(persisted.session);
       assert.deepEqual(names(), ['copy: Wren (imported)', 'wren: Wren']);

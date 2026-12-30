@@ -123,7 +123,8 @@ Open [http://localhost:47832](http://localhost:47832), then:
 
 1. **Settings → Overview → Heal & ready** installs the node packs and turns on the workflows.
 2. **Settings → LLM → Built-in LLM** sets up the language and vision model in one click (or point
-   it at LM Studio or Ollama).
+   it at LM Studio or Ollama). Keep the vision model available: pictures and clips are checked with
+   it before they can be exported, shared or backed up, and wait without it.
 3. **Settings → ComfyUI → Models** installs a still engine and LTX-2.5.
 4. **Film → Make a starter film.**
 

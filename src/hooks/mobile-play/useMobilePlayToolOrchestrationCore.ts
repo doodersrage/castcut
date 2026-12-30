@@ -7,9 +7,11 @@ import { usePhoneStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
+import { useStoryAutosave } from '@/hooks/useRoleplayLibraryPersist';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
+import { photoIsOfOpenStory, watchPhotoStory } from '@/lib/story/late-photo';
 import {
   roleplayHandNote,
   type RoleplayHandFallback,
@@ -104,6 +106,7 @@ export function useMobilePlayToolOrchestrationCore() {
   const { updateToolSettings, sessionRef } = useStorySessionGuard({
     activeSessionId: toolSettings.activeSessionId,
     storyRef,
+    mounted,
     updateToolSettings: updateToolSettingsUnguarded,
     onSessionChange: clearScenes,
   });
@@ -145,18 +148,16 @@ export function useMobilePlayToolOrchestrationCore() {
     bioName: bio?.name,
   });
 
-  useEffect(() => {
-    if (!mounted) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      const persisted = saveOpenStory(toolSettings);
-      if (persisted && persisted.session.id !== toolSettings.activeSessionId) {
+  const saveStory = useCallback(
+    (draft: typeof toolSettings) => {
+      const persisted = saveOpenStory(draft);
+      if (persisted && persisted.session.id !== draft.activeSessionId) {
         updateToolSettings({ activeSessionId: persisted.session.id });
       }
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [mounted, toolSettings, updateToolSettings]);
+    },
+    [updateToolSettings]
+  );
+  useStoryAutosave(mounted, toolSettings, saveStory);
 
   const referenceImageUrl = plateUrl(
     toolSettings.referenceImageUrl,
@@ -192,6 +193,7 @@ export function useMobilePlayToolOrchestrationCore() {
     if (!mounted || isolating) {
       return;
     }
+    if (!photoIsOfOpenStory(sessionRef, toolSettings.activeSessionId)) return;
     if (!isolateSubject) {
       autoIsolateAttemptedRef.current = false;
       return;
@@ -211,6 +213,13 @@ export function useMobilePlayToolOrchestrationCore() {
     }
     autoIsolateAttemptedRef.current = true;
     setIsolating(true);
+    const isAnotherStory = watchPhotoStory(sessionRef);
+    /** Another story was opened: nothing of it is used, and that one's own photo gets its turn. */
+    const isLate = () => {
+      if (!isAnotherStory()) return false;
+      autoIsolateAttemptedRef.current = false;
+      return true;
+    };
     void (async () => {
       try {
         const originalName = originalFilename || 'roleplay-ref.png';
@@ -235,6 +244,7 @@ export function useMobilePlayToolOrchestrationCore() {
           filename: originalName,
           model: shared.model,
         });
+        if (isLate()) return;
         const originalNameOnHost = originalUploaded?.filename?.trim() || originalName;
         const cutout = await isolateSubjectOnWhite(source, originalName);
         const cutoutUploaded = await resolveQueueInputImage({
@@ -247,6 +257,7 @@ export function useMobilePlayToolOrchestrationCore() {
         if (!cutoutFilename) {
           throw new Error('Cut-out upload did not return a filename.');
         }
+        if (isLate()) return;
         const cutoutDurable = await persistOwnedPlateImage({
           // The address it was really read from: the first one may have been gone.
           madeFrom: sourceUrl,
@@ -254,6 +265,7 @@ export function useMobilePlayToolOrchestrationCore() {
           file: cutout,
           filename: cutoutFilename,
         });
+        if (isLate()) return;
         updateToolSettings({
           playAs: 'photo',
           isolateSubject: true,
@@ -264,6 +276,7 @@ export function useMobilePlayToolOrchestrationCore() {
           referenceImageUrl: cutoutDurable || referenceImageUrl,
         });
       } catch (err) {
+        if (isLate()) return;
         setError(
           err instanceof Error
             ? `${err.message} ${ISOLATE_QUEUE_BLOCKED_MESSAGE}`
@@ -281,7 +294,9 @@ export function useMobilePlayToolOrchestrationCore() {
     referenceImageUrl,
     referenceOriginalFilename,
     referenceOriginalUrl,
+    sessionRef,
     shared.model,
+    toolSettings.activeSessionId,
     toolSettings.referenceIsolated,
     updateToolSettings,
   ]);

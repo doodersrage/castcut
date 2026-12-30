@@ -21,6 +21,10 @@ import { isolateServerStorage } from './helpers/storage';
 import { FAKE_COMFY_URL } from './helpers/fake-comfyui';
 import { apiGet, routeFetchRead } from './helpers/read-retry';
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 function seedFirstFilmDone(page: Page) {
   return page.addInitScript(() => {
     window.localStorage.setItem(

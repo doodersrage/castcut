@@ -131,7 +131,7 @@ describe('editing a scene in the reel', () => {
   it('puts the earlier still back when the write fails before a job is sent', () => {
     const edited = { ...beat(), prompt: undefined, textEdited: true };
     const writing = { ...edited, ...storyBeatRewriteStartPatch(edited) };
-    const reverted = { ...writing, ...storyBeatRewriteRevertPatch(edited) };
+    const reverted = { ...writing, ...storyBeatRewriteRevertPatch(edited, writing) };
     assert.equal(reverted.imageUrl, '/view/one.png');
     assert.equal(reverted.stillStatus, 'completed');
     assert.equal(reverted.promptId, 'p1');
@@ -213,5 +213,26 @@ describe('a scene left writing by a closed page', () => {
       ]
     );
     assert.equal(releaseInterruptedStoryWrites([fresh], 500), null);
+  });
+
+  it('behind another still: only an empty place this tab is not writing goes', async () => {
+    const { forgetStillsWrittenHereForTest, noteStillWrittenHere, releaseInterruptedStoryWrites } =
+      await import('../../hooks/roleplay/story-beat-edit');
+    const shown = { promptId: 'p1', imageUrl: '/view/one.png', stillStatus: 'completed' as const };
+    const behind = (take: { promptId?: string; stillStatus: 'writing' | 'queued' }) =>
+      beat({ stillTakes: [take, shown], stillTakeIndex: 1 });
+    for (const job of [
+      behind({ promptId: 'p2', stillStatus: 'queued' }),
+      behind({ promptId: 'p2', stillStatus: 'writing' }),
+    ])
+      assert.equal(releaseInterruptedStoryWrites([job], 500), null, 'its job is under way');
+    const empty = behind({ stillStatus: 'writing' });
+    noteStillWrittenHere(empty);
+    assert.equal(releaseInterruptedStoryWrites([empty], 500), null);
+    forgetStillsWrittenHereForTest();
+    const [released] = releaseInterruptedStoryWrites([empty], 500)!;
+    assert.deepEqual(released!.stillTakes, [shown]);
+    assert.equal(released!.stillTakeIndex, 0);
+    assert.equal(released!.promptId, 'p1');
   });
 });

@@ -144,6 +144,7 @@ async function draw(Page: () => null) {
   });
   const edit = {
     media: { busy: null },
+    atWork: () => false,
     extending: null,
     voicingKey: null,
     rewritingKey: null,

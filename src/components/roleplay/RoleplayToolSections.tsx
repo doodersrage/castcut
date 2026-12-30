@@ -50,6 +50,7 @@ import {
   roleplayMoodSummary,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
+import { sendStoryScenes } from '@/lib/story/late-send';
 import { storyCompanionRating } from '@/lib/story/scene-people';
 import { isLeanWorkspaceMode } from '@/lib/app/workspace-mode';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -85,6 +86,8 @@ export default function RoleplayToolSections({
   playAsResolved,
   lastPrompt,
   busy,
+  sessionRef,
+  storyRef,
   reference,
   film,
   beatQueue,
@@ -114,6 +117,10 @@ export default function RoleplayToolSections({
     clearScenes: () => sceneFlow.setScenes([]),
     writeBio: bioFlow.writeBio,
     leadName: toolSettings.characterName?.trim() || castCharacterName,
+    sessionId: toolSettings.activeSessionId,
+    story,
+    sessionRef,
+    storyRef,
   });
   // The figure on each scene card: the pose its still would be drawn in. Only From photo
   // stories queue a pose guide, so only they show one.
@@ -185,16 +192,17 @@ export default function RoleplayToolSections({
   });
 
   const animateAllReady = useCallback(async () => {
-    for (const beat of story) {
-      if (
-        beat.stillStatus === 'completed' &&
-        beat.imageUrl?.trim() &&
-        beat.clipStatus !== 'completed'
-      ) {
-        await beatQueue.queueBeatMotion(beat);
-      }
-    }
-  }, [beatQueue, story]);
+    const ready = story.filter(
+      beat =>
+        beat.stillStatus === 'completed' && beat.imageUrl?.trim() && beat.clipStatus !== 'completed'
+    );
+    await sendStoryScenes(
+      toolSettings.activeSessionId,
+      ready,
+      beat => beatQueue.queueBeatMotion(beat),
+      'clip'
+    );
+  }, [beatQueue, story, toolSettings.activeSessionId]);
 
   // "Retry flagged" / "Retry them first": a scene whose text was edited has no still prompt to
   // retry with — its fresh take is the scene written again.
@@ -419,7 +427,7 @@ export default function RoleplayToolSections({
       />
       <StoryStartOverDialog
         open={startOver.open}
-        sceneCount={story.length}
+        sceneCount={startOver.sceneCount}
         leadName={bio?.name || castCharacterName}
         onResolve={startOver.resolve}
       />
@@ -486,7 +494,12 @@ export default function RoleplayToolSections({
               and outfit in the side column. */}
           <div className="ui-section-stack min-w-0" data-testid="story-layout">
             <div className="ui-section-stack min-w-0">
-              <StoryRetryFlagged story={story} busy={busy} onRetry={retryStill} />
+              <StoryRetryFlagged
+                sessionId={toolSettings.activeSessionId}
+                story={story}
+                busy={busy}
+                onRetry={retryStill}
+              />
               {story.length > 0 || dayOpening ? (
                 <RoleplayStorySection
                   stage

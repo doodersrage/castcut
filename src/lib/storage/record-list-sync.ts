@@ -28,15 +28,20 @@ export type MergedCast<C extends Timed> = {
   characterRemovedAt: Record<string, number>;
 };
 
-function newestById<T extends Timed>(lists: Array<T[] | undefined>): Map<string, T> {
+function newestById<T extends Timed>(
+  lists: Array<T[] | undefined>,
+  pick: (older: T, newer: T) => T = (_older, newer) => newer
+): Map<string, T> {
   const byId = new Map<string, T>();
   for (const list of lists) {
     for (const entry of list ?? []) {
       if (!entry || typeof entry.id !== 'string' || !entry.id) continue;
       const existing = byId.get(entry.id);
-      if (!existing || (entry.updatedAt ?? 0) >= (existing.updatedAt ?? 0)) {
-        byId.set(entry.id, entry);
-      }
+      const isNewer = !existing || (entry.updatedAt ?? 0) >= (existing.updatedAt ?? 0);
+      byId.set(
+        entry.id,
+        !existing ? entry : isNewer ? pick(existing, entry) : pick(entry, existing)
+      );
     }
   }
   return byId;
@@ -78,13 +83,50 @@ export function mergeCastSync<C extends Timed>(
   };
 }
 
-/** Union of two story lists by id, newest copy of each; null when neither side has any. */
+/**
+ * A scene that is still being written, or couldn't be: it has no prompt and nothing was made for
+ * it. One without a status counts as written.
+ */
+export function sceneNotWritten(scene: unknown): boolean {
+  const { stillStatus, prompt, stillTakes, clipTakes, ...shown } = (scene ?? {}) as Record<
+    string,
+    unknown
+  >;
+  if ((stillStatus !== 'writing' && stillStatus !== 'error') || prompt) return false;
+  const takes = [stillTakes, clipTakes].flatMap(list => (Array.isArray(list) ? list : []));
+  return ![shown, ...takes].some(
+    made => made && (made.promptId || made.imageUrl || made.clipPromptId || made.clipUrl)
+  );
+}
+
+/** How much a story holds: 2 a written scene, 1 only unwritten ones, 0 none. */
+export function storyHolds(story: unknown): 0 | 1 | 2 {
+  if (!Array.isArray(story) || story.length === 0) return 0;
+  return story.every(sceneNotWritten) ? 1 : 2;
+}
+
+/**
+ * One story's two copies: the newer, unless it holds less than the other (storyHolds) and they
+ * were not begun together. Then the newer one was made by opening the Cast's Story where the story
+ * wasn't yet, and never held those scenes. A story a person cleared keeps its `createdAt`.
+ */
+function newerStory<S extends Timed>(older: S, newer: S): S {
+  const begun = (entry: S) => (entry as { createdAt?: unknown }).createdAt;
+  const holds = (entry: S) => {
+    const { snapshot, story } = entry as { snapshot?: { story?: unknown }; story?: unknown };
+    return storyHolds(snapshot ? snapshot.story : story);
+  };
+  const together = typeof begun(older) === 'number' && begun(older) === begun(newer);
+  return !together && holds(older) > holds(newer) ? older : newer;
+}
+
+/** Union of two story lists by id, newest copy of each (newerStory); null when neither has any. */
 export function mergeStoryLists<S extends Timed>(
   local: S[] | undefined,
   server: S[] | undefined
 ): S[] | null {
   if (!local?.length && !server?.length) return null;
-  return [...newestById([server, local]).values()].sort(
+  return [...newestById([server, local], newerStory).values()].sort(
     (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
   );
 }

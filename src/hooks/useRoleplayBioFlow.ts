@@ -2,11 +2,14 @@
 
 import {
   useCallback,
+  useEffect,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
+import { activeStoryCastId } from '@/lib/story/late-send';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import {
   buildRoleplayRequestBody,
@@ -23,7 +26,15 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
+import {
+  castOfStorySession,
+  clearListedScenes,
+  saveLateBible,
+  watchOpenBible,
+} from '@/lib/story/roleplay-library';
+import { sayBibleNotUsed, sayLateBible } from '@/lib/story/story-notices';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
+import { askedStory, isAskedStory, isStillAskedStory } from '@/lib/story/story-question';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import type { RoleplayHandFallback } from '@/lib/story/roleplay-hand-note';
 
@@ -41,7 +52,7 @@ type UseRoleplayBioFlowOptions = {
     beat: RoleplayStoryBeat,
     bio: RoleplayBio,
     writingStory: RoleplayStoryBeat[],
-    options: { queueStill: boolean; liveStory?: boolean }
+    options: { queueStill: boolean; liveStory?: boolean; askedCast: string | null }
   ) => Promise<RoleplayStoryBeat[]>;
   skipStillForClip: boolean;
   autoQueue: boolean;
@@ -61,7 +72,8 @@ type UseRoleplayBioFlowOptions = {
   photoOnly?: boolean;
   /**
    * The session Story is on now (useStorySessionGuard). A bible written for a lead who is no
-   * longer the one playing is not started — it would open in the new lead's session.
+   * longer the one playing is not started — it would open in the new lead's session. It goes on
+   * its own Cast.
    */
   sessionRef?: MutableRefObject<string | undefined>;
 };
@@ -84,9 +96,16 @@ export function useRoleplayBioFlow({
   sessionRef,
 }: UseRoleplayBioFlowOptions) {
   const [bioLoading, setBioLoading] = useState(false);
+  const leftRef = useRef(false);
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+    };
+  }, []);
 
   const beginStoryFromBio = useCallback(
-    async (nextBio: RoleplayBio) => {
+    async (nextBio: RoleplayBio, askedCast: string | null) => {
       const intro = roleplayIntroScene(nextBio);
       const writingStory = appendRoleplayStoryBeat([], intro, {
         stillStatus: skipStillForClip ? undefined : 'writing',
@@ -145,6 +164,7 @@ export function useRoleplayBioFlow({
           queueStill: autoQueue && !skipStillForClip,
           // Patch the reel as it is then — a start-over meanwhile is not undone.
           liveStory: true,
+          askedCast,
         });
         if (!storyHasBeat(nextStory, introBeat)) {
           return;
@@ -193,6 +213,10 @@ export function useRoleplayBioFlow({
       setBioLoading(true);
       setError(null);
       const writtenFor = sessionRef?.current;
+      const askedCast = activeStoryCastId() ?? null;
+      const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });
+      const bibleCast = castOfStorySession(writtenFor ?? '');
+      const bibleChanged = watchOpenBible(bibleCast);
       try {
         const response = await fetch('/api/roleplay', {
           method: 'POST',
@@ -205,11 +229,35 @@ export function useRoleplayBioFlow({
         if (!response.ok || !data.bio) {
           throw new Error(data.error ?? 'Could not write a bio.');
         }
-        if (sessionRef && sessionRef.current !== writtenFor) {
-          // The Cast changed while it was written: this bible is the previous lead's.
+        const now = { sessionId: sessionRef?.current, story: storyRef.current };
+        // A story getting its first id is the same story; one that is a Cast's is another.
+        const sameStory = writtenFor
+          ? now.sessionId === writtenFor
+          : !castOfStorySession(now.sessionId ?? '') && isAskedStory(asked, now);
+        if (sessionRef && !sameStory && now.sessionId !== writtenFor) {
+          // Another one was opened while it was written: this bible is the previous lead's.
+          if (bibleCast) sayLateBible(bibleCast.name, saveLateBible(bibleCast, data.bio));
+          else sayBibleNotUsed();
           return;
         }
-        await beginStoryFromBio(data.bio);
+        if (leftRef.current && bibleCast) {
+          const outcome = saveLateBible(bibleCast, data.bio);
+          if (outcome !== 'saved' || !isStillAskedStory(asked, now)) {
+            sayLateBible(bibleCast.name, outcome);
+            return;
+          }
+        }
+        if (!isStillAskedStory(asked, now)) {
+          throw new Error(
+            'The story has changed since, so its scenes were kept. The new bible was not used.'
+          );
+        }
+        if (!leftRef.current && bibleChanged()) {
+          throw new Error('The bible has changed since, so the new one was not used.');
+        }
+        // Only now: had the writer failed, the story would still be there.
+        clearListedScenes(sessionRef?.current, storyRef.current);
+        await beginStoryFromBio(data.bio, askedCast);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not write a bio.');
       } finally {
@@ -224,6 +272,7 @@ export function useRoleplayBioFlow({
       requestBody,
       sessionRef,
       setError,
+      storyRef,
     ]
   );
 
@@ -242,7 +291,7 @@ export function useRoleplayBioFlow({
       }
       setBioLoading(true);
       try {
-        await beginStoryFromBio(nextBio);
+        await beginStoryFromBio(nextBio, activeStoryCastId() ?? null);
         setOwnBibleOpen(false);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not start from this bible.');

@@ -31,7 +31,15 @@ type Setup = {
   draft?: Partial<RoleplayToolCache>;
   search: string;
   /** What the person does once Story has opened and saved itself. */
-  then?: (story: Opened) => void;
+  then?: (story: Opened, browser: Browser) => void | Promise<void>;
+};
+type Browser = {
+  /** Story draws until nothing has changed for a while. */
+  rest: () => Promise<Opened>;
+  /** Story stays open for so long on its own clock, drawing as it needs. */
+  stay: (ms: number) => Promise<Opened>;
+  /** Another page is opened, or the tab is closed, at once: no time for the autosave. */
+  leave: (how: 'another page' | 'the tab closed') => Promise<void>;
 };
 type Result = {
   before: CharacterRecord[];
@@ -118,8 +126,14 @@ before(async () => {
   const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('@/lib/play/settings');
   const { getCharacter, applyCharacterRecord, loadCharacters, saveCharacters } =
     await import('@/lib/character/os');
-  const { loadSettingsCache, loadToolSettings, saveSharedSettings, saveToolSettings } =
-    await import('@/lib/settings/cache');
+  const {
+    invalidateSettingsCache,
+    loadSettingsCache,
+    loadToolSettings,
+    saveSharedSettings,
+    saveToolSettings,
+  } = await import('@/lib/settings/cache');
+  const { noteStoryOpened } = await import('@/lib/story/roleplay-library');
   const { resetBrowserStorageCache } = await import('@/lib/storage/browser-storage');
 
   /**
@@ -132,6 +146,7 @@ before(async () => {
     const storyRef = useRef(toolSettings.story) as { current: RoleplayToolCache['story'] };
     const { updateToolSettings } = useStorySessionGuard({
       activeSessionId: toolSettings.activeSessionId,
+      mounted,
       storyRef: storyRef as Parameters<typeof useStorySessionGuard>[0]['storyRef'],
       updateToolSettings: settings.updateToolSettings,
     });
@@ -187,18 +202,24 @@ before(async () => {
       slots = [];
       dirty = true;
       let story!: Opened;
+      const draw = () => {
+        if (!dirty) return false;
+        dirty = false;
+        at = 0;
+        effects = [];
+        // eslint-disable-next-line react-hooks/rules-of-hooks -- the stand-in's render
+        story = useStory(setup.page ?? 'desk');
+        for (const effect of effects) effect();
+        return true;
+      };
       const settle = async () => {
         // Until nothing has changed for three times the autosave's wait, and for enough turns that
         // a busy machine cannot use that time up in one of them.
         let quietSince = Date.now();
+        const giveUp = quietSince + 5_000;
         for (let turns = 0; turns < 40 || Date.now() - quietSince < 140; turns += 1) {
-          if (dirty) {
-            dirty = false;
-            at = 0;
-            effects = [];
-            // eslint-disable-next-line react-hooks/rules-of-hooks -- the stand-in's render
-            story = useStory(setup.page ?? 'desk');
-            for (const effect of effects) effect();
+          assert.ok(Date.now() < giveUp, 'Story never comes to rest');
+          if (draw()) {
             quietSince = Date.now();
             turns = 0;
           }
@@ -207,7 +228,39 @@ before(async () => {
       };
       await settle();
       if (setup.then) {
-        setup.then(story);
+        await setup.then(story, {
+          rest: async () => {
+            // The draft is stored right after the event, before the page draws again.
+            await Promise.resolve();
+            await settle();
+            return story;
+          },
+          stay: async ms => {
+            const until = Date.now() + ms / FASTER;
+            while (Date.now() < until) {
+              draw();
+              await new Promise(resolve => setTimeout(resolve, 1));
+            }
+            return story;
+          },
+          leave: async how => {
+            // As above.
+            await Promise.resolve();
+            draw();
+            // A closed tab runs no clean-up, only its last event.
+            if (how === 'the tab closed') window.dispatchEvent(new Event('pagehide'));
+            const { getCharacter: castNow } = await import('@/lib/character/os');
+            const atClose = castNow(setup.active);
+            for (const own of slots) own.cleanup?.();
+            if (how === 'the tab closed') assert.deepEqual(castNow(setup.active), atClose);
+            slots = [];
+            dirty = true;
+            if (how === 'the tab closed') {
+              noteStoryOpened(null);
+              invalidateSettingsCache();
+            }
+          },
+        });
         // The draft is stored right after the event, before the page draws again.
         await Promise.resolve();
         await settle();
@@ -515,4 +568,309 @@ describe('what a person changes in Story still reaches the Cast', () => {
     assert.deepEqual(record(result.after, 'a'), record(result.before, 'a'));
     assertStoryOn(result, record(result.before, 'a'));
   });
+});
+
+describe('Story left open comes to rest', () => {
+  it('does not go on saving after the settings were read again', async () => {
+    const active = cast('a', 'Aldous', true);
+    const { loadSettingsCache, SETTINGS_CACHE_UPDATED_EVENT } =
+      await import('@/lib/settings/cache');
+    let time: number | undefined;
+    await openStory({
+      casts: [active],
+      active: 'a',
+      draft: draftOf(active),
+      search: '',
+      then: async () => {
+        // Past the 2 s in which Story does not read the settings again after its own change; then
+        // as when the server's copy arrives.
+        await new Promise(resolve => setTimeout(resolve, 2_200));
+        time = loadSettingsCache().updatedAt;
+        window.dispatchEvent(new Event(SETTINGS_CACHE_UPDATED_EVENT));
+        await new Promise(resolve => setTimeout(resolve, 400));
+        assert.equal(loadSettingsCache().updatedAt, time);
+      },
+    });
+    assert.ok(time);
+  });
+});
+
+describe('nothing typed in Story is lost, though it only saves a change (#734)', () => {
+  const a = () => cast('a', 'Aldous', true);
+  const open = (then: Setup['then'], page: StoryPage = 'desk', casts = [a()]) =>
+    openStory({ page, casts, active: 'a', draft: draftOf(casts[0]!), search: '', then });
+  const bio = { ...a().bio!, personality: 'typed just now' };
+  const changeOnCastPage = async () => {
+    const { getCharacter, upsertCharacter } = await import('@/lib/character/os');
+    const now = getCharacter('a')!;
+    const tone = 'noir' as never;
+    upsertCharacter({ ...now, bio: { ...now.bio!, personality: 'changed on Cast' }, tone });
+  };
+
+  for (const page of ['desk', 'phone'] as const) {
+    for (const how of ['another page', 'the tab closed'] as const)
+      it(`${page}: ${how} right after typing`, async () => {
+        const result = await open(async (story, browser) => {
+          story.edit({ bio, setting: 'a night train', extraHints: 'more rain' });
+          await browser.leave(how);
+        }, page);
+        assert.deepEqual(result.stored.bio, bio);
+        assert.equal(result.stored.setting, 'a night train');
+        assert.equal(result.stored.extraHints, 'more rain');
+        assert.deepEqual(record(result.after, 'a').bio, bio);
+        assert.equal(record(result.after, 'a').setting, 'a night train');
+      });
+
+    it(`${page}: another Cast right after typing`, async () => {
+      const result = await open(
+        story => {
+          story.edit({ bio, setting: 'a night train' });
+          story.setActive('b');
+        },
+        page,
+        [a(), cast('b', 'Briony', true)]
+      );
+      assert.deepEqual(record(result.after, 'a').bio, bio);
+      assert.equal(record(result.after, 'a').setting, 'a night train');
+      assert.deepEqual(record(result.after, 'b'), record(result.before, 'b'));
+      assertStoryOn(result, record(result.before, 'b'));
+    });
+
+    it(`${page}: a field set back to what it was`, async () => {
+      const result = await open(async (story, browser) => {
+        story.edit({ setting: 'a night train' });
+        const { loadCharacters } = await import('@/lib/character/os');
+        const saved = await browser.rest();
+        assert.equal(record(loadCharacters(), 'a').setting, 'a night train');
+        saved.edit({ setting: a().setting });
+      }, page);
+      assert.equal(record(result.after, 'a').setting, a().setting);
+      assert.equal(result.stored.setting, a().setting);
+    });
+
+    it(`${page}: what the Cast page changed meanwhile stays, with an edit here`, async () => {
+      const result = await open(async (story, browser) => {
+        await changeOnCastPage();
+        await browser.rest();
+        story.edit({ setting: 'a night train' });
+      }, page);
+      const after = record(result.after, 'a');
+      assert.equal(after.bio?.personality, 'changed on Cast');
+      assert.equal(after.tone, 'noir');
+      assert.equal(after.setting, 'a night train');
+    });
+
+    it(`${page}: open for a minute, then a minute after another tab's message: no save`, async () => {
+      const cache = await import('@/lib/settings/cache');
+      await open(async (_story, browser) => {
+        // Past the 2 s in which Story does not read the settings again after its own change.
+        await browser.stay(2_200 * FASTER);
+        const { updatedAt } = cache.loadSettingsCache();
+        let told = 0;
+        window.addEventListener(cache.SETTINGS_CACHE_UPDATED_EVENT, () => (told += 1));
+        await browser.stay(60_000);
+        assert.equal(told, 0, 'by itself');
+        cache.invalidateSettingsCache();
+        cache.notifySettingsCacheUpdated();
+        await browser.stay(60_000);
+        assert.equal(told, 1, 'only the other tab’s message');
+        assert.equal(cache.loadSettingsCache().updatedAt, updatedAt);
+      }, page);
+    });
+
+    for (const how of ['another page', 'the tab closed'] as const) {
+      it(`${page}: ${how}: only what was typed here goes over a newer Cast`, async () => {
+        const result = await open(async (story, browser) => {
+          await changeOnCastPage();
+          story.edit({ setting: 'a night train' });
+          await browser.leave(how);
+        }, page);
+        const after = record(result.after, 'a');
+        assert.equal(after.bio?.personality, 'changed on Cast');
+        assert.equal(after.tone, 'noir');
+        assert.equal(after.setting, 'a night train');
+      });
+
+      it(`${page}: ${how} with nothing typed writes nothing`, async () => {
+        const { ROLEPLAY_LIBRARY_KEY } = await import('@/lib/story/roleplay-library');
+        const { readBrowserValue } = await import('@/lib/storage/browser-storage');
+        const { loadSettingsCache } = await import('@/lib/settings/cache');
+        const { loadCharacters } = await import('@/lib/character/os');
+        const all = () =>
+          JSON.stringify([
+            loadCharacters(),
+            readBrowserValue(ROLEPLAY_LIBRARY_KEY),
+            loadSettingsCache(),
+          ]);
+        await open(async (_story, browser) => {
+          await changeOnCastPage();
+          await browser.stay(100);
+          const before = all();
+          await browser.leave(how);
+          assert.equal(all(), before);
+        }, page);
+      });
+
+      it(`${page}: typed, then ${how} and a link to another Cast`, async () => {
+        const result = await open(
+          async (story, browser) => {
+            story.edit({ bio, setting: 'a night train' });
+            await browser.leave(how);
+            Object.assign(window.location, { search: '?character=b' });
+          },
+          page,
+          [a(), cast('b', 'Briony', true)]
+        );
+        assert.deepEqual(record(result.after, 'a').bio, bio);
+        assert.equal(record(result.after, 'a').setting, 'a night train');
+        assert.deepEqual(record(result.after, 'b'), record(result.before, 'b'));
+        assertStoryOn(result, record(result.before, 'b'));
+      });
+
+      it(`${page}: typed, another Cast picked, and ${how} at once`, async () => {
+        const result = await open(
+          async (story, browser) => {
+            story.edit({ bio, setting: 'a night train' });
+            story.setActive('b');
+            await browser.leave(how);
+          },
+          page,
+          [a(), cast('b', 'Briony', true)]
+        );
+        assert.deepEqual(record(result.after, 'a').bio, bio);
+        assert.equal(record(result.after, 'a').setting, 'a night train');
+        assert.deepEqual(record(result.after, 'b'), record(result.before, 'b'));
+      });
+    }
+
+    for (const id of ['a', 'char-rp-a'])
+      for (const how of ['another page', 'the tab closed', 'another Cast', 'stays open'] as const)
+        it(`${page}: ${id} removed meanwhile is not made again: ${how}`, async () => {
+          const { forgetCastWithStorySession } = await import('@/lib/character/cast-remove');
+          const { getRoleplayLibrarySession } = await import('@/lib/story/roleplay-library');
+          const others = cast('b', 'Briony', true);
+          const lead = cast(id, 'Aldous', true);
+          await openStory({
+            page,
+            casts: [lead, others],
+            active: id,
+            // With a scene: a story that was only opened is not in the list.
+            draft: {
+              ...draftOf(lead),
+              story: [{ id: 'one', title: 'A pier', blurb: 'a pier', prompt: 'a pier', at: 1 }],
+            },
+            search: '',
+            then: async (story, browser) => {
+              const { loadCharacters } = await import('@/lib/character/os');
+              forgetCastWithStorySession(id);
+              story.edit({ bio, setting: 'a night train' });
+              if (how === 'another Cast') story.setActive('b');
+              if (how === 'another Cast' || how === 'stays open') await browser.rest();
+              else await browser.leave(how);
+              assert.deepEqual(
+                loadCharacters().map(entry => entry.id),
+                ['b']
+              );
+              // The story of a Cast made in Story goes with it; another's is kept, with the words.
+              const kept = getRoleplayLibrarySession(sessionOf(id));
+              assert.equal(kept?.snapshot.setting, id === 'a' ? 'a night train' : undefined);
+            },
+          });
+        });
+
+    for (const id of ['a', 'char-rp-a'])
+      for (const how of ['another page', 'the tab closed'] as const)
+        it(`${page}: ${id} removed, words typed, ${how}: Story opened again still shows them`, async () => {
+          const { forgetCastWithStorySession } = await import('@/lib/character/cast-remove');
+          const lead = cast(id, 'Aldous', true);
+          const result = await openStory({
+            page,
+            casts: [lead, cast('b', 'Briony', true)],
+            active: id,
+            draft: draftOf(lead),
+            search: '',
+            then: async (story, browser) => {
+              forgetCastWithStorySession(id);
+              story.edit({ bio, setting: 'a night train' });
+              await browser.leave(how);
+            },
+          });
+          for (const draft of [result.story.draft, result.stored]) {
+            assert.deepEqual(draft.bio, bio);
+            assert.equal(draft.setting, 'a night train');
+          }
+          assert.deepEqual(
+            result.after.map(entry => entry.id),
+            ['b']
+          );
+        });
+
+    for (const id of ['a', 'char-rp-a']) {
+      /** Removed, words typed and saved, then Undo; `next` goes on from there. */
+      const undone = async (next: NonNullable<Setup['then']>) => {
+        const { forgetCastWithStorySession, restoreCastWithStorySession } =
+          await import('@/lib/character/cast-remove');
+        const lead = cast(id, 'Aldous', true);
+        const result = await openStory({
+          page,
+          casts: [lead],
+          active: id,
+          draft: draftOf(lead),
+          search: '',
+          then: async (story, browser) => {
+            const removed = forgetCastWithStorySession(id)!;
+            story.edit({ setting: 'a night train' });
+            await browser.rest();
+            restoreCastWithStorySession(removed);
+            await next(story, browser);
+          },
+        });
+        return { result, after: record(result.after, id), before: record(result.before, id) };
+      };
+
+      it(`${page}: ${id} removed, words typed, Undo, one more edit: both reach the Cast`, async () => {
+        const { after, before } = await undone(async (story, browser) => {
+          story.edit({ tone: 'noir' });
+          await browser.rest();
+        });
+        assert.deepEqual([after.setting, after.tone], ['a night train', 'noir']);
+        assert.deepEqual(after.bio, before.bio);
+      });
+
+      it(`${page}: ${id} removed, words typed, Undo, changed on Cast: only what was typed goes over it`, async () => {
+        const { after } = await undone(async (story, browser) => {
+          const { getCharacter, upsertCharacter } = await import('@/lib/character/os');
+          const now = getCharacter(id)!;
+          const newer = { ...now.bio!, personality: 'changed on Cast' };
+          upsertCharacter({ ...now, bio: newer, customPersona: 'changed too' });
+          story.edit({ tone: 'noir' });
+          await browser.rest();
+        });
+        assert.deepEqual([after.setting, after.tone], ['a night train', 'noir']);
+        assert.deepEqual([after.bio?.personality, after.customPersona], ['changed on Cast', 'changed too']);
+      });
+
+      it(`${page}: ${id} removed, words typed, Undo, a pause, one more edit: both reach the Cast`, async () => {
+        const { after } = await undone(async (story, browser) => {
+          await browser.rest();
+          story.edit({ tone: 'noir' });
+          await browser.leave('another page');
+        });
+        assert.deepEqual([after.setting, after.tone], ['a night train', 'noir']);
+      });
+
+      // Nothing is saved without a change, so words typed before Undo wait for the next one.
+      for (const how of ['another page', 'the tab closed'] as const)
+        it(`${page}: ${id} removed, words typed, Undo, ${how}: Story opened again has the Cast as Undo left it`, async () => {
+          const { getCharacter } = await import('@/lib/character/os');
+          let left: CharacterRecord | undefined;
+          const { result, after } = await undone(async (_story, browser) => {
+            left = structuredClone(getCharacter(id));
+            await browser.leave(how);
+          });
+          assert.deepEqual(after, left);
+          assertStoryOn(result, after);
+        });
+    }
+  }
 });

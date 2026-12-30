@@ -1,0 +1,1 @@
+- Gallery: when many takes finish together, Castcut now checks the server once instead of once per take, so saves are no longer rejected for asking too often (#512).

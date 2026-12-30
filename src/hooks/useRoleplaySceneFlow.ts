@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
+import { activeStoryCastId } from '@/lib/story/late-send';
 import {
   buildRoleplayRequestBody,
   requestRoleplayStillPrompt,
@@ -22,6 +23,7 @@ import {
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
 import { storyHasBeat, storyWithoutUnwrittenBeat } from '@/lib/story/roleplay-story-write';
+import { dropUnwrittenListedScene } from '@/lib/story/roleplay-library';
 import type { RoleplayToolCache } from '@/lib/play/settings';
 import {
   roleplayHandNote,
@@ -45,7 +47,7 @@ type UseRoleplaySceneFlowOptions = {
     beat: RoleplayStoryBeat,
     bio: RoleplayBio,
     writingStory: RoleplayStoryBeat[],
-    options: { queueStill: boolean; liveStory?: boolean }
+    options: { queueStill: boolean; liveStory?: boolean; askedCast: string | null }
   ) => Promise<RoleplayStoryBeat[]>;
   skipStillForClip: boolean;
   autoQueue: boolean;
@@ -201,6 +203,8 @@ export function useRoleplaySceneFlow({
       }
       setPlayingId(scene.id);
       setError(null);
+      const playedIn = sessionRef?.current;
+      const askedCast = activeStoryCastId() ?? null;
       const playing: RoleplayScene =
         roleplayStoryPhase(storyRef.current) === 'finale' ? { ...scene, kind: 'ending' } : scene;
       const rejectedScenes = rememberRejectedScenes(scenes, playing);
@@ -224,6 +228,7 @@ export function useRoleplaySceneFlow({
         const nextStory = await commitStill(data, beat, bio, writingStory, {
           queueStill: autoQueue && !skipStillForClip,
           liveStory: true,
+          askedCast,
         });
         // Taken back or started over meanwhile: no next cards for a story that moved on.
         if (!storyHasBeat(nextStory, beat)) {
@@ -271,6 +276,7 @@ export function useRoleplaySceneFlow({
           );
         }
       } catch (err) {
+        dropUnwrittenListedScene(playedIn, beat);
         updateToolSettings({ story: storyWithoutUnwrittenBeat(storyRef.current, beat) });
         setError(err instanceof Error ? err.message : 'Could not play that scene.');
       } finally {
@@ -287,6 +293,7 @@ export function useRoleplaySceneFlow({
       rememberRejectedScenes,
       requestBody,
       scenes,
+      sessionRef,
       setScenes,
       showHand,
       skipStillForClip,

@@ -3,6 +3,7 @@
  * useRoleplayBioFlow, commitStill). Pure, so both pages make them the same way.
  */
 
+import { sceneNotWritten } from '@/lib/storage/record-list-sync';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
 import type { RoleplayBeatOutput } from '@/lib/story/roleplay-film';
 
@@ -35,13 +36,13 @@ export function storyHasBeat(
 
 /**
  * The reel after a scene's still could not be written: the scene leaves the reel unless it
- * already has a prompt. Applied to the reel as it is now, not as it was when the write began.
+ * has a prompt or something made. Applied to the reel as it is now, not as it was when the write began.
  */
 export function storyWithoutUnwrittenBeat(
   story: readonly RoleplayStoryBeat[],
   beat: Pick<RoleplayStoryBeat, 'id' | 'at'>
 ): RoleplayStoryBeat[] {
   return story.filter(
-    entry => !(entry.id === beat.id && entry.at === beat.at) || Boolean(entry.prompt)
+    entry => !(entry.id === beat.id && entry.at === beat.at) || !sceneNotWritten(entry)
   );
 }

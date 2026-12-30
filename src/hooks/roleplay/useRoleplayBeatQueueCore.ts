@@ -1,7 +1,12 @@
 'use client';
 
 import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
-import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
+import {
+  noteStillWrittenHere,
+  releaseInterruptedStoryWrites,
+  stillWriteEnded,
+  storyBeatKey,
+} from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
 import {
@@ -44,6 +49,18 @@ import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { applyCharacterRecord, castLoraSessionIds, getCharacter } from '@/lib/character/os';
 import { storyCastLines, storyFamilyRomance, storyPeople } from '@/lib/story/cast-lines';
 import { upsertCharacterFromRoleplaySession } from '@/lib/play/cast';
+import {
+  activeStoryCastId,
+  assertStorySend,
+  mayStorySend,
+  sayStoryNotSent,
+  sayStoryNotUpdated,
+  StoryNotSentError,
+  type StorySend,
+} from '@/lib/story/late-send';
+import { withoutUnsentStillTake } from '@/lib/story/roleplay-gallery-takes';
+import { saveListedSceneResult, type SceneResult } from '@/lib/story/roleplay-library';
+import { anotherStoryStored, sayIfSceneGone } from '@/hooks/roleplay/story-page-left';
 import {
   buildRoleplayQueueStillOptions,
   resolveStoryAdultQueueModel,
@@ -95,7 +112,9 @@ import type { CharacterAgeBand } from '@/lib/character/appearance';
 import { roleplaySceneWritePlan, storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import { dispatchWebhook } from '@/lib/settings/webhook-settings';
-import { snapshotRoleplaySession } from '@/lib/story/roleplay-library';
+import { saySentNotAdded } from '@/lib/story/scene-take-notices';
+import { SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
+import { snapshotRoleplaySession, withCastFieldsOfNow } from '@/lib/story/roleplay-library';
 import { syncSharedIdentityToCast, withCastFaceQueueParams } from '@/lib/look/outfit-plate';
 import {
   loadWardrobeGarmentThumbManifest,
@@ -318,19 +337,20 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     toolSettings.customGarmentImageUrl
   );
   /** Clean-rated still with no outfit image: name everyday clothes when the writer named none. */
-  // A scene left "Writing still…" by a page that closed mid-write is released once, so Retry
-  // can write it again (story-beat-edit: releaseInterruptedStoryWrites).
+  // A scene left "Writing still…" by a page that closed mid-write is released when this page first
+  // sees it, so Retry can write it again (story-beat-edit: releaseInterruptedStoryWrites). A link
+  // brings its story after the one that was open before.
   const [openedAt] = useState(() => Date.now());
-  const releasedWritesRef = useRef(false);
+  const seenScenesRef = useRef(new Set<string>());
   useEffect(() => {
-    if (releasedWritesRef.current || storyRef.current.length === 0) {
-      return;
-    }
-    releasedWritesRef.current = true;
-    const released = releaseInterruptedStoryWrites(storyRef.current, openedAt);
+    const seen = seenScenesRef.current;
+    const fresh = storyRef.current.filter(beat => !seen.has(storyBeatKey(beat)));
+    for (const beat of fresh) seen.add(storyBeatKey(beat));
+    const released = releaseInterruptedStoryWrites(fresh, openedAt);
     if (released) {
-      storyRef.current = released;
-      updateToolSettings({ story: released });
+      const story = storyRef.current.map(beat => released[fresh.indexOf(beat)] ?? beat);
+      storyRef.current = story;
+      updateToolSettings({ story });
     }
   }, [openedAt, storyRef, toolSettings.story, updateToolSettings]);
 
@@ -350,7 +370,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
   );
 
   const stampRoleplayCharacter = useCallback(
-    (cache?: Partial<RoleplayToolCache>) => {
+    (send: StorySend, cache?: Partial<RoleplayToolCache>) => {
+      assertStorySend(send);
       const session = snapshotRoleplaySession({
         ...toolSettings,
         ...cache,
@@ -360,12 +381,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       if (!session) {
         return undefined;
       }
-      const character = upsertCharacterFromRoleplaySession(session);
+      const character = upsertCharacterFromRoleplaySession(withCastFieldsOfNow(session));
       if (character) {
         saveSharedSettings({
           ...loadSettingsCache().shared,
           ...applyCharacterRecord(character),
         });
+        send.cast = character.id;
       }
       return character;
     },
@@ -374,11 +396,12 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
 
   const roleplayCharacterQueueFields = useCallback(
     (
+      send: StorySend,
       cache?: Partial<RoleplayToolCache>,
       queueParamsBase?: Record<string, unknown>,
       options?: { beat?: RoleplayStoryBeat; hasPoseGuide?: boolean }
     ) => {
-      const character = stampRoleplayCharacter(cache);
+      const character = stampRoleplayCharacter(send, cache);
       const identityStrength = storyIdentityLockStrengthForBeat(shared.ipAdapterStrength ?? 0.75, {
         beat: options?.beat,
         hasPoseGuide: options?.hasPoseGuide,
@@ -414,13 +437,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
    * however the prompt dressed her (live 2026-09-27; the face crop dressed both seeds).
    */
   const resolveNudeFaceForBeat = useCallback(
-    async (beat: RoleplayStoryBeat): Promise<string | null> => {
+    async (send: StorySend, beat: RoleplayStoryBeat): Promise<string | null> => {
       const needsFaceOnly = adult ? storyBeatOmitsGarmentPackshot(beat, adult) : !hasOutfitImage;
       if (playAs !== 'photo' || !needsFaceOnly) {
         return null;
       }
       return resolveStoryNudeFaceFilename({
-        character: stampRoleplayCharacter(),
+        character: stampRoleplayCharacter(send),
         referenceFilename: referenceImageFilename,
         referenceUrl: referenceImageUrl,
         model: shared.model,
@@ -443,7 +466,11 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
    * reference (see klein-face-reference.ts). Null when Image 1 already is the face crop.
    */
   const resolveKleinFaceReferenceForBeat = useCallback(
-    async (nudeFace: string | null, headcount?: number): Promise<string | null> => {
+    async (
+      send: StorySend,
+      nudeFace: string | null,
+      headcount?: number
+    ): Promise<string | null> => {
       if (
         playAs !== 'photo' ||
         !shouldAppendKleinFaceReference({
@@ -455,7 +482,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return null;
       }
       return resolveStoryNudeFaceFilename({
-        character: stampRoleplayCharacter(),
+        character: stampRoleplayCharacter(send),
         referenceFilename: referenceImageFilename,
         referenceUrl: referenceImageUrl,
         model: shared.model,
@@ -1047,12 +1074,50 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
 
   const skipStillForClip = roleplaySceneWritePlan({ beatOutput, autoQueue }).skipStill;
 
-  const commitStill = useCallback(
+  const leftRef = useRef(false);
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+    };
+  }, []);
+  /** Another story is open now, here or on another page: this scene isn't in the open draft. */
+  const isElsewhere = useCallback(
+    (beat: RoleplayStoryBeat) =>
+      (leftRef.current || !storyHasBeat(storyRef.current, beat)) &&
+      anotherStoryStored(toolSettings.activeSessionId, storyRef.current),
+    [storyRef, toolSettings.activeSessionId]
+  );
+
+  /**
+   * A job's result goes on its scene: `patch` in the open story, or `result` on its own scene in
+   * the listed story when another one is open. Whether it did.
+   */
+  const landResult = useCallback(
+    (began: RoleplayStoryBeat, patch: Partial<RoleplayStoryBeat>, result: SceneResult) => {
+      if (isElsewhere(began)) {
+        const saved = saveListedSceneResult(toolSettings.activeSessionId, began, result);
+        if (saved === 'full') saySentNotAdded(began.title.trim(), result.what);
+        if (!saved && result.state !== 'waits') sayStoryNotUpdated(began.title.trim());
+        return Boolean(saved);
+      }
+      if (!storyHasBeat(storyRef.current, began)) {
+        sayIfSceneGone(storyRef, began);
+        return false;
+      }
+      updateToolSettings({ story: patchRoleplayStoryBeat(storyRef.current, began, patch) });
+      return true;
+    },
+    [isElsewhere, storyRef, toolSettings.activeSessionId, updateToolSettings]
+  );
+
+  const writeStill = useCallback(
     async (
       data: RoleplayApiPayload,
       beat: RoleplayStoryBeat,
       nextBio: RoleplayBio,
       currentStory: RoleplayStoryBeat[],
+      send: StorySend & { words?: Pick<RoleplayStoryBeat, 'prompt' | 'stillBrief'> },
       options?: {
         queueStill?: boolean;
         /**
@@ -1081,10 +1146,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         });
       }
       const queueStill = options?.queueStill ?? autoQueue;
+      let sentId: string | undefined;
       // Kept when the map's upload fails: the words still say how many people there are.
       let plannedPeople: number | undefined;
+      // Not sent: the words are kept as for a still that isn't asked for.
+      let sending = queueStill && mayStorySend(send);
       const poseGuide =
-        queueStill && playAs === 'photo'
+        sending && playAs === 'photo'
           ? await resolvePoseGuideForBeat(beat, {
               stillText: data.prompt,
               onPlanned: people => {
@@ -1106,7 +1174,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const footwear =
         adult || beatOwnsFootwear(beat.blurb) ? '' : normalizeFootwear(toolSettings.footwear);
       // Dress plate: she is dressed once, and this still starts from that plate.
-      const dressPlate = queueStill ? await resolveDressPlateForBeat(beat) : null;
+      sending = sending && mayStorySend(send);
+      const dressPlate = sending ? await resolveDressPlateForBeat(beat) : null;
       const promptWithPose = [
         // Two figures, clean or PG-13: who the second person is (2.1 drops a two-person map).
         storyTwoPeopleLine(promptSource, people, {
@@ -1118,7 +1187,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         dressPlate && dressAsPlate ? DRESS_PLATE_OUTFIT_LINE : footwearPromptLine(footwear),
         withRoleplayPoseGuidePrompt(
           dressForRating(promptSource, people),
-          Boolean(poseGuide) || (!queueStill && playAs === 'photo'),
+          Boolean(poseGuide) || (!sending && playAs === 'photo'),
           shared.renderRealismMode,
           shared.model,
           {
@@ -1141,9 +1210,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         .filter(Boolean)
         .join('\n');
       const prompt = await actions.finalizePrompt(promptWithPose, beat.title);
+      // What the scene writer described (before locks) — the next still keeps its continuity.
+      const stillBrief = roleplayStillBrief(promptSource);
+      send.words = { prompt, ...(stillBrief ? { stillBrief } : {}) };
       // Taken back or started over while it was written: queue nothing, save nothing (the bible
       // too may have been replaced since).
-      if (options?.liveStory && !storyHasBeat(storyRef.current, beat)) {
+      if (options?.liveStory && !storyHasBeat(storyRef.current, beat) && !isElsewhere(beat)) {
+        sayIfSceneGone(storyRef, beat);
         return storyRef.current;
       }
       rememberDraftFields({
@@ -1159,8 +1232,6 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         prompt: prompt.slice(0, 500),
         completedAt: Date.now(),
       });
-      // What the scene writer described (before locks) — the next still keeps its continuity.
-      const stillBrief = roleplayStillBrief(promptSource);
       let stillPatch: Partial<RoleplayStoryBeat> = {
         prompt,
         // The prompt now says what the scene says — an edited scene is no longer waiting.
@@ -1187,9 +1258,12 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         };
       }
       if (queueStill && !familyClash) {
+        if (!sending) throw new StoryNotSentError();
+        assertStorySend(send);
         await loadWardrobeGarmentThumbManifest();
-        const nudeFace = await resolveNudeFaceForBeat(beat);
+        const nudeFace = await resolveNudeFaceForBeat(send, beat);
         const kleinFace = await resolveKleinFaceReferenceForBeat(
+          send,
           nudeFace,
           poseGuide?.prompt.headcount
         );
@@ -1223,6 +1297,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           poseLayoutFromKey(poseGuide?.expect.poseKey)
         );
         const charOpts = roleplayCharacterQueueFields(
+          send,
           { bio: nextBio, story: currentStory },
           stillOpts?.queueParamsBase,
           {
@@ -1274,9 +1349,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           surface: 'story',
           replaces: beat.imageUrl?.trim() ? beat.promptId : null,
         });
+        // The scene's stills as they are now: another one may have come while this was written.
+        sentId = promptId;
+        const now = options?.liveStory
+          ? storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at)
+          : undefined;
+        const queued = roleplayStillQueueResultPatch(now ?? { ...beat, prompt }, promptId);
+        if (now && Object.keys(queued).length === 0 && !isElsewhere(beat)) {
+          if (promptId) saySentNotAdded(now.title, 'still');
+          return storyRef.current;
+        }
         stillPatch = {
           ...stillPatch,
-          ...roleplayStillQueueResultPatch({ ...beat, prompt }, promptId),
+          ...queued,
           promptCheck,
           referenceNote,
           ...(poseGuide?.imageUrl ? { poseGuideUrl: poseGuide.imageUrl } : {}),
@@ -1288,7 +1373,17 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         // Prompt is ready — clear writing so the reel does not say "Queueing…" with no Comfy job.
         stillPatch = { ...stillPatch, stillStatus: undefined };
       }
+      if (isElsewhere(beat)) {
+        landResult(beat, stillPatch, {
+          what: 'still',
+          state: sentId ? 'sent' : queueStill ? 'failed' : 'not asked',
+          promptId: sentId,
+          words: send.words,
+        });
+        return storyRef.current;
+      }
       if (options?.liveStory && !storyHasBeat(storyRef.current, beat)) {
+        sayIfSceneGone(storyRef, beat);
         return storyRef.current;
       }
       const nextStory = patchRoleplayStoryBeat(
@@ -1296,7 +1391,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         beat,
         stillPatch
       );
-      updateToolSettings({ bio: nextBio, story: nextStory });
+      // Not the bible: it may have been changed, or put back, while the scene was written.
+      updateToolSettings({ story: nextStory });
       return nextStory;
     },
     [
@@ -1315,6 +1411,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       resolveDressPlateForBeat,
       dressAsPlate,
       roleplayCharacterQueueFields,
+      isElsewhere,
+      landResult,
       shared.model,
       shared.renderRealismMode,
       storyRef,
@@ -1322,6 +1420,58 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       updateToolSettings,
       castRef,
     ]
+  );
+
+  const commitStill = useCallback(
+    async (
+      data: RoleplayApiPayload,
+      beat: RoleplayStoryBeat,
+      nextBio: RoleplayBio,
+      currentStory: RoleplayStoryBeat[],
+      options?: {
+        queueStill?: boolean;
+        liveStory?: boolean;
+        /** The active Cast when it was asked for, before its words were written. */
+        askedCast?: string | null;
+      }
+    ) => {
+      const send: Parameters<typeof writeStill>[4] = {
+        sessionId: toolSettings.activeSessionId,
+        cast:
+          options?.askedCast === undefined ? activeStoryCastId() : (options.askedCast ?? undefined),
+        pressed: true,
+      };
+      let written: RoleplayStoryBeat[];
+      try {
+        written = await writeStill(data, beat, nextBio, currentStory, send, options);
+      } catch (err) {
+        const notSent = err instanceof StoryNotSentError;
+        // Its story isn't open any more: what was written for it is kept there.
+        if (!notSent && !(send.words && isElsewhere(beat))) throw err;
+        const now =
+          storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
+        const failed = {
+          ...send.words,
+          textEdited: undefined,
+          stillWriteInterrupted: undefined,
+          promptCheck: undefined,
+          ...roleplayStillQueueResultPatch({ ...now, ...send.words }, undefined),
+        };
+        const landed = landResult(beat, failed, {
+          what: 'still',
+          state: 'failed',
+          words: send.words,
+        });
+        if (!notSent) setError(err instanceof Error ? err.message : 'Could not queue a still.');
+        else if (landed) sayStoryNotSent(beat.title.trim(), 'still');
+        written = patchRoleplayStoryBeat(storyRef.current, beat, failed);
+      }
+      // Its story isn't open any more: no next cards, and no facts, for it.
+      return isElsewhere(beat)
+        ? written.filter(entry => entry.id !== beat.id || entry.at !== beat.at)
+        : written;
+    },
+    [isElsewhere, landResult, setError, storyRef, toolSettings.activeSessionId, writeStill]
   );
 
   const queueBeat = useCallback(
@@ -1340,7 +1490,25 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       const latest =
         storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? beat;
       const retry = options?.retry === true || canRetryRoleplayStill(latest);
+      if (retry && sceneFull(latest, 'still')) {
+        setError(SCENE_FULL.still);
+        return;
+      }
+      // The page makes this one again by itself; the others were asked for.
+      const pressed = options?.strongAgeLine !== true;
+      const send: StorySend = {
+        sessionId: toolSettings.activeSessionId,
+        cast: pressed
+          ? activeStoryCastId()
+          : castRef.current.activeCharacterId?.trim() || undefined,
+        pressed,
+      };
+      if (!pressed && !mayStorySend(send)) {
+        sayStoryNotSent(latest.title.trim(), 'still');
+        return;
+      }
       setError(null);
+      noteStillWrittenHere(latest);
       const startPatch = retry
         ? beginRoleplayStillRetryPatch(latest)
         : { stillStatus: 'writing' as const };
@@ -1429,6 +1597,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             })
           )
         );
+        assertStorySend(send);
         const dressPlate = await resolveDressPlateForBeat(latest);
         const retryFootwear =
           adult || beatOwnsFootwear(latest.blurb) ? '' : normalizeFootwear(toolSettings.footwear);
@@ -1469,8 +1638,9 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         ]
           .filter(Boolean)
           .join('\n');
-        const nudeFace = await resolveNudeFaceForBeat(latest);
+        const nudeFace = await resolveNudeFaceForBeat(send, latest);
         const kleinFace = await resolveKleinFaceReferenceForBeat(
+          send,
           nudeFace,
           poseGuide?.prompt.headcount
         );
@@ -1507,6 +1677,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           poseLayoutFromKey(poseGuide?.expect.poseKey)
         );
         const charOpts = roleplayCharacterQueueFields(
+          send,
           undefined,
           {
             ...stillOpts?.queueParamsBase,
@@ -1568,29 +1739,57 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           replaces: parentPromptId,
         });
       } catch (err) {
+        if (err instanceof StoryNotSentError) {
+          const now = storyRef.current.find(
+            entry => entry.id === latest.id && entry.at === latest.at
+          ) ?? { ...latest, ...startPatch };
+          const landed = landResult(
+            latest,
+            pressed ? roleplayStillQueueResultPatch(now, undefined) : withoutUnsentStillTake(now),
+            { what: 'still', state: pressed ? 'failed' : 'waits' }
+          );
+          if (landed) sayStoryNotSent(latest.title.trim(), 'still');
+          stillWriteEnded(latest);
+          return;
+        }
         setError(err instanceof Error ? err.message : 'Could not queue a still.');
       }
-      const after = storyRef.current.find(
-        entry => entry.id === latest.id && entry.at === latest.at
-      ) ?? {
-        ...latest,
-        ...startPatch,
-      };
-      updateToolSettings({
-        story: patchRoleplayStoryBeat(storyRef.current, latest, {
-          ...roleplayStillQueueResultPatch(after, promptId),
-          promptCheck,
-          referenceNote,
-          ...(poseGuideUrl
-            ? { poseGuideUrl }
-            : poseGuideExpectBase?.wordsOnly
-              ? { poseGuideUrl: undefined }
+      try {
+        if (isElsewhere(latest)) {
+          const state = promptId ? 'sent' : 'failed';
+          landResult(latest, {}, { what: 'still', state, promptId });
+          return;
+        }
+        sayIfSceneGone(storyRef, latest);
+        const after = storyRef.current.find(
+          entry => entry.id === latest.id && entry.at === latest.at
+        ) ?? {
+          ...latest,
+          ...startPatch,
+        };
+        const patch = roleplayStillQueueResultPatch(after, promptId);
+        if (Object.keys(patch).length === 0) {
+          if (promptId) saySentNotAdded(after.title, 'still');
+          return;
+        }
+        updateToolSettings({
+          story: patchRoleplayStoryBeat(storyRef.current, latest, {
+            ...patch,
+            promptCheck,
+            referenceNote,
+            ...(poseGuideUrl
+              ? { poseGuideUrl }
+              : poseGuideExpectBase?.wordsOnly
+                ? { poseGuideUrl: undefined }
+                : {}),
+            ...(poseGuideExpectBase && promptId
+              ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
               : {}),
-          ...(poseGuideExpectBase && promptId
-            ? { poseGuideExpect: { ...poseGuideExpectBase, promptId } }
-            : {}),
-        }),
-      });
+          }),
+        });
+      } finally {
+        stillWriteEnded(latest);
+      }
     },
     [
       actions,
@@ -1608,10 +1807,13 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
       dressAsPlate,
       toolSettings.footwear,
       roleplayCharacterQueueFields,
+      isElsewhere,
+      landResult,
       setError,
       shared.model,
       shared.renderRealismMode,
       storyRef,
+      toolSettings.activeSessionId,
       updateToolSettings,
       castRef,
     ]
@@ -1624,7 +1826,8 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     queueBeat,
     queueStillOptions,
     roleplayCharacterQueueFields,
-    stampRoleplayCharacter,
+    isElsewhere,
+    landResult,
   };
 }
 

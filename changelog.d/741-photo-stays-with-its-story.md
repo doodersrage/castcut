@@ -1,0 +1,1 @@
+- Story: a photo whose background is still being removed no longer lands in another Cast's story when you open that one meanwhile. You're told, and which photo to pick again if you had just chosen it (#741).

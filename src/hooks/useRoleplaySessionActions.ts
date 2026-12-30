@@ -1,13 +1,8 @@
 'use client';
 
 import { useCallback, useState, type MutableRefObject } from 'react';
-import { countOf } from '@/lib/app/loss-question';
-import { undoNotice } from '@/lib/app/undo-notice';
-import { pushAppToast } from '@/lib/app/toast';
-import { storyStartOverUndo } from '@/lib/story/start-over-undo';
-import { storedStorySessionId } from '@/lib/story/roleplay-library';
+import { useStoryClears } from '@/hooks/roleplay/useStoryClears';
 import {
-  roleplayUndoSceneQuestion,
   CUSTOM_ROLEPLAY_PERSONA_ID,
   ROLEPLAY_CONTENT,
   ROLEPLAY_TONES,
@@ -26,7 +21,6 @@ import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
 import { buildStoryFixAreaTarget } from '@/lib/story/roleplay-fix-area';
 import type { RoleplayScene } from '@/lib/story/roleplay';
 import type { RoleplayToolCache } from '@/lib/play/settings';
-import { confirmAction } from '@/components/ui/ConfirmDialog';
 
 type AssembledFilmRef = MutableRefObject<{ filename: string; data: Uint8Array } | null>;
 
@@ -184,40 +178,13 @@ export function useRoleplaySessionActions({
     setOwnBibleOpen(false);
   }, [setOwnBibleOpen, setScenes, updateToolSettings]);
 
-  /** Clear the scenes, keep the bible. The question is asked in the page (StoryStartOverDialog). */
-  const restartStory = useCallback(() => {
-    const previousStory = structuredClone(storyRef.current);
-    const previousRejected = structuredClone(toolSettings.rejectedScenes ?? []);
-    // The story cleared: Undo puts it back only while this session is still the open one.
-    const clearedOn = sessionRef.current;
-    updateToolSettings({ story: [], rejectedScenes: [] });
-    setScenes([]);
-    if (previousStory.length > 0) {
-      undoNotice({
-        text: `Cleared ${countOf(previousStory.length, 'scene')} from the story`,
-        undo: storyStartOverUndo({
-          clearedOn,
-          openSessions: () => [sessionRef.current, storedStorySessionId()],
-          restore: () =>
-            updateToolSettings({ story: previousStory, rejectedScenes: previousRejected }),
-          refuse: text => pushAppToast({ text, tone: 'danger' }),
-        }),
-      });
-    }
-  }, [sessionRef, setScenes, storyRef, toolSettings.rejectedScenes, updateToolSettings]);
-
-  /** Take the last scene back out of the reel — the step before it is open again. */
-  const undoLastScene = useCallback(async () => {
-    const last = storyRef.current[storyRef.current.length - 1];
-    if (!last || !(await confirmAction(roleplayUndoSceneQuestion(last.title)))) {
-      return;
-    }
-    // The reel as it is now: a still that finished while the question was open stays.
-    const story = storyRef.current;
-    if (story.length === 0) return;
-    updateToolSettings({ story: story.slice(0, -1) });
-    setScenes([]);
-  }, [setScenes, storyRef, updateToolSettings]);
+  const { restartStory, undoLastScene } = useStoryClears({
+    storyRef,
+    sessionRef,
+    rejectedScenes: toolSettings.rejectedScenes,
+    updateToolSettings,
+    setScenes,
+  });
 
   return {
     undoLastScene,
