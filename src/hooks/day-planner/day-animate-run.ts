@@ -84,12 +84,29 @@ export type DayAnimateSteps = {
     model: string;
   }) => Promise<string | undefined>;
   framing: (imageUrl: string) => Promise<TalkingFraming>;
+  /** Optional check-aware framing read that reports failed face detection with its reason. */
+  framingCheck?: (
+    imageUrl: string
+  ) => Promise<
+    { checked: true; framing: TalkingFraming } | { checked: false; framing: 'mid'; reason: string }
+  >;
   /** A chest-up crop to start a talking clip from (null: the still as it is). */
   framedStill: (imageUrl: string) => Promise<DayAnimateStart | null>;
   stillBody: (
     imageUrl: string,
     stillPrompt?: string | null
   ) => Promise<{ posture: 'seated' | 'upright' | null; limbs: StillLimbHolds } | null>;
+  /** Optional check-aware pose read that reports failed pose detection with its reason. */
+  stillBodyCheck?: (
+    imageUrl: string,
+    stillPrompt?: string | null
+  ) => Promise<
+    | {
+        checked: true;
+        body: { posture: 'seated' | 'upright' | null; limbs: StillLimbHolds } | null;
+      }
+    | { checked: false; body: null; reason: string }
+  >;
   lineDeliveries: (
     lines: Array<{ id: string; speaker: string; text: string; context?: string }>,
     llm: ReturnType<typeof sharedLlmRequestBody>
@@ -361,18 +378,36 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
       : null;
   // Kept whole and not already close: wording that holds the framing, or LTX punches in
   // to her face (talking-clip-framing.ts).
-  const framing =
-    speaking && !conversation && !partnerTwoShot && !framed && imageUrl
-      ? await steps.framing(imageUrl)
-      : partnerTwoShot
-        ? 'wide'
-        : 'close';
+  const checkNotes: string[] = [];
+  let framing: TalkingFraming;
+  if (speaking && !conversation && !partnerTwoShot && !framed && imageUrl) {
+    if (steps.framingCheck) {
+      const checked = await steps.framingCheck(imageUrl);
+      framing = checked.framing;
+      if (!checked.checked) {
+        checkNotes.push(`Framing not checked: ${checked.reason}`);
+      }
+    } else {
+      framing = await steps.framing(imageUrl);
+    }
+  } else {
+    framing = partnerTwoShot ? 'wide' : 'close';
+  }
   // The still's pose: seated or lying (else its words) — only then the seated hold — and the
   // limbs it caught mid-action, which the clip relaxes instead of freezing.
-  const stillBody =
-    speaking && !conversation && !partnerTwoShot && imageUrl
-      ? await steps.stillBody(imageUrl, parentEntry?.prompt)
-      : null;
+  let stillBody: { posture: 'seated' | 'upright' | null; limbs: StillLimbHolds } | null = null;
+  if (speaking && !conversation && !partnerTwoShot && imageUrl) {
+    if (steps.stillBodyCheck) {
+      const checked = await steps.stillBodyCheck(imageUrl, parentEntry?.prompt);
+      stillBody = checked.body;
+      if (!checked.checked) {
+        checkNotes.push(`Pose not checked: ${checked.reason}`);
+      }
+    } else {
+      stillBody = await steps.stillBody(imageUrl, parentEntry?.prompt);
+    }
+  }
+  const framingNote = checkNotes.length ? checkNotes.join(' ') : undefined;
   const seated =
     framing !== 'close' &&
     (stillBody?.posture ?? (stillWordsSeated(parentEntry?.prompt) ? 'seated' : null)) === 'seated';
@@ -740,6 +775,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
     ...(typeof promptId === 'string' && promptId ? { promptId, clipLine: clipLineHash(slot) } : {}),
     ...(endImageFilename ? { endImageFilename } : {}),
     endPoseNote,
+    ...(framingNote ? { framingNote } : {}),
     ...(voiceMissed && typeof promptId === 'string' && promptId
       ? { voiceReadNote: voiceMissed }
       : {}),
