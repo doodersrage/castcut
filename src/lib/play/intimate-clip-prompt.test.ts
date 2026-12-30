@@ -116,6 +116,14 @@ describe('buildIntimateClipPrompt', () => {
       /Scene: breath caught, ‘You’re not supposed to be here\.’ /
     );
   });
+
+  it('softens big pose-flip transitions so 4s I2V clips stay anchored to frame 1', () => {
+    const prompt = buildIntimateClipPrompt(
+      'The man flips her over in one fluid motion, pinning her wrists'
+    );
+    assert.doesNotMatch(prompt, /flips her over|one fluid motion/i);
+    assert.match(prompt, /holds close in place/);
+  });
 });
 
 describe('clipFromNudeStill', () => {
