@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { countOf } from '@/lib/app/loss-question';
 import { pushAppToast } from '@/lib/app/toast';
@@ -186,15 +186,18 @@ export default function WildcardListsEditor({
             className={`ui-input w-full px-(--input-padding-x) py-(--input-padding-y) type-body ${focusClassName}`}
           />
         </div>
-        <Button
-          variant="outline"
-          type="button"
-          disabled={disabled || !normalizeName(draftName)}
+        <StepButton
+          disabledReason={
+            disabled
+              ? 'Wait for settings to load.'
+              : !normalizeName(draftName)
+                ? 'Enter a list name first.'
+                : undefined
+          }
           onClick={addList}
-          className="rounded-lg px-3 py-2 text-sm transition hover:border-[var(--border-default)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] disabled:opacity-40"
         >
           Add list
-        </Button>
+        </StepButton>
       </div>
     </div>
   );
