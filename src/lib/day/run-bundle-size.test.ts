@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { RUN_BUNDLE_JSON_MAX } from '../sqlite/scene-run-bundles';
-import { describeOversizedRunBundle } from './run-bundle-size';
+import { describeOversizedQueueSettings, describeOversizedRunBundle, isOversizedRunBundleMessage } from './run-bundle-size';
+import { notStartedTrayText } from './run-start-cutout';
 import { sendRunBundleWithReason } from './run-patches-client';
 
 const realFetch = globalThis.fetch;
@@ -52,3 +53,21 @@ describe('describeOversizedRunBundle (Part of #823)', () => {
     assert.doesNotMatch(wholeMsg, /kept without its queue settings/i);
   });
 });
+
+  it('whole tray notice has no double full stop and does not say Start tries again (#823)', () => {
+    const bundle = {
+      queue: 'q'.repeat(1_200_000),
+      page: { locations: 'l'.repeat(3_500_000) },
+    };
+    for (const msg of [
+      describeOversizedRunBundle(bundle, 4_000_000),
+      describeOversizedQueueSettings(bundle, 4_000_000),
+    ]) {
+      assert.equal(isOversizedRunBundleMessage(msg), true);
+      const notice = notStartedTrayText('My run', msg, {
+        startRetries: !isOversizedRunBundleMessage(msg),
+      });
+      assert.doesNotMatch(notice, /\.\./);
+      assert.doesNotMatch(notice, /Start tries again/i);
+    }
+  });

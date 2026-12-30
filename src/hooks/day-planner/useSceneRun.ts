@@ -1109,7 +1109,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         );
         pushSystemTrayMessage({
           text: notStartedTrayText(run.label, refused, {
-            startRetries: refused !== PLATE_CUTOUT_DIDNT_FINISH,
+            startRetries:
+              refused !== PLATE_CUTOUT_DIDNT_FINISH && !isOversizedRunBundleMessage(refused),
           }),
           tone: 'warning',
         });

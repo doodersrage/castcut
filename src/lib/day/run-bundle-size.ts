@@ -43,8 +43,8 @@ export function describeOversizedRunBundle(
     .slice(0, 3)
     .map(part => `${part.label} (${fmtMb(part.size)})`)
     .join(', ');
-  const breakdown = top ? ` Biggest parts: ${top}.` : '';
-  return `This run’s data is too large (${fmtMb(total)}, limit ${fmtMb(maxChars)}).${breakdown}`;
+  const breakdown = top ? `. Biggest parts: ${top}` : '';
+  return `This run’s data is too large (${fmtMb(total)}, limit ${fmtMb(maxChars)})${breakdown}`;
 }
 
 export function describeOversizedQueueSettings(
@@ -55,5 +55,9 @@ export function describeOversizedQueueSettings(
   const queueSize =
     bundle && typeof bundle === 'object' ? jsonLen((bundle as Record<string, unknown>).queue) : 0;
   const queueNote = queueSize > 0 ? ` (${fmtMb(queueSize)})` : '';
-  return `This run’s data is too large (${fmtMb(total)}, limit ${fmtMb(maxChars)}). It was kept without its queue settings${queueNote}, so the server can’t render it.`;
+  return `This run’s data is too large (${fmtMb(total)}, limit ${fmtMb(maxChars)}). It was kept without its queue settings${queueNote}, so the server can’t render it`;
+}
+
+export function isOversizedRunBundleMessage(message: string): boolean {
+  return message.startsWith('This run’s data is too large');
 }

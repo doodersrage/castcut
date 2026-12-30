@@ -44,9 +44,6 @@ export async function sendRunBundleWithReason(bundle: RunBundle): Promise<string
 }
 
 /** Send the run's bundle and wait for the server to keep it. */
-export async function sendRunBundle(bundle: RunBundle): Promise<boolean> {
-  return (await sendRunBundleWithReason(bundle)) === null;
-}
 
 /** Ask the server to render (or pause) the run. Null when it did; why not otherwise. */
 export async function askServerRun(
