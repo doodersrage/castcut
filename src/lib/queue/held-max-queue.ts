@@ -81,13 +81,27 @@ export function heldMaxFullMessage(skippedCount = 1): string {
   return `All ${HELD_MAX_JOBS_LIMIT} waiting-for-idle slots are full. ${which} Open Queue → Orchestration to run or clear waiting jobs.`;
 }
 
-function notifyHeldMaxFull(skippedCount = 1): void {
+/** "held 2, 2 not added (the waiting list is full)" for a status line; null when neither. */
+export function heldMaxCounts(held: number, notAdded: number, unit = ''): string | null {
+  return (
+    [
+      held > 0 ? `held ${held}${unit}` : null,
+      notAdded > 0 ? `${notAdded} not added (the waiting list is full)` : null,
+    ]
+      .filter(Boolean)
+      .join(', ') || null
+  );
+}
+
+/** Shown with Activity notifications off too: the jobs that weren't added are gone. */
+export function notifyHeldMaxFull(skippedCount = 1): void {
   if (typeof window === 'undefined') return;
   pushSystemTrayMessage({
     text: heldMaxFullMessage(skippedCount),
     tone: 'danger',
     href: '/queue',
     ttlMs: 0,
+    always: true,
   });
 }
 
@@ -189,6 +203,7 @@ export function holdMaxGenerateJob(
 /**
  * When Hold Max is on and the Comfy queue is busy, park Max generate jobs.
  * Returns held count (0 = proceed to queue normally, unless `skipped > 0` because the list is full).
+ * The caller says what was skipped, once for all its jobs: notifyHeldMaxFull, or its own error.
  */
 export async function maybeHoldMaxGenerateJobs(input: {
   profile?: QueueQualityProfile;
@@ -225,7 +240,6 @@ export async function maybeHoldMaxGenerateJobs(input: {
     if (kept) added += 1;
     else skipped += 1;
   }
-  if (skipped > 0) notifyHeldMaxFull(skipped);
   return skipped > 0 ? { held: true, count: added, skipped } : { held: true, count: added };
 }
 

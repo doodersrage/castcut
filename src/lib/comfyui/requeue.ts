@@ -199,7 +199,7 @@ async function resolveEnhanceQualityProfile(input: {
   force?: boolean;
   onStatus?: (message: string) => void;
 }): Promise<
-  | { action: 'hold' }
+  | { action: 'hold'; result: RequeueComfyJobResult }
   | {
       action: 'queue';
       qualityProfile: Extract<QueueQualityProfile, 'final' | 'max'>;
@@ -217,12 +217,13 @@ async function resolveEnhanceQualityProfile(input: {
           kind: input.kind,
           qualityProfile: 'max',
         });
-        input.onStatus?.(
-          held
-            ? 'Max held until ComfyUI queue is idle (Queue → Orchestration).'
-            : heldMaxFullMessage(1)
-        );
-        return { action: 'hold' };
+        if (!held) {
+          const error = heldMaxFullMessage(1);
+          input.onStatus?.(error);
+          return { action: 'hold', result: { ok: false, error } };
+        }
+        input.onStatus?.('Max held until ComfyUI queue is idle (Queue → Orchestration).');
+        return { action: 'hold', result: { ok: true, held: true } };
       }
     }
   }
@@ -273,7 +274,7 @@ export async function requeueUpscaleFromGalleryEntry(
     onStatus: options.onStatus,
   });
   if (resolved.action === 'hold') {
-    return { ok: true, held: true };
+    return resolved.result;
   }
   const qualityProfile = resolved.qualityProfile;
   const vramDowngraded = resolved.vramDowngraded;
@@ -573,7 +574,7 @@ export async function requeueMoireCleanFromGalleryEntry(
     onStatus: options?.onStatus,
   });
   if (resolved.action === 'hold') {
-    return { ok: true, held: true };
+    return resolved.result;
   }
   const profile = resolved.qualityProfile;
   if (!options?.force && galleryEntryAlreadyEnrichedForUpscale(entry, profile)) {
@@ -744,7 +745,7 @@ export async function requeueRefineFromGalleryEntry(
     onStatus: options?.onStatus,
   });
   if (resolved.action === 'hold') {
-    return { ok: true, held: true };
+    return resolved.result;
   }
   const profile = resolved.qualityProfile;
 

@@ -10,7 +10,7 @@ import { resolveQueueParams } from '../queue/params-settings';
 import { injectLoraTriggers } from '../lora/prompt-injection';
 import { modelUsesNegativePrompt } from '../prompt/pair';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
-import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
+import { maybeHoldMaxGenerateJobs, notifyHeldMaxFull } from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
 import { experimentSource, type ExperimentSource } from './source-take';
 
@@ -24,7 +24,7 @@ export async function queueNegativeAbTest(input: {
   hints?: string;
   tool?: string;
   sharedSeed?: string;
-}): Promise<{ queued: number; held: number; seed: string }> {
+}): Promise<{ queued: number; held: number; notAdded: number; seed: string }> {
   const model = input.model as ComfyImageModel;
   const source = experimentSource(input.source);
   const seed = input.sharedSeed ?? String(Math.floor(Math.random() * 2 ** 32));
@@ -54,6 +54,7 @@ export async function queueNegativeAbTest(input: {
 
   let queued = 0;
   let held = 0;
+  let notAdded = 0;
   const variants: Array<{ label: string; negativePrompt?: string }> = [
     { label: 'with-negative', negativePrompt: negativeA },
     { label: 'without-negative', negativePrompt: undefined },
@@ -89,7 +90,8 @@ export async function queueNegativeAbTest(input: {
       ],
     });
     if (hold.held) {
-      held += 1;
+      held += hold.count;
+      notAdded += hold.skipped ?? 0;
       continue;
     }
     const queuedJob = await postComfyUiPrompt({
@@ -123,5 +125,6 @@ export async function queueNegativeAbTest(input: {
     queued += 1;
   }
 
-  return { queued, held, seed };
+  if (notAdded > 0) notifyHeldMaxFull(notAdded);
+  return { queued, held, notAdded, seed };
 }

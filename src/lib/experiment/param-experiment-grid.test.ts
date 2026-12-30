@@ -92,6 +92,7 @@ describe('param-experiment-grid', async () => {
     assert.deepEqual(result, {
       queued: 0,
       held: 0,
+      notAdded: 0,
       cells: [],
       skippedReason:
         'Lightning locks CFG and steps — CFG×steps grids are skipped. Use seed experiments instead.',
@@ -129,7 +130,7 @@ describe('param-experiment-grid', async () => {
       cfgValues: ['1'],
       stepValues: ['10'],
     });
-    assert.deepEqual(result, { queued: 0, held: 1, cells: ['cfg=1,steps=10'] });
+    assert.deepEqual(result, { queued: 0, held: 1, notAdded: 0, cells: ['cfg=1,steps=10'] });
   });
 
   it('skips a cell whose queue request fails', async () => {

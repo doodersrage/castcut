@@ -11,6 +11,7 @@ import {
 } from '../comfyui/requeue';
 import { queueMutatedGalleryJobs } from '../gallery/mutations';
 import { queueSeedExperiment } from '../experiment/seed-experiment-queue';
+import { heldMaxCounts } from '../queue/held-max-queue';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import { recordAutoImproveJobs } from './auto-improve-log';
 import { runLowRatingMutation } from '../prompt/rating-prompt-mutations';
@@ -128,7 +129,7 @@ async function runFallbackHighRatingImprove(
   priorNote?: string
 ): Promise<string | null> {
   if (settings.autoMutateOnHighRating) {
-    const { queued, held, jobs } = await queueMutatedGalleryJobs({
+    const { queued, held, notAdded, jobs } = await queueMutatedGalleryJobs({
       entry,
       kinds: ['variation', 'location', 'wardrobe'],
       count: 3,
@@ -137,12 +138,13 @@ async function runFallbackHighRatingImprove(
     const prefix = priorNote ? `${priorNote}; ` : 'Auto-improve: ';
     const wardrobe = jobs.find(job => job.kind === 'wardrobe' && job.summary)?.summary;
     const wardrobeNote = wardrobe ? ` · wardrobe ${wardrobe.split(',')[0]?.trim()}` : '';
-    const heldNote = held > 0 ? ` · held ${held} Max` : '';
+    const waiting = heldMaxCounts(held, notAdded, ' Max');
+    const heldNote = waiting ? ` · ${waiting}` : '';
     return `${prefix}queued ${queued} mutations for ${rating}★ output${heldNote}${wardrobeNote}.`;
   }
 
   if (settings.autoSeedExperimentOnHighRating) {
-    const { queued, held } = await queueSeedExperiment({
+    const { queued, held, notAdded } = await queueSeedExperiment({
       prompt: entry.prompt,
       source: entry,
       model: entry.model ?? 'qwen-image-2512',
@@ -152,7 +154,8 @@ async function runFallbackHighRatingImprove(
     });
     recordAutoImproveJobs('seed experiments', queued);
     const prefix = priorNote ? `${priorNote}; ` : 'Auto-improve: ';
-    const heldNote = held > 0 ? ` · held ${held} Max` : '';
+    const waiting = heldMaxCounts(held, notAdded, ' Max');
+    const heldNote = waiting ? ` · ${waiting}` : '';
     return `${prefix}queued ${queued} seed experiments for ${rating}★ output${heldNote}.`;
   }
 
@@ -256,7 +259,7 @@ export async function runAutoImproveOnFavorite(
     return null;
   }
 
-  const { queued, held } = await queueSeedExperiment({
+  const { queued, held, notAdded } = await queueSeedExperiment({
     prompt: entry.prompt,
     source: entry,
     model: entry.model ?? 'qwen-image-2512',
@@ -265,6 +268,7 @@ export async function runAutoImproveOnFavorite(
     count: 3,
   });
   recordAutoImproveJobs('seed experiments', queued);
-  const heldNote = held > 0 ? ` · held ${held} Max` : '';
+  const waiting = heldMaxCounts(held, notAdded, ' Max');
+  const heldNote = waiting ? ` · ${waiting}` : '';
   return `Auto-improve: queued ${queued} seed experiments for favorite${heldNote}.`;
 }

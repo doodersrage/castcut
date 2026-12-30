@@ -6,7 +6,7 @@ import { postComfyUiPrompt } from '../comfyui/queue-request';
 import { resolveRuntimeForQueue } from '../comfyui/runtime-for-model';
 import { resolveQueueParams } from '../queue/params-settings';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
-import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
+import { heldMaxFullMessage, maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
 import { runRecipeSteps, type PromptRecipeStep, type RecipeStepRunners } from './recipe-steps';
 
 export type { PromptRecipeStep };
@@ -75,6 +75,8 @@ const pageRecipeSteps: RecipeStepRunners = {
       profile: vramGuard.profile,
       jobs: [{ prompt, model: comfyModel, tool: 'recipe', params, comfy: runtime }],
     });
+    // Said by the step's error, which both recipe buttons show: no notice as well.
+    if (held.skipped) throw new Error(heldMaxFullMessage(held.skipped));
     if (held.held) return { held: true };
     const queued = await postComfyUiPrompt({
       prompt,

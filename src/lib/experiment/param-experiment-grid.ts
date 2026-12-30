@@ -11,7 +11,7 @@ import { isQwenLightningModel } from '../workflow/model-sampling-patch';
 import { loadActiveProjectId } from '../prompt/projects';
 import { resolveQueueParams } from '../queue/params-settings';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
-import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
+import { maybeHoldMaxGenerateJobs, notifyHeldMaxFull } from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
 import { experimentSource, type ExperimentSource } from './source-take';
 
@@ -28,6 +28,8 @@ export async function queueParamExperimentGrid(input: {
 }): Promise<{
   queued: number;
   held: number;
+  /** Not held: the waiting list was full. */
+  notAdded: number;
   cells: string[];
   skippedReason?: string;
 }> {
@@ -38,6 +40,7 @@ export async function queueParamExperimentGrid(input: {
     return {
       queued: 0,
       held: 0,
+      notAdded: 0,
       cells: [],
       skippedReason:
         'Lightning locks CFG and steps — CFG×steps grids are skipped. Use seed experiments instead.',
@@ -64,6 +67,7 @@ export async function queueParamExperimentGrid(input: {
   const cells: string[] = [];
   let queued = 0;
   let held = 0;
+  let notAdded = 0;
 
   for (const cfg of cfgValues) {
     for (const steps of stepValues) {
@@ -91,7 +95,8 @@ export async function queueParamExperimentGrid(input: {
         ],
       });
       if (hold.held) {
-        held += 1;
+        held += hold.count;
+        notAdded += hold.skipped ?? 0;
         continue;
       }
 
@@ -130,5 +135,6 @@ export async function queueParamExperimentGrid(input: {
     }
   }
 
-  return { queued, held, cells };
+  if (notAdded > 0) notifyHeldMaxFull(notAdded);
+  return { queued, held, notAdded, cells };
 }
