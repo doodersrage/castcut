@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CardAction, MainButton, StepButton } from '../../components/ui/clickables/buttons';
+import QueueOrchestrationPanel from '../../components/QueueOrchestrationPanel';
 
 const noop = () => undefined;
 const root = path.resolve(process.cwd(), 'src/components');
@@ -20,6 +21,7 @@ const EXPECTED: Array<{ file: string; reasons: string[] }> = [
       'Already last.',
       'Choose a still to add.',
       'Include at least one shot to assemble the film.',
+      'Include at least one shot to save a poster.',
     ],
   },
   {
@@ -32,7 +34,7 @@ const EXPECTED: Array<{ file: string; reasons: string[] }> = [
   },
   {
     file: 'QueueOrchestrationPanel.tsx',
-    reasons: ['No held Best jobs.'],
+    reasons: ['No held Best jobs.', 'No pending jobs to poll.'],
   },
 ];
 
@@ -91,5 +93,11 @@ describe('disabled buttons say why across the 5 updated components', () => {
       assert.match(busy, /aria-busy="true"/, `${label}: aria-busy while loading`);
       assert.match(busy, /disabled=""/, `${label}: disabled while loading`);
     }
+  });
+  it('renders the real QueueOrchestrationPanel with unavailable buttons showing their reasons', () => {
+    const out = renderToStaticMarkup(<QueueOrchestrationPanel />);
+    assert.match(out, /aria-disabled="true"/);
+    assert.match(out, /role="tooltip"[^>]*>No held Best jobs\./);
+    assert.match(out, /role="tooltip"[^>]*>No pending jobs to poll\./);
   });
 });

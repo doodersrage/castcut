@@ -503,13 +503,18 @@ export default function CharacterFilmStudio({
         >
           Assemble film
         </MainButton>
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
           loading={posterBusy}
           loadingLabel="Saving"
-          disabled={playlist.length === 0 || assembling}
-          data-testid="character-film-poster"
+          disabledReason={
+            playlist.length === 0
+              ? 'Include at least one shot to save a poster.'
+              : assembling
+                ? 'Wait for the film to finish assembling.'
+                : null
+          }
+          testId="character-film-poster"
           title="Save a poster frame from the first still in this cut"
           onClick={() => {
             const posterUrl = pickPosterShotUrl(playlist);
@@ -549,7 +554,7 @@ export default function CharacterFilmStudio({
           }}
         >
           Save poster
-        </Button>
+        </StepButton>
       </ToolActionRow>
       {status ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="character-film-status">

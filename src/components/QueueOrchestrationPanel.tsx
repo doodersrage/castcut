@@ -389,14 +389,13 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
       </div>
 
       <ToolActionRow className="mt-4">
-        <Button
-          variant="secondary"
+        <StepButton
           size="sm"
-          disabled={pendingLocal.length === 0}
+          disabledReason={pendingLocal.length === 0 ? 'No pending jobs to poll.' : null}
           onClick={() => void refreshPendingJobs()}
         >
           Poll pending jobs
-        </Button>
+        </StepButton>
         <ButtonLink href="/gallery" size="sm">
           Open gallery
         </ButtonLink>
