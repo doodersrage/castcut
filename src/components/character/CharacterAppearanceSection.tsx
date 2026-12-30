@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { MainButton, StepButton } from '@/components/ui/clickables';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
@@ -377,20 +378,20 @@ export default function CharacterAppearanceSection({
         </div>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={
-            changed || madeUp || fromBible || (loneDescription && !hasPicture)
-              ? 'primary'
-              : 'secondary'
-          }
-          disabled={!changed && !madeUp && !fromBible && !(loneDescription && !hasPicture)}
-          data-testid="cast-appearance-save"
-          onClick={save}
-        >
-          Save appearance
-        </Button>
+        {changed || madeUp || fromBible || (loneDescription && !hasPicture) ? (
+          <MainButton size="sm" data-testid="cast-appearance-save" onClick={save}>
+            Save appearance
+          </MainButton>
+        ) : (
+          <StepButton
+            size="sm"
+            disabledReason="Change the appearance first."
+            data-testid="cast-appearance-save"
+            onClick={save}
+          >
+            Save appearance
+          </StepButton>
+        )}
         {status ? (
           <span className="type-caption text-[var(--text-muted)]" role="status">
             {status}

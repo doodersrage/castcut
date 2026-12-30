@@ -4,6 +4,7 @@ import { saveEngineAddressOnServer } from '@/lib/engine/engine-address-client';
 import { useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import type { HealthResponse } from '@/components/settings/tabs/settings-tool-shared';
 import { serverEnvFieldValue } from '@/components/settings/tabs/settings-tool-shared';
@@ -150,20 +151,17 @@ export default function ComfyClusterSettingsPanel({
               {url}
             </span>
             <div className="flex gap-1.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={!sharedMounted || probingUrl === url}
+              <CardAction
+                label={probingUrl === url ? 'Probing…' : 'Test'}
+                loading={probingUrl === url}
+                disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
                 onClick={() => void probe(url)}
               >
                 {probingUrl === url ? 'Probing…' : 'Test'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={!sharedMounted}
+              </CardAction>
+              <CardAction
+                label="Remove"
+                disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
                 onClick={() =>
                   updateSharedSettings({
                     comfyPoolUrls: extras.filter(entry => entry !== url),
@@ -175,7 +173,7 @@ export default function ComfyClusterSettingsPanel({
                 }
               >
                 Remove
-              </Button>
+              </CardAction>
             </div>
           </li>
         ))}
@@ -195,24 +193,27 @@ export default function ComfyClusterSettingsPanel({
           }}
           className="ui-input min-w-[16rem] flex-1 font-mono text-sm"
         />
-        <Button
-          type="button"
-          variant="secondary"
+        <StepButton
           size="sm"
-          disabled={!sharedMounted || !draftUrl.trim()}
+          disabledReason={
+            !sharedMounted
+              ? 'Wait for settings to load.'
+              : !draftUrl.trim()
+                ? 'Enter a ComfyUI URL first.'
+                : undefined
+          }
           onClick={() => addUrl(draftUrl)}
         >
           Add host
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={!draftUrl.trim() || probingUrl === draftUrl.trim()}
+        </StepButton>
+        <CardAction
+          label={probingUrl === draftUrl.trim() ? 'Probing…' : 'Test'}
+          loading={probingUrl === draftUrl.trim()}
+          disabledReason={!draftUrl.trim() ? 'Enter a ComfyUI URL first.' : undefined}
           onClick={() => void probe(draftUrl)}
         >
           {probingUrl === draftUrl.trim() ? 'Probing…' : 'Test'}
-        </Button>
+        </CardAction>
       </div>
       {probeStatus ? <p className="text-xs text-[var(--text-muted)]">{probeStatus}</p> : null}
       {'error' in envSnippet ? null : (

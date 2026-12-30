@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { followLookOutfitInSessions } from '@/lib/cast/plate-switch';
@@ -195,10 +196,9 @@ export default function CastWardrobeSection({
                 last {when(item.lastAt)}
                 {item.count > 1 ? ` · ${item.count} shorts` : ''}
               </p>
-              <Button
+              <StepButton
                 size="sm"
-                variant={current ? 'ghost' : 'secondary'}
-                disabled={current}
+                disabledReason={current ? 'Already wearing this outfit.' : undefined}
                 onClick={() => {
                   const result = wearOutfitAgain(character.id, item.key);
                   if (!result) return;
@@ -213,7 +213,7 @@ export default function CastWardrobeSection({
                 }}
               >
                 {current ? 'Wearing now' : 'Wear again'}
-              </Button>
+              </StepButton>
             </li>
           );
         })}

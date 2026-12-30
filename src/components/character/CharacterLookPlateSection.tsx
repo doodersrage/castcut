@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import ImageLightbox, { type ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { CardAction, DangerAction } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
@@ -120,22 +120,19 @@ function EarlierPlates({
                 {entry.deprecated ? 'Not offered' : when}
               </span>
               {entry.deprecated ? null : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={disabled}
+                <CardAction
+                  label="Restore"
+                  disabledReason={disabled ? 'Wait for the current action to finish.' : undefined}
                   data-testid="cast-look-plate-restore"
                   onClick={() => onRestore(entry.replacedAt)}
                 >
                   Restore
-                </Button>
+                </CardAction>
               )}
               {onDeprecate ? (
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  className="text-2xs hover:underline"
-                  disabled={disabled}
+                <CardAction
+                  label={entry.deprecated ? 'Offer again' : "Don't offer again"}
+                  disabledReason={disabled ? 'Wait for the current action to finish.' : undefined}
                   data-testid="cast-look-plate-deprecate"
                   title={
                     entry.deprecated
@@ -145,7 +142,7 @@ function EarlierPlates({
                   onClick={() => onDeprecate(entry.replacedAt, !entry.deprecated)}
                 >
                   {entry.deprecated ? 'Offer again' : "Don't offer again"}
-                </Button>
+                </CardAction>
               ) : null}
             </div>
           );
