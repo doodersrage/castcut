@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StepButton } from '@/components/ui/clickables';
+import { DangerAction } from '@/components/ui/clickables';
 import { Button } from '@/components/ui/Button';
 import {
   CACHE_SKIP_LABELS,
@@ -214,8 +214,9 @@ export default function StorageClearPanel() {
               : 'Nothing to clear now.'}
           </p>
           <div className="flex flex-wrap gap-2">
-            <StepButton
+            <DangerAction
               ref={confirmRef}
+              confirm={null}
               onClick={() => void confirm()}
               disabledReason={clearable.length === 0 ? 'Nothing to clear right now.' : undefined}
               loading={busy !== null}
@@ -223,7 +224,7 @@ export default function StorageClearPanel() {
               data-testid="storage-clear-confirm"
             >
               {clearable.length > 0 ? `Clear ${formatStorageBytes(total)}` : 'Clear'}
-            </StepButton>
+            </DangerAction>
             <Button
               type="button"
               variant="secondary"

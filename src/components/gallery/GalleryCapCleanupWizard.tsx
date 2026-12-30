@@ -1,6 +1,6 @@
 'use client';
 
-import { StepButton } from '@/components/ui/clickables';
+import { CardAction, DangerAction } from '@/components/ui/clickables';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
 import { isGalleryCapKeeper } from '@/lib/gallery/cap';
 
@@ -94,20 +94,20 @@ export default function GalleryCapCleanupWizard({
         >
           Purge rest
         </button>
-        <StepButton
-          size="sm"
+        <CardAction
+          label="Favorite these"
           onClick={onFavoriteEvicted}
           disabledReason={evicted.length === 0 ? 'No listed items to favorite.' : undefined}
         >
           Favorite these
-        </StepButton>
-        <StepButton
-          size="sm"
+        </CardAction>
+        <DangerAction
+          confirm={null}
           onClick={onDeleteEvicted}
           disabledReason={evicted.length === 0 ? 'No listed items to delete.' : undefined}
         >
           Delete listed
-        </StepButton>
+        </DangerAction>
       </div>
     </div>
   );

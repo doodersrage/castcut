@@ -4,7 +4,7 @@ import { saveEngineAddressOnServer } from '@/lib/engine/engine-address-client';
 import { useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
-import { CardAction, StepButton } from '@/components/ui/clickables';
+import { CardAction, DangerAction, StepButton } from '@/components/ui/clickables';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import type { HealthResponse } from '@/components/settings/tabs/settings-tool-shared';
 import { serverEnvFieldValue } from '@/components/settings/tabs/settings-tool-shared';
@@ -159,8 +159,8 @@ export default function ComfyClusterSettingsPanel({
               >
                 {probingUrl === url ? 'Probing…' : 'Test'}
               </CardAction>
-              <CardAction
-                label="Remove"
+              <DangerAction
+                confirm={null}
                 disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
                 onClick={() =>
                   updateSharedSettings({
@@ -173,7 +173,7 @@ export default function ComfyClusterSettingsPanel({
                 }
               >
                 Remove
-              </CardAction>
+              </DangerAction>
             </div>
           </li>
         ))}

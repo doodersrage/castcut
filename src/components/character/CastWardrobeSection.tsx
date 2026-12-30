@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/components/ui/Button';
-import { StepButton } from '@/components/ui/clickables';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { followLookOutfitInSessions } from '@/lib/cast/plate-switch';
@@ -196,24 +196,27 @@ export default function CastWardrobeSection({
                 last {when(item.lastAt)}
                 {item.count > 1 ? ` · ${item.count} shorts` : ''}
               </p>
-              <StepButton
-                size="sm"
-                disabledReason={current ? 'Already wearing this outfit.' : undefined}
-                onClick={() => {
-                  const result = wearOutfitAgain(character.id, item.key);
-                  if (!result) return;
-                  followLookOutfitInSessions(
-                    character.id,
-                    result.previous,
-                    activeLook(result.character).keptOutfit,
-                    { record: result.character }
-                  );
-                  onUpdated?.(result.character);
-                  setNote(`${item.label} is ${character.name}'s outfit again.`);
-                }}
-              >
-                {current ? 'Wearing now' : 'Wear again'}
-              </StepButton>
+              {current ? (
+                <CardAction label="Wearing now" disabledReason="Already wearing this outfit." />
+              ) : (
+                <StepButton
+                  size="sm"
+                  onClick={() => {
+                    const result = wearOutfitAgain(character.id, item.key);
+                    if (!result) return;
+                    followLookOutfitInSessions(
+                      character.id,
+                      result.previous,
+                      activeLook(result.character).keptOutfit,
+                      { record: result.character }
+                    );
+                    onUpdated?.(result.character);
+                    setNote(`${item.label} is ${character.name}'s outfit again.`);
+                  }}
+                >
+                  Wear again
+                </StepButton>
+              )}
             </li>
           );
         })}
