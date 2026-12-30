@@ -5,6 +5,10 @@ import { dismissBlockingOverlays } from './helpers/overlays';
 import { routeFetchRead } from './helpers/read-retry';
 import { isolateServerStorage } from './helpers/storage';
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 /**
  * Cut's layout (owner brief item 2, 2026-12-11), on the demo install (Short + Story mixed, as the
  * README picture): the timeline shows without scrolling on a 1440x900 screen, the panel tabs sit
