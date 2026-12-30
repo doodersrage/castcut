@@ -7,10 +7,16 @@ import type { StoryBeatEditActions } from '@/hooks/roleplay/useStoryBeatEdit';
 import { useStoryBeatMediaTools } from '@/hooks/roleplay/useStoryBeatMediaTools';
 import { storyBeatKey } from '@/lib/play/pose-targets';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { TAKE_NOT_READ_MESSAGE, takeHolds } from '@/lib/story/shown-takes';
 
 let RoleplayStoryBeatCard: typeof import('./RoleplayStoryBeatCard').RoleplayStoryBeatCard;
 const OpenMenu = ({ children }: { children: ReactNode }) => <div>{children}</div>;
+/** The Gallery, with nothing in it that is held: read, or still loading. */
+let gallery: 'all' | 'part' = 'all';
 before(async () => {
+  mock.module('@/hooks/roleplay/useTakeHolds', {
+    namedExports: { useTakeHolds: () => takeHolds([], gallery) },
+  });
   const menu = await import('@/components/ui/ShotCardMenu');
   mock.module('@/components/ui/ShotCardMenu', {
     // Drawn open: its entries are only there once it is. (`memo`: the stand-in must be an object.)
@@ -114,6 +120,19 @@ describe("a Story scene's card", () => {
       }
       assert.equal(entry(html, 'remove-still').off, false);
       assert.equal(entry(html, 'remove-clip').off, false);
+    }
+  });
+
+  it('a clip that may not be shown yet, in a full scene: that is the reason given', () => {
+    gallery = 'part';
+    try {
+      const html = card(beat(1, 1, 8));
+      for (const id of ['finish', 'realism', 'restyle', 'extend', 'add-voice']) {
+        assert.equal(entry(html, id).off, true, id);
+        assert.equal(entry(html, id).title, TAKE_NOT_READ_MESSAGE, id);
+      }
+    } finally {
+      gallery = 'all';
     }
   });
 
