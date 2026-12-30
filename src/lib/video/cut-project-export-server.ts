@@ -9,9 +9,14 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { NLE_MISSING_SOUNDS_LINE } from '../film/nle-export';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from '../gallery/zip-stream';
-import { buildEdl, buildFcpxml, projectMediaName, type ProjectClip } from './cut-project-export';
+import {
+  NLE_MISSING_SOUNDS_LINE,
+  buildEdl,
+  buildFcpxml,
+  projectMediaName,
+  type ProjectClip,
+} from './cut-project-export';
 import { fetchFilmShotBytes } from './shot-fetch';
 import { extForShot, filmTempOsDir, resolveFfmpegBinary } from './server-encode';
 import { REC709_OUTPUT_ARGS, clipToRec709Filter, tagUntaggedH264Args } from './film-colour';

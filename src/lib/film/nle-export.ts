@@ -193,9 +193,8 @@ export function nlePackageMessage(made: {
     .join(' ');
 }
 
-/** Sounds that "Export for an editor" leaves out today (Part of #843). */
-export const NLE_MISSING_SOUNDS_LINE =
-  'Not included: Effects-track sounds, room tones, music cues, ambience, and recorded narration.';
+import { NLE_MISSING_SOUNDS_LINE } from '../video/cut-project-export';
+export { NLE_MISSING_SOUNDS_LINE };
 
 export function nleReadme(
   input: NleTimelineInput & { droppedShots?: number; musicLeftOut?: boolean }
