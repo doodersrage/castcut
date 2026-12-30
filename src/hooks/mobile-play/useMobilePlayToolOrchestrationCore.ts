@@ -11,6 +11,7 @@ import { useStoryAutosave } from '@/hooks/useRoleplayLibraryPersist';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
+import { watchPhotoStory } from '@/lib/story/late-photo';
 import {
   roleplayHandNote,
   type RoleplayHandFallback,
@@ -211,6 +212,13 @@ export function useMobilePlayToolOrchestrationCore() {
     }
     autoIsolateAttemptedRef.current = true;
     setIsolating(true);
+    const isAnotherStory = watchPhotoStory(sessionRef);
+    /** Another story was opened: nothing of it is used, and that one's own photo gets its turn. */
+    const isLate = () => {
+      if (!isAnotherStory()) return false;
+      autoIsolateAttemptedRef.current = false;
+      return true;
+    };
     void (async () => {
       try {
         const originalName = originalFilename || 'roleplay-ref.png';
@@ -235,6 +243,7 @@ export function useMobilePlayToolOrchestrationCore() {
           filename: originalName,
           model: shared.model,
         });
+        if (isLate()) return;
         const originalNameOnHost = originalUploaded?.filename?.trim() || originalName;
         const cutout = await isolateSubjectOnWhite(source, originalName);
         const cutoutUploaded = await resolveQueueInputImage({
@@ -247,6 +256,7 @@ export function useMobilePlayToolOrchestrationCore() {
         if (!cutoutFilename) {
           throw new Error('Cut-out upload did not return a filename.');
         }
+        if (isLate()) return;
         const cutoutDurable = await persistOwnedPlateImage({
           // The address it was really read from: the first one may have been gone.
           madeFrom: sourceUrl,
@@ -254,6 +264,7 @@ export function useMobilePlayToolOrchestrationCore() {
           file: cutout,
           filename: cutoutFilename,
         });
+        if (isLate()) return;
         updateToolSettings({
           playAs: 'photo',
           isolateSubject: true,
@@ -264,6 +275,7 @@ export function useMobilePlayToolOrchestrationCore() {
           referenceImageUrl: cutoutDurable || referenceImageUrl,
         });
       } catch (err) {
+        if (isLate()) return;
         setError(
           err instanceof Error
             ? `${err.message} ${ISOLATE_QUEUE_BLOCKED_MESSAGE}`
@@ -281,6 +293,7 @@ export function useMobilePlayToolOrchestrationCore() {
     referenceImageUrl,
     referenceOriginalFilename,
     referenceOriginalUrl,
+    sessionRef,
     shared.model,
     toolSettings.referenceIsolated,
     updateToolSettings,

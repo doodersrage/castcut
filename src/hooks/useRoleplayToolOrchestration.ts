@@ -99,6 +99,7 @@ export function useRoleplayToolOrchestration() {
     shared,
     toolSettings,
     updateToolSettings,
+    sessionRef,
     setError,
   });
 

@@ -110,6 +110,8 @@ type Story = {
   playScene: (scene: RoleplayScene) => Promise<void>;
   writeBio: () => Promise<void>;
   error: string | null;
+  /** Desk: a photo picked by hand. */
+  pickPhoto?: ReturnType<Desk>['reference']['applyReference'];
   /** A scene written again, its still or its clip made again. */
   rewrite: (scene: RoleplayStoryBeat) => Promise<void>;
   still: (scene: RoleplayStoryBeat) => Promise<void>;
@@ -207,6 +209,7 @@ function DeskStory() {
       playScene: vm.sceneFlow.playScene,
       writeBio: vm.bioFlow.writeBio,
       error: vm.error,
+      pickPhoto: vm.reference.applyReference,
       rewrite: vm.beatEdit.rewriteBeat,
       still: beat => vm.beatQueue.queueBeat(beat, { retry: true }),
       clip: beat => vm.beatQueue.queueBeatMotion(beat, { retry: true }),
@@ -4783,4 +4786,138 @@ describe('a job ends after Story was left', () => {
       });
     }
   }
+});
+
+describe('a photo cut out while another story is opened (#741)', () => {
+  const draft = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  const photoOf = (tool: Partial<RoleplayToolCache>) => [tool.referenceImageFilename, tool.referenceIsolated];
+  const [OWN, OTHERS] = ['own.png', 'others.png'];
+  /** The stories with a photo each: the first one's still to be cut out. */
+  const withPhotos = (entry: RoleplayLibrarySession): RoleplayLibrarySession => {
+    const own = entry.id === SESSION;
+    const name = own ? OWN : OTHERS;
+    return {
+      ...entry,
+      snapshot: {
+        ...entry.snapshot,
+        playAs: 'photo',
+        isolateSubject: true,
+        referenceIsolated: !own,
+        referenceImageFilename: name,
+        referenceImageUrl: `/made-${name}`,
+        referenceOriginalFilename: name,
+        referenceOriginalUrl: `/made-${name}`,
+        referenceCharacterId: own ? CAST : 'lead-2',
+      },
+    };
+  };
+  let cuts: (() => Promise<void>)[] = [];
+  const said = () => [...notices.values()].filter(text => text.includes('photo'));
+  async function begun() {
+    openBrowser(await begin());
+    await load();
+    saveRoleplayLibrary(loadRoleplayLibrary().map(withPhotos));
+    cuts = [];
+    let uploads = 0;
+    answers.set('/api/comfyui/upload', async () =>
+      Response.json({ filename: `on-comfy-${(uploads += 1)}.png`, name: `on-comfy-${uploads}.png` })
+    );
+    answers.set('/api/isolate-subject', () => {
+      let answer = () => {};
+      const cut = new Promise<Response>(done => {
+        answer = () => done(new Response(new Blob(['cut'], { type: 'image/png' })));
+      });
+      cuts.push(() =>
+        act(async () => {
+          answer();
+          await new Promise(done => setTimeout(done, 30));
+        })
+      );
+      return cut;
+    });
+    notices.clear();
+  }
+  const opened = (id: string) =>
+    act(async () => {
+      activate(id);
+      story!.updateToolSettings({ ...getRoleplayLibrarySession(`cast-${id}`)!.snapshot });
+    });
+
+  for (const [page, element] of [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const) {
+    it(`${page}: control, the story stays open: its photo is cut out`, async () => {
+      await begun();
+      await openLink(element);
+      await until(() => cuts.length === 1, 'the cut-out is asked for');
+      await cuts[0]!();
+      await until(() => draft().referenceIsolated === true, 'the photo is cut out');
+      assert.match(draft().referenceImageFilename ?? '', /^on-comfy-/);
+      assert.deepEqual(said(), []);
+    });
+
+    for (const [how, change] of [
+      ['picked in the open Story', () => opened('lead-2')],
+      ['opened by a link', () => openLink(element, 'lead-2')],
+    ] as const)
+      it(`${page}: another Cast is ${how}: that story keeps its own photo`, async () => {
+        await begun();
+        await openLink(element);
+        await until(() => cuts.length === 1, 'the cut-out is asked for');
+        await change();
+        await settled();
+        assert.deepEqual(photoOf(draft()), [OTHERS, true]);
+        await cuts[0]!();
+        await autosave();
+        assert.equal(draft().activeSessionId, 'cast-lead-2');
+        assert.deepEqual(photoOf(draft()), [OTHERS, true], 'the open story');
+        assert.deepEqual(photoOf(getRoleplayLibrarySession('cast-lead-2')!.snapshot), [OTHERS, true]);
+        // A link leaves the first story without its photo (#933, not this): then it says so.
+        const kept = photoOf(listed()!.snapshot)[0] === OWN;
+        assert.deepEqual(said(), [
+          `Another story was opened, so the photo in the story of ${NAMES[0]} was not cut out. ${
+            kept ? 'It is when you open that story again.' : 'Open that story and pick it again.'
+          }`,
+        ]);
+        if (how === 'opened by a link') return;
+        assert.ok(kept, 'its own story has its photo');
+        await opened(CAST);
+        await until(() => cuts.length === 2, 'it is cut out again');
+        await cuts[1]!();
+        await until(() => draft().referenceIsolated === true, 'the photo is cut out');
+        assert.equal(draft().activeSessionId, SESSION);
+      });
+  }
+
+  it('desk: a photo picked by hand, another Cast picked meanwhile: it is named', async () => {
+    await begun();
+    await openLink(DeskStory);
+    await until(() => cuts.length === 1, 'the cut-out is asked for');
+    const file = new File(['mine'], 'my-photo.png', { type: 'image/png' });
+    await act(async () => void story!.pickPhoto!({ file }));
+    await until(() => cuts.length === 2, 'the picked one is cut out');
+    await opened('lead-2');
+    await cuts[1]!();
+    await autosave();
+    assert.deepEqual(photoOf(draft()), [OTHERS, true]);
+    assert.deepEqual(said(), [
+      `Another story was opened, so the photo “my-photo.png” was not used. Open the story of ${NAMES[0]} and pick it again.`,
+    ]);
+  });
+
+  it('desk: a photo picked as Story goes to the active Cast’s story lands there', async () => {
+    await begun();
+    await openLink(DeskStory);
+    await until(() => cuts.length === 1, 'the cut-out is asked for');
+    activate('lead-2');
+    const file = new File(['mine'], 'my-photo.png', { type: 'image/png' });
+    await act(async () => void story!.pickPhoto!({ file }));
+    await opened('lead-2');
+    await until(() => cuts.length === 2, 'the picked one is cut out');
+    await cuts[1]!();
+    await until(() => draft().referenceImageFilename !== OTHERS, 'the picked one is used');
+    assert.equal(draft().activeSessionId, 'cast-lead-2');
+    assert.deepEqual(said(), []);
+  });
 });
