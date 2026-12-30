@@ -13,7 +13,7 @@ import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { pairInShot } from '@/lib/cast/pair-names';
 import { deliveryLabel, h3RefModelReady, isH3Model } from '@/lib/engine/h3-renderer';
 import { lineSounds } from '@/lib/clip/sound-line';
-import { stillWordsSeated } from '@/lib/clip/talking-clip-framing';
+import { formatStillCheckNote, stillWordsSeated } from '@/lib/clip/talking-clip-framing';
 import { clipLineHash } from '@/lib/day/take-made-from';
 import {
   isLtx25Model,
@@ -194,6 +194,12 @@ export type DayAnimateResult = {
    * page's notice and in a run's What it did; unset when it was read, or no read was tried.
    */
   voiceReadNote?: string;
+  /**
+   * The still's face framing or pose check could not run (#993): plain-language note with the
+   * detector's real reason. Shown on the page notice and logged once per Shot on both page and
+   * server runs; unset when checks ran (even if no face or pose was found).
+   */
+  stillCheckNote?: string;
   /**
    * A talking clip that can't take a written delivery (issue #281): LTX-2.5 ('ltx') or two people
    * talking ('conversation'). A server run says so when it wrote one for the line before the run
@@ -378,15 +384,13 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
       : null;
   // Kept whole and not already close: wording that holds the framing, or LTX punches in
   // to her face (talking-clip-framing.ts).
-  const checkNotes: string[] = [];
+  let framingReason: string | undefined;
   let framing: TalkingFraming;
   if (speaking && !conversation && !partnerTwoShot && !framed && imageUrl) {
     if (steps.framingCheck) {
       const checked = await steps.framingCheck(imageUrl);
       framing = checked.framing;
-      if (!checked.checked) {
-        checkNotes.push(`Framing not checked: ${checked.reason}`);
-      }
+      if (!checked.checked) framingReason = checked.reason;
     } else {
       framing = await steps.framing(imageUrl);
     }
@@ -395,19 +399,18 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
   }
   // The still's pose: seated or lying (else its words) — only then the seated hold — and the
   // limbs it caught mid-action, which the clip relaxes instead of freezing.
+  let bodyReason: string | undefined;
   let stillBody: { posture: 'seated' | 'upright' | null; limbs: StillLimbHolds } | null = null;
   if (speaking && !conversation && !partnerTwoShot && imageUrl) {
     if (steps.stillBodyCheck) {
       const checked = await steps.stillBodyCheck(imageUrl, parentEntry?.prompt);
       stillBody = checked.body;
-      if (!checked.checked) {
-        checkNotes.push(`Pose not checked: ${checked.reason}`);
-      }
+      if (!checked.checked) bodyReason = checked.reason;
     } else {
       stillBody = await steps.stillBody(imageUrl, parentEntry?.prompt);
     }
   }
-  const framingNote = checkNotes.length ? checkNotes.join(' ') : undefined;
+  const stillCheckNote = formatStillCheckNote({ framingReason, bodyReason });
   const seated =
     framing !== 'close' &&
     (stillBody?.posture ?? (stillWordsSeated(parentEntry?.prompt) ? 'seated' : null)) === 'seated';
@@ -775,7 +778,7 @@ export async function runDayAnimate(input: DayAnimateInput): Promise<DayAnimateR
     ...(typeof promptId === 'string' && promptId ? { promptId, clipLine: clipLineHash(slot) } : {}),
     ...(endImageFilename ? { endImageFilename } : {}),
     endPoseNote,
-    ...(framingNote ? { framingNote } : {}),
+    ...(stillCheckNote ? { stillCheckNote } : {}),
     ...(voiceMissed && typeof promptId === 'string' && promptId
       ? { voiceReadNote: voiceMissed }
       : {}),

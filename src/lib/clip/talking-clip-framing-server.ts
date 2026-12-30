@@ -16,9 +16,13 @@ import {
   stillPostureFromBody,
   talkingClipCropRect,
   talkingFramingFromShare,
-  type StillLimbHolds,
+  type TalkingBody,
+  type TalkingBodyCheck,
   type TalkingFraming,
+  type TalkingFramingCheck,
 } from './talking-clip-framing';
+
+export type { TalkingBody, TalkingBodyCheck, TalkingFramingCheck };
 
 export type TalkingFramingSteps = {
   io: Pick<PictureIo, 'loadBlob' | 'upload'>;
@@ -26,14 +30,6 @@ export type TalkingFramingSteps = {
   locate: (blob: Blob) => Promise<FaceLocateResult | null>;
   comfyUrl: string;
 };
-
-export type TalkingBody = { posture: 'seated' | 'upright' | null; limbs: StillLimbHolds };
-
-export type TalkingFramingCheck =
-  { checked: true; framing: TalkingFraming } | { checked: false; framing: 'mid'; reason: string };
-
-export type TalkingBodyCheck =
-  { checked: true; body: TalkingBody | null } | { checked: false; body: null; reason: string };
 
 function errorReason(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();

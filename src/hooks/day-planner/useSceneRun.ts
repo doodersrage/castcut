@@ -381,7 +381,7 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
               pageRef.current.kept?.clipPromptId === pageRef.current.still?.clipPromptId,
             OPEN_TIMEOUT_MS
           );
-          return withVoiceNote(true, said?.voiceReadNote);
+          return withVoiceNote(true, said?.voiceReadNote, said?.stillCheckNote);
         }
         const cause =
           queued !== 'queued' && queued !== 'running' && queued !== 'completed'
@@ -389,7 +389,11 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
             : landed
               ? 'comfy-error'
               : 'timed-out';
-        return withVoiceNote({ ok: false, reason: clipFailedReason(cause) }, said?.voiceReadNote);
+        return withVoiceNote(
+          { ok: false, reason: clipFailedReason(cause) },
+          said?.voiceReadNote,
+          said?.stillCheckNote
+        );
       };
       const ownLine = normalizeSpokenLine(pageRef.current.slot.line);
       const line = ownLine || normalizeSpokenLine(pageRef.current.slot.partnerLine);
