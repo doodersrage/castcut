@@ -51,7 +51,6 @@ export function MenuItem(props: { label: string; onClick: () => void; disabled?:
   return (
     <button
       type="button"
-      role="menuitem"
       disabled={props.disabled}
       onClick={props.onClick}
       className={`ui-menu-item rounded-xl border-[var(--border-subtle)]/60 bg-[var(--bg-elevated)] text-2xs transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-muted)] hover:text-[var(--accent-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]`}

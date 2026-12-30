@@ -264,7 +264,6 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
             />
             <button
               type="submit"
-              role="menuitem"
               disabled={!groupDraft.trim()}
               title={!groupDraft.trim() ? 'Enter a group name first.' : undefined}
               data-testid="gallery-group-assign"
