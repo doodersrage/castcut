@@ -57,6 +57,7 @@ import {
   rapidAdultSkipsPoseGuide,
 } from '@/lib/play/rapid-duo-recipe';
 import { buildKleinSpoonRecipe, kleinSpoonRecipeApplies } from '@/lib/play/klein-duo-recipe';
+import { storyOnePersonGuideStopsDuo, storyRecipeModel } from '@/lib/story/story-recipe-model';
 import { customPoseOffPlate } from '@/lib/pose/custom-pose-engine';
 import {
   loadSettingsCache,
@@ -509,7 +510,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           return null;
         }
         const recipe = buildStoryClothedDuoRecipe({
-          model: queueModel,
+          model: storyRecipeModel(shared.model, queueModel),
           title: beat.title,
           blurb: beat.blurb,
           fromDressedPlate: clothed.fromDressedPlate,
@@ -522,6 +523,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
       }
       const queueModel = stillOpts?.queueModel ?? shared.model;
+      const recipeModel = storyRecipeModel(shared.model, queueModel);
       const beatLayout = parseIntimateLayout(beat.blurb);
       const beatHasPartner =
         /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+yours\b/i.test(
@@ -541,7 +543,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo')));
       if (isSoloBeat) {
         const soloRecipe = buildStoryRapidSoloRecipe({
-          model: queueModel,
+          model: recipeModel,
           title: beat.title,
           blurb: beat.blurb,
           hasGarmentImage,
@@ -553,8 +555,15 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           return extra?.trim() ? `${soloRecipe} ${extra.trim()}` : soloRecipe;
         }
       }
-      // Never send a two-person sex recipe when the drawn pose guide only has one skeleton.
-      if (clothed?.people === 1) {
+      // Never send a two-person sex recipe when the drawn pose guide only has one skeleton
+      // (Qwen-Image 2.1 drops overlapping pose maps anyway).
+      if (
+        storyOnePersonGuideStopsDuo({
+          guidePeople: clothed?.people,
+          recipeModel,
+          beatHasPartner,
+        })
+      ) {
         return null;
       }
       const outfit = !hasGarmentImage
@@ -567,7 +576,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           undefined
         : undefined;
       const recipe = buildStoryRapidDuoRecipe({
-        model: queueModel,
+        model: recipeModel,
         title: beat.title,
         blurb: beat.blurb,
         omitGarment: storyBeatOmitsGarmentPackshot(beat),
