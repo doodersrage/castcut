@@ -9,6 +9,7 @@
 
 import { FILM_FPS } from '../video/film-fps';
 import { FCPXML_COLOR_SPACE } from '../video/film-colour';
+import { NLE_MISSING_SOUNDS_LINE } from '../video/cut-project-export';
 
 /** The editor timeline's rate: the film's own (video/film-fps.ts). */
 export const NLE_FPS = FILM_FPS;
@@ -193,7 +194,6 @@ export function nlePackageMessage(made: {
     .join(' ');
 }
 
-import { NLE_MISSING_SOUNDS_LINE } from '../video/cut-project-export';
 export { NLE_MISSING_SOUNDS_LINE };
 
 export function nleReadme(
