@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
+import { heldMaxCounts } from '@/lib/queue/held-max-queue';
 import { loadPromptRecipes, runPromptRecipeSteps, type PromptRecipe } from '@/lib/prompt/recipes';
 import { toastQueueOutcome } from '@/lib/app/toast';
 import {
@@ -66,7 +67,7 @@ export default function ResultQuickActions({
     setStatus(
       [
         `Queued ${result.queued}`,
-        result.held > 0 ? `held ${result.held}` : null,
+        heldMaxCounts(result.held, result.notAdded),
         result.errors.length > 0 ? result.errors[0] : `seed ${resolvedSeed}`,
       ]
         .filter(Boolean)
@@ -92,7 +93,7 @@ export default function ResultQuickActions({
     setStatus(
       [
         `Queued ${result.queued}`,
-        result.held > 0 ? `held ${result.held}` : null,
+        heldMaxCounts(result.held, result.notAdded),
         result.errors.length > 0 ? result.errors[0] : `seed ${resolvedSeed}`,
       ]
         .filter(Boolean)

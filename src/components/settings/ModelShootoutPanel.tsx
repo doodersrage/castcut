@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { StepButton } from '@/components/ui/clickables';
 import { ToolSection } from '@/components/ui/ToolPageShell';
+import { heldMaxCounts } from '@/lib/queue/held-max-queue';
 import { DEFAULT_SHOOTOUT_MODELS, queueSameSeedShootout } from '@/lib/experiment/model-shootout';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 
@@ -82,7 +83,7 @@ export default function ModelShootoutPanel() {
             setStatus(
               [
                 `Queued ${result.queued}`,
-                result.held > 0 ? `held ${result.held} Max` : null,
+                heldMaxCounts(result.held, result.notAdded, ' Max'),
                 result.errors.length > 0 ? result.errors.join(' · ') : 'Check Gallery.',
               ]
                 .filter(Boolean)

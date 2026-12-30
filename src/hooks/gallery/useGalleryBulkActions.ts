@@ -318,11 +318,12 @@ export function useGalleryBulkActions({
           .then(({ bulkUpscaleGalleryEntries }) =>
             bulkUpscaleGalleryEntries(selectedEntries, 'final', setRequeueStatus)
           )
-          .then(({ queued, failed, skipped }) => {
+          .then(({ queued, waiting, failed, skipped }) => {
             setSelectedIds([]);
             toastBulkQueueSummary({
               label: 'Bulk upscale (Final) finished',
               queued,
+              waiting,
               failed,
               skipped,
             });
@@ -334,11 +335,12 @@ export function useGalleryBulkActions({
           .then(({ bulkUpscaleGalleryEntries }) =>
             bulkUpscaleGalleryEntries(selectedEntries, 'max', setRequeueStatus)
           )
-          .then(({ queued, failed, skipped }) => {
+          .then(({ queued, waiting, failed, skipped }) => {
             setSelectedIds([]);
             toastBulkQueueSummary({
               label: 'Bulk upscale (Max) finished',
               queued,
+              waiting,
               failed,
               skipped,
             });
@@ -350,11 +352,12 @@ export function useGalleryBulkActions({
           .then(({ bulkRefineGalleryEntries }) =>
             bulkRefineGalleryEntries(selectedEntries, 'final', setRequeueStatus)
           )
-          .then(({ queued, failed, skipped }) => {
+          .then(({ queued, waiting, failed, skipped }) => {
             setSelectedIds([]);
             toastBulkQueueSummary({
               label: 'Bulk refine finished',
               queued,
+              waiting,
               failed,
               skipped,
             });
@@ -366,11 +369,12 @@ export function useGalleryBulkActions({
           .then(({ bulkMoireCleanGalleryEntries }) =>
             bulkMoireCleanGalleryEntries(selectedEntries, 'final', setRequeueStatus)
           )
-          .then(({ queued, failed, skipped }) => {
+          .then(({ queued, waiting, failed, skipped }) => {
             setSelectedIds([]);
             toastBulkQueueSummary({
               label: 'Bulk moiré clean (Final) finished',
               queued,
+              waiting,
               failed,
               skipped,
             });
@@ -382,11 +386,12 @@ export function useGalleryBulkActions({
           .then(({ bulkMoireCleanGalleryEntries }) =>
             bulkMoireCleanGalleryEntries(selectedEntries, 'max', setRequeueStatus)
           )
-          .then(({ queued, failed, skipped }) => {
+          .then(({ queued, waiting, failed, skipped }) => {
             setSelectedIds([]);
             toastBulkQueueSummary({
               label: 'Bulk moiré clean (Max) finished',
               queued,
+              waiting,
               failed,
               skipped,
             });

@@ -112,6 +112,13 @@ describe('app-toast', async () => {
       assert.equal(call.tone, 'success');
     });
 
+    it('says how many jobs wait for ComfyUI, and a run where all of them wait is no warning (#979)', () => {
+      toastBulkQueueSummary({ label: 'Batch', queued: 0, failed: 0, skipped: 1, waiting: 3 });
+      const call = pushSystemTrayMessage.mock.calls[0]!.arguments[0] as Record<string, unknown>;
+      assert.equal(call.text, 'Batch · 0 queued · 3 waiting until ComfyUI is idle · 1 skipped · 0 failed');
+      assert.deepEqual([call.tone, call.href], ['success', '/queue']);
+    });
+
     it('includes the skipped count in the text when given', () => {
       toastBulkQueueSummary({ label: 'Batch', queued: 3, failed: 0, skipped: 2 });
       const call = pushSystemTrayMessage.mock.calls[0]!.arguments[0] as Record<string, unknown>;

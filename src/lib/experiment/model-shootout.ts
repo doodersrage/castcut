@@ -8,7 +8,7 @@ import { resolveRuntimeForQueue } from '../comfyui/runtime-for-model';
 import { modelsInSameFamily } from '../model/workflow-map';
 import { resolveQueueParams } from '../queue/params-settings';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
-import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
+import { maybeHoldMaxGenerateJobs, notifyHeldMaxFull } from '../queue/held-max-queue';
 
 export type ShootoutModel = {
   model: string;
@@ -27,10 +27,11 @@ export async function queueSameSeedShootout(input: {
   negativePrompt?: string;
   models: string[];
   seed: number;
-}): Promise<{ queued: number; held: number; errors: string[] }> {
+}): Promise<{ queued: number; held: number; notAdded: number; errors: string[] }> {
   const errors: string[] = [];
   let queued = 0;
   let heldCount = 0;
+  let notAdded = 0;
   const seed = String(input.seed);
 
   for (const modelId of input.models) {
@@ -59,7 +60,8 @@ export async function queueSameSeedShootout(input: {
         ],
       });
       if (held.held) {
-        heldCount += 1;
+        heldCount += held.count;
+        notAdded += held.skipped ?? 0;
         continue;
       }
       const queuedJob = await postComfyUiPrompt({
@@ -95,7 +97,8 @@ export async function queueSameSeedShootout(input: {
     }
   }
 
-  return { queued, held: heldCount, errors };
+  if (notAdded > 0) notifyHeldMaxFull(notAdded);
+  return { queued, held: heldCount, notAdded, errors };
 }
 
 /** Same-seed shootout across sibling presets (e.g. vanilla + Lightning 4/8). */
@@ -104,12 +107,19 @@ export async function queueFamilySameSeedShootout(input: {
   negativePrompt?: string;
   model: string;
   seed: number;
-}): Promise<{ queued: number; held: number; errors: string[]; models: string[] }> {
+}): Promise<{
+  queued: number;
+  held: number;
+  notAdded: number;
+  errors: string[];
+  models: string[];
+}> {
   const models = modelsInSameFamily(input.model).map(String);
   if (models.length === 0) {
     return {
       queued: 0,
       held: 0,
+      notAdded: 0,
       errors: [`No family peers for ${input.model}`],
       models: [],
     };
