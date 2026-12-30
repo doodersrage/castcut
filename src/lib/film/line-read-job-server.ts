@@ -19,7 +19,7 @@ import {
   listInterruptedServerJobs,
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
-import { jobOwnerRefusal } from '../auth/run-owner-server';
+import { jobOwnerRefusalWithRetry } from '../auth/run-owner-server';
 import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
 import { keepServerLines, readServerLinesKeptSince, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
@@ -216,7 +216,8 @@ function run(job: Entry): void {
   for (const line of job.lines.slice(job.done)) {
     lineQueue.chain = lineQueue.chain.then(async () => {
       if (refused || jobs.get(job.id) !== job) return;
-      const why = jobOwnerRefusal(job.owner, 'asked for them');
+      const checked = jobOwnerRefusalWithRetry(job.owner, 'asked for them');
+      const why = typeof checked === 'object' && checked ? await checked : checked;
       if (why) {
         refused = true;
         refuse(job, why);

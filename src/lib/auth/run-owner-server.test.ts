@@ -3,62 +3,71 @@ import { describe, it, mock } from 'node:test';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
-describe('jobOwnerRefusal lookup retries (#997)', () => {
-  it('retries only when the lookup throws, and stops at once on a real refusal', async () => {
-    const mod = await import('./run-owner-server');
-    assert.equal(
-      typeof (mod as { jobOwnerRefusalWithLookup?: unknown }).jobOwnerRefusalWithLookup,
-      'function'
-    );
-    const check = mod.jobOwnerRefusalWithLookup;
+describe('jobOwnerRefusalWithRetry (#997)', () => {
+  it('waits 500 ms then 1000 ms only on transient lookup failures, stops at once on real refusals', async () => {
+    const { jobOwnerRefusalWithRetry } = await import('./run-owner-server');
 
-    // Transient throws twice, succeeds on 3rd try.
+    // Transient twice, succeeds on 3rd try.
     let calls = 0;
-    const okAfterRetry = check('carol', 'lined it up', {
-      authEnabled: () => true,
-      findUser: () => {
+    const waits: number[] = [];
+    const okAfterRetry = await jobOwnerRefusalWithRetry('carol', 'lined it up', {
+      check: () => {
         calls += 1;
-        if (calls < 3) throw new Error('database busy');
-        return { enabled: true };
+        if (calls < 3) {
+          return {
+            ok: false,
+            reason: 'the account that lined it up could not be looked up',
+            transient: true,
+          };
+        }
+        return { ok: true };
+      },
+      wait: async ms => {
+        waits.push(ms);
       },
     });
     assert.equal(okAfterRetry, null);
     assert.equal(calls, 3);
+    assert.deepEqual(waits, [500, 1000]);
 
-    // Throws all 3 tries -> stays refused.
+    // Transient on all 3 tries -> stays refused.
     calls = 0;
-    const alwaysThrows = check('carol', 'lined it up', {
-      authEnabled: () => true,
-      findUser: () => {
+    const waits2: number[] = [];
+    const alwaysFails = await jobOwnerRefusalWithRetry('carol', 'lined it up', {
+      check: () => {
         calls += 1;
-        throw new Error('database gone');
+        return {
+          ok: false,
+          reason: 'the account that lined it up could not be looked up',
+          transient: true,
+        };
+      },
+      wait: async ms => {
+        waits2.push(ms);
       },
     });
-    assert.match(alwaysThrows ?? '', /could not be looked up/);
+    assert.match(alwaysFails ?? '', /could not be looked up/);
     assert.equal(calls, 3);
+    assert.deepEqual(waits2, [500, 1000]);
 
-    // Account gone -> refused immediately (1 try).
+    // Real refusal (transient: false) -> refused immediately with zero waits.
     calls = 0;
-    const gone = check('carol', 'lined it up', {
-      authEnabled: () => true,
-      findUser: () => {
+    const waits3: number[] = [];
+    const realRefusal = await jobOwnerRefusalWithRetry('carol', 'lined it up', {
+      check: () => {
         calls += 1;
-        return null;
+        return {
+          ok: false,
+          reason: 'the account that lined it up is disabled',
+          transient: false,
+        };
+      },
+      wait: async ms => {
+        waits3.push(ms);
       },
     });
-    assert.match(gone ?? '', /no longer exists/);
+    assert.match(realRefusal ?? '', /is disabled/);
     assert.equal(calls, 1);
-
-    // Account disabled -> refused immediately (1 try).
-    calls = 0;
-    const disabled = check('carol', 'lined it up', {
-      authEnabled: () => true,
-      findUser: () => {
-        calls += 1;
-        return { enabled: false };
-      },
-    });
-    assert.match(disabled ?? '', /is disabled/);
-    assert.equal(calls, 1);
+    assert.deepEqual(waits3, []);
   });
 });

@@ -34,48 +34,83 @@ export function runOwnerRefusal(scope: string): string | null {
   return null;
 }
 
-export const JOB_OWNER_LOOKUP_TRIES = 3;
+export const JOB_OWNER_RETRY_WAITS_MS = [500, 1000] as const;
 
-export function jobOwnerRefusalWithLookup(
-  owner: string | null | undefined,
-  did: string,
-  deps: {
-    authEnabled: () => boolean;
-    findUser: (id: string) => { enabled: boolean } | null | undefined;
-    tries?: number;
-  }
-): string | null {
-  const maxTries = Math.max(1, deps.tries ?? JOB_OWNER_LOOKUP_TRIES);
-  let lastError: unknown;
-  for (let attempt = 0; attempt < maxTries; attempt += 1) {
-    try {
-      if (!deps.authEnabled()) return null;
-      const id = owner?.trim() ?? '';
-      if (!id) {
-        return 'sign-in is on and no account is recorded (as when it was asked for with sign-in off)';
-      }
-      const account = deps.findUser(id);
-      if (!account) return `the account that ${did} no longer exists`;
-      return account.enabled ? null : `the account that ${did} is disabled`;
-    } catch (error) {
-      lastError = error;
+export type JobOwnerCheck = { ok: true } | { ok: false; reason: string; transient: boolean };
+
+/**
+ * Single, non-retrying account check that distinguishes a lookup failure (`transient: true`) from
+ * a real refusal (`transient: false`) by value rather than by matching message text.
+ */
+export function checkJobOwner(owner: string | null | undefined, did: string): JobOwnerCheck {
+  try {
+    if (!isAuthEnabled()) return { ok: true };
+    const id = owner?.trim() ?? '';
+    if (!id) {
+      return {
+        ok: false,
+        reason:
+          'sign-in is on and no account is recorded (as when it was asked for with sign-in off)',
+        transient: false,
+      };
     }
+    const account = findUserById(id);
+    if (!account) {
+      return { ok: false, reason: `the account that ${did} no longer exists`, transient: false };
+    }
+    return account.enabled
+      ? { ok: true }
+      : { ok: false, reason: `the account that ${did} is disabled`, transient: false };
+  } catch (error) {
+    console.error('[run-owner] a job’s account could not be looked up:', error);
+    return {
+      ok: false,
+      reason: `the account that ${did} could not be looked up`,
+      transient: true,
+    };
   }
-  console.error('[run-owner] a job’s account could not be looked up:', lastError);
-  return `the account that ${did} could not be looked up`;
 }
 
 /**
  * Why a job kept on the server (a queued render, a line read) may not go on for the account that
- * asked for it, or null when it may; `did`: what the account did ("lined it up"). Asked just before
- * the job starts, in its own words for whoever reads it. With sign-in off always null. With sign-in
- * on the account must exist and be enabled, nothing more; one that can't be told or looked up may
- * not. A lookup that throws is retried up to {@link JOB_OWNER_LOOKUP_TRIES} times; a real refusal
- * (gone, disabled, missing id) returns immediately.
+ * asked for it, or null when it may; `did`: what the account did ("lined it up"). Single try, no
+ * wait. With sign-in off always null. With sign-in on the account must exist and be enabled,
+ * nothing more; one that can't be told or looked up may not.
  */
 export function jobOwnerRefusal(owner: string | null | undefined, did: string): string | null {
-  return jobOwnerRefusalWithLookup(owner, did, {
-    authEnabled: isAuthEnabled,
-    findUser: findUserById,
-  });
+  const result = checkJobOwner(owner, did);
+  return result.ok ? null : result.reason;
+}
+
+const defaultWait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+/**
+ * Async account check for job runners: retries only when {@link checkJobOwner} reports a transient
+ * lookup failure, waiting between tries ({@link JOB_OWNER_RETRY_WAITS_MS} by default: 500 ms, then
+ * 1000 ms). Real refusals (gone, disabled, missing id) return immediately with no wait.
+ */
+export function jobOwnerRefusalWithRetry(
+  owner: string | null | undefined,
+  did: string,
+  options?: {
+    check?: (owner: string | null | undefined, did: string) => JobOwnerCheck;
+    wait?: (ms: number) => Promise<void>;
+    waitsMs?: readonly number[];
+  }
+): string | null | Promise<string | null> {
+  const check = options?.check ?? checkJobOwner;
+  const wait = options?.wait ?? defaultWait;
+  const waitsMs = options?.waitsMs ?? JOB_OWNER_RETRY_WAITS_MS;
+  const first = check(owner, did);
+  if (first.ok) return null;
+  if (!first.transient || waitsMs.length === 0) return first.reason;
+  return (async () => {
+    for (let attempt = 0; attempt < waitsMs.length; attempt += 1) {
+      await wait(waitsMs[attempt]!);
+      const result = check(owner, did);
+      if (result.ok) return null;
+      if (!result.transient || attempt + 1 >= waitsMs.length) return result.reason;
+    }
+    return first.reason;
+  })();
 }

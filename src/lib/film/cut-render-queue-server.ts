@@ -18,7 +18,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
-import { jobOwnerRefusal } from '../auth/run-owner-server';
+import { jobOwnerRefusalWithRetry } from '../auth/run-owner-server';
 import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
 import { titledShots } from '../adult/film-sounds';
@@ -61,7 +61,7 @@ export type CutRenderQueueDeps = {
   pollMs: number;
   now: () => number;
   /** Why a render may not run for the account that lined it up; null: it may (jobOwnerRefusal). */
-  refusal: (userId: string | null | undefined) => string | null;
+  refusal: (userId: string | null | undefined) => string | null | Promise<string | null>;
   /** Say that a render ended (sqlite/server-notices.ts). */
   notify: (notice: Parameters<typeof addServerNotice>[0]) => void;
 };
@@ -97,7 +97,7 @@ const defaultDeps: CutRenderQueueDeps = {
   dataDir: () => resolvePromptDataDir(),
   pollMs: 1000,
   now: () => Date.now(),
-  refusal: userId => jobOwnerRefusal(userId, 'lined it up'),
+  refusal: userId => jobOwnerRefusalWithRetry(userId, 'lined it up'),
   notify: addServerNotice,
 };
 
@@ -322,7 +322,8 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
             await wait(deps.pollMs * 2);
             continue;
           }
-          const why = deps.refusal(next.userId);
+          const checked = deps.refusal(next.userId);
+          const why = typeof checked === 'object' && checked ? await checked : checked;
           if (why) {
             await refuse(next, why);
             continue;
