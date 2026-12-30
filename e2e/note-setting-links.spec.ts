@@ -299,3 +299,49 @@ test('a finished Make longer notice links Get models, in the tray and in Alerts'
   await alertsLink.click();
   await expect(page).toHaveURL(/\/settings\?tab=comfyui&section=model-assets&models=get$/);
 });
+
+// #1034: the Alerts panel must open wholly inside the viewport (not cut off past the left edge).
+test('Alerts list opens completely inside the viewport at every width (#1034)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await gotoStable(page, '/day');
+  await dismissBlockingOverlays(page);
+  const dismissOffline = page.getByTestId('llm-offline-dismiss');
+  if (await dismissOffline.isVisible().catch(() => false)) {
+    await dismissOffline.click();
+  }
+  const alertsBtn = page.getByRole('button', { name: /^Alerts/ });
+  const panel = page.getByTestId('notification-bell-panel');
+  await expect(alertsBtn).toBeVisible({ timeout: 30_000 });
+  await alertsBtn.click();
+  await expect(panel).toBeVisible();
+
+  const widths = [1440, 900, 768, 390, 320] as const;
+  const checked: number[] = [];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(250);
+    const btnBox = await alertsBtn.boundingBox();
+    if (!btnBox || btnBox.x < 0) {
+      // Below the desktop breakpoint the sidebar is tucked off-screen behind the menu button.
+      const menuBtn = page.getByRole('button', { name: 'Open navigation menu' });
+      await expect(menuBtn, `Open navigation menu button at ${width}px`).toBeVisible();
+      await menuBtn.click();
+      await page.waitForTimeout(350);
+    }
+    const openBtnBox = await alertsBtn.boundingBox();
+    expect(openBtnBox, `Alerts button box at ${width}px`).not.toBeNull();
+    expect(openBtnBox!.x, `Alerts button visible at ${width}px`).toBeGreaterThanOrEqual(0);
+    if (!(await panel.isVisible())) {
+      await alertsBtn.click();
+    }
+    await expect(panel, `Alerts panel visible at ${width}px`).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box, `panel box at ${width}px`).not.toBeNull();
+    expect(box!.x, `panel left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, `panel right edge at ${width}px`).toBeLessThanOrEqual(width + 1);
+    checked.push(width);
+  }
+  expect(checked).toEqual([...widths]);
+});

@@ -1,6 +1,7 @@
 import type { StorageNamespace } from './namespaces';
 import { SYNC_STORAGE_NAMESPACES } from './namespaces';
 import { noteSyncPull, noteSyncPush } from './sync-status';
+import { fitsKeepalive } from './keepalive-size';
 import { galleryEntriesForSync } from '../gallery/adult-check';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { extrasWithoutSecrets, settingsWithoutSecrets } from '../settings/secret-fields';
@@ -113,8 +114,8 @@ export async function syncNamespaceToServer<T>(
       headers: { 'Content-Type': 'application/json' },
       body,
       // Small pushes outlive the page (a push started as the tab closes); browsers cap keepalive
-      // bodies at 64 KB, so bigger ones go as a normal request.
-      keepalive: body.length < 60_000,
+      // bodies at 64 KiB, so bigger ones go as a normal request.
+      keepalive: fitsKeepalive(body),
     });
     if (response.ok) {
       serverFingerprints.set(namespace, fingerprint);

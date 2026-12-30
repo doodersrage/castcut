@@ -1,0 +1,2893 @@
+{
+  "savedAt": 1767614400000,
+  "keys": {
+    "comfy-prompt-tool-history-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "h1",
+            "tool": "generate",
+            "prompt": "a harbour at dawn",
+            "hints": "fog",
+            "model": "flux",
+            "timestamp": 1767528000000,
+            "favorite": true,
+            "rating": 4,
+            "tags": ["sea"]
+          },
+          {
+            "id": "h2",
+            "tool": "generate",
+            "prompt": "a red door",
+            "model": "qwen",
+            "timestamp": 1767528000000
+          }
+        ]
+      }
+    ],
+    "comfyui-workflow-files-v1": [
+      {
+        "releases": ["Initial-Release", "v2.11.0"],
+        "value": [
+          {
+            "id": "wf-a",
+            "createdAt": 1767614462000,
+            "name": "Portrait",
+            "filename": "portrait.json",
+            "workflowJson": "{\"1\":{\"class_type\":\"KSampler\",\"inputs\":{}}}",
+            "customTokens": [
+              {
+                "token": "%steps%",
+                "value": "8"
+              }
+            ]
+          },
+          {
+            "id": "wf-b",
+            "createdAt": 1767614461000,
+            "name": "Plain",
+            "workflowJson": "{}",
+            "customTokens": []
+          }
+        ]
+      },
+      {
+        "releases": ["v2.12.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "wf-a",
+            "createdAt": 1767614405000,
+            "name": "Portrait",
+            "filename": "portrait.json",
+            "workflowJson": "{\"1\":{\"class_type\":\"KSampler\",\"inputs\":{}}}",
+            "customTokens": [
+              {
+                "token": "%steps%",
+                "value": "8"
+              }
+            ],
+            "updatedAt": 1767614406000
+          },
+          {
+            "id": "wf-b",
+            "createdAt": 1767614402000,
+            "name": "Plain",
+            "workflowJson": "{}",
+            "customTokens": [],
+            "updatedAt": 1767614403000
+          }
+        ]
+      }
+    ],
+    "comfyui-workflow-presets-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "wp-a",
+            "createdAt": 1767614403000,
+            "name": "Portrait",
+            "apiUrl": "http://127.0.0.1:8188",
+            "workflowJson": "{}",
+            "positiveToken": "{{POSITIVE}}",
+            "negativeToken": "{{NEGATIVE}}",
+            "customTokens": [
+              {
+                "token": "%steps%",
+                "value": "8"
+              }
+            ]
+          },
+          {
+            "id": "wp-b",
+            "createdAt": 1767614402000,
+            "name": "Plain",
+            "workflowJson": "{}",
+            "positiveToken": "{{POSITIVE}}",
+            "negativeToken": "{{NEGATIVE}}"
+          }
+        ]
+      }
+    ],
+    "comfyui-workflow-preset-packs-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "pack-a",
+            "name": "Portraits",
+            "description": "mine",
+            "tags": ["face"],
+            "createdAt": 1767528000000,
+            "presets": [
+              {
+                "id": "wp-a",
+                "name": "Portrait",
+                "createdAt": 1767528000000,
+                "workflowJson": "{}"
+              }
+            ]
+          },
+          {
+            "id": "pack-b",
+            "name": "Empty",
+            "tags": [],
+            "createdAt": 1767528000000,
+            "presets": []
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-scene-presets-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "sp-a",
+            "name": "Harbour",
+            "createdAt": 1767528000000,
+            "hints": "fog",
+            "tool": "generate",
+            "sharedLocks": {
+              "lockedLocation": "Harbour"
+            }
+          },
+          {
+            "id": "sp-b",
+            "name": "Plain",
+            "createdAt": 1767528000000
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-user-templates-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "user-a",
+            "label": "Harbour",
+            "template": "{subject} at the harbour",
+            "createdAt": 1767528000000,
+            "defaultPortraitStyle": "natural"
+          },
+          {
+            "id": "user-b",
+            "label": "Plain",
+            "template": "{subject}",
+            "createdAt": 1767528000000
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-projects-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "proj-a",
+            "name": "The letter",
+            "notes": "winter",
+            "createdAt": 1767614404000,
+            "updatedAt": 1767614404000
+          },
+          {
+            "id": "proj-b",
+            "name": "Plain",
+            "createdAt": 1767614403000,
+            "updatedAt": 1767614403000
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-session-recipes-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "rec-a",
+            "label": "Portrait",
+            "savedAt": 1767528000000,
+            "toolId": "generate",
+            "shared": {
+              "model": "qwen-image-2512",
+              "sessionQueueMode": "keeper",
+              "sessionActiveLoraIds": ["lora-1"]
+            }
+          },
+          {
+            "id": "rec-b",
+            "label": "Plain",
+            "savedAt": 1767527999999,
+            "shared": {
+              "model": "qwen-image-2512"
+            }
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-recipes-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "pr-a",
+            "name": "Lint and queue",
+            "steps": [
+              {
+                "type": "lint"
+              },
+              {
+                "type": "queue"
+              }
+            ],
+            "createdAt": 1767528000000
+          },
+          {
+            "id": "pr-b",
+            "name": "Lint",
+            "steps": [
+              {
+                "type": "lint"
+              }
+            ],
+            "createdAt": 1767528000000
+          }
+        ]
+      }
+    ],
+    "prompt-campaign-templates-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "ct-a",
+            "createdAt": 1767614404000,
+            "name": "Harbours",
+            "description": "ten",
+            "target": "topics",
+            "count": 10,
+            "topics": ["fog", "dawn"],
+            "queueToComfyUi": true
+          },
+          {
+            "id": "ct-b",
+            "createdAt": 1767614403000,
+            "name": "Random",
+            "target": "random-scene",
+            "count": 3,
+            "queueToComfyUi": false
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-user-scene-starter-presets-v1": [
+      {
+        "releases": ["Initial-Release", "v4.70.3"],
+        "value": [
+          {
+            "id": "ss-a",
+            "label": "Harbour",
+            "hints": "fog",
+            "tags": ["sea"],
+            "category": "outdoor",
+            "createdAt": 1767528000000,
+            "favorite": true,
+            "source": "user"
+          },
+          {
+            "id": "ss-b",
+            "label": "Plain",
+            "hints": "a door",
+            "tags": [],
+            "createdAt": 1767528000000
+          }
+        ]
+      }
+    ],
+    "comfy-gallery-saved-views-v1": [
+      {
+        "releases": ["Initial-Release"],
+        "value": [
+          {
+            "id": "gv-a",
+            "name": "Favourites",
+            "filter": "favorites",
+            "sort": "newest",
+            "projectFilterId": "proj-a",
+            "createdAt": 1767614404000
+          },
+          {
+            "id": "gv-b",
+            "name": "All",
+            "filter": "all",
+            "createdAt": 1767614403000
+          }
+        ]
+      },
+      {
+        "releases": ["v0.2.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "gv-a",
+            "name": "Favourites",
+            "filter": "favorites",
+            "sort": "newest",
+            "projectFilterId": "proj-a",
+            "layout": "grid",
+            "pageSize": 24,
+            "density": "compact",
+            "createdAt": 1767614403000
+          },
+          {
+            "id": "gv-b",
+            "name": "All",
+            "filter": "all",
+            "createdAt": 1767614402000
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-user-nsfw-presets-v1": [
+      {
+        "releases": ["v0.2.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "up-a",
+            "label": "Harbour",
+            "hints": "fog",
+            "category": "mood",
+            "mood": "calm",
+            "duo": true,
+            "createdAt": 1767528000000,
+            "user": true
+          },
+          {
+            "id": "up-b",
+            "label": "Plain",
+            "hints": "a door",
+            "category": "subject",
+            "duo": false,
+            "createdAt": 1767528000000,
+            "user": true
+          }
+        ]
+      }
+    ],
+    "comfy-history-saved-views-v1": [
+      {
+        "releases": ["v0.2.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "hv-a",
+            "name": "Favourites",
+            "filter": "favorites",
+            "createdAt": 1767614403000
+          },
+          {
+            "id": "hv-b",
+            "name": "All",
+            "filter": "all",
+            "createdAt": 1767614402000
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-roleplay-library-v1": [
+      {
+        "releases": ["v0.3.1", "v4.70.3"],
+        "value": [
+          {
+            "id": "roleplay-a",
+            "createdAt": 1767528000000,
+            "updatedAt": 1767528000000,
+            "title": "Robin Vale",
+            "coverImageUrl": "/view?filename=one.png",
+            "beatCount": 1,
+            "snapshot": {
+              "personaId": "custom",
+              "customPersona": "an archivist",
+              "characterName": "Robin Vale",
+              "tone": "silly",
+              "content": "pg13",
+              "playAs": "text",
+              "isolateSubject": true,
+              "referenceIsolated": false,
+              "bio": {
+                "name": "Robin Vale",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "story": [
+                {
+                  "id": "beat-1",
+                  "title": "The archive",
+                  "blurb": "Robin finds a letter.",
+                  "at": 1767528000000,
+                  "prompt": "a reading room",
+                  "imageUrl": "/view?filename=one.png"
+                }
+              ],
+              "autoQueue": false,
+              "allowGore": false,
+              "activeSessionId": "roleplay-a"
+            }
+          },
+          {
+            "id": "roleplay-b",
+            "createdAt": 1767528000000,
+            "updatedAt": 1767528000000,
+            "title": "Noor",
+            "beatCount": 0,
+            "snapshot": {
+              "personaId": "custom",
+              "characterName": "Noor",
+              "tone": "silly",
+              "content": "pg13",
+              "playAs": "text",
+              "isolateSubject": true,
+              "referenceIsolated": false,
+              "bio": {
+                "name": "Noor",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "story": [],
+              "autoQueue": true,
+              "allowGore": false,
+              "activeSessionId": "roleplay-b"
+            }
+          }
+        ]
+      }
+    ],
+    "comfy-prompt-characters-v1": [
+      {
+        "releases": ["v0.3.8"],
+        "value": {
+          "version": 1,
+          "migratedFromBundles": false,
+          "characters": [
+            {
+              "id": "cast-a",
+              "name": "Robin Vale",
+              "version": 1,
+              "updatedAt": 1767614582000,
+              "descriptor": "a tall woman with grey hair",
+              "hints": "scarf",
+              "notes": "late",
+              "bio": {
+                "name": "Robin Vale",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "characterName": "Robin",
+              "setting": "an archive",
+              "reference": {
+                "originalFilename": "robin.png",
+                "originalUrl": "/view?filename=robin.png"
+              },
+              "ipAdapter": {
+                "imageFilename": "robin-face.png",
+                "strength": 0.8
+              }
+            },
+            {
+              "id": "cast-b",
+              "name": "Noor",
+              "version": 1,
+              "updatedAt": 1767614581000
+            }
+          ]
+        }
+      },
+      {
+        "releases": ["v0.3.9", "v0.3.10"],
+        "value": {
+          "version": 1,
+          "migratedFromBundles": false,
+          "characters": [
+            {
+              "id": "cast-a",
+              "name": "Robin Vale",
+              "version": 1,
+              "updatedAt": 1767614583000,
+              "descriptor": "a tall woman with grey hair",
+              "hints": "scarf",
+              "notes": "late",
+              "bio": {
+                "name": "Robin Vale",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "characterName": "Robin",
+              "setting": "an archive",
+              "reference": {
+                "originalFilename": "robin.png",
+                "originalUrl": "/view?filename=robin.png"
+              },
+              "ipAdapter": {
+                "imageFilename": "robin-face.png",
+                "strength": 0.8
+              },
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000002",
+                  "name": "Default",
+                  "createdAt": 1767614584000,
+                  "descriptor": "a tall woman with grey hair",
+                  "hints": "scarf",
+                  "ipAdapter": {
+                    "imageFilename": "robin-face.png",
+                    "strength": 0.8
+                  },
+                  "reference": {
+                    "originalFilename": "robin.png",
+                    "originalUrl": "/view?filename=robin.png"
+                  }
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000002"
+            },
+            {
+              "id": "cast-b",
+              "name": "Noor",
+              "version": 1,
+              "updatedAt": 1767614581000,
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000001",
+                  "name": "Default",
+                  "createdAt": 1767614582000
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000001"
+            }
+          ]
+        }
+      },
+      {
+        "releases": ["v0.3.11", "v2.8.0"],
+        "value": {
+          "version": 1,
+          "migratedFromBundles": false,
+          "characters": [
+            {
+              "id": "cast-a",
+              "name": "Robin Vale",
+              "version": 1,
+              "updatedAt": 1767614583000,
+              "descriptor": "a tall woman with grey hair",
+              "hints": "scarf",
+              "notes": "late",
+              "bio": {
+                "name": "Robin Vale",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "characterName": "Robin",
+              "setting": "an archive",
+              "reference": {
+                "originalFilename": "robin.png",
+                "originalUrl": "/view?filename=robin.png"
+              },
+              "ipAdapter": {
+                "imageFilename": "robin-face.png",
+                "strength": 0.8
+              },
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000002",
+                  "name": "Default",
+                  "createdAt": 1767614584000,
+                  "descriptor": "a tall woman with grey hair",
+                  "hints": "scarf",
+                  "ipAdapter": {
+                    "imageFilename": "robin-face.png",
+                    "strength": 0.8
+                  },
+                  "reference": {
+                    "originalFilename": "robin.png",
+                    "originalUrl": "/view?filename=robin.png"
+                  }
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000002"
+            },
+            {
+              "id": "cast-b",
+              "name": "Noor",
+              "version": 1,
+              "updatedAt": 1767614581000,
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000001",
+                  "name": "Default",
+                  "createdAt": 1767614582000
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000001"
+            }
+          ],
+          "removedIds": []
+        }
+      },
+      {
+        "releases": ["v1.4.7", "v2.3.5"],
+        "value": {
+          "version": 1,
+          "migratedFromBundles": false,
+          "characters": [
+            {
+              "id": "cast-a",
+              "name": "Robin Vale",
+              "version": 1,
+              "updatedAt": 1767614597000,
+              "descriptor": "a tall woman with grey hair",
+              "hints": "scarf",
+              "notes": "late",
+              "bio": {
+                "name": "Robin Vale",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "characterName": "Robin",
+              "setting": "an archive",
+              "reference": {
+                "originalFilename": "robin.png",
+                "originalUrl": "/view?filename=robin.png"
+              },
+              "ipAdapter": {
+                "imageFilename": "robin-face.png",
+                "strength": 0.8
+              },
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000002",
+                  "name": "Default",
+                  "createdAt": 1767614598000,
+                  "descriptor": "a tall woman with grey hair",
+                  "hints": "scarf",
+                  "ipAdapter": {
+                    "imageFilename": "robin-face.png",
+                    "strength": 0.8
+                  },
+                  "reference": {
+                    "originalFilename": "robin.png",
+                    "originalUrl": "/view?filename=robin.png"
+                  }
+                }
+              ],
+              "lookPacks": [],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000002"
+            },
+            {
+              "id": "cast-b",
+              "name": "Noor",
+              "version": 1,
+              "updatedAt": 1767614595000,
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000001",
+                  "name": "Default",
+                  "createdAt": 1767614596000
+                }
+              ],
+              "lookPacks": [],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000001"
+            }
+          ],
+          "removedIds": []
+        }
+      },
+      {
+        "releases": ["v2.9.0", "v2.11.0"],
+        "value": {
+          "version": 1,
+          "migratedFromBundles": false,
+          "characters": [
+            {
+              "id": "cast-a",
+              "name": "Robin Vale",
+              "version": 1,
+              "updatedAt": 1767614650000,
+              "descriptor": "a tall woman with grey hair",
+              "hints": "scarf",
+              "notes": "late",
+              "bio": {
+                "name": "Robin Vale",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "characterName": "Robin",
+              "setting": "an archive",
+              "reference": {
+                "originalFilename": "robin.png",
+                "originalUrl": "/view?filename=robin.png"
+              },
+              "ipAdapter": {
+                "imageFilename": "robin-face.png",
+                "strength": 0.8
+              },
+              "marks": [
+                {
+                  "id": "m1",
+                  "what": "thin scar",
+                  "where": "hand"
+                }
+              ],
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000002",
+                  "name": "Default",
+                  "createdAt": 1767614651000,
+                  "descriptor": "a tall woman with grey hair",
+                  "hints": "scarf",
+                  "ipAdapter": {
+                    "imageFilename": "robin-face.png",
+                    "strength": 0.8
+                  },
+                  "reference": {
+                    "originalFilename": "robin.png",
+                    "originalUrl": "/view?filename=robin.png"
+                  }
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000002"
+            },
+            {
+              "id": "cast-b",
+              "name": "Noor",
+              "version": 1,
+              "updatedAt": 1767614647000,
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000001",
+                  "name": "Default",
+                  "createdAt": 1767614648000
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000001"
+            }
+          ],
+          "removedIds": []
+        }
+      },
+      {
+        "releases": ["v2.12.0", "v4.70.3"],
+        "value": {
+          "version": 1,
+          "migratedFromBundles": false,
+          "characters": [
+            {
+              "id": "cast-a",
+              "name": "Robin Vale",
+              "version": 1,
+              "updatedAt": 1767614654000,
+              "descriptor": "a tall woman with grey hair",
+              "hints": "scarf",
+              "notes": "late",
+              "bio": {
+                "name": "Robin Vale",
+                "look": "a grey coat",
+                "personality": "Dry and kind.",
+                "catchphrase": "Notes first."
+              },
+              "characterName": "Robin",
+              "setting": "an archive",
+              "reference": {
+                "originalFilename": "robin.png",
+                "originalUrl": "/view?filename=robin.png"
+              },
+              "ipAdapter": {
+                "imageFilename": "robin-face.png",
+                "strength": 0.8
+              },
+              "marks": [
+                {
+                  "id": "m1",
+                  "what": "thin scar",
+                  "where": "hand"
+                }
+              ],
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000002",
+                  "name": "Default",
+                  "createdAt": 1767614655000,
+                  "descriptor": "a tall woman with grey hair",
+                  "hints": "scarf",
+                  "ipAdapter": {
+                    "imageFilename": "robin-face.png",
+                    "strength": 0.8
+                  },
+                  "reference": {
+                    "originalFilename": "robin.png",
+                    "originalUrl": "/view?filename=robin.png"
+                  }
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000002"
+            },
+            {
+              "id": "cast-b",
+              "name": "Noor",
+              "version": 1,
+              "updatedAt": 1767614651000,
+              "looks": [
+                {
+                  "id": "look-00000000-0000-4000-8000-000000000001",
+                  "name": "Default",
+                  "createdAt": 1767614652000
+                }
+              ],
+              "activeLookId": "look-00000000-0000-4000-8000-000000000001"
+            }
+          ],
+          "removedIds": [],
+          "removedAt": {}
+        }
+      }
+    ],
+    "fitting-saved-garments": [
+      {
+        "releases": ["v2.0.0", "v2.11.0"],
+        "value": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "label": "Coat",
+            "imageFilename": "coat.png",
+            "imageUrl": "/view?filename=coat.png",
+            "description": "a long grey coat",
+            "savedAt": 1767614404000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "label": "Saved clothing",
+            "imageFilename": "plain.png",
+            "savedAt": 1767614403000
+          }
+        ]
+      },
+      {
+        "releases": ["v2.12.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "label": "Coat",
+            "imageFilename": "coat.png",
+            "imageUrl": "/view?filename=coat.png",
+            "description": "a long grey coat",
+            "savedAt": 1767614406000,
+            "updatedAt": 1767614407000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "label": "Saved clothing",
+            "imageFilename": "plain.png",
+            "savedAt": 1767614403000,
+            "updatedAt": 1767614404000
+          }
+        ]
+      }
+    ],
+    "play-series-v1": [
+      {
+        "releases": ["v2.0.2", "v2.3.3"],
+        "value": {
+          "version": 1,
+          "series": [
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "characterId": "cast-b",
+              "title": "Noor · Season 1",
+              "createdAt": 1767614405000,
+              "updatedAt": 1767614405000,
+              "episodes": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000005",
+                  "cutAt": 1767614405000,
+                  "filename": "day-3.mp4"
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "characterId": "cast-a",
+              "title": "Robin · Season 1",
+              "createdAt": 1767614403000,
+              "updatedAt": 1767614404000,
+              "episodes": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "cutAt": 1767614403000,
+                  "filename": "day-1.mp4",
+                  "galleryEntryId": "g1",
+                  "theme": "Sport"
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "cutAt": 1767614404000,
+                  "filename": "day-2.mp4"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "releases": ["v2.3.4", "v4.70.3"],
+        "value": {
+          "version": 1,
+          "series": [
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "characterId": "cast-b",
+              "title": "Noor · Season 1",
+              "createdAt": 1767614407000,
+              "updatedAt": 1767614407000,
+              "episodes": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000005",
+                  "cutAt": 1767614407000,
+                  "filename": "day-3.mp4"
+                }
+              ]
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "characterId": "cast-a",
+              "title": "Robin · Season 1",
+              "createdAt": 1767614403000,
+              "updatedAt": 1767614405000,
+              "episodes": [
+                {
+                  "id": "00000000-0000-4000-8000-000000000002",
+                  "cutAt": 1767614403000,
+                  "filename": "day-1.mp4",
+                  "galleryEntryId": "g1",
+                  "theme": "Sport",
+                  "posterUrl": "/view?filename=p.png",
+                  "places": ["Harbour"],
+                  "beats": ["She arrives"]
+                },
+                {
+                  "id": "00000000-0000-4000-8000-000000000003",
+                  "cutAt": 1767614405000,
+                  "filename": "day-2.mp4"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "comfy-my-poses-v1": [
+      {
+        "releases": ["v2.2.0", "v2.11.0"],
+        "value": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Two people",
+            "pose": {
+              "aspect": 0.75,
+              "people": [
+                [
+                  {
+                    "x": 0.2,
+                    "y": 0.08
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.12
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.16
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.2
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.24
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.28
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.32
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.36
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.4
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.44
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.48
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.52
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.56
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.6
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.64
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.68
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.72
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.76
+                  }
+                ],
+                [
+                  {
+                    "x": 0.45,
+                    "y": 0.08
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.12
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.16
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.2
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.24
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.28
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.32
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.36
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.4
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.44
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.48
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.52
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.56
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.6
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.64
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.68
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.72
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.76
+                  }
+                ]
+              ],
+              "source": "edited"
+            },
+            "savedAt": 1767614404000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Arm raised",
+            "pose": {
+              "aspect": 0.75,
+              "people": [
+                [
+                  {
+                    "x": 0.2,
+                    "y": 0.08
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.12
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.16
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.2
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.24
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.28
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.32
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.36
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.4
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.44
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.48
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.52
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.56
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.6
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.64
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.68
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.72
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.76
+                  }
+                ]
+              ],
+              "source": "edited"
+            },
+            "savedAt": 1767614402000
+          }
+        ]
+      },
+      {
+        "releases": ["v2.12.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Two people",
+            "pose": {
+              "aspect": 0.75,
+              "people": [
+                [
+                  {
+                    "x": 0.2,
+                    "y": 0.08
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.12
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.16
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.2
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.24
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.28
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.32
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.36
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.4
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.44
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.48
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.52
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.56
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.6
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.64
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.68
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.72
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.76
+                  }
+                ],
+                [
+                  {
+                    "x": 0.45,
+                    "y": 0.08
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.12
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.16
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.2
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.24
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.28
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.32
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.36
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.4
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.44
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.48
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.52
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.56
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.6
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.64
+                  },
+                  {
+                    "x": 0.45,
+                    "y": 0.68
+                  },
+                  {
+                    "x": 0.5,
+                    "y": 0.72
+                  },
+                  {
+                    "x": 0.55,
+                    "y": 0.76
+                  }
+                ]
+              ],
+              "source": "edited"
+            },
+            "savedAt": 1767614405000,
+            "updatedAt": 1767614406000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Arm raised",
+            "pose": {
+              "aspect": 0.75,
+              "people": [
+                [
+                  {
+                    "x": 0.2,
+                    "y": 0.08
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.12
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.16
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.2
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.24
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.28
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.32
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.36
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.4
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.44
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.48
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.52
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.56
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.6
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.64
+                  },
+                  {
+                    "x": 0.2,
+                    "y": 0.68
+                  },
+                  {
+                    "x": 0.25,
+                    "y": 0.72
+                  },
+                  {
+                    "x": 0.30000000000000004,
+                    "y": 0.76
+                  }
+                ]
+              ],
+              "source": "edited"
+            },
+            "savedAt": 1767614402000,
+            "updatedAt": 1767614403000
+          }
+        ]
+      }
+    ],
+    "footwear-saved": [
+      {
+        "releases": ["v2.2.0", "v2.11.0"],
+        "value": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "label": "black ankle boots",
+            "imageFilename": "boots.png",
+            "imageUrl": "/view?filename=boots.png",
+            "words": "black ankle boots",
+            "savedAt": 1767614404000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "label": "Saved shoes",
+            "imageFilename": "plain.png",
+            "savedAt": 1767614402000
+          }
+        ]
+      },
+      {
+        "releases": ["v2.12.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "label": "black ankle boots",
+            "imageFilename": "boots.png",
+            "imageUrl": "/view?filename=boots.png",
+            "words": "black ankle boots",
+            "savedAt": 1767614405000,
+            "updatedAt": 1767614406000
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "label": "Saved shoes",
+            "imageFilename": "plain.png",
+            "savedAt": 1767614402000,
+            "updatedAt": 1767614403000
+          }
+        ]
+      }
+    ],
+    "dress-plates": [
+      {
+        "releases": ["v2.2.0", "v2.11.0"],
+        "value": [
+          {
+            "key": "cast-a|coat.png",
+            "filename": "dressed-a.png",
+            "imageUrl": "/view?filename=dressed-a.png",
+            "at": 1767528000000,
+            "engine": "qwen",
+            "shoesChecked": 1
+          },
+          {
+            "key": "cast-b|plain.png",
+            "filename": "dressed-b.png",
+            "at": 1767528000000
+          }
+        ]
+      },
+      {
+        "releases": ["v2.12.0", "v4.70.3"],
+        "value": [
+          {
+            "key": "cast-a|coat.png",
+            "filename": "dressed-a.png",
+            "imageUrl": "/view?filename=dressed-a.png",
+            "at": 1767528000000,
+            "engine": "qwen",
+            "shoesChecked": 1,
+            "updatedAt": 1767614406000
+          },
+          {
+            "key": "cast-b|plain.png",
+            "filename": "dressed-b.png",
+            "at": 1767528000000,
+            "updatedAt": 1767614404000
+          }
+        ]
+      }
+    ],
+    "comfy-my-pose-packs-v1": [
+      {
+        "releases": ["v2.3.0", "v2.11.0"],
+        "value": [
+          {
+            "id": "mine-00000000-0000-4000-8000-000000000002",
+            "name": "Office",
+            "entries": [
+              {
+                "layout": "standing"
+              }
+            ],
+            "mine": true,
+            "savedAt": 1767614404000
+          },
+          {
+            "id": "mine-00000000-0000-4000-8000-000000000001",
+            "name": "Gym day",
+            "entries": [
+              {
+                "photo": {
+                  "aspect": 0.75,
+                  "people": [
+                    [
+                      {
+                        "x": 0.2,
+                        "y": 0.08
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.12
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.16
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.2
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.24
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.28
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.32
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.36
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.4
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.44
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.48
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.52
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.56
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.6
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.64
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.68
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.72
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.76
+                      }
+                    ]
+                  ]
+                }
+              }
+            ],
+            "mine": true,
+            "savedAt": 1767614402000
+          }
+        ]
+      },
+      {
+        "releases": ["v2.12.0", "v2.12.5"],
+        "value": [
+          {
+            "id": "mine-00000000-0000-4000-8000-000000000002",
+            "name": "Office",
+            "entries": [
+              {
+                "layout": "standing"
+              }
+            ],
+            "mine": true,
+            "savedAt": 1767614407000,
+            "updatedAt": 1767614408000
+          },
+          {
+            "id": "mine-00000000-0000-4000-8000-000000000001",
+            "name": "Gym day",
+            "entries": [
+              {
+                "photo": {
+                  "aspect": 0.75,
+                  "people": [
+                    [
+                      {
+                        "x": 0.2,
+                        "y": 0.08
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.12
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.16
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.2
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.24
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.28
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.32
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.36
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.4
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.44
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.48
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.52
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.56
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.6
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.64
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.68
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.72
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.76
+                      }
+                    ]
+                  ]
+                }
+              }
+            ],
+            "mine": true,
+            "savedAt": 1767614404000,
+            "updatedAt": 1767614405000
+          }
+        ]
+      },
+      {
+        "releases": ["v2.12.6", "v4.70.3"],
+        "value": [
+          {
+            "id": "mine-00000000-0000-4000-8000-000000000002",
+            "name": "Office",
+            "entries": [
+              {
+                "layout": "standing"
+              }
+            ],
+            "mine": true,
+            "savedAt": 1767614407000,
+            "updatedAt": 1767614408000
+          },
+          {
+            "id": "mine-00000000-0000-4000-8000-000000000001",
+            "name": "Gym day",
+            "entries": [
+              {
+                "photo": {
+                  "aspect": 0.75,
+                  "people": [
+                    [
+                      {
+                        "x": 0.2,
+                        "y": 0.08
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.12
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.16
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.2
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.24
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.28
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.32
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.36
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.4
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.44
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.48
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.52
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.56
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.6
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.64
+                      },
+                      {
+                        "x": 0.2,
+                        "y": 0.68
+                      },
+                      {
+                        "x": 0.25,
+                        "y": 0.72
+                      },
+                      {
+                        "x": 0.30000000000000004,
+                        "y": 0.76
+                      }
+                    ]
+                  ],
+                  "words": "standing with one arm raised"
+                }
+              }
+            ],
+            "mine": true,
+            "savedAt": 1767614404000,
+            "updatedAt": 1767614405000
+          }
+        ]
+      }
+    ],
+    "castcut-directions-v2": [
+      {
+        "releases": ["v2.12.14", "v4.70.3"],
+        "value": [
+          {
+            "id": "dir-mk13zhw0-cmd1",
+            "castId": "cast-a",
+            "name": "Turn and wave",
+            "direction": {
+              "version": 1,
+              "body": "female",
+              "beats": [
+                {
+                  "id": "b1",
+                  "kind": "pose",
+                  "name": "Stand",
+                  "figure": {
+                    "body": "female",
+                    "position": [0, 0.93, 0],
+                    "bones": {
+                      "hips": [0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "spine": [-0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                      "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                      "head": [0.016249966854976407, 0, 0, 0.9998679605714008],
+                      "clavicle_L": [
+                        -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_L": [
+                        -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_L": [
+                        0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_L": [
+                        -0.04559990065160469, -0.00828998193863602, -0.028179938604434636,
+                        0.9985278245097984
+                      ],
+                      "clavicle_R": [
+                        -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_R": [
+                        -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_R": [
+                        0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_R": [
+                        -0.04559990065160469, 0.00828998193863602, 0.028179938604434636,
+                        0.9985278245097984
+                      ],
+                      "thigh_L": [
+                        0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        -0.0069732677974894955
+                      ],
+                      "shin_L": [
+                        -0.04956527803146768, 0.00023388907442263573, -0.000011825253083687717,
+                        0.9987708587908076
+                      ],
+                      "foot_L": [
+                        -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        -0.8367921616780161
+                      ],
+                      "thigh_R": [
+                        -0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        0.0069732677974894955
+                      ],
+                      "shin_R": [
+                        -0.04956527803146768, -0.00023388907442263573, 0.000011825253083687717,
+                        0.9987708587908076
+                      ],
+                      "foot_R": [
+                        0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        0.8367921616780161
+                      ]
+                    }
+                  },
+                  "seconds": 0,
+                  "hold": 1
+                },
+                {
+                  "id": "b2",
+                  "kind": "pose",
+                  "name": "Stand",
+                  "figure": {
+                    "body": "female",
+                    "position": [0, 0.93, 0],
+                    "bones": {
+                      "hips": [0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "spine": [-0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                      "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                      "head": [0.016249966854976407, 0, 0, 0.9998679605714008],
+                      "clavicle_L": [
+                        -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_L": [
+                        -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_L": [
+                        0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_L": [
+                        -0.04559990065160469, -0.00828998193863602, -0.028179938604434636,
+                        0.9985278245097984
+                      ],
+                      "clavicle_R": [
+                        -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_R": [
+                        -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_R": [
+                        0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_R": [
+                        -0.04559990065160469, 0.00828998193863602, 0.028179938604434636,
+                        0.9985278245097984
+                      ],
+                      "thigh_L": [
+                        0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        -0.0069732677974894955
+                      ],
+                      "shin_L": [
+                        -0.04956527803146768, 0.00023388907442263573, -0.000011825253083687717,
+                        0.9987708587908076
+                      ],
+                      "foot_L": [
+                        -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        -0.8367921616780161
+                      ],
+                      "thigh_R": [
+                        -0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        0.0069732677974894955
+                      ],
+                      "shin_R": [
+                        -0.04956527803146768, -0.00023388907442263573, 0.000011825253083687717,
+                        0.9987708587908076
+                      ],
+                      "foot_R": [
+                        0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        0.8367921616780161
+                      ]
+                    }
+                  },
+                  "seconds": 2,
+                  "hold": 1
+                }
+              ],
+              "camera": {
+                "height": "eye",
+                "direction": "front",
+                "side": 1,
+                "shot": "full",
+                "lens": "normal",
+                "move": "none"
+              },
+              "place": "a stool"
+            },
+            "savedAt": 1767614418000,
+            "updatedAt": 1767614419000
+          },
+          {
+            "id": "dir-mk13zfko-l4ki",
+            "castId": "cast-a",
+            "name": "Turn",
+            "direction": {
+              "version": 1,
+              "body": "female",
+              "beats": [
+                {
+                  "id": "b1",
+                  "kind": "pose",
+                  "name": "Stand",
+                  "figure": {
+                    "body": "female",
+                    "position": [0, 0.93, 0],
+                    "bones": {
+                      "hips": [0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "spine": [-0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                      "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                      "head": [0.016249966854976407, 0, 0, 0.9998679605714008],
+                      "clavicle_L": [
+                        -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_L": [
+                        -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_L": [
+                        0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_L": [
+                        -0.0455999006516047, -0.008289981938636021, -0.02817993860443464,
+                        0.9985278245097985
+                      ],
+                      "clavicle_R": [
+                        -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_R": [
+                        -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_R": [
+                        0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_R": [
+                        -0.0455999006516047, 0.008289981938636021, 0.02817993860443464,
+                        0.9985278245097985
+                      ],
+                      "thigh_L": [
+                        0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        -0.0069732677974894955
+                      ],
+                      "shin_L": [
+                        -0.04956527803146769, 0.00023388907442263576, -0.000011825253083687719,
+                        0.9987708587908077
+                      ],
+                      "foot_L": [
+                        -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        -0.8367921616780161
+                      ],
+                      "thigh_R": [
+                        -0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        0.0069732677974894955
+                      ],
+                      "shin_R": [
+                        -0.04956527803146769, -0.00023388907442263576, 0.000011825253083687719,
+                        0.9987708587908077
+                      ],
+                      "foot_R": [
+                        0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        0.8367921616780161
+                      ]
+                    }
+                  },
+                  "seconds": 0,
+                  "hold": 1
+                },
+                {
+                  "id": "b2",
+                  "kind": "pose",
+                  "name": "Stand",
+                  "figure": {
+                    "body": "female",
+                    "position": [0, 0.93, 0],
+                    "bones": {
+                      "hips": [0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "spine": [-0.08101026554398465, 0, 0, 0.9967132671317731],
+                      "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                      "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                      "head": [0.016249966854976407, 0, 0, 0.9998679605714008],
+                      "clavicle_L": [
+                        -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_L": [
+                        -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_L": [
+                        0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_L": [
+                        -0.0455999006516047, -0.008289981938636021, -0.02817993860443464,
+                        0.9985278245097985
+                      ],
+                      "clavicle_R": [
+                        -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                        0.5504676650587339
+                      ],
+                      "upperarm_R": [
+                        -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                        0.8770572941517196
+                      ],
+                      "forearm_R": [
+                        0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                        0.9391895297016093
+                      ],
+                      "hand_R": [
+                        -0.0455999006516047, 0.008289981938636021, 0.02817993860443464,
+                        0.9985278245097985
+                      ],
+                      "thigh_L": [
+                        0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        -0.0069732677974894955
+                      ],
+                      "shin_L": [
+                        -0.04956527803146769, 0.00023388907442263576, -0.000011825253083687719,
+                        0.9987708587908077
+                      ],
+                      "foot_L": [
+                        -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        -0.8367921616780161
+                      ],
+                      "thigh_R": [
+                        -0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                        0.0069732677974894955
+                      ],
+                      "shin_R": [
+                        -0.04956527803146769, -0.00023388907442263576, 0.000011825253083687719,
+                        0.9987708587908077
+                      ],
+                      "foot_R": [
+                        0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                        0.8367921616780161
+                      ]
+                    }
+                  },
+                  "seconds": 2,
+                  "hold": 1
+                }
+              ],
+              "camera": {
+                "height": "eye",
+                "direction": "front",
+                "side": 1,
+                "shot": "full",
+                "lens": "normal",
+                "move": "none"
+              },
+              "place": "a stool"
+            },
+            "savedAt": 1767614415000,
+            "updatedAt": 1767614416000
+          }
+        ]
+      }
+    ],
+    "comfy-continuity-decisions-v1": [
+      {
+        "releases": ["v3.0.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "finding-b",
+            "decision": "accepted",
+            "at": 1767614405000,
+            "updatedAt": 1767614406000
+          },
+          {
+            "id": "finding-a",
+            "decision": "dismissed",
+            "note": "meant to be",
+            "at": 1767614402000,
+            "updatedAt": 1767614403000
+          }
+        ]
+      }
+    ],
+    "castcut-scene-scripts-v1": [
+      {
+        "releases": ["v3.0.1", "v3.8.0"],
+        "value": {
+          "version": 1,
+          "scripts": [
+            {
+              "id": "script-a",
+              "castId": "cast-a",
+              "name": "The letter",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "castMap": {
+                "ROBIN": "cast-a"
+              },
+              "placeMap": {
+                "ARCHIVE": "work"
+              },
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000
+            },
+            {
+              "id": "script-b",
+              "castId": "cast-b",
+              "name": "INT. ARCHIVE - DAY",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000
+            }
+          ],
+          "removedAt": {
+            "script-old": 1767528000000
+          }
+        }
+      },
+      {
+        "releases": ["v3.9.0", "v3.10.0"],
+        "value": {
+          "version": 1,
+          "scripts": [
+            {
+              "id": "script-a",
+              "castId": "cast-a",
+              "name": "The letter",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "castMap": {
+                "ROBIN": "cast-a"
+              },
+              "placeMap": {
+                "ARCHIVE": "work"
+              },
+              "mood": "calm",
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000
+            },
+            {
+              "id": "script-b",
+              "castId": "cast-b",
+              "name": "INT. ARCHIVE - DAY",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000
+            }
+          ],
+          "removedAt": {
+            "script-old": 1767528000000
+          }
+        }
+      },
+      {
+        "releases": ["v3.11.0", "v3.17.0"],
+        "value": {
+          "version": 1,
+          "scripts": [
+            {
+              "id": "script-a",
+              "castId": "cast-a",
+              "name": "The letter",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "castMap": {
+                "ROBIN": "cast-a"
+              },
+              "placeMap": {
+                "ARCHIVE": "work"
+              },
+              "mood": "calm",
+              "summary": "Robin finds it.",
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000
+            },
+            {
+              "id": "script-b",
+              "castId": "cast-b",
+              "name": "INT. ARCHIVE - DAY",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000
+            }
+          ],
+          "removedAt": {
+            "script-old": 1767528000000
+          }
+        }
+      },
+      {
+        "releases": ["v4.0.0", "v4.70.3"],
+        "value": {
+          "version": 1,
+          "scripts": [
+            {
+              "id": "script-a",
+              "castId": "cast-a",
+              "name": "The letter",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "castMap": {
+                "ROBIN": "cast-a"
+              },
+              "placeMap": {
+                "ARCHIVE": "work"
+              },
+              "mood": "calm",
+              "summary": "Robin finds it.",
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000,
+              "schemaVersion": 1
+            },
+            {
+              "id": "script-b",
+              "castId": "cast-b",
+              "name": "INT. ARCHIVE - DAY",
+              "source": "INT. ARCHIVE - DAY\n\nRobin opens a drawer.\n\nROBIN\nIt was here all along.\n",
+              "createdAt": 1767528000000,
+              "updatedAt": 1767528000000,
+              "schemaVersion": 1
+            }
+          ],
+          "removedAt": {
+            "script-old": 1767528000000
+          }
+        }
+      }
+    ],
+    "castcut-locations-v1": [
+      {
+        "releases": ["v3.1.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "loc-b",
+            "name": "Harbour",
+            "setting": "INT",
+            "look": "",
+            "aliases": [],
+            "createdAt": 1767614402000,
+            "updatedAt": 1767614403000
+          },
+          {
+            "id": "loc-a",
+            "name": "The archive",
+            "setting": "INT",
+            "look": "tall shelves",
+            "aliases": ["reading room"],
+            "createdAt": 1767614405000,
+            "updatedAt": 1767614406000
+          }
+        ]
+      }
+    ],
+    "castcut-trash-v1": [
+      {
+        "releases": ["v3.2.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "trash-a",
+            "kind": "gallery-entry",
+            "at": 1767614400000,
+            "label": "A harbour",
+            "thumbUrl": "/view?filename=h.png",
+            "entry": {
+              "id": "g1",
+              "prompt": "a harbour",
+              "queuedAt": 1767528000000,
+              "status": "done",
+              "tool": "generate"
+            },
+            "links": ["/api/media/h.png"],
+            "updatedAt": 1767614404000
+          },
+          {
+            "id": "trash-b",
+            "kind": "scene-take",
+            "at": 1767614400000,
+            "label": "Shot 1",
+            "take": {
+              "id": "t1",
+              "imageUrl": "/view?filename=t.png"
+            },
+            "sceneId": "scene-1",
+            "index": 0,
+            "wasKept": true,
+            "castId": "cast-a",
+            "links": [],
+            "updatedAt": 1767614404000
+          }
+        ]
+      }
+    ],
+    "day-templates": [
+      {
+        "releases": ["v3.8.0", "v4.4.0"],
+        "value": [
+          {
+            "id": "tpl-a",
+            "name": "A day out",
+            "savedAt": 1767528000000,
+            "dayMood": "calm",
+            "slots": [
+              {
+                "id": "morning",
+                "label": "Morning",
+                "location": "Harbour",
+                "sceneHints": "fog",
+                "line": "You came.",
+                "replyLine": "Of course."
+              },
+              {
+                "id": "evening",
+                "label": "Evening"
+              }
+            ]
+          },
+          {
+            "id": "tpl-b",
+            "name": "Rainy day",
+            "savedAt": 1767528000000,
+            "dayMood": "calm",
+            "slots": [
+              {
+                "id": "morning",
+                "label": "Morning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "releases": ["v4.5.0", "v4.70.3"],
+        "value": [
+          {
+            "id": "tpl-a",
+            "name": "A day out",
+            "savedAt": 1767528000000,
+            "dayMood": "calm",
+            "slots": [
+              {
+                "id": "morning",
+                "label": "Morning",
+                "location": "Harbour",
+                "sceneHints": "fog",
+                "line": "You came.",
+                "replyLine": "Of course."
+              },
+              {
+                "id": "evening",
+                "label": "Evening"
+              }
+            ],
+            "updatedAt": 1767614405000
+          },
+          {
+            "id": "tpl-b",
+            "name": "Rainy day",
+            "savedAt": 1767528000000,
+            "dayMood": "calm",
+            "slots": [
+              {
+                "id": "morning",
+                "label": "Morning"
+              }
+            ],
+            "updatedAt": 1767614403000
+          }
+        ]
+      }
+    ],
+    "castcut-directions-v1": [
+      {
+        "releases": ["v2.12.13"],
+        "value": {
+          "cast-a": [
+            {
+              "id": "dir-mk13zh48-cmd1",
+              "name": "Turn and wave",
+              "direction": {
+                "version": 1,
+                "body": "female",
+                "beats": [
+                  {
+                    "id": "b1",
+                    "kind": "pose",
+                    "name": "Stand",
+                    "figure": {
+                      "body": "female",
+                      "position": [0, 0.93, 0],
+                      "bones": {
+                        "hips": [0.08101026554398463, 0, 0, 0.996713267131773],
+                        "spine": [-0.08101026554398463, 0, 0, 0.996713267131773],
+                        "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                        "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                        "head": [0.016249966854976403, 0, 0, 0.9998679605714007],
+                        "clavicle_L": [
+                          -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_L": [
+                          -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_L": [
+                          0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_L": [
+                          -0.0455999006516047, -0.008289981938636021, -0.028179938604434643,
+                          0.9985278245097986
+                        ],
+                        "clavicle_R": [
+                          -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_R": [
+                          -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_R": [
+                          0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_R": [
+                          -0.0455999006516047, 0.008289981938636021, 0.028179938604434643,
+                          0.9985278245097986
+                        ],
+                        "thigh_L": [
+                          0.04400004281087605, 0.11351107489104512, 0.992537458056846,
+                          -0.006973267797489497
+                        ],
+                        "shin_L": [
+                          -0.049565278031467694, 0.0002338890744226358, -0.00001182525308368772,
+                          0.9987708587908078
+                        ],
+                        "foot_L": [
+                          -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          -0.8367921616780161
+                        ],
+                        "thigh_R": [
+                          -0.04400004281087605, 0.11351107489104512, 0.992537458056846,
+                          0.006973267797489497
+                        ],
+                        "shin_R": [
+                          -0.049565278031467694, -0.0002338890744226358, 0.00001182525308368772,
+                          0.9987708587908078
+                        ],
+                        "foot_R": [
+                          0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          0.8367921616780161
+                        ]
+                      }
+                    },
+                    "seconds": 0,
+                    "hold": 1
+                  },
+                  {
+                    "id": "b2",
+                    "kind": "pose",
+                    "name": "Stand",
+                    "figure": {
+                      "body": "female",
+                      "position": [0, 0.93, 0],
+                      "bones": {
+                        "hips": [0.08101026554398463, 0, 0, 0.996713267131773],
+                        "spine": [-0.08101026554398463, 0, 0, 0.996713267131773],
+                        "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                        "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                        "head": [0.016249966854976403, 0, 0, 0.9998679605714007],
+                        "clavicle_L": [
+                          -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_L": [
+                          -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_L": [
+                          0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_L": [
+                          -0.0455999006516047, -0.008289981938636021, -0.028179938604434643,
+                          0.9985278245097986
+                        ],
+                        "clavicle_R": [
+                          -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_R": [
+                          -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_R": [
+                          0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_R": [
+                          -0.0455999006516047, 0.008289981938636021, 0.028179938604434643,
+                          0.9985278245097986
+                        ],
+                        "thigh_L": [
+                          0.04400004281087605, 0.11351107489104512, 0.992537458056846,
+                          -0.006973267797489497
+                        ],
+                        "shin_L": [
+                          -0.049565278031467694, 0.0002338890744226358, -0.00001182525308368772,
+                          0.9987708587908078
+                        ],
+                        "foot_L": [
+                          -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          -0.8367921616780161
+                        ],
+                        "thigh_R": [
+                          -0.04400004281087605, 0.11351107489104512, 0.992537458056846,
+                          0.006973267797489497
+                        ],
+                        "shin_R": [
+                          -0.049565278031467694, -0.0002338890744226358, 0.00001182525308368772,
+                          0.9987708587908078
+                        ],
+                        "foot_R": [
+                          0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          0.8367921616780161
+                        ]
+                      }
+                    },
+                    "seconds": 2,
+                    "hold": 1
+                  }
+                ],
+                "camera": {
+                  "shot": "full",
+                  "direction": "front",
+                  "height": "eye",
+                  "lens": "normal"
+                },
+                "place": "a stool"
+              },
+              "savedAt": 1767614417000
+            },
+            {
+              "id": "dir-mk13zfko-l4ki",
+              "name": "Turn",
+              "direction": {
+                "version": 1,
+                "body": "female",
+                "beats": [
+                  {
+                    "id": "b1",
+                    "kind": "pose",
+                    "name": "Stand",
+                    "figure": {
+                      "body": "female",
+                      "position": [0, 0.93, 0],
+                      "bones": {
+                        "hips": [0.08101026554398465, 0, 0, 0.9967132671317731],
+                        "spine": [-0.08101026554398465, 0, 0, 0.9967132671317731],
+                        "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                        "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                        "head": [0.016249966854976407, 0, 0, 0.9998679605714008],
+                        "clavicle_L": [
+                          -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_L": [
+                          -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_L": [
+                          0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_L": [
+                          -0.04559990065160469, -0.00828998193863602, -0.028179938604434636,
+                          0.9985278245097984
+                        ],
+                        "clavicle_R": [
+                          -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_R": [
+                          -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_R": [
+                          0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_R": [
+                          -0.04559990065160469, 0.00828998193863602, 0.028179938604434636,
+                          0.9985278245097984
+                        ],
+                        "thigh_L": [
+                          0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                          -0.0069732677974894955
+                        ],
+                        "shin_L": [
+                          -0.04956527803146768, 0.00023388907442263573, -0.000011825253083687717,
+                          0.9987708587908076
+                        ],
+                        "foot_L": [
+                          -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          -0.8367921616780161
+                        ],
+                        "thigh_R": [
+                          -0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                          0.0069732677974894955
+                        ],
+                        "shin_R": [
+                          -0.04956527803146768, -0.00023388907442263573, 0.000011825253083687717,
+                          0.9987708587908076
+                        ],
+                        "foot_R": [
+                          0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          0.8367921616780161
+                        ]
+                      }
+                    },
+                    "seconds": 0,
+                    "hold": 1
+                  },
+                  {
+                    "id": "b2",
+                    "kind": "pose",
+                    "name": "Stand",
+                    "figure": {
+                      "body": "female",
+                      "position": [0, 0.93, 0],
+                      "bones": {
+                        "hips": [0.08101026554398465, 0, 0, 0.9967132671317731],
+                        "spine": [-0.08101026554398465, 0, 0, 0.9967132671317731],
+                        "chest": [-0.023789928124788227, 0, 0, 0.9997169796096379],
+                        "neck": [0.051520100997528996, 0, 0, 0.9986719577484913],
+                        "head": [0.016249966854976407, 0, 0, 0.9998679605714008],
+                        "clavicle_L": [
+                          -0.0049499790034710925, 0.04719979979067386, -0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_L": [
+                          -0.019993673300175634, 0.042353539602183715, -0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_L": [
+                          0.33600234251445216, 0.016328511711807752, 0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_L": [
+                          -0.04559990065160469, -0.00828998193863602, -0.028179938604434636,
+                          0.9985278245097984
+                        ],
+                        "clavicle_R": [
+                          -0.0049499790034710925, -0.04719979979067386, 0.8335064644814526,
+                          0.5504676650587339
+                        ],
+                        "upperarm_R": [
+                          -0.019993673300175634, -0.042353539602183715, 0.47809720087697233,
+                          0.8770572941517196
+                        ],
+                        "forearm_R": [
+                          0.33600234251445216, -0.016328511711807752, -0.06898429407443656,
+                          0.9391895297016093
+                        ],
+                        "hand_R": [
+                          -0.04559990065160469, 0.00828998193863602, 0.028179938604434636,
+                          0.9985278245097984
+                        ],
+                        "thigh_L": [
+                          0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                          -0.0069732677974894955
+                        ],
+                        "shin_L": [
+                          -0.04956527803146768, 0.00023388907442263573, -0.000011825253083687717,
+                          0.9987708587908076
+                        ],
+                        "foot_L": [
+                          -0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          -0.8367921616780161
+                        ],
+                        "thigh_R": [
+                          -0.04400004281087604, 0.11351107489104509, 0.9925374580568458,
+                          0.0069732677974894955
+                        ],
+                        "shin_R": [
+                          -0.04956527803146768, -0.00023388907442263573, 0.000011825253083687717,
+                          0.9987708587908076
+                        ],
+                        "foot_R": [
+                          0.5468141585835731, 0.027171158978064706, -0.005906119416400543,
+                          0.8367921616780161
+                        ]
+                      }
+                    },
+                    "seconds": 2,
+                    "hold": 1
+                  }
+                ],
+                "camera": {
+                  "height": "eye",
+                  "direction": "front",
+                  "side": 1,
+                  "shot": "full",
+                  "lens": "normal",
+                  "move": "none"
+                },
+                "place": "a stool"
+              },
+              "savedAt": 1767614415000
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

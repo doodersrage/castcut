@@ -22,6 +22,8 @@ export type SystemTrayMessage = {
   actionEvent?: string;
   /** Called on action click (an Undo) — in place of, or as well as, `actionEvent`. */
   onAction?: () => void;
+  /** Buttons that run and leave the notice: whoever pushed it takes it away. */
+  buttons?: Array<{ label: string; onClick: () => void }>;
   /** No auto-dismiss — stays until the user closes it (failures). */
   sticky?: boolean;
   at: number;
@@ -78,14 +80,18 @@ export function pushSystemTrayMessage(input: {
   actionEvent?: string;
   /** A button on the notice that runs `onClick` and dismisses it (an Undo). */
   action?: { label: string; onClick: () => void };
+  /** Buttons that run and leave the notice. */
+  buttons?: Array<{ label: string; onClick: () => void }>;
   /** 0 = sticky until dismissed. */
   ttlMs?: number;
+  /** Shown with Activity notifications off too: work may be lost. */
+  always?: boolean;
 }): string | null {
   const text = input.text.trim();
   if (!text || typeof window === 'undefined') {
     return null;
   }
-  if (!loadToastPreferenceEnabled()) {
+  if (!input.always && !loadToastPreferenceEnabled()) {
     return null;
   }
   const tone = input.tone ?? 'neutral';
@@ -106,12 +112,21 @@ export function pushSystemTrayMessage(input: {
     ...(input.action?.label.trim()
       ? { actionLabel: input.action.label.trim(), onAction: input.action.onClick }
       : {}),
+    ...(input.buttons?.length ? { buttons: input.buttons } : {}),
     ...(ttl <= 0 ? { sticky: true } : {}),
     at: Date.now(),
   };
   // The same notice again (a retry loop failing the same way) replaces the old one.
   const rest = messages.filter(message => message.text !== text || message.tone !== tone);
-  setMessages([entry, ...rest].slice(0, MAX_VISIBLE));
+  const next = [entry, ...rest];
+  // Too many: the oldest goes, but not one that stays until its pusher takes it away.
+  if (next.length > MAX_VISIBLE) {
+    next.splice(
+      next.findLastIndex(message => !message.buttons),
+      1
+    );
+  }
+  setMessages(next);
   if (ttl > 0) {
     window.setTimeout(() => {
       expireSystemTrayMessage(id);

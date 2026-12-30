@@ -1,6 +1,9 @@
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
-import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import {
+  uploadComfyInputContent,
+  type UploadedFile,
+} from '@/lib/comfyui/comfy-input-upload-server';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
@@ -9,34 +12,12 @@ import {
   type MaskOriginalRefused,
 } from '@/lib/comfyui/mask-original-server';
 import { ADULT_REGISTER_UNREADABLE } from '@/lib/gallery/adult-check';
-import { resolveRequestUser } from '@/lib/auth/access';
-import { isAuthEnabled } from '@/lib/auth/store';
-
-/**
- * The picture a page-made upload names as its source, read as this user may have it, for its link
- * (a Day crop or plate: adult/page-made-names.ts). A link only adds a hold — the upload gets its
- * own picture check either way (tool-output-check.ts) — so one that can't be read, or isn't this
- * user's, is left unlinked rather than refused.
- */
-async function namedSourceOf(
-  request: Request,
-  sourceUrl: string | undefined
-): Promise<{ url: string; bytes: Uint8Array; owner: string | null } | null> {
-  const url = sourceUrl?.trim();
-  if (!url || /^(?:blob|data):/i.test(url)) return null;
-  try {
-    const owner = isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null;
-    const { fetchFilmShotBytes } = await import('@/lib/video/shot-fetch');
-    const read = await fetchFilmShotBytes({
-      url,
-      userId: owner,
-      requestOrigin: new URL(request.url).origin,
-    });
-    return { url, bytes: new Uint8Array(read.buffer), owner };
-  } catch {
-    return null;
-  }
-}
+import {
+  linkNamedSources,
+  namedSourceOf,
+  namedSourceRefusal,
+  type NamedSource,
+} from '@/lib/adult/named-source-server';
 
 export const runtime = 'nodejs';
 
@@ -60,8 +41,15 @@ export async function POST(request: Request) {
       return apiError(error instanceof Error ? error.message : 'Invalid ComfyUI URL.', 400);
     }
 
-    const source =
-      incoming.kind === 'mask' ? null : await namedSourceOf(request, incoming.sourceUrl);
+    // A mask names its own source (its original, judged below).
+    const sources: Exclude<NamedSource, { kind: 'refused' }>[] = [];
+    if (incoming.kind !== 'mask') {
+      for (const url of [incoming.sourceUrl, ...(incoming.moreSourceUrls ?? [])]) {
+        const source = await namedSourceOf(request, url);
+        if (source.kind === 'refused') return namedSourceRefusal(source.why);
+        sources.push(source);
+      }
+    }
 
     let uploaded;
     try {
@@ -73,25 +61,23 @@ export async function POST(request: Request) {
         mimeType: image.type,
         kind: incoming.kind,
         originalRef: incoming.originalRef,
-        keepName: incoming.keepName,
         // Saved data points at these (clothing, Cast plates): the app keeps its own copy.
         keepCopy: true,
         // A mask's original is copied by ComfyUI: judged for this reader first.
         maskOriginalReader: comfyReaderOf(request),
+        madeFrom: {
+          link: (file: UploadedFile) => {
+            if (!linkNamedSources(sources, file)) throw new SourceNotTied();
+          },
+        },
       });
     } catch (error) {
+      if (error instanceof SourceNotTied) return namedSourceRefusal('unchecked');
       if (isMaskOriginalRefused(error)) return maskOriginalRefusal(error);
       if (typeof (error as { status?: unknown }).status === 'number') {
         return apiError((error as Error).message, 502);
       }
       throw error;
-    }
-
-    if (source) {
-      const { linkToolOutput } = await import('@/lib/adult/tool-output-server');
-      linkToolOutput(source.owner, { url: source.url, bytes: source.bytes }, [
-        { filename: uploaded.name, subfolder: uploaded.subfolder, type: uploaded.type },
-      ]);
     }
 
     return apiJson({
@@ -112,6 +98,9 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+/** What an upload was made from could not be recorded: it was not sent. */
+class SourceNotTied extends Error {}
 
 /** A mask's original that may not be copied: why, and that nothing was copied. */
 function maskOriginalRefusal(error: MaskOriginalRefused): Response {

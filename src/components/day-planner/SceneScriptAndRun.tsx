@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { SceneScriptsSection } from '@/components/day-planner/SceneScripts';
-import SceneRunControls from '@/components/day-planner/SceneRunControls';
+import SceneRunControls, { ServerRunNotShown } from '@/components/day-planner/SceneRunControls';
 import SceneRunPanel from '@/components/day-planner/SceneRunPanel';
 import SceneShootFromMasters from '@/components/day-planner/SceneShootFromMasters';
 import { Button } from '@/components/ui/Button';
@@ -171,7 +171,12 @@ export function ShotRunPart({ vm, page, runner }: { vm: Vm; page: Page; runner: 
       />
     );
   }
-  return <ShotRunStatus vm={vm} page={page} where="desk" />;
+  return (
+    <>
+      <ShotRunStatus vm={vm} page={page} where="desk" />
+      {runner.serverRunNotShown ? <ServerRunNotShown /> : null}
+    </>
+  );
 }
 
 /**
@@ -385,6 +390,7 @@ function SceneRunPanelOf({
             clipJob={cardClipJob(page.active?.id, page.still)}
             waitingForCutout={runner.waitingForCutout}
             waitingForAdult={runner.waitingForAdult}
+            serverRunNotShown={runner.serverRunNotShown}
           />
           {/* Not while a run is rendering (here or on the server): a paused run can wait. */}
           {page.run.state !== 'running' && page.run.state !== 'handed' ? (

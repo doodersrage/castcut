@@ -10,16 +10,26 @@
 
 import { createHash } from 'node:crypto';
 import { kvScopeForUser, readKv, writeKv } from '@/lib/sqlite/kv';
-import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
+import {
+  decodeJson,
+  getStudioDb,
+  inStudioWrite,
+  studioDbInTransaction,
+  studioDbStamp,
+} from '@/lib/sqlite/studio-db';
+import { isAuthEnabled } from '@/lib/auth/store';
+import { comfyFileOnlyAnothers, comfyFileSoleOwner } from '@/lib/sqlite/comfy-file-owners';
 import { readGalleryEntries } from '@/lib/sqlite/gallery';
 import {
   AdultRegisterUnreadable,
   adultHeldIndexAllOwners,
   adultOwnerScope,
+  markMayBeByNameOnly,
   recordAdultHeldPush,
   reportAdultRegisterUnreadable,
 } from '@/lib/sqlite/adult-held';
 import { addServerNotice } from '@/lib/sqlite/server-notices';
+import { refusedContents } from '@/lib/adult/server-verdict-server';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   ADULT_REGISTER_UNREADABLE_ID,
@@ -113,6 +123,7 @@ export async function hashComfyFile(
 /* ---- seal results kept per owner, for the page to apply ---- */
 
 export const SEALS_KEY = 'adult-seals';
+/** Past this many results the log says so. */
 const SEALS_MAX = 50_000;
 
 /** A file that was missing when its mark was sealed: judged when it is read again. */
@@ -178,19 +189,20 @@ export function readAdultSeals(owner: string | null | undefined): AdultSealStore
 
 let missingCache: {
   dir: string;
+  stamp: string;
+  /** The stored rows it was worked out from. */
+  rows: Array<{ scope: string; json?: unknown }>;
   byKey: Map<string, { scope: string; m: number; id: string }>;
 } | null = null;
 
 function writeAdultSeals(scope: string, store: AdultSealStore): void {
-  const ids = Object.keys(store.entries);
-  if (ids.length > SEALS_MAX) {
-    ids
-      .sort((a, b) => store.entries[a]!.t - store.entries[b]!.t)
-      .slice(0, ids.length - SEALS_MAX)
-      .forEach(id => delete store.entries[id]);
+  const count = Object.keys(store.entries).length;
+  if (count > SEALS_MAX) {
+    console.warn(
+      `[adult-held] a list holds ${count} seal results (past ${SEALS_MAX}); none is dropped`
+    );
   }
   writeKv(scope, SEALS_KEY, store);
-  missingCache = null;
 }
 
 /**
@@ -204,34 +216,51 @@ export function recordAdultSeals(
 ): void {
   if (!Object.keys(results).length && !Object.keys(missing).length) return;
   const scope = adultOwnerScope(owner);
-  const store = readAdultSeals(owner);
-  for (const [id, result] of Object.entries(results)) {
-    store.entries[id] = result;
-    if (result.c !== 'missing') {
-      for (const [key, was] of Object.entries(store.missing))
-        if (was.id === id) delete store.missing[key];
+  inStudioWrite(() => {
+    const store = readAdultSeals(owner);
+    for (const [id, result] of Object.entries(results)) {
+      store.entries[id] = result;
+      if (result.c !== 'missing') {
+        for (const [key, was] of Object.entries(store.missing))
+          if (was.id === id) delete store.missing[key];
+      }
     }
-  }
-  Object.assign(store.missing, missing);
-  writeAdultSeals(scope, store);
+    Object.assign(store.missing, missing);
+    writeAdultSeals(scope, store);
+  });
 }
 
 /**
- * Every owner's missing files by key (the view route asks on every read: kept in memory). A
+ * Every owner's missing files by key (the view route asks on every read: kept in memory, and
+ * compared with the stored rows once anything was written to the database). A
  * query that throws, or a row that won't decode: AdultRegisterUnreadable — never an empty map,
  * never kept (the readers then hold every file for its owner: adultFileVerdict).
  */
 function missingFilesIndex(): Map<string, { scope: string; m: number; id: string }> {
   const dir = process.env.PROMPT_DATA_DIR ?? '';
-  if (missingCache?.dir === dir) return missingCache.byKey;
+  const known = missingCache?.dir === dir ? missingCache : null;
+  let stamp: string;
   const byKey = new Map<string, { scope: string; m: number; id: string }>();
   let rows: Array<{ scope: string; json?: unknown }>;
   try {
+    stamp = studioDbStamp();
+    if (known?.stamp === stamp) return known.byKey;
     rows = getStudioDb()
-      .prepare('SELECT scope, json FROM kv WHERE key = ?')
+      .prepare('SELECT scope, json FROM kv WHERE key = ? ORDER BY scope')
       .all(SEALS_KEY) as Array<{ scope: string; json?: unknown }>;
   } catch (error) {
     throw new AdultRegisterUnreadable('*', 'query-failed', error);
+  }
+  if (
+    known &&
+    known.rows.length === rows.length &&
+    rows.every((row, at) => {
+      const before = known.rows[at]!;
+      return before.scope === row.scope && before.json === row.json;
+    })
+  ) {
+    if (!studioDbInTransaction()) known.stamp = stamp;
+    return known.byKey;
   }
   for (const row of rows) {
     const store = decodeSealRow(row.scope, row.json);
@@ -239,7 +268,7 @@ function missingFilesIndex(): Map<string, { scope: string; m: number; id: string
       byKey.set(key, { scope: row.scope, m: missing.m, id: missing.id });
     }
   }
-  missingCache = { dir, byKey };
+  if (!studioDbInTransaction()) missingCache = { dir, stamp, rows, byKey };
   return byKey;
 }
 
@@ -274,18 +303,22 @@ export function resolveMissingSealOnRead(
   const sealCase = adultSealCase(entry, mtimeMs);
   if (sealCase !== 'sealed' && sealCase !== 'changed') return;
   const owner = ownerOfScope(missing.scope);
+  // Another account's file: the hold stays, by name.
+  const h = comfyFileOnlyAnothers(owner, file) ? null : sha256;
   if (sealCase === 'changed') {
     // Held for the owner's gate from now on: the server refuses it to anyone else meanwhile.
     // Held first: a register that can't be read throws here, and the file stays 'missing' (judged
     // again on its next read) instead of sealed with no hold.
     recordAdultHeldPush(owner, [
-      { id: missing.id, adultCheck: adultChangedCheck(null, sha256, now), images: [file] },
+      { id: missing.id, adultCheck: adultChangedCheck(null, h, now), images: [file] },
     ] as ComfyGalleryEntry[]);
   }
-  const store = readAdultSeals(owner);
-  delete store.missing[key];
-  store.entries[missing.id] = { c: sealCase, h: sha256, t: now };
-  writeAdultSeals(missing.scope, store);
+  inStudioWrite(() => {
+    const store = readAdultSeals(owner);
+    delete store.missing[key];
+    store.entries[missing.id] = { c: sealCase, ...(h ? { h } : {}), t: now };
+    writeAdultSeals(missing.scope, store);
+  });
 }
 
 /* ---- the file readers' check ---- */
@@ -303,6 +336,42 @@ export function adultFileMarks(
   });
 }
 
+/**
+ * Of the marks found for these bytes, those of another account's hold that say only the name of
+ * this account's own file: found by the file's name and nothing else, the file on record for this
+ * account only (comfyFileSoleOwner), and its content not refused. They don't keep the file from its
+ * owner; it leaves once its own full check has passed. Sign-in off, bytes not known, or anything
+ * that can't be read: none.
+ */
+function marksByNameOnly(
+  userId: string | null | undefined,
+  ref: { file?: AdultSealFileRef | null; entryId?: string | null; sha256?: string | null },
+  marks: readonly AdultHeldMark[],
+  index: AdultHeldIndex
+): Set<AdultHeldMark> {
+  const none = new Set<AdultHeldMark>();
+  const account = userId?.trim();
+  const sha256 = normalizeAdultSha256(ref.sha256);
+  const key = ref.file ? adultFileKey(ref.file) : null;
+  if (!account || !sha256 || !key || !index.marksOf || !isAuthEnabled()) return none;
+  try {
+    const mine = adultOwnerScope(account);
+    const named = new Set(index.marksOf(key));
+    const otherwise = new Set([
+      ...index.marksOf(`h:${sha256}`),
+      ...(ref.entryId ? index.marksOf(`e:${ref.entryId.trim()}`) : []),
+    ]);
+    const found = marks.filter(
+      mark => named.has(mark) && !otherwise.has(mark) && markMayBeByNameOnly(mark, mine)
+    );
+    if (found.length === 0 || comfyFileSoleOwner(key) !== account) return none;
+    return refusedContents().has(sha256) ? none : new Set(found);
+  } catch (error) {
+    console.error('[adult-held] whose a held name is could not be read:', error);
+    return none;
+  }
+}
+
 /** A mark no requester's scope matches: whose the bytes are isn't known. */
 const UNKNOWN_OWNER = '\u0000unknown';
 
@@ -315,6 +384,9 @@ const UNKNOWN_OWNER = '\u0000unknown';
  * when the reader knows (a kept copy read from the requester's own folder: their user id, null
  * for the shared owner); unset, they are nobody's (refused) — a ComfyUI file read with sign-in
  * off passes `ownedBy: null`, the one local user owning every file.
+ *
+ * `byName`: another account's hold knows this account's own file by name only (marksByNameOnly);
+ * those marks are not among `marked`, and the file leaves on its own full check only.
  */
 export function adultFileVerdict(
   userId: string | null | undefined,
@@ -326,13 +398,18 @@ export function adultFileVerdict(
   },
   extra: readonly AdultHeldMark[] = [],
   index?: AdultHeldIndex
-): { verdict: 'serve' | 'refuse'; marked: boolean } {
+): { verdict: 'serve' | 'refuse'; marked: boolean; byName?: true } {
   let marks: AdultHeldMark[] = [];
+  let byName = false;
   try {
     // The seals too: a file sealed while missing is judged when it is read again — unknown, it
     // is held like the rest.
     missingFilesIndex();
-    marks = [...adultFileMarks(ref, index), ...extra];
+    const lists = index ?? adultHeldIndexAllOwners();
+    const found = adultFileMarks(ref, lists);
+    const named = marksByNameOnly(userId, ref, found, lists);
+    byName = named.size > 0;
+    marks = [...found.filter(mark => !named.has(mark)), ...extra];
   } catch (error) {
     reportAdultRegisterUnreadable(error, 'a file reader');
     marks = [
@@ -347,6 +424,7 @@ export function adultFileVerdict(
   return {
     verdict: adultServeVerdict(marks, kvScopeForUser(userId?.trim() === '_global' ? '' : userId)),
     marked: marks.length > 0,
+    ...(byName ? { byName: true as const } : {}),
   };
 }
 
@@ -453,6 +531,9 @@ export async function runAdultHashRollout(
       if (item.case === 'missing') {
         missing[adultFileKey(file)!] = { id: entry.id, m: adultSealMarkTime(entry) };
         results[entry.id] = { c: 'missing', t: now() };
+      } else if (comfyFileOnlyAnothers(owner, file)) {
+        // Another account's file: judged by its time, and its content isn't kept with this mark.
+        results[entry.id] = { c: item.case, t: now() };
       } else {
         let hashed: Awaited<ReturnType<typeof hashComfyFile>> = null;
         try {
@@ -504,7 +585,11 @@ export async function sealOneForPage(
   entry: AdultSealEntry,
   fetchImpl: typeof fetch = fetch,
   now = Date.now()
-): Promise<{ result: AdultSealResult; missing?: AdultSealMissing } | null> {
+): Promise<{
+  result: AdultSealResult;
+  missing?: AdultSealMissing;
+  modifiedMs?: number | null;
+} | null> {
   if (!adultSealDue(entry)) return null;
   const file = adultSealFile(entry)!;
   const hashed = await hashComfyFile(baseUrl, file, fetchImpl);
@@ -515,5 +600,8 @@ export async function sealOneForPage(
     };
   }
   const sealCase = adultSealCase(entry, hashed.mtimeMs ?? Number.POSITIVE_INFINITY);
-  return { result: { c: sealCase === 'sealed' ? 'sealed' : 'changed', h: hashed.sha256, t: now } };
+  return {
+    result: { c: sealCase === 'sealed' ? 'sealed' : 'changed', h: hashed.sha256, t: now },
+    modifiedMs: hashed.mtimeMs,
+  };
 }

@@ -9,7 +9,7 @@
 import { parseScript } from '../script/parse';
 import type { DayToolCache } from '../play/settings';
 import { createScene, sceneRevised, type SavedScene } from './scenes';
-import type { SavedScript } from './scene-scripts';
+import { scriptChangedAt, type SavedScript } from './scene-scripts';
 import type { ScriptCastMember } from './script-cast';
 import {
   scriptShotCompanions,
@@ -151,7 +151,7 @@ export function shortShotScenes(input: {
       shots: (script.shots ?? []).map(shot =>
         madeBy.has(shot.id) ? { ...shot, madeSceneId: madeBy.get(shot.id)! } : shot
       ),
-      updatedAt: now,
+      updatedAt: scriptChangedAt(script, now),
     },
     created,
     untied,

@@ -34,15 +34,19 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   vision reviewer's identity pair stays a warning. The pose check likewise needs
   **comfyui_controlnet_aux** (DWPose). Both bars (50% pose, 30% face) are starting values.
   The gesture / posture questions, the adult check and the shoe check need a vision model and
-  are skipped without one — except the adult check: without it, adult stills are withheld,
-  never shown unchecked.
+  are skipped without one — except the adult check: without it, adult stills stay hidden and
+  wait for it, never shown unchecked, and ordinary stills are shown but can't leave the app.
+- **A clean read by the picture check isn't enough for a still to leave the app.** The stills
+  Castcut makes, and ones whose job isn't known, are also asked about age and bare skin by the vision
+  model, once. With no vision model they wait. A clip follows the still it was made from.
 - **The picture check is a second trigger, not a guarantee.** The local nudity classifier
   (Falconsai ViT, threshold 0.1) that sends a take to the adult check whatever its prompt said
   missed 0 of 34 nude stills and 0 of 13 nude clips on 160 labelled pictures from one real
   gallery — a small sample — and flags some clothed pictures (6 of 73 neither nude nor
   revealing). A clip is read on about one frame a second (at least 8), so a brief moment between
   frames can be missed. A cloud engine's clip is read on one frame the page can fetch. Takes made
-  before it came in are not read again. With no model and no network, every take waits
+  before it came in are read in the background while the app is idle, or when they are about to
+  leave the app. With no model and no network, every take waits
   for the LLM's adult check.
 - **A server run's clips** are checked on the server as they land, before their shot shows
   them. A still the adult check holds is not animated (the run says "clip failed: its still is
@@ -51,11 +55,18 @@ setup time, and it's easy to miss when it's scattered across a dozen feature bul
   highest-scoring frames whatever its still's mark: a pass lets it go, a fail withholds it (the
   shot shows the still), and a check that can't run (no model, no vision model) keeps it held. A
   held clip plays for its owner but can't leave the app: films, Cut renders, packages, editor
-  projects, review links, ZIPs, backups and cloud uploads refuse it. Clips made by server runs
-  before this release have no record and are not held.
+  projects, review links and cloud uploads refuse it, and ZIPs and backups leave it out.
+- **A film's sounds are held with their source.** A line read in a kept voice, or another sound the
+  app made, is held while the clip it was made from is. The film says which line it is. Your own
+  music and recordings are left alone.
 - **A kept film is held whenever one of its shots is**, including a shot held after the film
   was cut, on every route that sends it out. A film kept before this release follows its shots
   once the Gallery sends it to the server again; review links read its cut each time.
+- **A finished film waits when a file in it was never checked and can't be read.** Its download and
+  its review link say so. This happens when ComfyUI can't be reached, or no longer has the file and
+  Castcut keeps no original. When the file can be read again, it is checked, and the
+  film can leave once it passes.
+- If you delete a picture before its check has been answered, a converted copy of it can keep waiting.
 - **Save poster** is a center-crop of one existing still (optionally with the film title
   over it) — there is no separate poster render or frame grabbed from a motion clip.
   **Cut titles and captions** need an ffmpeg with drawtext and a font (Docker ships

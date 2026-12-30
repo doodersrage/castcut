@@ -1,9 +1,11 @@
 'use client';
 
+import type { CutRecipe } from '@/lib/video/cut-recipe';
 import { shotPeople } from '@/lib/day/shot-mood-line';
 import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
 import {
   DEFAULT_VIDEO_TOOL_CACHE,
+  loadSettingsCache,
   loadToolSettings,
   notifySettingsCacheUpdated,
   saveToolSettings,
@@ -37,6 +39,8 @@ import { poseProfileForModel } from '@/lib/pose/pose-model-profile';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
+import { pressedBoard, sendWhileSame, type PressedBoard } from '@/lib/day/pressed-board';
+import { useShotTake, type ShotTake } from '@/hooks/day-planner/useShotTake';
 import {
   lookNotesPatch,
   shortSwitchAsks,
@@ -122,7 +126,6 @@ import {
   nextDaySlotToEdit,
   normalizeDayIntimateMix,
   normalizeDayMood,
-  dayMoodFlavor,
   dayMoodWithPlayful,
   migrateDayMoodFields,
   normalizeDaySlotStills,
@@ -133,11 +136,13 @@ import {
   daySlotDefaultLabel,
   slotsAtTime,
   clearDaySlotLine,
+  withDaySlotChanges,
   dayStillShownImage,
   type DaySlot,
   type DaySlotId,
   setDayAvoidedBeatsSource,
 } from '@/lib/day/planner';
+import { withMoodFlavor } from '@/lib/day/mood-flavor';
 import { resolveDayPlate, resolveDayQueueIdentityPlate } from '@/lib/day/plate';
 
 import { dayOutfitBlock } from '@/lib/day/auto-kit';
@@ -230,6 +235,7 @@ import {
   withMoodByHand,
 } from '@/lib/day/scenes';
 import { followShortMood } from '@/lib/day/scene-links';
+import { adultCheckWaits } from '@/lib/adult/adult-appearance-gate';
 
 const TOOL_ID = 'day' as const;
 
@@ -238,6 +244,13 @@ const TOOL_ID = 'day' as const;
  * working fields in the `scene` settings (day/scenes.ts). Fixed for the hook's lifetime.
  */
 export type DayEngineVariant = 'day' | 'scene';
+
+/** The script shot the open Shot was made from. */
+const openShotLink = ({
+  scenes,
+  activeSceneId,
+}: Pick<SceneToolCache, 'scenes' | 'activeSceneId'>) =>
+  scenes?.find(scene => scene.id === activeSceneId)?.fromScript;
 
 export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = 'day') {
   const sceneMode = variant === 'scene';
@@ -257,6 +270,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     toolSettings: storedToolSettings,
     updateShared,
     updateToolSettings: storeToolSettings,
+    rereadToolSettings,
+    updateStoredToolSettings,
   } = useCachedSettings(
     // Scene's settings are a Day's working fields plus its saved scenes (SceneToolCache extends
     // DayToolCache), so the engine below reads and writes them the same way.
@@ -298,8 +313,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ...shortSwitchValues(storedToolSettings, sceneSwitches),
         } as typeof storedToolSettings)
       : storedToolSettings;
-    const flavor = dayMoodFlavor(read);
-    return flavor === read.dayMood ? read : { ...read, dayMood: flavor };
+    return withMoodFlavor(read);
   }, [sceneSwitches, storedToolSettings]);
   // A scene is one slot: Day's helpers below hand back a whole Day's slots (sceneSlotsPatch).
   const sceneSlotsRef = useRef(storedToolSettings.slots);
@@ -332,20 +346,46 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         rooms: sceneScriptRooms((storedToolSettings as SceneToolCache).scriptRooms),
       }
     : { on: false, rooms: {} };
-  const scriptLineStays = () =>
-    Boolean(
-      sceneCacheRef.current.scenes?.find(scene => scene.id === sceneCacheRef.current.activeSceneId)
-        ?.fromScript
-    );
+  const scriptLineStays = () => Boolean(openShotLink(sceneCacheRef.current));
+  // The vision calls (partner plate, slot checks) read the current settings without making queueSlot (which
+  // the adult gate's auto-queue effect lists) change on every shared-settings write.
+  const sharedRef = useLatestRef(shared);
+  const onPage = useRef(false);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+  // Latest slots, also before the page has drawn them: Queue day runs every slot in one callback,
+  // whose `slots` never sees the kit the slot before it just picked; and a key pressed right after
+  // "Write it" landed a scene must not put the card back without its line.
+  const latestSlotsRef = useRef<DaySlot[]>([]);
+  const { dayLength: storedLength, slotOrder: storedOrder } = storedToolSettings;
   const updateToolSettings = useCallback(
     (partial: Parameters<typeof storeToolSettings>[0]) => {
+      // Another Cast's stills, late: they would go over the open Short's, and mark it as theirs.
+      const { stillsCharacterId } = partial;
+      const open = onPage.current ? sharedRef.current : loadSettingsCache().shared;
+      if (!sceneMode && stillsCharacterId && stillsCharacterId !== open.activeCharacterId) return;
       const patch =
         sceneMode && partial.slots
           ? { ...partial, slots: sceneSlotsPatch(partial.slots, sceneSlotsRef.current) }
           : partial;
+      if (!sceneMode && patch.slots) {
+        latestSlotsRef.current = orderDaySlots(
+          normalizeDaySlots(patch.slots, patch.dayLength ?? storedLength),
+          patch.slotOrder ?? storedOrder
+        );
+      }
       storeToolSettings(migrateDayMoodFields(patch));
     },
-    [sceneMode, storeToolSettings]
+    [sceneMode, sharedRef, storeToolSettings, storedLength, storedOrder]
+  );
+  const startShotTake = useShotTake(
+    sceneCacheRef,
+    updateStoredToolSettings as Parameters<typeof useShotTake>[1],
+    onPage
   );
   /** Notes were chosen: a Look's notes wait for a pick no more (the one field a pick clears). */
   const lookNotesWaiting = storedToolSettings.lookNotesWaiting === true;
@@ -474,7 +514,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   const [filmCutOptions, setFilmCutOptions] =
     useState<FilmCutOptionsValue>(DEFAULT_FILM_CUT_OPTIONS);
   const [filmNeedsCast, setFilmNeedsCast] = useState(false);
-  const assembledFilmRef = useRef<{ filename: string; data: Uint8Array } | null>(null);
+  /** The last film cut here, with how it was cut: the board can change before it is saved. */
+  const assembledFilmRef = useRef<{
+    filename: string;
+    data: Uint8Array;
+    cutRecipe: CutRecipe;
+  } | null>(null);
   const deepLinkHandled = useRef(false);
   const stillsRef = useRef(normalizeDaySlotStills(toolSettings.stills));
   const slotStatusRef = useRef<Partial<Record<DaySlotId, string>>>({});
@@ -520,9 +565,6 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           ),
     [sceneMode, toolSettings.dayLength, toolSettings.slotOrder, toolSettings.slots]
   );
-  // Latest slots for the outfit arc: Queue day runs every slot in one callback, whose `slots`
-  // never sees the kit the slot before it just picked.
-  const latestSlotsRef = useRef(slots);
   latestSlotsRef.current = slots;
   const stills = useMemo(
     () => normalizeDaySlotStills(toolSettings.stills, slots),
@@ -581,13 +623,11 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
    * off, not a script's shot, or the render fails (the shot goes out as before).
    */
   const scriptSceneRoom = useCallback(
-    (slot: DaySlot): Promise<string | null> =>
+    (slot: DaySlot, link: ReturnType<typeof openShotLink>): Promise<string | null> =>
       takeSceneRoom(slot, {
         oneRoom: oneRoomRef.current.on,
         rooms: oneRoomRef.current.rooms,
-        link: sceneCacheRef.current.scenes?.find(
-          scene => scene.id === sceneCacheRef.current.activeSceneId
-        )?.fromScript,
+        link,
         character,
         leadNoun,
         locations: loadLocations(),
@@ -781,10 +821,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   const updateSlot = useCallback(
     (slotId: DaySlotId, patch: Partial<DaySlot>) => {
       updateToolSettings({
-        slots: slots.map(slot => (slot.id === slotId ? { ...slot, ...patch } : slot)),
+        slots: latestSlotsRef.current.map(slot =>
+          slot.id === slotId ? { ...slot, ...patch } : slot
+        ),
       });
     },
-    [slots, updateToolSettings]
+    [updateToolSettings]
   );
 
   useEffect(() => {
@@ -821,6 +863,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     // be forced onto every slot, over the slots' own picks, while their own looks still won.
     const pack = fromLook ? loadLookPack() : null;
     const dayKit = wardrobeId || realKitId(pack?.wardrobeId) || undefined;
+    // The Cast it opens has a Short of their own: the cards here are the last Cast's, never theirs.
+    const cardsAreTheirs =
+      sceneMode ||
+      !record ||
+      record.id === shared.activeCharacterId?.trim() ||
+      !toolSettings.parkedDays?.[record.id];
     const handOff = (slots: DaySlot[] | undefined) =>
       dayAfterOutfitHandoff(
         { ...toolSettings, slots },
@@ -834,9 +882,14 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     if (dayKit) {
       updateShared({ lockedWardrobeId: dayKit });
     }
+    // Theirs left as they are, the notice about the last Cast's cards goes: it isn't about these.
+    const handedPatch = (
+      slots: DaySlot[],
+      outfitHandoffKept: typeof toolSettings.outfitHandoffKept
+    ) => (cardsAreTheirs ? { slots, outfitHandoffKept } : { outfitHandoffKept: undefined });
     if (wardrobeId && !pack) {
       const handed = handOff(normalizeDaySlots(toolSettings.slots));
-      updateToolSettings({ slots: handed.slots, outfitHandoffKept: handed.outfitHandoffKept });
+      updateToolSettings(handedPatch(handed.slots, handed.outfitHandoffKept));
     }
     if (fromLook) {
       // Keep the session pack for Roleplay handoff; Roleplay clears on apply.
@@ -851,25 +904,35 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           allowCompanions: toolSettings.allowCompanions === true,
           keepSettings: sceneMode,
         });
+        // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
+        const notesPatch = sceneMode
+          ? notes
+            ? { notes }
+            : {}
+          : lookNotesPatch(
+              notes,
+              storedToolSettings,
+              loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
+            );
         updateToolSettings({
-          slots: moodAligned.slots,
-          outfitHandoffKept: handed.outfitHandoffKept,
-          // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
-          ...(sceneMode
-            ? notes
-              ? { notes }
-              : {}
-            : lookNotesPatch(
-                notes,
-                storedToolSettings,
-                loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
-              )),
+          ...handedPatch(moodAligned.slots, handed.outfitHandoffKept),
+          ...notesPatch,
         });
+        // What came with it, when the cards stay as they are (notes asked about first aren't set yet).
+        const notesSet =
+          'notes' in notesPatch &&
+          !('lookNotesWaiting' in notesPatch && notesPatch.lookNotesWaiting === true);
+        const brought = [dayKit && 'outfit', notesSet && 'notes'].filter(Boolean).join(' and ');
+        const leftAsTheyAre = brought
+          ? `${brought[0]!.toUpperCase()}${brought.slice(1)} set. Moments with clothes of their own keep them.`
+          : null;
         scheduleAfterCommit(() =>
           setFilmStatus(
-            moodAligned.changed
-              ? 'Applied Look pack to the moments · refreshed adult Setting/Beat.'
-              : 'Applied Look pack to the moments.'
+            !cardsAreTheirs
+              ? leftAsTheyAre
+              : moodAligned.changed
+                ? 'Applied Look pack to the moments · refreshed adult Setting/Beat.'
+                : 'Applied Look pack to the moments.'
           )
         );
       }
@@ -935,7 +998,13 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     };
   }, [slots]);
 
+  // Another Cast was just picked, and the board shown is still the last one's: her pictures aren't
+  // the opened Cast's. Her own are looked up once her board is here.
+  const stillsOwner = toolSettings.stillsCharacterId?.trim();
+  const anotherCastsBoard =
+    !sceneMode && Boolean(stillsOwner) && stillsOwner !== shared.activeCharacterId?.trim();
   useEffect(() => {
+    if (anotherCastsBoard) return;
     const sync = () => {
       const current = stillsRef.current;
       const galleryEntries = loadComfyGallery();
@@ -973,6 +1042,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           isClip: isGalleryClipEntry(entry) || clipWanted.has(entry.promptId),
           adultCheck: entry.adultCheck?.state,
           adultCheckCause: entry.adultCheck?.cause,
+          adultCheckWaits: adultCheckWaits(entry.adultCheck),
         }));
       const merged = mergeDaySlotStills(baseStills, gallery);
       if (promoted.changed || merged.changed) {
@@ -984,7 +1054,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
     sync();
     return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
-  }, [shared.activeCharacterId, updateToolSettings]);
+  }, [anotherCastsBoard, shared.activeCharacterId, updateToolSettings]);
 
   const wardrobeLabelFor = useCallback(
     (wardrobeId?: string) =>
@@ -1248,6 +1318,26 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
    * light, camera and clothes carry over and the clips can end on each other. The edit's job is
    * recorded on the slot like any still, and the board picks it up from the gallery.
    */
+  const storedRef = useLatestRef(storedToolSettings);
+  const castName = character?.name;
+  const pressBoard = useCallback(
+    (ownShot = false) =>
+      pressedBoard(
+        sceneMode ? 'scene' : 'day',
+        { id: shared.activeCharacterId, name: castName },
+        () =>
+          onPage.current
+            ? {
+                castId: sharedRef.current.activeCharacterId,
+                // (Queue day's fills are in the ref before they are on the page.)
+                short: { ...storedRef.current, slots: latestSlotsRef.current },
+                shotId: sceneCacheRef.current.activeSceneId,
+              }
+            : null,
+        ownShot
+      ),
+    [castName, sceneMode, shared.activeCharacterId, sharedRef, storedRef]
+  );
   /**
    * A shot with nobody in it (`placeOnly`, a script's "Rain streaks down the window"): the empty
    * place, rendered as a location's picture is (location/picture.ts), its action in the words —
@@ -1258,16 +1348,22 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       setError(null);
       setActiveSlotId(slot.id);
       actions.resetStatuses();
+      const board = pressBoard();
+      const shotTake = sceneMode ? startShotTake() : null;
       const { requeueComfyJob } = await import('@/lib/comfyui/requeue');
+      board.check();
       const queued = await requeueComfyJob({
         ...placeShotJob(slot, { character, leadNoun, locations: loadLocations() }),
         tool: 'scene',
         workflowFinal: true,
       }).catch(() => null);
       const id = queued?.ok && queued.promptId ? queued.promptId.trim() : '';
-      const nextStills = upsertDaySlotStill(stillsRef.current, placeShotStill(slot, id));
-      stillsRef.current = nextStills;
-      updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
+      if (!shotTake?.keep([id])) {
+        if (!shotTake) board.check(Boolean(id));
+        const nextStills = upsertDaySlotStill(stillsRef.current, placeShotStill(slot, id));
+        stillsRef.current = nextStills;
+        updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
+      }
       if (!id) {
         setError(
           `${slot.label}: the empty place didn't queue (it renders on Qwen-Image 2.1 Turbo)${queued?.error ? ` — ${queued.error}` : ''}.`
@@ -1275,11 +1371,46 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       }
       return id || null;
     },
-    [actions, character, leadNoun, shared.activeCharacterId, updateToolSettings]
+    [
+      actions,
+      character,
+      leadNoun,
+      pressBoard,
+      sceneMode,
+      shared.activeCharacterId,
+      startShotTake,
+      updateToolSettings,
+    ]
   );
 
+  /** Slots changed by a take: on the page as always; with the page left, in what is stored. */
+  const changeSlots = useCallback(
+    (
+      board: PressedBoard,
+      change: (now: DaySlot[]) => DaySlot[],
+      rest?: Parameters<typeof updateToolSettings>[0]
+    ) => {
+      if (!board.same()) return;
+      if (onPage.current) {
+        updateToolSettings({ ...rest, slots: change(latestSlotsRef.current) });
+        return;
+      }
+      updateStoredToolSettings(({ slots: stored, dayLength }) => {
+        const now = sceneMode ? [sceneSlotOf(stored)] : normalizeDaySlots(stored, dayLength);
+        const slots = change(now);
+        const changed = slots.some((slot, index) => slot !== now[index]);
+        return changed || rest ? { ...rest, ...(changed ? { slots } : {}) } : null;
+      });
+    },
+    [sceneMode, updateStoredToolSettings, updateToolSettings]
+  );
   const queueEventMoment = useCallback(
-    async (slot: DaySlot, previous: DaySlot): Promise<string | null> => {
+    async (
+      slot: DaySlot,
+      previous: DaySlot,
+      /** The slots whose line it may clear, as asked for (DayTakeOptions). */
+      asked?: ReadonlyArray<DaySlot>
+    ): Promise<string | null> => {
       const prevStill = stillsRef.current.find(entry => entry.slotId === previous.id);
       const prevEntry = prevStill?.promptId
         ? loadComfyGallery().find(entry => entry.promptId === prevStill.promptId)
@@ -1295,6 +1426,9 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         );
         return null;
       }
+      // (An event's moments are queued one after another in one callback: from the latest slots.)
+      const slotsAsked = asked ?? latestSlotsRef.current;
+      const board = pressBoard();
       const words = dayEventMomentWords(slot);
       if (!words) {
         setError('Write what she is doing in this moment first.');
@@ -1306,7 +1440,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       // The edit renders at the moment's own shape: on the sidebar's square latent a portrait
       // still came back 1328² and wider, and the clip could not end on it (live, 2026-10-12).
       const size = await probeImageUrlDimensions(imageUrl).catch(() => null);
-      const promptId = await actions.sendComfyUi(
+      const promptId = await sendWhileSame(board, actions.sendComfyUi)(
         [
           buildDayEndPoseEditPrompt(words, dayPartnerNoun(character ?? {})),
           DAY_EVENT_EDIT_CAMERA_LINE,
@@ -1330,9 +1464,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           characterId: shared.activeCharacterId,
           lookId: slot.lookId ?? shared.activeLookId ?? character?.activeLookId,
           sourceImageUrl: imageUrl,
+          rating: normalizeDayMood(toolSettings.dayMood),
+          repeatOf: prevStill?.promptId,
         }
       );
       const id = typeof promptId === 'string' ? promptId.trim() : '';
+      board.check(Boolean(id));
       const lastTake = stillsRef.current.find(entry => entry.slotId === slot.id);
       const nextStills = upsertDaySlotStill(stillsRef.current, {
         slotId: slot.id,
@@ -1351,22 +1488,31 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         redoReason: undefined,
       });
       stillsRef.current = nextStills;
-      // From the latest slots: an event's moments are queued one after another in one callback.
-      const slotsBefore = latestSlotsRef.current;
-      const slotsAfter =
-        id && lastTake?.status === 'completed' && !scriptLineStays()
-          ? slotsBefore.map(entry => (entry.id === slot.id ? clearDaySlotLine(entry) : entry))
-          : null;
-      const lineCleared = Boolean(slotsAfter?.some((entry, index) => entry !== slotsBefore[index]));
-      if (slotsAfter && lineCleared) latestSlotsRef.current = slotsAfter;
-      updateToolSettings({
-        ...dayStillsCachePatch(nextStills, shared.activeCharacterId),
-        ...(slotsAfter && lineCleared ? { slots: slotsAfter } : {}),
-      });
+      // What was typed since is for the new picture, and stays.
+      const replacing = id && lastTake?.status === 'completed' && !scriptLineStays();
+      const cleared = slotsAsked.map(entry =>
+        replacing && entry.id === slot.id ? clearDaySlotLine(entry) : entry
+      );
+      const clearLine = (now: DaySlot[]) => withDaySlotChanges(now, slotsAsked, cleared);
+      const slotsAfter = clearLine(latestSlotsRef.current);
+      const lineCleared = slotsAfter.some((entry, at) => entry !== latestSlotsRef.current[at]);
+      if (lineCleared) latestSlotsRef.current = slotsAfter;
+      const saved = dayStillsCachePatch(nextStills, shared.activeCharacterId);
+      if (lineCleared) changeSlots(board, clearLine, saved);
+      else updateToolSettings(saved);
       if (!id) setError('ComfyUI did not accept the moment edit — is it running?');
       return id || null;
     },
-    [actions, character, shared, toolSettings.dayEvent, updateToolSettings]
+    [
+      actions,
+      changeSlots,
+      character,
+      pressBoard,
+      shared,
+      toolSettings.dayEvent,
+      toolSettings.dayMood,
+      updateToolSettings,
+    ]
   );
 
   /**
@@ -1377,6 +1523,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
    */
   const queueEventEnding = useCallback(
     async (slot: DaySlot): Promise<boolean> => {
+      const board = pressBoard();
       const words = dayEventActionWords(slot.eventMove?.trim().replace(/[.\s]+$/, '') ?? '');
       const still = stillsRef.current.find(entry => entry.slotId === slot.id);
       const entry = still?.promptId
@@ -1388,7 +1535,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         '';
       if (!words || !imageUrl) return false;
       const size = await probeImageUrlDimensions(imageUrl).catch(() => null);
-      const promptId = await actions.sendComfyUi(
+      const promptId = await sendWhileSame(board, actions.sendComfyUi)(
         [
           buildDayEndPoseEditPrompt(words, dayPartnerNoun(character ?? {})),
           DAY_EVENT_EDIT_CAMERA_LINE,
@@ -1412,6 +1559,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           characterId: shared.activeCharacterId,
           lookId: slot.lookId ?? shared.activeLookId ?? character?.activeLookId,
           sourceImageUrl: imageUrl,
+          rating: normalizeDayMood(toolSettings.dayMood),
+          repeatOf: still?.promptId,
         }
       );
       const id = typeof promptId === 'string' ? promptId.trim() : '';
@@ -1422,6 +1571,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       // An ending that rebuilt the place is not kept: the last clip ends on its own still.
       const drift = await pictureGreyDifference(imageUrl, endUrl);
       if (drift !== null && drift > SAME_SHOT_MAX_DIFF) return false;
+      board.check(true);
       const current = stillsRef.current.find(entry => entry.slotId === slot.id);
       const nextStills = upsertDaySlotStill(stillsRef.current, {
         ...(current ?? { slotId: slot.id }),
@@ -1437,37 +1587,49 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
       return true;
     },
-    [actions, character, shared, toolSettings.dayEvent, updateToolSettings]
+    [
+      actions,
+      character,
+      pressBoard,
+      shared,
+      toolSettings.dayEvent,
+      toolSettings.dayMood,
+      updateToolSettings,
+    ]
   );
 
-  // The vision calls (partner plate, slot checks) read the current settings without making queueSlot (which
-  // the adult gate's auto-queue effect lists) change on every shared-settings write.
-  const sharedRef = useLatestRef(shared);
   const queueSlot = useCallback(
-    (slot: DaySlot, options?: DayTakeOptions) =>
-      runDayTake(
+    (slot: DaySlot, options?: DayTakeOptions) => {
+      const shotTake = sceneMode ? startShotTake() : undefined;
+      const held: ShotTake['held'] = ref => shotTake?.held(ref) ?? ref;
+      const shotCacheRef = held(sceneCacheRef);
+      const board = pressBoard();
+      return runDayTake(
         {
           toolSettings,
           shared,
-          sceneCacheRef,
+          sceneCacheRef: shotCacheRef,
           actions,
           wardrobeLabelFor,
-          stillsRef,
-          latestSlotsRef,
+          stillsRef: held(stillsRef),
+          latestSlotsRef: held(latestSlotsRef),
           setBusy,
           sceneMode,
+          shotTake,
           intimateEnabled,
           adultStatus: { ready: adultReady, checked: adultChecked },
           updateToolSettings,
+          changeSlots: (change, rest) => changeSlots(board, change, rest),
           storeToolSettings,
+          board,
           setDressPlateStatus,
-          partnerStandInRef,
+          partnerStandInRef: held(partnerStandInRef),
           leadNoun,
           character,
           wardrobeOptions,
           slots,
           setError,
-          scriptLineStays,
+          scriptLineStays: () => Boolean(openShotLink(shotCacheRef.current)),
           wordsOnlyRedoRef,
           sharedRef,
           rerollNudgeRef,
@@ -1478,7 +1640,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           setOutput,
           setCopied,
           setActiveSlotId,
-          scriptSceneRoom,
+          scriptSceneRoom: target => scriptSceneRoom(target, openShotLink(shotCacheRef.current)),
           resolveSlotStillModel,
           resolveSlotLook,
           queuePlaceShot,
@@ -1491,11 +1653,15 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         },
         slot,
         options
-      ),
+      );
+    },
     [
       actions,
       buildSlotPrompt,
+      changeSlots,
+      pressBoard,
       queuePlaceShot,
+      startShotTake,
       scriptSceneRoom,
       storeToolSettings,
       character,
@@ -1793,6 +1959,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     shared,
     toolSettings,
     updateShared,
+    rereadToolSettings,
     updateToolSettings,
     updateSwitchesByHand,
     output,
@@ -2036,6 +2203,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     queueSlot,
     queueEventMoment,
     queueEventEnding,
+    pressBoard,
     resolveSlotStillModel,
     leanChrome,
   };

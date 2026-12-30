@@ -84,6 +84,13 @@ export type PictureSource =
       frameAt?: (at: number) => Promise<RgbImage>;
     };
 
+/**
+ * A picture or a clip read from where it is, never loaded whole: its content's hash, and whether
+ * the file is still the one that hash was taken of.
+ */
+export type PictureFile = { path: string; sha256: string; unchanged: () => boolean };
+export type PictureInput = Uint8Array | PictureFile;
+
 export type NudityClassifierDeps = {
   scorer?: () => Promise<NudityScorer>;
   openSource?: (bytes: Buffer) => Promise<PictureSource | null>;
@@ -116,6 +123,7 @@ export function setNudityClassifierForTests(deps: NudityClassifierDeps | null): 
   fetchError = '';
   replaced.length = 0;
   hashMemo.clear();
+  hashReads.clear();
 }
 
 export { nudityClassifierEnabled };
@@ -194,6 +202,39 @@ type FileCheck = { pin: NudityModelFilePin; path: string; state: 'ok' | 'missing
  * the same. A load never uses this — it always hashes the bytes again.
  */
 const hashMemo = new Map<string, { key: string; sha256: string }>();
+/** Status only: the read of a file under way, which every ask made meanwhile waits for. */
+const hashReads = new Map<string, { key: string; sha256: Promise<string> }>();
+
+async function fileKeyNow(file: string): Promise<string> {
+  const stat = await fs.stat(/* turbopackIgnore: true */ file);
+  return `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
+}
+
+/**
+ * Status only: a file's sha256, read once for all who ask at the same time (the weights are ~87 MB,
+ * and every picture queued asks). A read that fails is good for no one, and the next ask reads again.
+ */
+async function statusHash(file: string): Promise<string> {
+  const key = await fileKeyNow(file);
+  const known = hashMemo.get(file);
+  if (known?.key === key) return known.sha256;
+  const running = hashReads.get(file);
+  if (running?.key === key) return running.sha256;
+  const reading = async () => {
+    const sha256 = sha256Hex(await fs.readFile(/* turbopackIgnore: true */ file));
+    // Changed meanwhile: not remembered, so the next ask reads it as it is then.
+    if ((await fileKeyNow(file)) === key) hashMemo.set(file, { key, sha256 });
+    return sha256;
+  };
+  const read = {
+    key,
+    sha256: reading().finally(() => {
+      if (hashReads.get(file) === read) hashReads.delete(file);
+    }),
+  };
+  hashReads.set(file, read);
+  return read.sha256;
+}
 
 async function checkModelFile(
   root: string,
@@ -204,14 +245,7 @@ async function checkModelFile(
   const file = modelFilePath(root, pin.file, bundled);
   if (!(await fileExists(file))) return { pin, path: file, state: 'missing' };
   if (memo) {
-    const stat = await fs.stat(/* turbopackIgnore: true */ file);
-    const key = `${stat.size}:${stat.mtimeMs}:${stat.ino}`;
-    const known = hashMemo.get(file);
-    if (known?.key === key) {
-      return { pin, path: file, state: known.sha256 === pin.sha256 ? 'ok' : 'mismatch' };
-    }
-    const sha256 = sha256Hex(await fs.readFile(/* turbopackIgnore: true */ file));
-    hashMemo.set(file, { key, sha256 });
+    const sha256 = await statusHash(file);
     return { pin, path: file, state: sha256 === pin.sha256 ? 'ok' : 'mismatch' };
   }
   const bytes = await fs.readFile(/* turbopackIgnore: true */ file);
@@ -793,26 +827,41 @@ async function videoFrame(ffmpeg: string, file: string, at: number): Promise<Buf
   throw new Error(`no frame at ${at.toFixed(2)} s`);
 }
 
-/** A temp copy for ffmpeg, removed by `done`. */
-async function tempVideo(bytes: Buffer): Promise<{ file: string; done: () => Promise<void> }> {
+/** A temp copy for ffmpeg, removed by `done`; a file is read where it is. */
+async function tempVideo(
+  bytes: Buffer | string
+): Promise<{ file: string; done: () => Promise<void> }> {
+  if (typeof bytes === 'string') return { file: bytes, done: async () => {} };
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'castcut-picture-check-'));
   const file = path.join(dir, 'clip');
   await fs.writeFile(/* turbopackIgnore: true */ file, bytes);
   return { file, done: () => fs.rm(dir, { recursive: true, force: true }).catch(() => {}) };
 }
 
+/** A file's first bytes. */
+async function headOf(file: string): Promise<Uint8Array> {
+  const handle = await fs.open(/* turbopackIgnore: true */ file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(16), 0, 16, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
- * The picture in `bytes`: a still (sharp), an animated WebP / GIF (sharp, by page — ffmpeg can't
+ * The picture in `bytes` (or in the file at that path): a still (sharp), an animated WebP / GIF (sharp, by page — ffmpeg can't
  * read animated WebP), or a video (ffmpeg). Null when none of them can read it.
  */
 async function openPictureSourceDefault(
-  bytes: Buffer
+  bytes: Buffer | string
 ): Promise<(PictureSource & { done?: () => Promise<void> }) | null> {
   let pages = 1;
   let delays: number[] | undefined;
   let sharpReads = false;
   try {
-    const meta = await sharp(bytes, { animated: isAnimatedImage(bytes) }).metadata();
+    const head = typeof bytes === 'string' ? await headOf(bytes) : bytes;
+    const meta = await sharp(bytes, { animated: isAnimatedImage(head) }).metadata();
     pages = meta.pages ?? 1;
     delays = meta.delay;
     sharpReads = Boolean(meta.width && meta.height);
@@ -867,10 +916,12 @@ async function openPictureSourceDefault(
   }
 }
 
-function openPictureSource(
-  bytes: Buffer
+async function openPictureSource(
+  input: PictureInput
 ): Promise<(PictureSource & { done?: () => Promise<void> }) | null> {
-  return testDeps?.openSource ? testDeps.openSource(bytes) : openPictureSourceDefault(bytes);
+  const bytes = input instanceof Uint8Array ? Buffer.from(input) : input.path;
+  if (!testDeps?.openSource) return openPictureSourceDefault(bytes);
+  return testDeps.openSource(typeof bytes === 'string' ? await fs.readFile(bytes) : bytes);
 }
 
 /* ------------------------------------- reading ------------------------------------- */
@@ -928,9 +979,9 @@ async function readSource(source: PictureSource, scorer: NudityScorer): Promise<
  * Read one picture (a still, an animated WebP / GIF, a video). Never throws: anything that goes
  * wrong is 'unknown' with `why`. The same bytes are read once (kept by sha256).
  */
-export async function classifyPictureBytes(input: Uint8Array): Promise<NudityRead> {
-  const bytes = Buffer.from(input);
-  const sha256 = sha256Hex(bytes);
+export async function classifyPictureBytes(input: PictureInput): Promise<NudityRead> {
+  const file = input instanceof Uint8Array ? null : input;
+  const sha256 = file ? file.sha256 : sha256Hex(input as Uint8Array);
   // The model switched off (CASTCUT_NUDITY_CLASSIFIER=off): never fetched or run, and no read is
   // 'unknown' — the take goes to the adult check, never let through (fail closed).
   if (nudityModelSwitchedOff()) {
@@ -941,7 +992,7 @@ export async function classifyPictureBytes(input: Uint8Array): Promise<NudityRea
   if (known) return { ...known, sha256, cached: true };
   let source: Awaited<ReturnType<typeof openPictureSource>> = null;
   try {
-    source = await withTimeout(openPictureSource(bytes), FRAME_TIMEOUT_MS * 2, 'decoding');
+    source = await withTimeout(openPictureSource(input), FRAME_TIMEOUT_MS * 2, 'decoding');
     if (!source) return { flag: 'unknown', why: 'the file could not be decoded', sha256 };
     const ready = source;
     const read = await withTimeout(
@@ -949,6 +1000,9 @@ export async function classifyPictureBytes(input: Uint8Array): Promise<NudityRea
       ready.kind === 'clip' ? CLIP_READ_TIMEOUT_MS : STILL_READ_TIMEOUT_MS,
       'the picture check'
     );
+    if (file && !file.unchanged()) {
+      return { flag: 'unknown', why: 'its file changed while it was read', sha256 };
+    }
     remember(sha256, read);
     return { ...read, sha256 };
   } catch (error) {
@@ -966,11 +1020,10 @@ export async function classifyPictureBytes(input: Uint8Array): Promise<NudityRea
  * One frame of a clip as a PNG, `at` seconds in (a still: the still itself, as PNG) — what the
  * adult gate looks at for a clip the picture check flagged. Null when it can't be read.
  */
-export async function pictureFrameAt(input: Uint8Array, at: number): Promise<Buffer | null> {
-  const bytes = Buffer.from(input);
+export async function pictureFrameAt(input: PictureInput, at: number): Promise<Buffer | null> {
   let source: Awaited<ReturnType<typeof openPictureSource>> = null;
   try {
-    source = await openPictureSource(bytes);
+    source = await openPictureSource(input);
     if (!source) return null;
     let rgb: RgbImage;
     if (source.kind === 'still') {
@@ -998,11 +1051,11 @@ export async function pictureFrameAt(input: Uint8Array, at: number): Promise<Buf
 
 /** A clip's frames to put to the adult gate: the ones given, else its highest-scoring ones. */
 export async function gateFrameTimes(
-  bytes: Uint8Array,
+  bytes: PictureInput,
   given: readonly number[] | null | undefined
 ): Promise<{ motion: boolean; times: number[] }> {
   const valid = (given ?? []).filter(value => Number.isFinite(value) && value >= 0).slice(0, 4);
-  const source = await openPictureSource(Buffer.from(bytes)).catch(() => null);
+  const source = await openPictureSource(bytes).catch(() => null);
   await source?.done?.();
   if (!source || source.kind === 'still') return { motion: false, times: [] };
   if (valid.length) return { motion: true, times: valid };

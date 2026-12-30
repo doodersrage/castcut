@@ -17,11 +17,7 @@ import {
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
 import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
-import {
-  adultHeldIndexFor,
-  refuseAdultHeldShots,
-  refuseHeldFilmDownload,
-} from '@/lib/gallery/adult-held-server';
+import { refuseHeldFilmDownload, refuseHeldFilmFor } from '@/lib/gallery/adult-held-server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -65,11 +61,13 @@ export async function GET(request: Request) {
       return apiError('Film job not found.', 404);
     }
     const download = url.searchParams.get('download');
+    // Read before it is asked about: nothing waits between the answer and the sending.
+    const film =
+      download === '1' && job.status === 'completed' ? await readFilmAssembleOutput(jobId) : null;
     if (download === 'stems' || download === '1') {
-      // Checked again as it leaves: a shot withheld since the encode started holds the film. The
-      // owner's record decides, whoever asks (an admin too); a film with nothing recorded to
-      // check (made by an earlier version) doesn't leave.
-      const held = refuseHeldFilmDownload(owner, filmAssembleJobAdultRefs(jobId));
+      // Checked again as it leaves, for its owner, whoever asks (an admin too): a held shot holds
+      // the film; one with nothing recorded to check (made by an earlier version) doesn't leave.
+      const held = await refuseHeldFilmDownload(owner, filmAssembleJobAdultRefs(jobId));
       if (held) return held;
     }
     if (download === 'stems') {
@@ -89,15 +87,14 @@ export async function GET(request: Request) {
       if (job.status !== 'completed') {
         return apiError('Film is not ready.', 409, { job });
       }
-      const buffer = await readFilmAssembleOutput(jobId);
-      if (!buffer) {
+      if (!film) {
         return apiError('Film output missing.', 404);
       }
-      return new NextResponse(new Uint8Array(buffer), {
+      return new NextResponse(new Uint8Array(film), {
         status: 200,
         headers: {
           'Content-Type': job.mimeType || 'video/mp4',
-          'Content-Length': String(buffer.byteLength),
+          'Content-Length': String(film.byteLength),
           'Content-Disposition': `attachment; filename="film-${jobId.slice(0, 8)}.${job.extension || 'mp4'}"`,
           'Cache-Control': 'private, no-store',
         },
@@ -148,15 +145,14 @@ export async function POST(request: Request) {
   // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
   // asked before the held list, so the refusal says why.
   const waiting = await refuseUntracedWaitingShots(
-    [...input.shots, { url: input.logo?.url }],
+    [...input.shots, { pipUrl: input.logo?.url }],
     { userId: input.userId, requestOrigin: new URL(request.url).origin },
-    'film'
+    'film',
+    { forOwner: true, everyShot: true }
   );
   if (waiting) return waiting;
   // A shot the adult check hasn't passed never goes into a film (adult-held-server.ts).
-  const held = refuseAdultHeldShots(adultHeldIndexFor(input.userId), input.shots, 'film', [
-    { url: input.logo?.url },
-  ]);
+  const held = await refuseHeldFilmFor(input.userId, input, 'film', true);
   if (held) return held;
 
   try {

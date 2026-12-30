@@ -439,6 +439,7 @@ export function useQueueToolOrchestration() {
           queueParams: entry.queueParams,
           sourceImageUrl: urls.sourceImageUrl,
           maskImageUrl: urls.maskImageUrl,
+          repeatOf: entry.promptId,
         };
       })
     );

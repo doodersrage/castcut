@@ -45,23 +45,32 @@ const beat = (over: Partial<RoleplayStoryBeat> = {}) =>
     ...over,
   }) as RoleplayStoryBeat;
 
+/** What the last clip's writer was asked to move, and the clip's own prompt. */
+let last = { motion: '', prompt: '' };
+
 /** Queue `scene`'s clip; the model the writer was told, and the one the clip was queued on. */
-async function clip(scene: RoleplayStoryBeat, options?: { retry?: boolean }) {
-  const asked: Array<{ model?: string; fromStill?: boolean }> = [];
+async function clip(
+  scene: RoleplayStoryBeat,
+  options?: { retry?: boolean },
+  { content = 'pg13', written = 'She tips the can and turns her head.' } = {}
+) {
+  const asked: Array<{ model?: string; fromStill?: boolean; motion?: string }> = [];
+  const prompts: string[] = [];
   const queued: Array<{ queueModel?: string; clipMode?: string }> = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     assert.equal(String(input), '/api/video-prompt');
     asked.push(JSON.parse(String(init?.body)));
-    return Response.json({ prompt: 'She tips the can and turns her head.' });
+    return Response.json({ prompt: written });
   }) as typeof fetch;
   let run: ReturnType<typeof useRoleplayBeatQueuePart2>['queueBeatMotion'] | undefined;
   const props = {
     storyRef: { current: [scene] },
-    toolSettings: { story: [scene], content: 'pg13' },
+    toolSettings: { story: [scene], content },
     updateToolSettings: () => undefined,
     shared: settings.DEFAULT_SHARED_SETTINGS,
     actions: {
-      sendComfyUi: async (_p: string, _n: unknown, _s: unknown, sent: (typeof queued)[number]) => {
+      sendComfyUi: async (p: string, _n: unknown, _s: unknown, sent: (typeof queued)[number]) => {
+        prompts.push(p);
         queued.push(sent);
         return 'job-1';
       },
@@ -84,6 +93,7 @@ async function clip(scene: RoleplayStoryBeat, options?: { retry?: boolean }) {
   await run!(scene, options);
   assert.equal(asked.length, 1);
   assert.equal(queued.length, 1);
+  last = { motion: asked[0]!.motion ?? '', prompt: prompts[0]! };
   return { told: asked[0]!.model, rendered: queued[0]!.queueModel, mode: queued[0]!.clipMode };
 }
 
@@ -156,5 +166,34 @@ describe('what the Story clip writer is told (#588)', () => {
       buildVideoLlmSystemPrompt(told, true).replace('MiniMax-H3', 'WAN Video'),
       buildVideoLlmSystemPrompt('wan-video', true)
     );
+  });
+});
+
+describe('a Story clip follows its story’s rating', () => {
+  const written = 'She smooths her red dress, then looks over the street.';
+  const scene = (still: string) =>
+    beat({ blurb: 'She stands by the window in a red dress, and looks out.', prompt: still });
+  const still = 'A woman by a window, fully nude, in a red dress.';
+
+  it('a Suggestive or PG-13 clip keeps its clothes, whatever the still’s words', async () => {
+    for (const content of ['suggestive', 'pg13']) {
+      await clip(scene(still), undefined, { content, written });
+      assert.match(last.motion, /red dress/, content);
+      assert.match(last.prompt, /red dress/, content);
+      assert.doesNotMatch(last.prompt, /\bnude\b/i, content);
+    }
+  });
+
+  it('an adult one follows its still', async () => {
+    await clip(scene(still), undefined, { content: 'sultry', written });
+    assert.doesNotMatch(last.prompt, /red dress/);
+    assert.match(last.prompt, /Stays completely nude as in the first frame\./);
+  });
+
+  it('an adult one whose still says "not completely nude" keeps its clothes', async () => {
+    const clothed = 'A woman by a window in a red dress, not completely nude.';
+    await clip(scene(clothed), undefined, { content: 'sultry', written });
+    assert.match(last.prompt, /red dress/);
+    assert.doesNotMatch(last.prompt, /Stays completely nude/);
   });
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildIntimateClipPrompt } from './intimate-clip-prompt';
+import { buildIntimateClipPrompt, clipFromNudeStill } from './intimate-clip-prompt';
 
 describe('buildIntimateClipPrompt', () => {
   it('locks the camera, keeps the pose and drops the gag and the laugh', () => {
@@ -61,5 +61,82 @@ describe('buildIntimateClipPrompt', () => {
     );
     assert.match(prompt, /Her body keeps the exact pose/);
     assert.doesNotMatch(prompt, /Both bodies/);
+  });
+
+  it('drops stale garment clauses and keeps frame 1 nude when nude: true', () => {
+    // Live 2026-12-23 (0784d87f -> b2b66908, 2c3f5c84 -> 50d39a1a): H3 added corset/garter on nude stills.
+    const prompt = buildIntimateClipPrompt(
+      'Malinda arches her back, crimson corset straining, gold garter glinting, eyes locked on his',
+      4,
+      { nude: true }
+    );
+    assert.doesNotMatch(prompt, /corset|garter/i);
+    assert.match(prompt, /Both stay completely nude as in the first frame\./);
+  });
+
+  it('strips inline "in the dark suit" phrases on nude duo clips without losing the subject', () => {
+    const prompt = buildIntimateClipPrompt(
+      'The man in the dark suit leans into the frame from behind her, hand brushing her shoulder',
+      4,
+      { nude: true }
+    );
+    assert.doesNotMatch(prompt, /dark suit|\bsuit\b/i);
+    assert.match(prompt, /Scene: The man leans into the frame from behind her, hand brushing her shoulder\./);
+  });
+
+  it('keeps clauses using tie, suit, or coat as verbs, and drops them as nouns', () => {
+    for (const verbClause of [
+      'his hands tie her hair back',
+      'the light suits her',
+      'sweat coats her skin',
+      'he moves to suit her',
+      'oil to coat her skin',
+    ]) {
+      const prompt = buildIntimateClipPrompt(`eyes locked on his, ${verbClause}`, 4, { nude: true });
+      assert.match(prompt, new RegExp(verbClause), `expected to keep verb clause: ${verbClause}`);
+    }
+
+    for (const nounClause of ['wearing a tie', 'he stands in a suit', 'his coat slips off']) {
+      const prompt = buildIntimateClipPrompt(`eyes locked on his, ${nounClause}`, 4, { nude: true });
+      assert.doesNotMatch(
+        prompt,
+        /\b(?:tie|suit|coat)\b/i,
+        `expected to drop noun clause: ${nounClause}`
+      );
+    }
+  });
+
+  it('avoids doubled or broken trailing punctuation in Scene line', () => {
+    assert.match(
+      buildIntimateClipPrompt('candlelight catching the oil on her inner thighs.'),
+      /Scene: candlelight catching the oil on her inner thighs\. /
+    );
+    assert.match(
+      buildIntimateClipPrompt('breath caught, ‘You’re not supposed to be here.’'),
+      /Scene: breath caught, ‘You’re not supposed to be here\.’ /
+    );
+  });
+});
+
+describe('clipFromNudeStill', () => {
+  const nude = 'A woman on a bed, completely nude.';
+
+  it('an adult story: the still said so', () => {
+    assert.equal(clipFromNudeStill(nude, true), true);
+    assert.equal(clipFromNudeStill('A woman in a red dress.', true), false);
+  });
+
+  it('any other rating keeps its clothes in words', () => {
+    assert.equal(clipFromNudeStill(nude, false), false);
+  });
+
+  it('"not completely nude", and a still that was asked to cover up, count as clothed', () => {
+    assert.equal(clipFromNudeStill('She is not completely nude.', true), false);
+    assert.equal(clipFromNudeStill('She is never fully nude here.', true), false);
+    assert.equal(clipFromNudeStill('She isn’t fully nude.', true), false);
+    assert.equal(
+      clipFromNudeStill('Fully nude. Implied nudity only: a sheet covers her.', true),
+      false
+    );
   });
 });

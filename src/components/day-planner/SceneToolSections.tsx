@@ -552,6 +552,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                   {/* The Day slot's own editor — every fix to Day's slot controls reaches Scene. */}
                   <div ref={editorRef} data-testid="scene-editor">
                     <DaySlotEditor
+                      shotId={active.id}
                       slot={slot}
                       slots={slots}
                       stills={stills}
@@ -763,7 +764,7 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                   {active.name} · {takeCount} take{takeCount === 1 ? '' : 's'}
                   {kept ? ' · one kept' : takeCount ? ' · none kept yet (K)' : ''}
                 </p>
-                <ToolActionRow className="w-full sm:w-auto sm:shrink-0">
+                <ToolActionRow className="w-full min-w-0 sm:w-auto">
                   <Button
                     size="sm"
                     variant={solid('take')}

@@ -4,6 +4,7 @@
  * because the Cast picker in the app shell uses it.
  */
 
+import { isSharedPlateUrl } from '@/lib/gallery/shared-plate';
 import { dayAfterOutfitHandoff } from '@/lib/day/outfit-scope';
 import {
   activateLook,
@@ -24,7 +25,6 @@ import {
 import {
   keptOutfitHasPhoto,
   lookOutfitSwitchPatch,
-  slotsForOutfitPhoto,
   type KeptLookOutfit,
 } from '@/lib/fitting/outfit-handoff';
 import {
@@ -48,7 +48,7 @@ function samePlatePicture(
   const url = session.referenceImageUrl?.trim();
   return Boolean(
     (filename && (filename === plate.filename || filename === plate.originalFilename)) ||
-    (url && (url === plate.imageUrl || url === plate.originalUrl))
+    (url && !isSharedPlateUrl(url) && (url === plate.imageUrl || url === plate.originalUrl))
   );
 }
 
@@ -239,11 +239,8 @@ function applyLookOutfitSwitch(
       }),
     });
   } else if (dayPatch) {
-    saveToolSettings('day', {
-      ...day,
-      ...dayPatch,
-      slots: slotsForOutfitPhoto(day.slots ?? [], keptOutfitHasPhoto(dayPatch)),
-    });
+    // The cards are still the last Cast's: the Cast change dresses those the next one takes over.
+    saveToolSettings('day', { ...day, ...dayPatch });
   }
   const story = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   const storyPatch = lookOutfitSwitchPatch(story, previous, next);

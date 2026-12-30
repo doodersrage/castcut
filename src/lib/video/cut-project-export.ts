@@ -150,3 +150,7 @@ export function projectMediaName(index: number, title: string, extension: string
       .slice(0, 32) || 'shot';
   return `${String(index + 1).padStart(2, '0')}-${slug}.${extension}`;
 }
+
+/** Sounds that "Export for an editor" leaves out today (Part of #843). */
+export const NLE_MISSING_SOUNDS_LINE =
+  'Not included: Effects-track sounds, room tones, music cues, ambience, and recorded narration.';

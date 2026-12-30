@@ -263,6 +263,56 @@ describe('a plate whose cut-out failed (2026-12-03)', () => {
   });
 });
 
+describe('a saved Shot whose cut-out belongs to its photo (#1036)', () => {
+  it('uses the saved cut-out even when the page-only referenceIsolated switch is absent', () => {
+    const basePlate = {
+      source: 'keeper' as const,
+      imageUrl: '/view?filename=lead.png&type=input',
+      filename: 'lead.png',
+      isolated: false,
+    };
+    const cache = {
+      // referenceIsolated omitted (undefined), as on a saved Shot.
+      plateIsolateSourceKey: dayPlateSourceKey(basePlate),
+      plateImageUrl: '/view?filename=lead-cutout-1a2b.png&type=input',
+      plateImageFilename: 'lead-cutout-1a2b.png',
+      plateOriginalFilename: 'lead.png',
+    };
+    assert.equal(dayPlateIsolatePending({ basePlate, isolateSubject: true, cache }), false);
+    const queued = resolveDayPlateForIsolate({ basePlate, isolateSubject: true, cache });
+    assert.equal(queued?.isolated, true);
+    assert.equal(queued?.filename, 'lead-cutout-1a2b.png');
+  });
+
+  it('uses a matching saved cut-out even when referenceIsolated is false, never one from another photo', () => {
+    const basePlate = {
+      source: 'keeper' as const,
+      imageUrl: '/view?filename=lead.png&type=input',
+      filename: 'lead.png',
+      isolated: false,
+    };
+    const key = dayPlateSourceKey(basePlate);
+    const matching = {
+      referenceIsolated: false,
+      plateIsolateSourceKey: key,
+      plateImageUrl: '/view?filename=lead-cutout-1a2b.png&type=input',
+      plateImageFilename: 'lead-cutout-1a2b.png',
+      plateOriginalFilename: 'lead.png',
+    };
+    assert.equal(dayPlateIsolatePending({ basePlate, isolateSubject: true, cache: matching }), false);
+    const queued = resolveDayPlateForIsolate({ basePlate, isolateSubject: true, cache: matching });
+    assert.equal(queued?.isolated, true);
+    assert.equal(queued?.filename, 'lead-cutout-1a2b.png');
+
+    // A cut-out for a different photo must NEVER be used.
+    const otherPhoto = { ...matching, plateIsolateSourceKey: 'other-photo-key' };
+    assert.equal(dayPlateIsolatePending({ basePlate, isolateSubject: true, cache: otherPhoto }), true);
+    const notUsed = resolveDayPlateForIsolate({ basePlate, isolateSubject: true, cache: otherPhoto });
+    assert.equal(notUsed?.isolated, false);
+    assert.equal(notUsed?.filename, 'lead.png');
+  });
+});
+
 describe('resolveDayQueueIdentityPlate', () => {
   it('keeps Outfit Keep as Image 1 when present (outfit fidelity)', () => {
     const character = characterWithKeepers(['keep-b']);

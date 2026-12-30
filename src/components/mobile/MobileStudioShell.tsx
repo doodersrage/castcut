@@ -1,5 +1,6 @@
 'use client';
 
+import OtherTabNotice from '@/components/OtherTabNotice';
 import RenderOfflineBanner from '@/components/RenderOfflineBanner';
 import { isPlayStoryLocked } from '@/lib/play/step-machine';
 
@@ -168,6 +169,7 @@ export default function MobileStudioShell({ children }: { children: ReactNode })
       </header>
       <main className="mx-auto w-full max-w-lg flex-1 px-4 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
         <div className="mb-3 space-y-3">
+          <OtherTabNotice />
           <RenderOfflineBanner />
           {/* On Film the page picks its one solid button (film-main-action.ts). */}
           <PlayHabitNudgeBanner solid={tab !== 'film'} />

@@ -16,11 +16,14 @@ import {
   adultRegisterUnreadableMessage,
 } from './adult-check';
 import {
-  PICTURE_CHECK_NOT_READY_NOTE,
+  SOURCE_WAITS_NOTE,
+  TAKE_WAITS_TOGETHER_NOTE,
+  NOT_CHECKED_WHY,
   UNTRACED_UNREAD_WHY,
   SERVER_CHECK_WAITING_WHY,
   UNTRACED_WAITING_WHY,
   unaskableLeftOutMessage,
+  notCheckedLeftOutMessage,
   unreadLeftOutMessage,
   untracedLeftOutMessage,
 } from '../adult/untraced-waiting';
@@ -29,7 +32,11 @@ import {
 export type ServerHeldAnswer = {
   held: ReadonlyMap<string, string | undefined>;
   /** One waits, and the check can't run here yet. */
-  checkNotReady: boolean;
+  checkNote: string;
+  /** One waits only because another picture of its take does. */
+  takeWaits?: boolean;
+  /** One waits, and what it was made from does too. */
+  sourceWaits?: boolean;
 };
 
 /** Can the server tell anything about this address (an engine file or one of the app's copies)? */
@@ -76,10 +83,17 @@ export async function askServerHeld(
   const fetcher = options.fetcher ?? fetch;
   const asked = [...new Set(urls.map(url => url.trim()).filter(heldAskable))];
   const held = new Map<string, string | undefined>();
-  let checkNotReady = false;
+  let checkNote = '';
+  let takeWaits = false;
+  let sourceWaits = false;
   for (let start = 0; start < asked.length; start += ADULT_HELD_ASK_MAX) {
     const batch = asked.slice(start, start + ADULT_HELD_ASK_MAX);
-    let body: { held?: unknown; pictureCheckNotReady?: unknown };
+    let body: {
+      held?: unknown;
+      checkNote?: unknown;
+      takeWaitsTogether?: unknown;
+      sourceWaits?: unknown;
+    };
     try {
       const response = await fetcher('/api/adult-check/held', {
         method: 'POST',
@@ -97,9 +111,16 @@ export async function askServerHeld(
       if (typeof item?.url !== 'string') continue;
       held.set(item.url, typeof item.why === 'string' && item.why ? item.why : undefined);
     }
-    if (body.pictureCheckNotReady === true) checkNotReady = true;
+    if (typeof body.checkNote === 'string') checkNote = body.checkNote;
+    if (body.takeWaitsTogether === true) takeWaits = true;
+    if (body.sourceWaits === true) sourceWaits = true;
   }
-  return { held, checkNotReady };
+  return {
+    held,
+    checkNote,
+    ...(takeWaits ? { takeWaits } : {}),
+    ...(sourceWaits ? { sourceWaits } : {}),
+  };
 }
 
 /**
@@ -142,11 +163,13 @@ export function heldReasonOf(
           ? 1.2
           : why === 'unread'
             ? 1.5
-            : why === 'unaskable'
-              ? 2
-              : why === 'withheld'
-                ? 4
-                : 3;
+            : why === 'not-checked'
+              ? 1.7
+              : why === 'unaskable'
+                ? 2
+                : why === 'withheld'
+                  ? 4
+                  : 3;
   for (const raw of urls) {
     const url = raw?.trim() ?? '';
     if (!url) continue;
@@ -162,11 +185,13 @@ export function heldReasonOf(
           ? 'waiting'
           : said === SERVER_CHECK_WAITING_WHY
             ? 'waiting-server'
-            : said === UNTRACED_UNREAD_WHY
-              ? marksOnly.has(url)
-                ? null
-                : 'unread'
-              : said;
+            : said === NOT_CHECKED_WHY
+              ? 'not-checked'
+              : said === UNTRACED_UNREAD_WHY
+                ? marksOnly.has(url)
+                  ? null
+                  : 'unread'
+                : said;
     }
     if (rank(why) > rank(reason)) reason = why;
   }
@@ -180,8 +205,11 @@ export class LeftOutTally {
   private serverWaiting = 0;
   private unaskable = 0;
   private unread = 0;
+  private notChecked = 0;
   private readonly computed = new Map<string, number>();
-  private checkNotReady = false;
+  private checkNote = '';
+  private takeWaits = false;
+  private sourceWaits = false;
 
   add(reason: HeldReason, count = 1): void {
     if (count <= 0) return;
@@ -190,16 +218,25 @@ export class LeftOutTally {
     else if (reason === 'waiting-server') this.serverWaiting += count;
     else if (reason === 'unaskable') this.unaskable += count;
     else if (reason === 'unread') this.unread += count;
+    else if (reason === 'not-checked') this.notChecked += count;
     else this.computed.set(reason, (this.computed.get(reason) ?? 0) + count);
   }
 
   /** The server said the check can't run here yet (said after what waits). */
   noteAnswer(answer: ServerHeldAnswer): void {
-    if (answer.checkNotReady) this.checkNotReady = true;
+    this.checkNote ||= answer.checkNote;
+    if (answer.takeWaits) this.takeWaits = true;
+    if (answer.sourceWaits) this.sourceWaits = true;
   }
 
   get count(): number {
-    let total = this.withheld + this.waiting + this.serverWaiting + this.unaskable + this.unread;
+    let total =
+      this.withheld +
+      this.waiting +
+      this.serverWaiting +
+      this.unaskable +
+      this.unread +
+      this.notChecked;
     for (const count of this.computed.values()) total += count;
     return total;
   }
@@ -229,7 +266,11 @@ export class LeftOutTally {
       adultComputedHoldNote(this.computed),
       unaskableLeftOutMessage(this.unaskable, nouns.waitingNoun ?? 'item'),
       unreadLeftOutMessage(this.unread, nouns.waitingNoun ?? 'item'),
-      waiting && this.checkNotReady ? `${waiting} ${PICTURE_CHECK_NOT_READY_NOTE}` : waiting,
+      notCheckedLeftOutMessage(this.notChecked, nouns.waitingNoun ?? 'item'),
+      waiting,
+      waiting && this.takeWaits ? TAKE_WAITS_TOGETHER_NOTE : '',
+      waiting && this.sourceWaits ? SOURCE_WAITS_NOTE : '',
+      waiting && this.checkNote,
     ]
       .filter(Boolean)
       .join(' ');

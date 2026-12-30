@@ -5,7 +5,8 @@
 
 import { swapDayForCast } from '../day/cast-park';
 import { normalizeSavedScenes, swapSceneForCast } from '../day/scenes';
-import { dayBoardFromShort } from '../day/day-as-short';
+import { wholeDayBoard } from '../day/day-board-store';
+import { sceneToolWithTakeLists } from '../day/shot-takes-read';
 import type { ToolSettingsCache } from '../settings/cache';
 
 /**
@@ -25,9 +26,10 @@ export function scrubPlayToolCachesOnCastChange(
       day: {
         ...next.day,
         // The Day is parked under the Cast it belongs to and the next Cast's comes back — a
-        // Short parked as its short has it, with its link (cast-park.ts, 2026-11-13).
+        // Short parked as its short has it, with its link (cast-park.ts, 2026-11-13). Whole, words
+        // still on their way into it included: cards taken over lose the link that fills them.
         ...swapDayForCast(
-          dayBoardFromShort(next.day, normalizeSavedScenes(next.scene?.scenes)),
+          wholeDayBoard(next.day, normalizeSavedScenes(next.scene?.scenes)),
           previousCast,
           nextCast
         ),
@@ -49,7 +51,8 @@ export function scrubPlayToolCachesOnCastChange(
       scene: {
         ...next.scene,
         // The open scene is saved under its Cast and the next Cast's newest scene opens.
-        ...swapSceneForCast(next.scene, nextCast),
+        // (These tools come straight from the settings, not through loadToolSettings.)
+        ...swapSceneForCast(sceneToolWithTakeLists(next.scene), nextCast),
         referenceIsolated: false,
         plateIsolateSourceKey: undefined,
         plateIsolateFailedKey: undefined,

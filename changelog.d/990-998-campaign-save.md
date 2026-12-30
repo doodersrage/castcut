@@ -1,0 +1,1 @@
+- Scheduled campaigns: edits or switching a campaign off while it is running are no longer overwritten when the run finishes (#990, #998).

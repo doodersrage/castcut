@@ -1,3 +1,4 @@
+import { appendUploadSources, uploadSources } from '../media/file-source';
 import { compressImageForEngineUpload } from '../storage/browser-compress-image';
 import { fileToDataUrl } from '../storage/browser-file-data-url';
 import { resolveRuntimeForModel } from './runtime-for-model';
@@ -13,14 +14,36 @@ export type ComfyUploadedImage = {
   comfyUrl?: string;
 };
 
+/**
+ * The server refused an upload because of the picture it names as its source (it is withheld, or
+ * couldn't be checked): the step that needed the copy stops and says so. Any other failure
+ * (ComfyUI is off) is a plain Error.
+ */
+export class UploadSourceRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UploadSourceRefused';
+  }
+}
+
+/** A cloud engine's upload that failed: refused (409: its source, or its own check), or not sent. */
+export function cloudUploadFailure(status: number, message: string): Error {
+  return status === 409 ? new UploadSourceRefused(message) : new Error(message);
+}
+
+function uploadFailure(data: { error?: string; sourceRefused?: unknown }): Error {
+  const message = data.error ?? 'ComfyUI image upload failed.';
+  return data.sourceRefused ? new UploadSourceRefused(message) : new Error(message);
+}
+
 async function uploadJson(
   file: File,
   comfyUrl: string | undefined,
   extra?: {
     kind?: 'image' | 'mask';
     originalRef?: ComfyUploadedImage;
-    keepName?: boolean;
     sourceUrl?: string;
+    moreSourceUrls?: string[];
   }
 ): Promise<ComfyUploadedImage> {
   const image = await fileToDataUrl(file);
@@ -40,8 +63,8 @@ async function uploadJson(
       filename: file.name || 'prompt-studio-upload.png',
       ...(comfyUrl ? { comfyUrl } : {}),
       ...(extra?.kind ? { kind: extra.kind } : {}),
-      ...(extra?.keepName ? { keepName: true } : {}),
       ...(extra?.sourceUrl ? { sourceUrl: extra.sourceUrl } : {}),
+      ...(extra?.moreSourceUrls ? { moreSourceUrls: extra.moreSourceUrls } : {}),
       ...(extra?.originalRef?.name
         ? {
             originalRef: {
@@ -56,7 +79,7 @@ async function uploadJson(
 
   const data = await readUploadJson(response);
   if (!response.ok || !data.name?.trim()) {
-    throw new Error(data.error ?? 'ComfyUI image upload failed.');
+    throw uploadFailure(data);
   }
 
   return {
@@ -73,7 +96,7 @@ async function uploadJson(
  */
 async function readUploadJson(
   response: Response
-): Promise<ComfyUploadedImage & { error?: string }> {
+): Promise<ComfyUploadedImage & { error?: string; sourceRefused?: unknown }> {
   try {
     // Read as text so a non-JSON body can't throw a parse error at the user (json() as a fallback
     // for minimal Response stand-ins).
@@ -83,7 +106,7 @@ async function readUploadJson(
         : await response.json()
     ) as unknown;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as ComfyUploadedImage & { error?: string };
+      return parsed as ComfyUploadedImage & { error?: string; sourceRefused?: unknown };
     }
   } catch {
     // fall through
@@ -103,8 +126,8 @@ async function uploadMultipart(
   extra?: {
     kind?: 'image' | 'mask';
     originalRef?: ComfyUploadedImage;
-    keepName?: boolean;
     sourceUrl?: string;
+    moreSourceUrls?: string[];
   }
 ): Promise<ComfyUploadedImage> {
   const formData = new FormData();
@@ -115,12 +138,7 @@ async function uploadMultipart(
   if (extra?.kind) {
     formData.append('kind', extra.kind);
   }
-  if (extra?.keepName) {
-    formData.append('keepName', 'true');
-  }
-  if (extra?.sourceUrl) {
-    formData.append('sourceUrl', extra.sourceUrl);
-  }
+  appendUploadSources(formData, extra);
   if (extra?.originalRef?.name) {
     formData.append(
       'originalRef',
@@ -139,7 +157,7 @@ async function uploadMultipart(
 
   const data = await readUploadJson(response);
   if (!response.ok || !data.name?.trim()) {
-    throw new Error(data.error ?? 'ComfyUI image upload failed.');
+    throw uploadFailure(data);
   }
 
   return {
@@ -150,6 +168,10 @@ async function uploadMultipart(
   };
 }
 
+/**
+ * ComfyUI gets a name made from the picture's bytes (`<prefix>-<sha256[:16]>.<ext>`), and a picture
+ * it already has is not sent again: use the returned `name`, never `file.name`.
+ */
 export async function uploadComfyInputImage(input: {
   file: File;
   model?: ComfyImageModel | string;
@@ -157,24 +179,21 @@ export async function uploadComfyInputImage(input: {
   kind?: 'image' | 'mask';
   originalRef?: ComfyUploadedImage;
   /**
-   * Store under `file.name` exactly, overwriting. Off by default: ComfyUI gets a name made from
-   * the picture's bytes (`<prefix>-<sha256[:16]>.<ext>`) and a picture it already has is not
-   * sent again — so use the returned `name`, never `file.name`.
+   * The address the picture was read from, when it isn't noted on `file` (media/file-source.ts):
+   * a cloud engine never gets a held take's.
    */
-  keepName?: boolean;
-  /** The gallery address the picture was read from: a cloud engine never gets a held take's. */
   sourceUrl?: string;
   /** The page tool it's for: Short, Shot, Film, Outfit and Story upload to ComfyUI (play-tools.ts). */
   tool?: string;
 }): Promise<ComfyUploadedImage> {
   const runtime = input.model ? resolveRuntimeForModel(input.model as ComfyImageModel) : undefined;
   const comfyUrl = input.comfyUrl?.trim() || runtime?.apiUrl?.trim() || undefined;
+  const named = uploadSources(input.sourceUrl, input.file);
   const extra = {
     kind: input.kind,
     originalRef: input.originalRef,
-    keepName: input.keepName,
     // What a page-made picture was made from: the server links it (it can only add a hold).
-    ...(input.sourceUrl && input.kind !== 'mask' ? { sourceUrl: input.sourceUrl } : {}),
+    ...(input.kind === 'mask' ? {} : named),
   };
 
   // Masks stay lossless so inpaint edges remain sharp. Compress figures only.
@@ -204,20 +223,21 @@ export async function uploadComfyInputImage(input: {
   const adapter = getEngineAdapter(input.tool);
   if (adapter.id !== 'comfyui') {
     const { isCloudEngine } = await import('../engine/capabilities');
-    if (isCloudEngine(adapter.id) && input.sourceUrl) {
+    if (isCloudEngine(adapter.id) && named.sourceUrl) {
       // A take the adult check hasn't passed never goes to a cloud engine (adult-check.ts); the
       // upload route refuses it too.
       const [{ loadComfyGallery }, { adultHeldIndexFromEntries, adultHeldUploadMessage }] =
         await Promise.all([import('../gallery/comfyui-gallery'), import('../gallery/adult-check')]);
-      if (adultHeldIndexFromEntries(loadComfyGallery()).held({ url: input.sourceUrl })) {
-        throw new Error(adultHeldUploadMessage());
+      const index = adultHeldIndexFromEntries(loadComfyGallery());
+      if ([named.sourceUrl, ...(named.moreSourceUrls ?? [])].some(url => index.held({ url }))) {
+        throw new UploadSourceRefused(adultHeldUploadMessage());
       }
     }
     const uploaded = await adapter.uploadInputImage({
       file: prepared,
       engineUrl: comfyUrl,
       model: typeof input.model === 'string' ? input.model : undefined,
-      ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+      ...named,
     });
     return {
       name: uploaded.name,
@@ -234,7 +254,7 @@ export async function uploadComfyInputImage(input: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // Next/undici multipart parse failures — JSON data URL is reliable once compressed.
-    if (!/FormData|parse body|multipart/i.test(message)) {
+    if (error instanceof UploadSourceRefused || !/FormData|parse body|multipart/i.test(message)) {
       throw error;
     }
     const uploaded = await uploadJson(prepared, comfyUrl, extra);

@@ -4,7 +4,7 @@
  * LTX-2.5 writes only its soundtrack. Returns the new MP4's ComfyUI view URL.
  */
 
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { linkToolJobOutput, type ToolOutputSource } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
@@ -88,6 +88,8 @@ export async function dubClipWithVoice(input: {
   requestOrigin?: string;
   userId?: string | null;
   seed?: number;
+  /** What else the clip was made from, when its address doesn't say (Extend's inline copy). */
+  alsoFrom?: readonly ToolOutputSource[];
   /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
   signal?: AbortSignal;
 }): Promise<string> {
@@ -99,6 +101,15 @@ export async function dubClipWithVoice(input: {
     requestOrigin: input.requestOrigin,
     userId: input.userId,
   });
+  // Held while any of these is (adult/tool-output-server.ts). An inline copy has no address.
+  const sources: ToolOutputSource[] = [
+    {
+      ...(input.clipUrl.startsWith('data:') ? {} : { url: input.clipUrl }),
+      bytes: fetched.buffer,
+      readFrom: fetched.readFrom,
+    },
+    ...(input.alsoFrom ?? []),
+  ];
   const dir = path.join(/* turbopackIgnore: true */ filmTempOsDir(), `dub-${randomUUID()}`);
   await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
   try {
@@ -131,10 +142,13 @@ export async function dubClipWithVoice(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ cut)),
       filename: 'castcut-dub.mp4',
       mimeType: 'video/mp4',
+      madeFrom: { sources },
     });
+    let promptId = '';
     const run2 = await runComfyUtilityGraph<ComfyImageRef>({
       baseUrl,
       label: 'add-voice',
+      onQueued: id => (promptId = id),
       timeoutMs: 240_000,
       signal: input.signal,
       prompt: buildLtx25DubGraph({
@@ -154,8 +168,7 @@ export async function dubClipWithVoice(input: {
     });
     const clip = run2.result;
     if (!clip) throw new Error('Add voice finished without a clip — check the ComfyUI log.');
-    // Held while its source is (adult/tool-output-server.ts).
-    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [clip]);
+    linkToolJobOutput(input.userId, promptId, sources, [clip]);
     // Wordless dubs come out quiet (about −50 dB mean live): bring the sound up to a steady level,
     // picture copied as it is, and keep that as the clip (a ComfyUI input).
     const view = new URLSearchParams({
@@ -178,10 +191,8 @@ export async function dubClipWithVoice(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ level)),
       filename: 'castcut-voiced.mp4',
       mimeType: 'video/mp4',
+      madeFrom: { owner: input.userId ?? null, sources },
     });
-    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [
-      { ...kept, filename: kept.name },
-    ]);
     return `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;
   } finally {
     await fs

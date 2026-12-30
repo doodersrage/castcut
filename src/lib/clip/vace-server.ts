@@ -188,6 +188,7 @@ export function restyleClip(
         bytes: new Uint8Array(frame),
         filename: `castcut-restyle-ref-${chunk.index}.png`,
         mimeType: 'image/png',
+        madeFrom: context.clipSource,
       });
       return { reference: uploaded.name };
     },
@@ -254,6 +255,7 @@ async function trackMask(
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ whole)),
       filename: 'castcut-track-source.mp4',
       mimeType: 'video/mp4',
+      madeFrom: context.clipSource,
     });
     const result = await runHeavyComfyGraph<ComfyImageRef>({
       baseUrl,
@@ -317,6 +319,7 @@ export function removeFromClip(
         bytes: input.mask,
         filename: 'castcut-remove-mask.png',
         mimeType: 'image/png',
+        madeFrom: "the user's own upload",
       });
       const low = await lowOnlyFlag(context.baseUrl);
       if (input.track === false) return { mask: uploaded.name, ...low };
@@ -334,6 +337,7 @@ export function removeFromClip(
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ part)),
         filename: `castcut-remove-mask-${chunk.index}.mp4`,
         mimeType: 'video/mp4',
+        madeFrom: context.clipSource,
       });
       return { maskChunk: uploaded.name };
     },
@@ -383,6 +387,7 @@ export function changeClipBackground(input: ChunkedClipInput & { words: string }
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ part)),
         filename: `castcut-background-mask-${chunk.index}.mp4`,
         mimeType: 'video/mp4',
+        madeFrom: context.clipSource,
       });
       return { maskChunk: uploaded.name };
     },

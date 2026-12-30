@@ -1,5 +1,6 @@
 'use client';
 
+import { madeFrom } from '@/lib/media/file-source';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import {
@@ -52,7 +53,11 @@ import {
   roleplayClipTakes,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
-import { buildIntimateClipPrompt } from '@/lib/play/intimate-clip-prompt';
+import {
+  buildIntimateClipPrompt,
+  clipFromNudeStill,
+  stripClipWardrobeMentions,
+} from '@/lib/play/intimate-clip-prompt';
 import { parseIntimateLayout } from '@/lib/day/pose-guide';
 import {
   looksLikeVideoUrl,
@@ -86,6 +91,7 @@ export function useRoleplayBeatQueuePart2(
     referenceImageUrl,
     beatOutput,
     autoQueue,
+    content,
     setError,
   } = options;
   const { roleplayCharacterQueueFields, castRef } = core;
@@ -126,6 +132,9 @@ export function useRoleplayBeatQueuePart2(
               : null
           : motionOptions.source;
       const hasInit = Boolean(source?.imageUrl);
+      /** It starts from a still, not from a clip, the Story's own picture or its text. */
+      const fromStill =
+        hasInit && !source?.fromClip && Boolean(stillUrl || motionOptions?.source?.imageUrl);
       if (!hasInit && !latest.prompt?.trim() && !latest.blurb?.trim()) {
         setError('Write a scene prompt, or add a still, before queueing a clip.');
         return;
@@ -137,6 +146,24 @@ export function useRoleplayBeatQueuePart2(
       updateToolSettings({
         story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
       });
+
+      /** The clip can't be made: said, and the scene is as it was. */
+      const stop = (why: string) => {
+        setError(why);
+        updateToolSettings({
+          story: patchRoleplayStoryBeat(
+            storyRef.current,
+            latest,
+            roleplayClipQueueResultPatch(
+              storyRef.current.find(entry => entry.id === latest.id && entry.at === latest.at) ?? {
+                ...latest,
+                ...startPatch,
+              },
+              undefined
+            )
+          ),
+        });
+      };
 
       // Story renders on ComfyUI only (engine/play-tools.ts): its continue path is ComfyUI's.
       const engine = engineIdForTool('roleplay', loadEngineSettings().engine);
@@ -159,6 +186,9 @@ export function useRoleplayBeatQueuePart2(
             if (resolved.url) {
               extendUrl = resolved.url;
               continuePath = 'extend';
+            } else if (resolved.refused) {
+              stop(resolved.uploadError ?? 'This clip can’t be sent to Fal.');
+              return;
             } else if (resolved.uploadAttempted) {
               continuePath = 'last-frame';
               pathNote = `${
@@ -184,27 +214,15 @@ export function useRoleplayBeatQueuePart2(
       if (!useNativeExtend && source?.imageUrl && looksLikeVideoUrl(source.imageUrl)) {
         try {
           const blob = await extractVideoLastFrame(source.imageUrl);
-          inputImage = new File([blob], 'roleplay-last-frame.jpg', {
-            type: blob.type || 'image/jpeg',
-          });
+          inputImage = madeFrom(
+            new File([blob], 'roleplay-last-frame.jpg', {
+              type: blob.type || 'image/jpeg',
+            }),
+            blob
+          );
           inputImageUrl = undefined;
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not read the last frame.');
-          updateToolSettings({
-            story: patchRoleplayStoryBeat(
-              storyRef.current,
-              latest,
-              roleplayClipQueueResultPatch(
-                storyRef.current.find(
-                  entry => entry.id === latest.id && entry.at === latest.at
-                ) ?? {
-                  ...latest,
-                  ...startPatch,
-                },
-                undefined
-              )
-            ),
-          });
+          stop(err instanceof Error ? err.message : 'Could not read the last frame.');
           return;
         }
       }
@@ -273,11 +291,16 @@ export function useRoleplayBeatQueuePart2(
         sharedModel: shared.model,
         video: clipVideo,
       });
+      const stillIsNude = clipFromNudeStill(parentEntry?.prompt || latest.prompt || '', adultStory);
       let prompt = '';
-      if (adultStory && intimateLayout) {
-        prompt = buildIntimateClipPrompt(clipBeat, 4, { ageLine: stillAgeLine });
+      if (adultStory && (intimateLayout || adultDuo)) {
+        prompt = buildIntimateClipPrompt(clipBeat, 4, {
+          ageLine: stillAgeLine,
+          nude: stillIsNude,
+        });
       } else {
-        prompt = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        const rawMotion = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();
+        prompt = stillIsNude ? stripClipWardrobeMentions(rawMotion) || rawMotion : rawMotion;
         try {
           const response = await fetch('/api/video-prompt', {
             method: 'POST',
@@ -292,7 +315,9 @@ export function useRoleplayBeatQueuePart2(
           });
           const data = (await response.json()) as { prompt?: string };
           if (data.prompt?.trim()) {
-            prompt = data.prompt.trim();
+            prompt = stillIsNude
+              ? stripClipWardrobeMentions(data.prompt.trim()) || data.prompt.trim()
+              : data.prompt.trim();
           }
         } catch {
           /* use beat prompt */
@@ -300,6 +325,9 @@ export function useRoleplayBeatQueuePart2(
         // A clip from an adult still names the same ages as the still (adult-age-safeguard.ts).
         if (stillAgeLine) {
           prompt = withAdultAgeLine(neutralizeYouthWords(prompt), stillAgeLine);
+        }
+        if (stillIsNude && !/\bcompletely nude\b/i.test(prompt)) {
+          prompt = `${prompt} Stays completely nude as in the first frame.`;
         }
       }
 
@@ -409,6 +437,8 @@ export function useRoleplayBeatQueuePart2(
           inputImage: hasInit ? inputImage : undefined,
           inputImageUrl: hasInit ? inputImageUrl : undefined,
           parentGalleryEntryId: parentEntry?.id,
+          // It goes by the Story's rating. A first clip from a still of the Gallery goes by that still.
+          ...(parentEntry && fromStill && !retry ? {} : { rating: content }),
           derivedKind: retry
             ? 'variation'
             : source?.fromClip
@@ -479,6 +509,7 @@ export function useRoleplayBeatQueuePart2(
     },
     [
       actions,
+      content,
       playAs,
       referenceImageUrl,
       roleplayCharacterQueueFields,

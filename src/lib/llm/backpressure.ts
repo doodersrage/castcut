@@ -47,6 +47,9 @@ export function isLlmBusyInProcess(): boolean {
   return (processCount.__castcutLlmInFlight ?? 0) >= getLlmMaxInflight();
 }
 
+/** Is any call going in the process, whichever copy started it? */
+export const isLlmInUse = (): boolean => (processCount.__castcutLlmInFlight ?? 0) > 0;
+
 /** Test-only helper to reset module state between test files. */
 export function resetLlmInflightForTests(): void {
   countInProcess(-inFlight);

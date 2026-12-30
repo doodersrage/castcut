@@ -4,6 +4,7 @@ import {
   FILM_AUDIO_BED_MAX_BYTES,
   filmAudioBedRejectReason,
   isFilmAudioBedFile,
+  resolveFilmAudioBedFromFile,
 } from './audio-bed';
 
 describe('film-audio-bed', () => {
@@ -28,4 +29,21 @@ describe('film-audio-bed', () => {
       /MP3|WAV|FLAC/i
     );
   });
+});
+
+it('a sound the server won’t keep is not played from the page instead', async () => {
+  const real = globalThis.fetch;
+  const hadWindow = 'window' in globalThis;
+  if (!hadWindow) (globalThis as { window?: unknown }).window = globalThis;
+  globalThis.fetch = (async () =>
+    Response.json({ error: 'The sound wasn’t kept.', soundNotRecorded: true }, { status: 503 })) as typeof fetch;
+  try {
+    await assert.rejects(
+      resolveFilmAudioBedFromFile(new File(['made up'], 'a.wav', { type: 'audio/wav' })),
+      /^Error: The sound wasn’t kept\.$/
+    );
+  } finally {
+    globalThis.fetch = real;
+    if (!hadWindow) delete (globalThis as { window?: unknown }).window;
+  }
 });

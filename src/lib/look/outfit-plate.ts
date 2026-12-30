@@ -1,3 +1,5 @@
+import { plateUrl } from '@/lib/gallery/shared-plate';
+import { sourcesOf } from '@/lib/media/file-source';
 import { castMarksPlateLine } from '../cast/marks';
 import { castFaceQueueParamsBase, syncSharedIdentityToCast } from '@/lib/character/identity';
 import {
@@ -29,6 +31,7 @@ import {
   loadComfyGallery,
 } from '@/lib/gallery/comfyui-gallery';
 import { castPlateMediaId, persistOwnedPlateImage } from '@/lib/gallery/media-client';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { stampedUploadName } from '@/lib/storage/upload-name';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
@@ -282,8 +285,9 @@ export function castOriginalPlate(
   character: CharacterRecord | null | undefined
 ): { imageUrl?: string; filename?: string } | null {
   const ip = character?.ipAdapter;
-  const imageUrl = ip?.imageUrl?.trim() || undefined;
   const filename = ip?.imageFilename?.trim() || undefined;
+  // The edit is queued by this address alone (ensureOutfitPlateAfterLook).
+  const imageUrl = plateUrl(ip?.imageUrl, filename) || undefined;
   return imageUrl || filename ? { imageUrl, filename } : null;
 }
 
@@ -950,6 +954,8 @@ export type ApplyCastLookPlateInput = {
   file?: File | null;
   imageUrl?: string;
   filename?: string;
+  /** The address `file` was read from (default: what it is known by, file-source.ts): the server ties the plate to it. */
+  sourceUrl?: string;
   /** Default true — isolate on white like Outfit. */
   isolate?: boolean;
   /** With `isolate: false`: the image is already a white cutout (an edit of an isolated plate). */
@@ -998,6 +1004,8 @@ export async function applyCastLookPlateFromSource(
   const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
   const incomingDurable = imageUrl && !imageUrl.startsWith('blob:') ? imageUrl : '';
 
+  // Where the picture was really read from (a fallback, maybe): the server ties each copy to it.
+  let sourceUrl = input.sourceUrl?.trim() || (file ? (sourcesOf(file)[0] ?? '') : imageUrl);
   const sourceFile =
     file ??
     (await (async () => {
@@ -1006,7 +1014,10 @@ export async function applyCastLookPlateFromSource(
           imageUrl,
           filename: originalName,
           comfyUrl,
-        })
+        }),
+        url => {
+          sourceUrl = url;
+        }
       );
       return new File([blob], originalName, {
         type: blob.type || 'image/png',
@@ -1022,16 +1033,19 @@ export async function applyCastLookPlateFromSource(
     lastModified: Date.now(),
   });
 
-  // Best-effort Comfy input upload — never block saving the Cast plate on it.
+  // Best-effort Comfy input upload — never block saving the Cast plate on it. Only a refusal
+  // because of the picture itself stops here: the Cast keeps the plate it has.
   let comfyFilename: string | undefined;
   try {
     const originalUploaded = await resolveQueueInputImage({
       file: uploadFile,
       filename: uploadName,
+      sourceUrl,
       model: input.model,
     });
     comfyFilename = originalUploaded?.filename?.trim() || undefined;
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     comfyFilename = undefined;
   }
 
@@ -1052,7 +1066,7 @@ export async function applyCastLookPlateFromSource(
     if (!mediaId) {
       return Promise.resolve(null);
     }
-    return persistOwnedPlateImage({ mediaId, file, filename, madeFrom: imageUrl });
+    return persistOwnedPlateImage({ mediaId, file, filename, madeFrom: sourceUrl });
   };
 
   if (!shouldIsolate) {
@@ -1067,10 +1081,12 @@ export async function applyCastLookPlateFromSource(
         const cutoutUploaded = await resolveQueueInputImage({
           file: cutout,
           filename: cutout.name,
+          sourceUrl,
           model: input.model,
         });
         cutoutFilename = cutoutUploaded?.filename?.trim() || cutout.name;
-      } catch {
+      } catch (error) {
+        if (error instanceof UploadSourceRefused) throw error;
         // Keep local cutout name when Comfy is down.
       }
       const cutoutDurable = await persistPlate(cutout, cutoutFilename);
@@ -1081,7 +1097,8 @@ export async function applyCastLookPlateFromSource(
         queueUrl = URL.createObjectURL(cutout);
       }
       isolated = true;
-    } catch {
+    } catch (error) {
+      if (error instanceof UploadSourceRefused) throw error;
       const durable = await persistPlate(sourceFile, queueFilename);
       queueUrl = durable || originalUrl || incomingDurable;
       isolated = false;

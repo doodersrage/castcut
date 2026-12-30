@@ -134,6 +134,34 @@ async function mapLimit<T>(items: readonly T[], limit: number, fn: (item: T) => 
   await Promise.all(workers);
 }
 
+/**
+ * Is a file of this name in ComfyUI? null: it couldn't be told, so nothing may be written there.
+ * ComfyUI answers 404 for a file it hasn't got; anything else that isn't the file (an error, a
+ * redirect, no answer) says nothing.
+ */
+export async function comfyHasFile(
+  fetchImpl: FetchLike,
+  baseUrl: string,
+  ref: StoredComfyInputRef
+): Promise<boolean | null> {
+  const params = new URLSearchParams({
+    filename: ref.filename,
+    subfolder: ref.subfolder ?? '',
+    type: ref.type?.trim() || 'input',
+  });
+  try {
+    const response = await fetchImpl(`${baseUrl}/view?${params.toString()}`, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(15_000),
+      redirect: 'manual',
+    });
+    if (response.status === 404) return false;
+    return response.ok ? true : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Put one kept copy back into ComfyUI under its exact name and folder. */
 export async function uploadComfyInputCopy(
   baseUrl: string,

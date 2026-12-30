@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { apiError, apiMethodNotAllowed } from '@/lib/api/response';
 import { parseIsolateFill } from '@/lib/edit/isolate-subject';
 import { isolateSubjectOnFillDetailed } from '@/lib/edit/isolate-subject-server';
+import { postedPictureFrom } from '@/lib/adult/named-source-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -34,6 +35,7 @@ async function handlePost(request: Request) {
     const comfyUrl = typeof comfyUrlField === 'string' ? comfyUrlField.trim() : '';
     const result = await isolateSubjectOnFillDetailed(file, fill, {
       ...(comfyUrl ? { comfyUrl } : {}),
+      madeFrom: await postedPictureFrom(request, form, new Uint8Array(await file.arrayBuffer())),
       signal: request.signal,
     });
     const body = new Uint8Array(result.png.byteLength);

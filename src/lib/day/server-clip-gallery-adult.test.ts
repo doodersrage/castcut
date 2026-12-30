@@ -13,6 +13,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,6 +41,7 @@ import { adultHeldIndexForUser, resetAdultHeldRegisterCache } from '../sqlite/ad
 import { serverClipAdultMark, type ServerClipAdultVerdict } from './run-clip-adult';
 import { applyServerClipTake } from './run-patches-client';
 import { serverConfirmed, serverPassesEveryAsk } from '../adult/server-release-test-helper';
+import { gateFileKey, writeGateVerdict } from '../adult/server-verdict-server';
 
 let undoServerPass: () => void = () => {};
 import type { RunPatchTake } from './run-loop-server';
@@ -373,6 +375,12 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
   let tempDir = '';
   const plain = still('st');
   const clipId = 'entry-job-run-clip.mp4';
+  let realFetch = globalThis.fetch;
+  let unforeseen: string[] = [];
+  const stillPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64'
+  );
   beforeEach(async () => {
     // P3: a page's pass asks the server, whose own check passes it here (stood in).
     undoServerPass = serverPassesEveryAsk();
@@ -405,8 +413,39 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
       contentType: 'video/mp4',
       filename: 'run-clip.mp4',
     });
+    realFetch = globalThis.fetch;
+    // The clip's kept copy asks about its still: ComfyUI has it, and the server's check of it ran.
+    // Every address is answered here: one nobody foresaw is refused, and fails the row.
+    unforeseen = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      if (url.pathname === '/view' && url.searchParams.get('filename') === 'st.png') {
+        return new Response(stillPng, { headers: { 'content-type': 'image/png' } });
+      }
+      unforeseen.push(`${init?.method ?? 'GET'} ${url.host}${url.pathname}${url.search}`);
+      throw new TypeError(`not foreseen here: ${url.pathname}`);
+    }) as typeof fetch;
+    const { untracedAddressLeaving } = await import('../adult/untraced-egress-server');
+    const { untracedChecksIdle } = await import('../adult/untraced-file-check-server');
+    // Its still is held and passed below, so it needs the full check, and the clip made from it
+    // too: that has passed the clip already (its frames).
+    const clipSha = createHash('sha256').update('clip bytes').digest('hex');
+    const clipKey = gateFileKey(clipFile('run-clip.mp4'))!;
+    writeGateVerdict(clipKey, clipSha, 'clear', ['age', 'frames'], 'the adult check passed it');
+    // The still first, then the copy.
+    for (let round = 0; round < 2; round += 1) {
+      await untracedAddressLeaving(mediaUrl, { userId: null });
+      await untracedChecksIdle();
+    }
   });
-  afterEach(() => {
+  afterEach(async () => {
+    // What a row started is done before its database goes.
+    await (await import('../film/cut-render-queue-server')).cutRenderQueue().idle();
+    const { filmAssembleBusy } = await import('../video/assemble-jobs');
+    while (filmAssembleBusy()) await new Promise(resolve => setTimeout(resolve, 5));
+    await (await import('../adult/untraced-file-check-server')).untracedChecksIdle();
+    globalThis.fetch = realFetch;
+    assert.deepEqual(unforeseen, []);
     undoServerPass();
     setNudityClassifierForTests(null);
     closeStudioDb();
@@ -418,8 +457,14 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
   // The still held, then passed, as another page's push (this page's copy of it never changes:
   // only the server's links can hold the clip's entry).
   const holdStill = (state: 'pending' | 'withheld' = 'pending') =>
-    upsertGalleryEntries('', galleryEntriesForSync([{ ...plain, adultCheck: { state, at: 5 } }]));
-  const passStill = () => upsertGalleryEntries('', [{ ...plain, adultCheck: { state: 'passed', at: 6 } }]);
+    upsertGalleryEntries('', galleryEntriesForSync([{ ...plain, adultCheck: { state, cause: 'unchecked', at: 5 } }]));
+  const passStill = () => {
+    upsertGalleryEntries('', [{ ...plain, adultCheck: { state: 'passed', at: 6 } }]);
+    // The server's release stores its answer about the picture too.
+    const sha256 = createHash('sha256').update(stillPng).digest('hex');
+    const key = gateFileKey({ filename: 'st.png', subfolder: '', type: 'output' })!;
+    writeGateVerdict(key, sha256, 'clear', ['age'], 'the adult check passed it');
+  };
   const post = (url: string, body: unknown) =>
     new Request(`http://castcut.test${url}`, {
       method: 'POST',
@@ -486,6 +531,7 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
 
   it('Gallery ZIP (archive) of the entry: left out, then in', async () => {
     const { POST } = await import('../../app/api/gallery/archive/route');
+    const { readGalleryArchiveJob } = await import('../gallery/archive-job');
     const ask = async () => {
       const response = await POST(
         post('/api/gallery/archive', {
@@ -494,6 +540,11 @@ describe('egress by the clip’s Gallery entry: held while its still is, release
           ],
         })
       );
+      // The ZIP is built after the answer: waited for, so that none of it runs on into the next row.
+      const { jobId } = (await response.json()) as { jobId?: string };
+      while (jobId && !['ready', 'error'].includes(readGalleryArchiveJob(jobId)?.status ?? 'error')) {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
       return response.status;
     };
     assert.notEqual(await ask(), 409, 'control');

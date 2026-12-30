@@ -9,6 +9,11 @@
  * with Day (Open as Scene, Send to Day slot) and Cut (the kept takes). Pure.
  */
 import { normalizeJoinFrame } from '@/lib/film/join-frame';
+import {
+  adultParentLookup,
+  effectiveAdultCheck,
+  type AdultMarked,
+} from '@/lib/gallery/adult-check';
 import { sceneJoinIn, sceneJoinOut } from './continuous-take';
 import type { DayToolCache } from '../play/settings';
 import type { KeyedShot } from '../film/cut-plan';
@@ -17,6 +22,7 @@ import { CLIP_FAILED_REASON_MAX } from './animate-kept';
 import {
   dayStillHasItsFrame,
   dayStillShownImage,
+  dayTakeWaits,
   daySlotDefaultLabel,
   isDaySlotId,
   normalizeDayIntimateMix,
@@ -789,19 +795,28 @@ export function withTakeClipRejected(
 
 /**
  * "Use the clip anyway" (To check): take `takeId`'s rejected clip back as its clip, marked as
- * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet. The same
- * Scene when the take has no rejected clip (or has a clip). Pure.
+ * talking ({@link SceneTake.clipTalks}) so Cut ends it before it talks or plays it quiet.
+ * `renderJobOf`: the job that rendered a clip whose id names a kept copy (the Gallery knows:
+ * clip/render-job.ts keptCopyRenderJob) — the set-aside clip doesn't hold it, and without it Make
+ * it 30 s carries the clip on as LTX (#383). The same Scene when the take has no rejected clip
+ * (or has a clip). Pure.
  */
-export function withRejectedClipUsed(scene: SavedScene, takeId: string | undefined): SavedScene {
+export function withRejectedClipUsed(
+  scene: SavedScene,
+  takeId: string | undefined,
+  renderJobOf?: (clipPromptId: string) => string | undefined
+): SavedScene {
   const at = takeIndexOf(scene, takeId);
   const take = scene.takes[at];
   const rejected = take?.rejectedClip;
   if (!take || !rejected || take.clipUrl) return scene;
   const { rejectedClip: _rejected, clipFailed: _failed, ...rest } = take;
+  const renderJob = rejected.clipPromptId ? renderJobOf?.(rejected.clipPromptId) : undefined;
   const next: SceneTake = {
     ...rest,
     clipUrl: rejected.clipUrl,
     ...(rejected.clipPromptId ? { clipPromptId: rejected.clipPromptId } : {}),
+    ...(renderJob ? { clipRenderPromptId: renderJob } : {}),
     ...(rejected.chainFrom ? { chainFrom: rejected.chainFrom } : {}),
     ...(rejected.clipLine ? { clipLine: rejected.clipLine } : {}),
     clipTalks: rejected.talksAtSec !== undefined ? { atSec: rejected.talksAtSec } : {},
@@ -1028,6 +1043,21 @@ export function sceneRevised(before: SavedScene | null | undefined, after: Saved
     return own === base ? after : { ...after, rev: base };
   }
   return { ...after, rev: base + 1 };
+}
+
+/**
+ * `after` as {@link sceneRevised} saves it, or `before` itself when only the time differs: a scene
+ * written again as it was keeps its time. With a new one, a browser's old copy of a scene nobody
+ * touched there won over another browser's edit of it (#716).
+ */
+export function sceneRewritten(
+  before: SavedScene | null | undefined,
+  after: SavedScene
+): SavedScene {
+  const content = (scene: SavedScene) => stableJson({ ...withoutRev(scene), updatedAt: 0 });
+  const same =
+    before && sceneRevOf(after) <= sceneRevOf(before) && content(after) === content(before);
+  return same ? before : sceneRevised(before, after);
 }
 
 /** A saved scene, or the working fields a scene is open in (`slots`, mood and outfit flat). */
@@ -1355,7 +1385,11 @@ export function withPendingEdit(
 }
 
 /** "Keep both": a new scene beside `scene` with the pending shot — no takes, no links. */
-function sceneOfPendingEdit(scene: SavedScene, edit: ScenePendingEdit, now: number): SavedScene {
+export function sceneOfPendingEdit(
+  scene: SavedScene,
+  edit: ScenePendingEdit,
+  now: number
+): SavedScene {
   const {
     pendingEdit: _pending,
     takes: _takes,
@@ -1745,18 +1779,36 @@ export function takeAsStill(slotId: DaySlotId, take: SceneTake): DaySlotStill {
 }
 
 /**
+ * Takes whose adult check gave no answer (adultCheckWaits): their ids, or 'all' where a take at the
+ * check is never one for the card (a server run). They stay on their scene's list, off the card.
+ */
+export type WaitingTakeIds = ReadonlySet<string> | 'all';
+
+function withoutWaiting(
+  ids: readonly string[] | undefined,
+  waiting: WaitingTakeIds | undefined
+): string[] {
+  if (waiting === 'all') return [];
+  return (ids ?? []).filter(id => !waiting?.has(id));
+}
+
+/**
  * The Day working fields for an open scene: its slot, its mood, and on the board the kept take
  * (else the newest). The partner's invented face belongs to the last scene, so it goes.
  */
 export function sceneWorkingPatch(
   scene: SavedScene,
-  current?: Partial<SceneToolCache>
+  current?: Partial<SceneToolCache>,
+  waiting?: WaitingTakeIds
 ): Partial<SceneToolCache> {
   const shown = keptTakeOf(scene) ?? scene.takes.at(-1);
   // A take left at the adult check comes back on the card, held, and is checked there; one still
   // rendering comes back rendering (its job lands on the card).
   // (One that has since landed is shown as the take it is: a stale save may still list it.)
-  const [checking, checkingPair] = notYetLanded(scene.checkingTakeIds, scene.takes);
+  const [checking, checkingPair] = notYetLanded(
+    withoutWaiting(scene.checkingTakeIds, waiting),
+    scene.takes
+  );
   const rendering = notYetLanded(scene.renderingTakeIds, scene.takes).at(-1);
   const stills: DaySlotStill[] = checking
     ? [
@@ -1817,8 +1869,8 @@ function plateSourceNames(plate: PlateFields): Set<string> {
       plate.plateOriginalUrl || plate.plateImageUrl,
     ]
       .map(value => platePictureName(value))
-      // Day keeps every plate, original or cut-out, at one owned address (sessionPlateMediaId):
-      // its name says nothing about which picture it is.
+      // Day keeps every plate, original or cut-out, under a name of its own (sessionPlateMediaId;
+      // one for all of them before 2026-12-27): it doesn't say which picture it was made from.
       .filter(name => Boolean(name) && !/^session-plate-/.test(name))
   );
 }
@@ -2731,7 +2783,11 @@ export function sceneCardBusy(still: DaySlotStill | undefined): {
   const rendering =
     (live(still?.status) && still?.adultHold !== 'checking') ||
     (live(still?.twoTakes?.status) && still?.twoTakes?.adultHold !== 'checking');
-  return { rendering: Boolean(rendering), checking: checkingTakeIdsOf(still).length > 0 };
+  // One that waits after no answer leaves the card free (dayTakeWaits).
+  const checking =
+    (still?.adultHold === 'checking' && !dayTakeWaits(still)) ||
+    (still?.twoTakes?.adultHold === 'checking' && !dayTakeWaits(still.twoTakes));
+  return { rendering: Boolean(rendering), checking };
 }
 
 /** What the gallery says of a take: enough to settle its adult check. */
@@ -2741,6 +2797,24 @@ export type SceneCheckGalleryEntry = {
   imageUrl?: string | null;
   adultCheck?: { state?: string } | null;
 };
+
+/**
+ * The whole Gallery as the settle steps read it: each take with the strictest mark on it or on any
+ * picture it was made from (adult-check.ts effectiveAdultCheck), so a take made from one still held
+ * waits with it.
+ */
+export function sceneCheckGallery<T extends AdultMarked & { status?: string }>(
+  gallery: readonly T[],
+  imageUrlOf: (entry: T) => string | null | undefined
+): SceneCheckGalleryEntry[] {
+  const parentOf = adultParentLookup(gallery);
+  return gallery.map(entry => ({
+    promptId: entry.promptId,
+    status: entry.status,
+    imageUrl: imageUrlOf(entry),
+    adultCheck: effectiveAdultCheck(entry, parentOf),
+  }));
+}
 
 /**
  * A scene's takes that were left at the adult check, settled from the gallery: a passed (or
@@ -2815,6 +2889,25 @@ function settleRenderingTakes(
   };
 }
 
+/**
+ * The open scene's takes whose adult check gave no answer (`waiting`: their ids): on its list with
+ * the ones there, so they aren't lost when its card gets another take. Once answered they settle as
+ * {@link resolveSceneChecks} says: a passed one is among its takes, never kept or put on the card.
+ * The same object when nothing changed.
+ */
+export function withWaitingTakes(
+  scene: SavedScene,
+  waiting: readonly string[],
+  gallery: ReadonlyArray<SceneCheckGalleryEntry>,
+  now = Date.now()
+): SavedScene {
+  const gone = new Set(scene.removedTakeIds ?? []);
+  const had = scene.checkingTakeIds ?? [];
+  const added = notYetLanded(waiting, scene.takes).filter(id => !had.includes(id) && !gone.has(id));
+  const listed = added.length ? { ...scene, checkingTakeIds: [...had, ...added] } : scene;
+  return sceneRevised(scene, settleCheckingTakes(listed, gallery, now));
+}
+
 function settleCheckingTakes(
   scene: SavedScene,
   gallery: ReadonlyArray<SceneCheckGalleryEntry>,
@@ -2858,10 +2951,17 @@ function settleCheckingTakes(
  * does not own (the plate) are the caller's to clear.
  */
 export function swapSceneForCast(
-  cache: SceneToolCache,
+  stored: SceneToolCache,
   nextCast: string,
-  now = Date.now()
+  now = Date.now(),
+  waiting?: WaitingTakeIds
 ): Partial<SceneToolCache> {
+  // From a damaged or hand-edited backup (#782): a `scenes` that isn't a list is left alone, and an
+  // empty entry is skipped.
+  if (stored.scenes != null && !Array.isArray(stored.scenes)) return {};
+  const cache = stored.scenes?.some(scene => !scene)
+    ? { ...stored, scenes: stored.scenes.filter(Boolean) }
+    : stored;
   // The open scene already this Cast's (a page loading, the Cast set again): its working copy is
   // seen for the first time — a differing one with no base record is stale (PR #107), not
   // recorded over it.
@@ -2874,11 +2974,14 @@ export function swapSceneForCast(
   // The scene they had open last, else their newest.
   const last = cache.openByCast?.[nextCast];
   const next = mine.find(scene => scene.id === last) ?? mine[0];
-  const scenes = next ? withOpenedScene(saved, next) : saved;
+  const scenes = next ? withOpenedScene(saved, next, waiting) : saved;
   return {
-    ...(scenes !== cache.scenes ? { scenes } : {}),
+    ...(scenes !== stored.scenes ? { scenes } : {}),
     ...(next
-      ? { ...openedWorkingPatch(scenes, next), openByCast: openFor(cache, next) }
+      ? {
+          ...openedWorkingPatch(scenes, next, undefined, waiting),
+          openByCast: openFor(cache, next),
+        }
       : NO_SCENE_PATCH),
   };
 }
@@ -2887,10 +2990,19 @@ export function swapSceneForCast(
  * The scene list as `scene` opens: its takes left at the adult check go back on the card
  * (sceneWorkingPatch), so they come off its list (same list when it had none).
  */
-function withOpenedScene(scenes: SavedScene[], scene: SavedScene): SavedScene[] {
+function withOpenedScene(
+  scenes: SavedScene[],
+  scene: SavedScene,
+  waiting?: WaitingTakeIds
+): SavedScene[] {
   if (!scene.checkingTakeIds) return scenes;
-  const { checkingTakeIds: _ids, ...opened } = scene;
-  return upsertScene(scenes, opened);
+  const onCard = withoutWaiting(scene.checkingTakeIds, waiting);
+  if (waiting && !onCard.length) return scenes;
+  const { checkingTakeIds, ...opened } = scene;
+  return upsertScene(scenes, {
+    ...opened,
+    ...checkingIdsField(checkingTakeIds.filter(id => !onCard.includes(id))),
+  });
 }
 
 /**
@@ -2900,25 +3012,27 @@ function withOpenedScene(scenes: SavedScene[], scene: SavedScene): SavedScene[] 
 function openedWorkingPatch(
   scenes: SavedScene[],
   scene: SavedScene,
-  current?: Partial<SceneToolCache>
+  current?: Partial<SceneToolCache>,
+  waiting?: WaitingTakeIds
 ): Partial<SceneToolCache> {
   const stored = scenes.find(entry => entry.id === scene.id) ?? scene;
-  return { ...sceneWorkingPatch(scene, current), workingBase: sceneWorkingBaseOf(stored) };
+  return { ...sceneWorkingPatch(scene, current, waiting), workingBase: sceneWorkingBaseOf(stored) };
 }
 
 /** Open another of the Cast's scenes: the open one saved first. */
 export function openScenePatch(
   cache: SceneToolCache,
   sceneId: string,
-  now = Date.now()
+  now = Date.now(),
+  waiting?: WaitingTakeIds
 ): Partial<SceneToolCache> | null {
   const saved = scenesWithWorking(cache, now, { leaving: true }) ?? cache.scenes ?? [];
   const scene = saved.find(entry => entry.id === sceneId);
   if (!scene) return null;
-  const scenes = withOpenedScene(saved, scene);
+  const scenes = withOpenedScene(saved, scene, waiting);
   return {
     ...(scenes !== cache.scenes ? { scenes } : {}),
-    ...openedWorkingPatch(scenes, scene, cache),
+    ...openedWorkingPatch(scenes, scene, cache, waiting),
     openByCast: openFor(cache, scene),
   };
 }

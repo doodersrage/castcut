@@ -6,7 +6,12 @@
  */
 import { promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import {
+  uploadComfyInputContent,
+  type UploadedFile,
+  type UploadMadeFrom,
+} from '../comfyui/comfy-input-upload-server';
+import { keepComfyInputCopy } from '../comfyui/input-store-server';
 import { transcribeInComfy } from '../comfyui/comfy-utility-graph-server';
 import { voiceAnchorWindow, VOICE_ANCHOR_MIN_DB } from '../clip/extend';
 import { H3_VOICE_CLIP_FRAMES } from '../engine/h3-renderer';
@@ -14,7 +19,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { VOICE_SHIFT } from './voice-server';
-import { isRepeatedWordAnswer } from './voice-words';
+import { isRepeatedWordAnswer, VOICE_CLIP_NOT_RECORDED } from './voice-words';
+import { linkToolOutput, type ToolOutputSource } from '../adult/tool-output-server';
 import { endsWithPage } from '../server/page-child-server';
 
 /** AAC bitrate of the clip (one encode, transparent at 256 kb/s). */
@@ -54,6 +60,54 @@ export async function voiceAnchorWords(baseUrl: string, clip: string): Promise<s
   return words.trim();
 }
 
+/** A voice clip whose source couldn't be recorded: it isn't kept, and the step says so. */
+export class VoiceClipNotRecordedError extends Error {
+  constructor(options?: ErrorOptions) {
+    super(VOICE_CLIP_NOT_RECORDED, options);
+    this.name = 'VoiceClipNotRecordedError';
+  }
+}
+
+/** A voice clip or sample recorded as made from its source (VoiceClipNotRecordedError if not). */
+export function linkVoiceToSource(
+  userId: string | null,
+  madeFrom: ToolOutputSource | readonly ToolOutputSource[]
+): UploadMadeFrom {
+  return {
+    link: (file: UploadedFile) => {
+      try {
+        linkToolOutput(userId, madeFrom, [file]);
+      } catch (error) {
+        console.error('[cast-voice] a voice was not linked to its source:', error);
+        throw new VoiceClipNotRecordedError({ cause: error });
+      }
+    },
+  };
+}
+
+/**
+ * A voice clip put in ComfyUI's input folder and held while what it was made from is
+ * (adult/tool-output-server.ts); the app's own copy is kept only once that is recorded.
+ */
+async function keepVoiceClip(input: {
+  baseUrl: string;
+  userId: string | null;
+  bytes: Uint8Array;
+  madeFrom: ToolOutputSource | readonly ToolOutputSource[];
+}): Promise<string> {
+  const uploaded = await uploadComfyInputContent({
+    baseUrl: input.baseUrl,
+    bytes: input.bytes,
+    filename: 'castcut-voice-anchor.mp4',
+    mimeType: 'video/mp4',
+    // Before it is sent: one that can't be recorded never reaches ComfyUI.
+    madeFrom: linkVoiceToSource(input.userId, input.madeFrom),
+  });
+  const file = { filename: uploaded.name, subfolder: uploaded.subfolder, type: uploaded.type };
+  keepComfyInputCopy(file, input.bytes);
+  return uploaded.name;
+}
+
 /** The voice clip of `clip` (a local file) uploaded to ComfyUI; null when it barely speaks. */
 export async function voiceAnchorClip(input: {
   ffmpeg: string;
@@ -61,6 +115,10 @@ export async function voiceAnchorClip(input: {
   clip: string;
   /** Where to write the cut (a temp file the caller cleans up). */
   out: string;
+  /** Whose it is (null: sign-in off). */
+  userId: string | null;
+  /** What `clip` is, or was made from. */
+  madeFrom: ToolOutputSource | readonly ToolOutputSource[];
 }): Promise<VoiceAnchor | null> {
   const rate = 16000;
   const pcm = await new Promise<Buffer>(resolve => {
@@ -105,15 +163,14 @@ export async function voiceAnchorClip(input: {
     AUDIO_BITRATE,
     input.out,
   ]);
-  const uploaded = await uploadComfyInputContent({
+  const kept = await keepVoiceClip({
     baseUrl: input.baseUrl,
+    userId: input.userId,
     bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ input.out)),
-    filename: 'castcut-voice-anchor.mp4',
-    mimeType: 'video/mp4',
-    keepCopy: true,
+    madeFrom: input.madeFrom,
   });
-  const words = await voiceAnchorWords(input.baseUrl, uploaded.name);
-  return { clip: uploaded.name, ...(words !== undefined ? { words } : {}) };
+  const words = await voiceAnchorWords(input.baseUrl, kept);
+  return { clip: kept, ...(words !== undefined ? { words } : {}) };
 }
 
 async function inTempDir<T>(fn: (at: (name: string) => string) => Promise<T>): Promise<T> {
@@ -153,14 +210,21 @@ export async function voiceAnchorFromClipUrl(input: {
       baseUrl: input.baseUrl,
       clip: at('clip.mp4'),
       out: at('voice.mp4'),
+      userId: input.userId ?? null,
+      madeFrom: { url: input.clipUrl, bytes: fetched.buffer, readFrom: fetched.readFrom },
     });
   });
 }
 
-/** A kept voice clip with its sound pitched as its sample was (deeper / higher); same picture. */
+/**
+ * A kept voice clip with its sound pitched as its sample was (deeper / higher); same picture, and
+ * held while the kept one is.
+ */
 export async function shiftVoiceAnchor(input: {
   baseUrl: string;
   clip: string;
+  /** Whose it is (null: sign-in off). */
+  userId: string | null;
   direction: keyof typeof VOICE_SHIFT;
 }): Promise<string> {
   const ffmpeg = await resolveFfmpegBinary();
@@ -168,12 +232,10 @@ export async function shiftVoiceAnchor(input: {
   const params = new URLSearchParams({ filename: input.clip, type: 'input' });
   const response = await fetch(`${input.baseUrl}/view?${params.toString()}`);
   if (!response.ok) throw new Error('That voice clip is gone from ComfyUI — keep a voice again.');
+  const kept = new Uint8Array(await response.arrayBuffer());
   const ratio = VOICE_SHIFT[input.direction];
   return inTempDir(async at => {
-    await fs.writeFile(
-      /* turbopackIgnore: true */ at('in.mp4'),
-      Buffer.from(await response.arrayBuffer())
-    );
+    await fs.writeFile(/* turbopackIgnore: true */ at('in.mp4'), kept);
     await run(ffmpeg, [
       '-y',
       '-v',
@@ -190,13 +252,11 @@ export async function shiftVoiceAnchor(input: {
       AUDIO_BITRATE,
       at('out.mp4'),
     ]);
-    const uploaded = await uploadComfyInputContent({
+    return keepVoiceClip({
       baseUrl: input.baseUrl,
+      userId: input.userId,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ at('out.mp4'))),
-      filename: 'castcut-voice-anchor.mp4',
-      mimeType: 'video/mp4',
-      keepCopy: true,
+      madeFrom: { url: `/api/comfyui/view?${params.toString()}`, bytes: kept, readFrom: null },
     });
-    return uploaded.name;
   });
 }

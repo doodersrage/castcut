@@ -23,6 +23,9 @@ import {
 } from './scene-run';
 import type { SavedScene, SceneTake } from './scenes';
 
+/** The adult check's list holds none of these takes. */
+const CLEAR = () => 'clear' as const;
+
 const take = (id: string, at: number, extra: Partial<SceneTake> = {}): SceneTake => ({
   id,
   promptId: id,
@@ -114,10 +117,10 @@ describe('run tiers (FINISHING_PLAN Phase 5)', () => {
     };
     assert.equal(previewTakeOf(scene)?.id, 'p1');
     assert.equal(sceneHeldFromFinals(scene), true);
-    assert.equal(bestSceneTake(scene, () => ({ at: 1 })), null);
+    assert.equal(bestSceneTake(scene, () => ({ at: 1 }), CLEAR), null);
     const withFinal = { takes: [...scene.takes, take('f1', 3)] };
     assert.equal(sceneHeldFromFinals(withFinal), false);
-    assert.equal(bestSceneTake(withFinal, () => ({ face: 0.7, at: 1 }))?.take.id, 'f1');
+    assert.equal(bestSceneTake(withFinal, () => ({ face: 0.7, at: 1 }), CLEAR)?.take.id, 'f1');
   });
 
   it('a stored tier is kept, renders on the server; an unknown one is dropped', () => {

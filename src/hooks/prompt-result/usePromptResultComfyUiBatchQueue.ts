@@ -1,5 +1,6 @@
 'use client';
 
+import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { useCallback } from 'react';
 import type { AthleticSport } from '@/lib/scene/athletic-sport-profiles';
 import { resolveModelForQueueTool } from '@/lib/queue/tool-model';
@@ -92,11 +93,13 @@ export function usePromptResultComfyUiBatchQueue(
         }
 
         if (vramGuard.profile === 'max') {
-          const { holdMaxGenerateJob, shouldHoldMaxUntilIdle } =
+          const { heldMaxFullMessage, holdMaxGenerateJob, shouldHoldMaxUntilIdle } =
             await import('@/lib/queue/held-max-queue');
           if (await shouldHoldMaxUntilIdle()) {
+            let added = 0;
+            let skipped = 0;
             for (const [index, prompt] of prepared.entries()) {
-              holdMaxGenerateJob({
+              const held = holdMaxGenerateJob({
                 prompt,
                 negativePrompt,
                 model: queueModel,
@@ -105,12 +108,24 @@ export function usePromptResultComfyUiBatchQueue(
                 comfy: runtime,
                 qualityProfile: 'max',
               });
+              if (held) added += 1;
+              else skipped += 1;
             }
-            setComfyUiStatus(`Held ${prepared.length} Max job(s) until ComfyUI queue is idle.`);
-            toastHeldMax({
-              text: 'Best-quality jobs held until ComfyUI is idle',
-              count: prepared.length,
-            });
+            if (skipped > 0) {
+              setComfyUiStatus(heldMaxFullMessage(skipped));
+              if (added > 0) {
+                toastHeldMax({
+                  text: 'Best-quality jobs held until ComfyUI is idle',
+                  count: added,
+                });
+              }
+            } else {
+              setComfyUiStatus(`Held ${added} Max job(s) until ComfyUI queue is idle.`);
+              toastHeldMax({
+                text: 'Best-quality jobs held until ComfyUI is idle',
+                count: added,
+              });
+            }
             return;
           }
         }
@@ -153,11 +168,13 @@ export function usePromptResultComfyUiBatchQueue(
         const previewComfyUrlHint =
           runtime?.apiUrl?.trim() || loadComfyUiSettings().apiUrl?.trim() || undefined;
 
+        const rating = queueRatingOf({ tool: config.tool });
         const queued = await engineAdapter.postPrompt({
           prompts: prepared,
           negativePrompt,
           model: queueModel,
           paramsPerPrompt,
+          ...(rating ? { rating } : {}),
           ...(runtime ? { comfy: runtime } : {}),
         });
 

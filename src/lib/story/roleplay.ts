@@ -1337,6 +1337,9 @@ export function storyStillPromptSource(input: {
 const EVERYDAY_WARDROBE_CUE =
   /\b(gown|nightgown|dress|sweater|jumper|hoodie|sweatshirt|jacket|blazer|coat|raincoat|trench|parka|cardigan|waistcoat|vest|shirt|t-shirt|tee|blouse|tank\s+top|crop\s+top|camisole|apron|overalls|coveralls|scrubs|uniform|suit|tuxedo|tracksuit|sundress|jumpsuit|romper|robe|kimono|leggings|sweatpants|jeans|trousers|slacks|chinos|shorts|skirt|dressed)\b/i;
 
+const STORY_INTIMATE_WARDROBE_CUE =
+  /\b(corset|bodice|garter|stockings|thigh[- ]?highs?|chemise|lingerie|bra|panties|thong|bodysuit|teddy|lace[- ]?trimmed)\b/i;
+
 /** Clothes for the top half only. */
 const STORY_TOP_ONLY_RE =
   /\b(?:sweater|jumper|hoodie|sweatshirt|jacket|blazer|cardigan|waistcoat|vest|shirt|t-shirt|tee|blouse|tank\s+top|crop\s+top|camisole|top)\b/i;
@@ -1354,14 +1357,20 @@ export function storyPromptNamesClothes(prompt: string): boolean {
  * floral dress"): the clauses of the newest still brief that name clothing. Empty when no still
  * named any.
  */
-export function storyLastOutfitPhrase(story: RoleplayStoryBeat[] | undefined): string {
+export function storyLastOutfitPhrase(
+  story: RoleplayStoryBeat[] | undefined,
+  options?: { includeIntimate?: boolean }
+): string {
+  const matchesWardrobe = (text: string) =>
+    EVERYDAY_WARDROBE_CUE.test(text) ||
+    Boolean(options?.includeIntimate && STORY_INTIMATE_WARDROBE_CUE.test(text));
   for (const beat of [...(story ?? [])].reverse()) {
     const brief = beat.stillBrief?.trim();
-    if (!brief || !EVERYDAY_WARDROBE_CUE.test(brief)) continue;
+    if (!brief || !matchesWardrobe(brief)) continue;
     const clauses = brief
       .split(/\s*(?:[,;.]|—|–|\bas\b|\bwhile\b)\s*/)
       .map(clause => clause.trim())
-      .filter(clause => clause && EVERYDAY_WARDROBE_CUE.test(clause));
+      .filter(clause => clause && matchesWardrobe(clause));
     const phrase = clauses.join(', ').slice(0, 160).trim();
     if (phrase) return phrase;
   }
@@ -1690,54 +1699,177 @@ export function isRoleplayBioComplete(bio: Partial<RoleplayBio> | null | undefin
   return Boolean(bio?.name?.trim() && bio.look?.trim() && bio.personality?.trim());
 }
 
+type BibleField = 'name' | 'look' | 'personality' | 'catchphrase';
+
+const BIBLE_LABELS: Record<string, BibleField> = {
+  name: 'name',
+  character: 'name',
+  look: 'look',
+  appearance: 'look',
+  personality: 'personality',
+  bio: 'personality',
+  catchphrase: 'catchphrase',
+  phrase: 'catchphrase',
+};
+
+/** "Look: …" at the start of a line: plain, in bold or italics, in a heading, or in a list. */
+const BIBLE_LABEL_LINE =
+  /^\s*(?:(?:[-+*•–]|\d{1,2}[.)])\s+)?(?:#{1,6}\s*)?([*_]{0,3})[ \t]*(name|character|look|appearance|personality|bio|catchphrase|phrase)[ \t]*([*_]{0,3})[ \t]*:(.*)$/i;
+
+/** A label line's field name and what follows it, without the marks around them. */
+function bibleLabelLine(line: string): { label: string; text: string } | null {
+  const match = BIBLE_LABEL_LINE.exec(line);
+  if (!match) return null;
+  const [, opened, label, closed, after] = match;
+  let text = after;
+  // Opened and not closed before the colon: closed right after it, or at the line's end.
+  if (opened && !closed) {
+    if (text.startsWith(opened)) text = text.slice(opened.length);
+    else if (text.trimEnd().endsWith(opened)) text = text.trimEnd().slice(0, -opened.length);
+  }
+  return { label: label.toLowerCase(), text: text.replace(/^[ \t]+/, '') };
+}
+
+/** A writer's opening words, not the character: "Here is the bible:", "# Mara", "Sure!". */
+const isBibleLeadIn = (line: string) =>
+  /^\s*#/.test(line) ||
+  /:[\s*_]*$/.test(line) ||
+  /^\s*(?:(?:sure|certainly|of course|okay)[!,.]|here(?:['’]s| is)\b)/i.test(line);
+
+/**
+ * A pasted bible, the user's or a model's: labelled fields, each with every line up to the next
+ * label, or plain paragraphs (name, look, then personality). "Appearance:" beside "Look:" (and
+ * "Bio:", "Phrase:") adds to that field, in the order written. The same label a second time is
+ * part of the text it stands in.
+ *
+ * Lines with no field of their own (before the first label, or under the name) go at the end of
+ * the personality. `leftOut` is what found no place: a writer's opening words, and the whole
+ * name when it was too long to keep (#650).
+ */
+export function readPastedRoleplayBio(
+  text: string,
+  fallbackName?: string | null
+): { bio: RoleplayBio; leftOut: string[] } | null {
+  const trimmed = text.replace(/\r\n?/g, '\n').trim();
+  if (!trimmed) {
+    return null;
+  }
+  const found: Record<BibleField, string> = {
+    name: '',
+    look: '',
+    personality: '',
+    catchphrase: '',
+  };
+  const loose: string[] = [];
+  const opening: string[] = [];
+  let field: BibleField | null = null;
+  const seen = new Set<string>();
+  for (const line of trimmed.split('\n')) {
+    const match = bibleLabelLine(line);
+    const label = match?.label ?? '';
+    const labelled = match && !seen.has(label) ? BIBLE_LABELS[label] : null;
+    const named = found.name.trim();
+    if (match && labelled === 'name' && (!named || (label === 'name' && field === 'name'))) {
+      // One line, and "Name:" outranks a "Character:" above it, which is kept as a note.
+      if (named && named !== match.text.trim()) loose.push(`Character: ${named}`);
+      found.name = match.text;
+      field = 'name';
+    } else if (match && labelled && labelled !== 'name') {
+      const before = found[labelled].trim();
+      // A second name for the field keeps its label ("Appearance: …" after "Look: …").
+      found[labelled] = before
+        ? `${before}\n${label === labelled ? match.text : line}`
+        : match.text;
+      field = labelled;
+    } else if (!field) {
+      opening.push(line);
+    } else if (field === 'name' && named) {
+      // After the name's own line.
+      loose.push(line);
+    } else {
+      found[field] += `\n${line}`;
+    }
+    if (labelled) seen.add(label);
+  }
+  let name = found.name.trim();
+  let look = found.look.trim();
+  let personality = found.personality.trim();
+  const catchphrase = found.catchphrase.trim();
+  const splitAt = (value: string, gap: RegExp): [string, string] => {
+    const cut = gap.exec(value);
+    return cut
+      ? [value.slice(0, cut.index).trim(), value.slice(cut.index + cut[0].length).trim()]
+      : [value, ''];
+  };
+  const blankLine = /\n\s*\n/;
+  // Before "Name:", a writer's opening words. Without that label the first line is the name.
+  const leadIn = name ? opening.filter(isBibleLeadIn) : [];
+  const kept = opening.filter(line => !leadIn.includes(line));
+  let rest = `\n${[...(kept.some(line => line.trim()) ? kept : []), ...loose].join('\n')}`;
+  if (!name) {
+    [name] = splitAt(rest.trim(), /\n/);
+    rest = rest.trim().slice(name.length);
+  }
+  // A blank line under the name: written in paragraphs, so each keeps its lines. Else by line.
+  const paragraphs = /^[ \t]*\n[ \t]*\n/.test(rest) && blankLine.test(rest.trim());
+  rest = rest.trim();
+  if (!look) {
+    [look, rest] = personality ? [rest, ''] : splitAt(rest, paragraphs ? blankLine : /\n/);
+  }
+  if (!personality) {
+    // No label for it: what is left, or what follows the look's first line.
+    if (!rest) [look, rest] = splitAt(look, /\n/);
+    personality = rest;
+  }
+  const written = name.replace(/\s+/g, ' ');
+  name = normalizeRoleplayCharacterName(name || fallbackName);
+  if (!name || !look || !personality) {
+    return null;
+  }
+  const hasWords = (line: string) => /[\p{L}\p{N}]/u.test(line);
+  if (rest !== personality && hasWords(rest)) {
+    // Rules between the parts ("---") say nothing.
+    const lines = rest.split('\n').filter(line => !line.trim() || hasWords(line));
+    personality += `\n${lines.join('\n').trim()}`;
+  }
+  const leftOut = [...leadIn, written.length > name.length ? written : '']
+    .map(line => line.trim())
+    .filter(hasWords);
+  return {
+    bio: { name, look, personality, ...(catchphrase ? { catchphrase } : {}) },
+    leftOut,
+  };
+}
+
 export function parseRoleplayBioFromText(
   text: string,
   fallbackName?: string | null
 ): RoleplayBio | null {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    return null;
-  }
-  const labeled = (label: string): string => {
-    const match = trimmed.match(new RegExp(`^${label}\\s*:\\s*(.+)$`, 'im'));
-    return match?.[1]?.trim() ?? '';
+  return readPastedRoleplayBio(text, fallbackName)?.bio ?? null;
+}
+
+/**
+ * The bible the editor's four fields hold. A field still as it was stored is handed back exactly
+ * as stored; an edited one keeps every line. Null until it has a name, look and personality.
+ */
+export function roleplayBioFromFields(
+  fields: Required<RoleplayBio>,
+  stored?: RoleplayBio | null,
+  fallbackName?: string | null
+): RoleplayBio | null {
+  const text = (value: string, before: string | undefined) =>
+    value === before ? value : value.trim();
+  const catchphrase = text(fields.catchphrase, stored?.catchphrase);
+  const bio: RoleplayBio = {
+    name:
+      fields.name.trim() && fields.name === stored?.name
+        ? fields.name
+        : normalizeRoleplayCharacterName(fields.name.trim() || fallbackName),
+    look: text(fields.look, stored?.look),
+    personality: text(fields.personality, stored?.personality),
+    ...(catchphrase ? { catchphrase } : {}),
   };
-  let name = labeled('name') || labeled('character');
-  let look = labeled('look') || labeled('appearance');
-  let personality = labeled('personality') || labeled('bio');
-  const catchphrase = labeled('catchphrase') || labeled('phrase');
-  if (!name || !look || !personality) {
-    const lines = trimmed
-      .split(/\n+/)
-      .map(line =>
-        line.replace(/^(name|look|appearance|personality|bio|catchphrase)\s*:\s*/i, '').trim()
-      )
-      .filter(Boolean);
-    if (!name) {
-      name = lines[0] ?? '';
-    }
-    if (!look) {
-      look = lines[1] ?? '';
-    }
-    if (!personality) {
-      personality = lines
-        .slice(name && look ? 2 : 1)
-        .join(' ')
-        .trim();
-    }
-  }
-  name = normalizeRoleplayCharacterName(name || fallbackName);
-  look = look.trim();
-  personality = personality.trim();
-  if (!name || !look || !personality) {
-    return null;
-  }
-  return {
-    name,
-    look: look.slice(0, 800),
-    personality: personality.slice(0, 800),
-    ...(catchphrase ? { catchphrase: catchphrase.slice(0, 160) } : {}),
-  };
+  return isRoleplayBioComplete(bio) ? bio : null;
 }
 
 export function formatRoleplayBio(bio: RoleplayBio): string {

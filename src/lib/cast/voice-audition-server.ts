@@ -5,39 +5,59 @@
  */
 
 import { castVoiceAuditionPrompt } from './voice';
-import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { uploadComfyInputContent, type UploadedFile } from '../comfyui/comfy-input-upload-server';
 import {
   comfyBaseUrl,
-  parseComfyViewRef,
   runComfyUtilityGraph,
-  stageComfyImageAsInput,
   type ComfyImageRef,
 } from '../comfyui/comfy-utility-graph-server';
+import { linkToolOutput, type ToolOutputSource } from '../adult/tool-output-server';
 import { buildLtx25TalkingClipGraph, LTX25_SPEECH_SAVE_NODE } from '../video/ltx25-renderer';
 
+/** The plate as an input ComfyUI loads, and what it is: the address and the bytes read. */
 async function stagePlate(input: {
   baseUrl: string;
   plateUrl: string;
   requestOrigin?: string;
   userId?: string | null;
-}): Promise<string> {
-  const ref = input.plateUrl.includes('/api/comfyui/view')
-    ? parseComfyViewRef(input.plateUrl)
-    : null;
-  if (ref) return stageComfyImageAsInput(input.baseUrl, ref, 'voice-audition');
+}): Promise<{ image: string; plate: ToolOutputSource }> {
   const { fetchFilmShotBytes } = await import('../video/shot-fetch');
   const fetched = await fetchFilmShotBytes({
     url: input.plateUrl,
     requestOrigin: input.requestOrigin,
     userId: input.userId,
   });
+  const { readFrom } = fetched;
+  const plate = { url: input.plateUrl, bytes: new Uint8Array(fetched.buffer), readFrom };
   const uploaded = await uploadComfyInputContent({
     baseUrl: input.baseUrl,
-    bytes: new Uint8Array(fetched.buffer),
+    bytes: plate.bytes,
     filename: 'castcut-voice-audition.png',
     mimeType: fetched.contentType || 'image/png',
+    // Before it is sent: one that can't be recorded never reaches ComfyUI.
+    madeFrom: { link: (file: UploadedFile) => linkAudition(input.userId, plate, file) },
   });
-  return uploaded.name;
+  return {
+    image: uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name,
+    plate,
+  };
+}
+
+/** Held while the picture is (adult/tool-output-server.ts); not recorded: no audition. */
+function linkAudition(
+  userId: string | null | undefined,
+  plate: ToolOutputSource,
+  file: { filename: string; subfolder?: string; type?: string }
+): void {
+  try {
+    linkToolOutput(userId, plate, [file]);
+  } catch (error) {
+    console.error('[cast-voice] an audition was not linked to its picture:', error);
+    throw new Error(
+      'The audition wasn’t kept: it couldn’t be recorded as made from its picture. Try again.',
+      { cause: error }
+    );
+  }
 }
 
 export async function renderVoiceAudition(input: {
@@ -54,7 +74,7 @@ export async function renderVoiceAudition(input: {
   signal?: AbortSignal;
 }): Promise<string> {
   const baseUrl = comfyBaseUrl(input.comfyUrl);
-  const image = await stagePlate({ ...input, baseUrl });
+  const { image, plate } = await stagePlate({ ...input, baseUrl });
   const graph = buildLtx25TalkingClipGraph({
     image,
     prompt: castVoiceAuditionPrompt(input),
@@ -77,6 +97,7 @@ export async function renderVoiceAudition(input: {
   });
   const clip = run.result;
   if (!clip) throw new Error('The audition finished without a clip — check the ComfyUI log.');
+  linkAudition(input.userId, plate, clip);
   const params = new URLSearchParams({
     filename: clip.filename,
     subfolder: clip.subfolder ?? '',

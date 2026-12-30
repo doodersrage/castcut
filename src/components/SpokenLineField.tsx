@@ -139,6 +139,7 @@ export default function SpokenLineField({
         maxLength={SPOKEN_LINE_MAX_CHARS + 10}
         placeholder="Honestly? Best part of my day."
         data-testid={`${testId}-input`}
+        data-unsaved-text={value !== (line ?? '') || undefined}
         onChange={event => setValue(event.target.value)}
         onBlur={() => commit()}
         onKeyDown={event => {
@@ -239,6 +240,7 @@ export default function SpokenLineField({
             maxLength={SPOKEN_LINE_MAX_CHARS + 10}
             placeholder="Only because you were snoring."
             data-testid={`${testId}-reply-input`}
+            data-unsaved-text={replyValue !== (reply ?? '') || undefined}
             onChange={event => setReplyValue(event.target.value)}
             onBlur={() => commitReply()}
             onKeyDown={event => {

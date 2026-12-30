@@ -6,6 +6,7 @@ import { compositeThroughMask, imageAlreadyOnFill, repairSubjectMask } from './i
 import { comfyCastcutCutout, comfySubjectMask } from './isolate-matte-comfy-server';
 import { ISOLATE_MODEL_ID, ISOLATE_MODEL_REVISION } from './isolate-model';
 import { rethrowIfAbandoned } from '../server/request-abort';
+import type { UploadMadeFrom } from '@/lib/comfyui/comfy-input-upload-server';
 
 /** No cut-out to be had: ComfyUI offered none, and this server can't run the local model. */
 export const LOCAL_MATTE_UNAVAILABLE =
@@ -98,14 +99,20 @@ export type IsolateMatteSource = 'comfy' | 'modnet' | 'already-on-fill';
 
 export type IsolateMatteOptions = {
   comfyUrl?: string;
-  /** 'local' skips ComfyUI and uses MODNet only (tests, offline). */
-  matte?: 'auto' | 'local';
   /**
    * The request's signal: aborted, ComfyUI's matte prompt is taken off its queue and nothing
    * falls back to the local matte — the cut-out stops (RequestAbandonedError).
    */
   signal?: AbortSignal;
-};
+} & (
+  | {
+      matte?: 'auto';
+      /** What the picture is made from: its copy in ComfyUI follows it. */
+      madeFrom: UploadMadeFrom;
+    }
+  /** 'local' skips ComfyUI and uses MODNet only (tests, offline). */
+  | { matte: 'local' }
+);
 
 export type IsolateBufferResult = {
   png: Buffer;
@@ -148,8 +155,8 @@ async function modnetSubjectMask(source: Blob, width: number, height: number): P
  */
 export async function isolateSubjectOnFillDetailed(
   source: Blob,
-  fill: { r: number; g: number; b: number } = { r: 255, g: 255, b: 255 },
-  options: IsolateMatteOptions = {}
+  fill: { r: number; g: number; b: number },
+  options: IsolateMatteOptions
 ): Promise<IsolateBufferResult> {
   const sourceBytes = Buffer.from(await source.arrayBuffer());
   // Upright first: a phone photo stored sideways with an orientation tag came out sideways (the
@@ -195,6 +202,7 @@ export async function isolateSubjectOnFillDetailed(
     try {
       castcut = await comfyCastcutCutout({
         png,
+        madeFrom: options.madeFrom,
         fill,
         comfyUrl: options.comfyUrl,
         signal: options.signal,
@@ -219,6 +227,7 @@ export async function isolateSubjectOnFillDetailed(
     try {
       const comfy = await comfySubjectMask({
         png,
+        madeFrom: options.madeFrom,
         width,
         height,
         comfyUrl: options.comfyUrl,
@@ -267,8 +276,8 @@ export async function isolateSubjectOnFillDetailed(
 /** Subject cut out and flattened onto an opaque fill PNG (default white). */
 export async function isolateSubjectOnFillBuffer(
   source: Blob,
-  fill: { r: number; g: number; b: number } = { r: 255, g: 255, b: 255 },
-  options: IsolateMatteOptions = {}
+  fill: { r: number; g: number; b: number },
+  options: IsolateMatteOptions
 ): Promise<Buffer> {
   return (await isolateSubjectOnFillDetailed(source, fill, options)).png;
 }
@@ -276,7 +285,7 @@ export async function isolateSubjectOnFillBuffer(
 /** Subject cut out and flattened onto an opaque white PNG. */
 export async function isolateSubjectOnWhiteBuffer(
   source: Blob,
-  options: IsolateMatteOptions = {}
+  options: IsolateMatteOptions
 ): Promise<Buffer> {
   return isolateSubjectOnFillBuffer(source, { r: 255, g: 255, b: 255 }, options);
 }

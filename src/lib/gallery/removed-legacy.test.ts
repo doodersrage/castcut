@@ -27,6 +27,7 @@ describe('the old localStorage copy of the Gallery', async () => {
     namedExports: {
       ...real,
       readBrowserValue: (key: string) => storage.get(key) ?? null,
+      readBrowserValueOfAnyTab: () => null,
       writeBrowserValue: (key: string, value: unknown) => void storage.set(key, value),
       removeBrowserKey: (key: string) => void storage.delete(key),
     },

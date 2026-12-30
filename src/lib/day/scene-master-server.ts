@@ -4,7 +4,14 @@ import 'server-only';
 import { renderSeed } from '../comfyui/test-seed';
 
 import { randomInt } from 'node:crypto';
-import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import type { ReadFrom } from '../adult/read-from-server';
+import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import {
+  sha256Hex,
+  uploadComfyInputContent,
+  type UploadedFile,
+  type UploadMadeFrom,
+} from '../comfyui/comfy-input-upload-server';
 import {
   comfyBaseUrl,
   readComfyImageGraph,
@@ -59,11 +66,12 @@ export async function cutShotFromMaster(input: {
   /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
   signal?: AbortSignal;
   /**
-   * Called with each picture ComfyUI writes for this cut (the plain crop, the detailed cut) as
-   * soon as it is known — before anything else can fail or the page go away — so the route links
-   * it to its master's adult hold whatever happens next.
+   * Called with each file this cut puts in ComfyUI (the master and the plain crop as staged, the
+   * plain crop and the detailed cut as written) as soon as it is known — before anything else can
+   * fail or the page go away — so the caller links it to its master's adult hold whatever happens
+   * next. `master`: the content hash of the master as read. A throw stops the cut.
    */
-  onOutput?: (image: ComfyImageRef) => void;
+  onOutput?: (image: ComfyImageRef, master: { sha256: string; readFrom: ReadFrom | null }) => void;
   /** Told each ComfyUI job it queues (the crop, the detail pass), as soon as it is queued. */
   onQueued?: (promptId: string) => void;
 }): Promise<MasterCutResult> {
@@ -76,14 +84,35 @@ export async function cutShotFromMaster(input: {
   }).catch(() => null);
   if (!fetched?.buffer.byteLength)
     return { available: false, reason: 'The master could not be read.' };
+  const { readFrom } = fetched;
+  const master = { sha256: sha256Hex(new Uint8Array(fetched.buffer)), readFrom };
+  // Held while the master is, and so is the cut made from either copy.
+  const madeFromMaster: UploadMadeFrom = {
+    link: (file: UploadedFile) => {
+      const source = {
+        url: input.masterUrl,
+        entryId: input.masterEntryId,
+        bytes: fetched.buffer,
+        readFrom,
+      };
+      try {
+        linkToolOutput(input.userId, source, [file]);
+      } catch (error) {
+        console.error('[scene-master] a copy could not be tied to its wide:', error);
+        throw new Error('it could not be recorded as made from its wide', { cause: error });
+      }
+    },
+  };
   const staged = await uploadComfyInputContent({
     baseUrl,
     bytes: new Uint8Array(fetched.buffer),
     filename: 'castcut-scene-master.png',
     mimeType: 'image/png',
+    madeFrom: madeFromMaster,
   });
   const stagedName = staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   const ref: ComfyImageRef = { filename: staged.name, subfolder: staged.subfolder, type: 'input' };
+  input.onOutput?.(ref, master);
   const graph = await readComfyImageGraph(baseUrl, ref);
   // The picture's own size when its graph doesn't say (a face finish): the cut needs only that.
   const size = reframeSourceOf(graph)?.size ?? pngSize(new Uint8Array(fetched.buffer));
@@ -125,7 +154,7 @@ export async function cutShotFromMaster(input: {
     });
     const image = cropped.result;
     if (!image?.filename) return { available: false, reason: 'The cut made no picture.' };
-    input.onOutput?.(image);
+    input.onOutput?.(image, master);
     plainCut = image;
     // The crop, as an input the detail pass loads.
     const view = new URLSearchParams({
@@ -142,7 +171,9 @@ export async function cutShotFromMaster(input: {
       bytes,
       filename: 'castcut-scene-master-cut.png',
       mimeType: 'image/png',
+      madeFrom: madeFromMaster,
     });
+    input.onOutput?.({ filename: up.name, subfolder: up.subfolder, type: 'input' }, master);
     cutName = up.subfolder ? `${up.subfolder}/${up.name}` : up.name;
   }
   const seed = renderSeed('scene-master', { roll: () => randomInt(1, 2 ** 31 - 1) });
@@ -191,6 +222,6 @@ export async function cutShotFromMaster(input: {
     read: firstImage,
   });
   if (!run.result) return { available: false, reason: 'The detail pass made no picture.' };
-  input.onOutput?.(run.result);
+  input.onOutput?.(run.result, master);
   return { available: true, image: run.result };
 }

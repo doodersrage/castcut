@@ -1,3 +1,5 @@
+import { isSharedPlateUrl } from '@/lib/gallery/shared-plate-url';
+
 /**
  * Latent / Empty*Image sizes must be multiples of 16 for Flux2 / Qwen graphs.
  * Prefer rounding to nearest multiple without changing aspect much.
@@ -26,7 +28,7 @@ export async function probeImageUrlDimensions(
   url: string
 ): Promise<{ width: number; height: number } | null> {
   const trimmed = url.trim();
-  if (!trimmed) {
+  if (!trimmed || isSharedPlateUrl(trimmed)) {
     return null;
   }
   if (typeof createImageBitmap === 'function') {

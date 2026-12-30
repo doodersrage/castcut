@@ -1,5 +1,7 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
+import { pushAppToast } from '@/lib/app/toast';
 import { useEffect, useRef, useState } from 'react';
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from '@/lib/day/planner';
@@ -91,6 +93,13 @@ export function useDayClipQualityCheck(ctx: DayPlannerToolOrchestrationCore) {
         setClipChecks(previous => ({ ...previous, [target.id]: check }));
       } catch (error) {
         console.warn('Day clip check skipped:', error);
+        if (error instanceof UploadSourceRefused) {
+          pushAppToast({
+            text: `${target.label}: the clip wasn’t checked. ${error.message}`,
+            tone: 'warning',
+            ttlMs: 12_000,
+          });
+        }
       } finally {
         runningRef.current = false;
         setTick(value => value + 1);

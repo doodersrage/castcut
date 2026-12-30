@@ -416,11 +416,21 @@ describe('the server', () => {
 
   it('the Pictures backup archive itself skips held kept copies and files', async () => {
     const { mediaBackupTar } = await import('../storage/media-backup-server');
-    for (const id of ['ok', 'gone']) {
+    for (const id of ['kept-ok', 'gone']) {
       const dir = path.join(tempDir, 'gallery-media', '_global', id);
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'original.png'), id);
+      fs.writeFileSync(path.join(dir, 'original'), id);
     }
+    // The one that may go has passed its own checks.
+    const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
+    const { gateKeyOf, writeGateVerdict } = await import('../adult/server-verdict-server');
+    const { keptFileRef } = await import('../adult/kept-media-address');
+    const { adultFileKey } = await import('./adult-check');
+    const { sha256Hex } = await import('./adult-seal-server');
+    const file = adultFileKey(keptFileRef('', 'kept-ok', 0, ''))!;
+    const sha256 = sha256Hex(Buffer.from('kept-ok'));
+    writeComfyFileCheck(file, sha256, 'clear', 'passed');
+    writeGateVerdict(gateKeyOf(file), sha256, 'clear', ['age', 'bare'], 'passed');
     const chunks: Uint8Array[] = [];
     for await (const chunk of mediaBackupTar({
       owner: '_global',
@@ -432,7 +442,7 @@ describe('the server', () => {
       chunks.push(chunk);
     }
     const tar = Buffer.concat(chunks).toString('latin1');
-    assert.match(tar, /gallery-media\/ok\/original\.png/);
+    assert.match(tar, /gallery-media\/kept-ok\/original/);
     assert.doesNotMatch(tar, /gallery-media\/gone|comfy\/output\/gone/);
     assert.match(tar, /"adultHeldLeftOut": 2/);
   });

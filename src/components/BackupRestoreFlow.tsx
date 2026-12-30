@@ -65,12 +65,12 @@ export default function BackupRestoreFlow({
       const { downloadStudioBackup, importStudioBackup } =
         await import('@/lib/storage/studio-backup');
       if (keepCopy) downloadStudioBackup();
-      importStudioBackup(pending.backup);
+      const note = importStudioBackup(pending.backup);
       setPending(null);
       onRestored(
-        keepCopy
+        (keepCopy
           ? 'Backup restored — a copy of what was here downloaded first. Reload to finish.'
-          : 'Backup restored. Reload to finish.'
+          : 'Backup restored. Reload to finish.') + note
       );
     } catch (error) {
       onError?.(error instanceof Error ? error.message : 'Could not restore that backup.');

@@ -15,6 +15,7 @@ import 'server-only';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { copyKeptFileMarks } from '../adult/kept-file-content-server';
 
 const ENTRY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** A link or path to a kept copy: `/api/gallery/media/<id>…` or `gallery-media/<owner>/<id>`. */
@@ -124,6 +125,18 @@ export async function scanGalleryMediaLeftovers(input: {
   return result;
 }
 
+/**
+ * Entries whose kept copies nothing uses, by the same rule. `browserIds`: what the page asking
+ * links to; without that it can't be told, and all of them count as used.
+ */
+export async function unusedGalleryMedia(input: {
+  userId: string | null;
+  browserIds?: readonly string[];
+}): Promise<ReadonlySet<string>> {
+  if (!input.browserIds) return new Set();
+  return new Set((await scanGalleryMediaLeftovers(input)).removable);
+}
+
 function removeFolders(
   root: string,
   ids: Iterable<string>
@@ -191,6 +204,7 @@ export function copyGalleryEntryMedia(input: {
   const to = path.join(root, input.to);
   try {
     if (!fs.statSync(from).isDirectory() || fs.existsSync(to)) return false;
+    copyKeptFileMarks(input.userId, input.from, input.to);
     fs.cpSync(from, to, { recursive: true, errorOnExist: true });
     return true;
   } catch {

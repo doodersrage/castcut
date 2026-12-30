@@ -4,7 +4,9 @@
  * character cost you the Day you were cutting. Switching away now parks the plan and stills
  * under their Cast; switching back puts them back.
  */
+import { keptOutfitHasPhoto, slotsForOutfitPhoto } from '../fitting/outfit-handoff';
 import type { DayToolCache } from '../play/settings';
+import { madeIn } from './made-in';
 
 /** The part of Day that belongs to one Cast. */
 export type ParkedDay = Pick<
@@ -27,10 +29,7 @@ export type ParkedDay = Pick<
   | 'shortLink'
 > & { at: number };
 
-/** At most this many Casts keep a parked Day (oldest dropped). */
-export const PARKED_DAY_LIMIT = 6;
-
-const PARKED_FIELDS = [
+export const PARKED_FIELDS = [
   'slots',
   'slotOrder',
   'dayLength',
@@ -45,9 +44,40 @@ const PARKED_FIELDS = [
   'shortLink',
 ] as const;
 
+/** The moments and event made on a board, to compare. '' when there are none. */
+function planOf({ slots = [], dayLength, dayEvent }: Partial<DayToolCache>, takenOver = false) {
+  // Clothes the app picked aren't anyone's, and cards taken over lose the photo's kit
+  // (slotsForOutfitPhoto): one put on them since was picked by hand.
+  const dressed = slots.map(slot =>
+    slot.wardrobeAuto ? { ...slot, wardrobeId: undefined, wardrobeAuto: undefined } : slot
+  );
+  const made = madeIn({
+    slots: takenOver ? slotsForOutfitPhoto(dressed, true) : dressed,
+    dayLength,
+    dayEvent,
+  });
+  return made.length ? JSON.stringify(made) : '';
+}
+
+/**
+ * A board with something of its own but no stills and no Short's link yet. The cards stay on the
+ * board when the next Cast has none put away, so ones another Cast has put away were taken over
+ * from them: not this Cast's. Any difference counts: a copy too many can be removed.
+ */
+export function hasOwnPlan(day: DayToolCache, parked: Record<string, ParkedDay>): boolean {
+  const plan = planOf(day);
+  // Brought back for its Cast and marked so: theirs, also when another Cast's is the same.
+  if (!plan || day.stillsCharacterId?.trim()) return Boolean(plan);
+  return !Object.values(parked).some(entry => planOf(entry, true) === plan);
+}
+
 /**
  * The Day after the active Cast changes from `previousCast` to `nextCast`: the current Day is
- * parked under its owner (when it has stills) and the next Cast's parked Day, if any, comes back.
+ * parked under its owner (when it has stills, a Short or a plan of its own) and the next Cast's
+ * parked Day, if any, comes back.
+ * Every other Cast's stays parked, however many there are (#690).
+ * With none to come back, the next Cast takes the cards over: dressed for the Day's clothing photo
+ * as any card is, and no longer the last Cast's Short. Parked before that, that Short stays as it was.
  * Fields this does not own (plate, stills owner) are the caller's to clear.
  */
 export function swapDayForCast(
@@ -60,7 +90,9 @@ export function swapDayForCast(
   const owner = day.stillsCharacterId?.trim() || previousCast.trim();
   // A Day with stills, or a Short (its link: its moments are its short's, stills or not).
   const linked = Boolean(owner && day.shortLink?.castId === owner);
-  if (owner && ((day.stills?.length ?? 0) > 0 || linked)) {
+  const kept = (day.stills?.length ?? 0) > 0 || linked;
+  // Or only a plan, but that never takes the place of a Day already parked for its Cast.
+  if (owner && (kept || (!parked[owner] && hasOwnPlan(day, parked)))) {
     const entry = { at: now } as ParkedDay;
     for (const field of PARKED_FIELDS) {
       if (day[field] !== undefined) (entry as Record<string, unknown>)[field] = day[field];
@@ -72,11 +104,8 @@ export function swapDayForCast(
   const next = nextCast.trim();
   const restored = next ? parked[next] : undefined;
   if (restored) delete parked[next];
-  const kept = Object.entries(parked)
-    .sort((a, b) => b[1].at - a[1].at)
-    .slice(0, PARKED_DAY_LIMIT);
   const patch: Partial<DayToolCache> = {
-    parkedDays: kept.length > 0 ? Object.fromEntries(kept) : undefined,
+    parkedDays: Object.keys(parked).length > 0 ? parked : undefined,
   };
   if (restored) {
     for (const field of PARKED_FIELDS) {
@@ -86,6 +115,12 @@ export function swapDayForCast(
   } else {
     patch.stills = [];
     patch.stillsCharacterId = undefined;
+    const link = day.shortLink;
+    // Whose cards they were isn't known, or they are the next Cast's own: left as they are.
+    if (owner && owner !== next && link?.castId !== next) {
+      if (day.slots) patch.slots = slotsForOutfitPhoto(day.slots, keptOutfitHasPhoto(day));
+      if (link) patch.shortLink = undefined;
+    }
   }
   return patch;
 }

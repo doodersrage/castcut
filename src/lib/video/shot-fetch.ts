@@ -12,13 +12,16 @@ import {
 } from '../server/url-safety';
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import { stripEmptyComfyUiRuntime } from '../comfyui/config';
+import { askComfy } from '../comfyui/source-reads-server';
 import {
   readGalleryMediaVariant,
   readGalleryOriginalFile,
   readIdentityFile,
 } from '../gallery/media-store';
 import { keptMediaOf } from '../adult/kept-media-address';
+import { readFromOf, savedFaceFrom, type ReadFrom } from '../adult/read-from-server';
 import { pinnedFetch } from '../server/url-safety-server';
+import { engineFileType } from '../engine/engine-view-type';
 import { ownPathUrl, serverOwnOrigin } from '../server/own-origin';
 import { isServerStorageEnabled } from '../storage/server-storage';
 import {
@@ -42,6 +45,17 @@ import {
   engineFileUntraced,
   isOwnedEngineId,
 } from '../engine/engine-file-owner-server';
+
+/** Whoever keeps it was reached and doesn't have it: gone, not just out of reach. */
+export class ShotGone extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShotGone';
+  }
+}
+
+/** What is known of what a file was made from, once asked (file-read-server.ts `madeFrom`). */
+type MadeFromAsked = { full: boolean; bare: boolean };
 
 export type FilmShotFetchResult = {
   buffer: Buffer;
@@ -111,7 +125,8 @@ async function refuseKeptCopyStaying(userId: string | null, entryId: string | nu
 async function fetchComfyViewBytes(
   searchParams: URLSearchParams,
   reader: ComfyReader,
-  leaving = false
+  leaving = false,
+  madeFrom?: MadeFromAsked
 ): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
@@ -129,25 +144,27 @@ async function fetchComfyViewBytes(
   const read = await readComfyFileFor(
     reader,
     { filename, subfolder, type },
-    { comfyUrl, leaving },
-    async () => {
-      const response = await fetch(viewUrl.toString(), {
-        signal: AbortSignal.timeout(60_000),
-        redirect: 'manual',
-      });
-      if (!response.ok) {
-        throw new Error(`ComfyUI view returned HTTP ${response.status}`);
-      }
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.byteLength === 0) {
-        throw new Error('ComfyUI view returned an empty file.');
-      }
-      return {
-        bytes,
-        contentType: response.headers.get('content-type'),
-        modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
-      };
-    }
+    { comfyUrl, leaving, ...(madeFrom ? { madeFrom } : {}) },
+    () =>
+      askComfy(comfyUrl, async () => {
+        const response = await fetch(viewUrl.toString(), {
+          signal: AbortSignal.timeout(60_000),
+          redirect: 'manual',
+        });
+        if (!response.ok) {
+          const said = `ComfyUI view returned HTTP ${response.status}`;
+          throw response.status === 404 ? new ShotGone(said) : new Error(said);
+        }
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (bytes.byteLength === 0) {
+          throw new Error('ComfyUI view returned an empty file.');
+        }
+        return {
+          bytes,
+          contentType: response.headers.get('content-type'),
+          modifiedMs: lastModifiedMs(response.headers.get('last-modified')),
+        };
+      })
   );
   if (!read) throw new Error('ComfyUI view returned an empty file.');
   return {
@@ -171,6 +188,17 @@ function directComfyView(parsed: URL): URLSearchParams | 'refused' | null {
   return params;
 }
 
+/** A ComfyUI's or an engine's file by its view address, the app's own or ComfyUI's directly. */
+export function isAppMediaViewAddress(raw: string, pageOrigin?: string | null): boolean {
+  try {
+    const own = ownPathUrl(raw, pageOrigin);
+    if (own) return /^\/api\/[a-z]+\/view\/?$/.test(own.pathname);
+    return directComfyView(new URL(raw)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * An engine's output by its view address (Diffusers and the cloud engines), read in-process: the
  * owner rule and the adult verdict its own view route gives, for `reader`
@@ -185,7 +213,7 @@ async function fetchNamedEngineViewBytes(
 ): Promise<FilmShotFetchResult> {
   const filename = sanitizeComfyViewFilename(searchParams.get('filename') ?? '');
   const subfolder = sanitizeComfyViewSubfolder(searchParams.get('subfolder') ?? '');
-  const type = normalizeComfyViewType(searchParams.get('type') ?? 'output');
+  const type = normalizeComfyViewType(engineFileType(engine, searchParams.get('type') ?? 'output'));
   const promptId = searchParams.get('promptId')?.trim() || undefined;
   // The owner rule its view route gives (engine-file-owner-server.ts), before anything is read or
   // a provider asked: another account's file is refused (ComfyFileRefused), never fetched another
@@ -197,7 +225,7 @@ async function fetchNamedEngineViewBytes(
   // the app, it goes only once that check let it go (file-read-server.ts).
   const untraced = (contentType?: string | null, load?: () => Promise<Uint8Array>) =>
     isOwnedEngineId(engine) && engineFileUntraced(engine, { filename, subfolder, type })
-      ? { engine, contentType: contentType ?? null, ...(load ? { load } : {}), leaving }
+      ? { engine, contentType: contentType ?? null, ...(load ? { load } : {}) }
       : null;
 
   if (engine === 'diffusers') {
@@ -214,7 +242,8 @@ async function fetchNamedEngineViewBytes(
       redirect: 'manual',
     });
     if (!response.ok) {
-      throw new Error(`Diffusers output not found for stitch (${response.status}).`);
+      const said = `Diffusers output not found for stitch (${response.status}).`;
+      throw response.status === 404 ? new ShotGone(said) : new Error(said);
     }
     const bytes = Buffer.from(await response.arrayBuffer());
     const contentType = response.headers.get('content-type');
@@ -229,7 +258,8 @@ async function fetchNamedEngineViewBytes(
         });
         if (!again.ok) throw new Error(`Diffusers output is gone (${again.status}).`);
         return new Uint8Array(await again.arrayBuffer());
-      })
+      }),
+      leaving
     );
     return {
       buffer: bytes,
@@ -242,7 +272,8 @@ async function fetchNamedEngineViewBytes(
       await import('../llm/image-client')
     ).ensureLlmImageOutput({ engineId: engine, filename, subfolder });
     if (!file) {
-      throw new Error(`${engine} output not found for stitch.`);
+      // Kept by this server only.
+      throw new ShotGone(`${engine} output not found for stitch.`);
     }
     const reread = async () => {
       const again = await (
@@ -255,7 +286,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: Buffer.from(file.bytes), contentType: file.mimeType, filenameHint: filename };
   }
@@ -281,7 +313,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
@@ -307,7 +340,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
@@ -333,7 +367,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
@@ -359,7 +394,8 @@ async function fetchNamedEngineViewBytes(
       reader,
       { filename, subfolder },
       file.bytes,
-      untraced(file.mimeType, reread)
+      untraced(file.mimeType, reread),
+      leaving
     );
     return { buffer: file.bytes, contentType: file.mimeType, filenameHint: filename };
   }
@@ -371,7 +407,7 @@ async function fetchNamedEngineViewBytes(
  * Load shot bytes for film assemble. Prefer in-process gallery/Comfy reads so
  * auth cookies are never required on a loopback self-fetch.
  */
-async function fetchShotBytesAsStored(input: {
+export async function fetchShotBytesAsStored(input: {
   url: string;
   entryId?: string;
   userId?: string | null;
@@ -386,6 +422,8 @@ async function fetchShotBytesAsStored(input: {
    * could be traced to goes only once its picture check let it go (ComfyFileRefused 'waiting').
    */
   leaving?: boolean;
+  /** With `leaving`: what it was made from was asked about already, and this came of it. */
+  madeFrom?: MadeFromAsked;
 }): Promise<FilmShotFetchResult> {
   const trimmed = input.url.trim();
   if (!trimmed) {
@@ -481,12 +519,24 @@ async function fetchShotBytesAsStored(input: {
   }
 
   if (parsed.pathname === '/api/comfyui/view' || parsed.pathname.startsWith('/api/comfyui/view')) {
-    return fetchComfyViewBytes(parsed.searchParams, comfyReaderFor(input), input.leaving === true);
+    return fetchComfyViewBytes(
+      parsed.searchParams,
+      comfyReaderFor(input),
+      input.leaving === true,
+      input.madeFrom
+    );
   }
 
   const direct = directComfyView(parsed);
   if (direct === 'refused') throw new ComfyFileRefused('owner');
-  if (direct) return fetchComfyViewBytes(direct, comfyReaderFor(input), input.leaving === true);
+  if (direct) {
+    return fetchComfyViewBytes(
+      direct,
+      comfyReaderFor(input),
+      input.leaving === true,
+      input.madeFrom
+    );
+  }
 
   const engineView = parsed.pathname.match(
     /^\/api\/(fal|replicate|runway|luma|diffusers|grok|gemini|openai)\/view\/?$/
@@ -502,7 +552,7 @@ async function fetchShotBytesAsStored(input: {
     } catch (error) {
       // Refused: never fetched another way. Otherwise fall through to HTTP for engines without
       // a direct resolver (their view route gives its own verdict).
-      if (isComfyFileRefused(error)) throw error;
+      if (isComfyFileRefused(error) || error instanceof ShotGone) throw error;
     }
   }
 
@@ -517,7 +567,10 @@ async function fetchShotBytesAsStored(input: {
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {
-    throw new Error(`Could not fetch shot (${response.status}).`);
+    const said = `Could not fetch shot (${response.status}).`;
+    // (This app's own answer says "not found" of a refusal too.)
+    const elsewhere = parsed.origin !== serverOwnOrigin() && !ownPath;
+    throw elsewhere && [404, 410].includes(response.status) ? new ShotGone(said) : new Error(said);
   }
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.byteLength === 0) {
@@ -535,13 +588,16 @@ async function fetchShotBytesAsStored(input: {
 /**
  * A shot's bytes (above), a still stored sideways with an orientation tag turned upright first
  * (arrival-server.ts uprightStill): every server step reading a picture by its address sees it
- * as it is meant to be seen.
+ * as it is meant to be seen. `readFrom`: what it was as stored, for what is made from it.
  */
 export async function fetchFilmShotBytes(
   input: Parameters<typeof fetchShotBytesAsStored>[0]
-): Promise<FilmShotFetchResult> {
+): Promise<FilmShotFetchResult & { readFrom: ReadFrom | null }> {
+  const before = await savedFaceFrom(input.url, input.userId);
   const fetched = await fetchShotBytesAsStored(input);
+  const savedFrom = [...before, ...(await savedFaceFrom(input.url, input.userId))];
   const { uprightStill } = await import('../media/arrival-server');
   const buffer = await uprightStill(fetched.buffer).catch(() => fetched.buffer);
-  return buffer === fetched.buffer ? fetched : { ...fetched, buffer };
+  const stored = buffer === fetched.buffer ? null : fetched.buffer;
+  return { ...fetched, buffer, readFrom: readFromOf(stored, savedFrom) };
 }

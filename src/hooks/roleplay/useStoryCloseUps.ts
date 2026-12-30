@@ -11,13 +11,14 @@ import {
   patchRoleplayStoryBeat,
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
+import { roleplayStillTakes } from '@/lib/story/roleplay-gallery-takes';
 
 /**
  * Story's "Add close-ups" (as Day's): a face close-up and a detail shot of the scene's still,
  * two Edit 2511 passes, kept on the scene and cut in right after its shot (roleplayWatchPlaylist).
  */
 export function useStoryCloseUps(options: UseRoleplayBeatQueueOptions) {
-  const { actions, setError, shared, storyRef, updateToolSettings } = options;
+  const { actions, content, setError, shared, storyRef, updateToolSettings } = options;
   const [closeUpsBeatId, setCloseUpsBeatId] = useState<string | null>(null);
 
   const addStoryCloseUps = useCallback(
@@ -33,6 +34,9 @@ export function useStoryCloseUps(options: UseRoleplayBeatQueueOptions) {
           sendComfyUi: actions.sendComfyUi,
           model: shared.model,
           characterId: shared.activeCharacterId,
+          rating: content,
+          repeatOf: roleplayStillTakes(beat).findLast(take => take.imageUrl?.trim() === imageUrl)
+            ?.promptId,
         });
         if (!angles.length) {
           setError('The close-ups did not finish — check the queue and try again.');
@@ -51,7 +55,7 @@ export function useStoryCloseUps(options: UseRoleplayBeatQueueOptions) {
         setCloseUpsBeatId(null);
       }
     },
-    [actions.sendComfyUi, closeUpsBeatId, setError, shared, storyRef, updateToolSettings]
+    [actions.sendComfyUi, content, closeUpsBeatId, setError, shared, storyRef, updateToolSettings]
   );
 
   return { addStoryCloseUps, closeUpsBeatId };

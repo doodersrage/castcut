@@ -79,7 +79,7 @@ export default function GalleryAdultRecheck() {
     // Looked at this round (a held picture with no answer waits for the next round).
     let tried = new Set<string>();
     // Marks sent for their content hash this session (adult-seal-client.ts).
-    const sealTried = new Set<string>();
+    const sealAsked = new Map<string, number>();
     const look = async () => {
       if (running || cancelled) return;
       running = true;
@@ -87,7 +87,7 @@ export default function GalleryAdultRecheck() {
         // Every mark tied to its picture's content first: a take whose file changed since its
         // mark is held again, and this pass then checks it.
         const { runAdultSealRound } = await import('@/lib/gallery/adult-seal-client');
-        await runAdultSealRound(sealTried);
+        await runAdultSealRound(sealAsked);
         const [{ runAdultRecheckOnce }, gallery, client, gate, settings] = await Promise.all([
           import('@/lib/gallery/adult-recheck'),
           import('@/lib/gallery/comfyui-gallery'),
@@ -102,16 +102,20 @@ export default function GalleryAdultRecheck() {
             runGoing: runGoingNow,
             entries: () => gallery.loadComfyGallery(),
             imageUrl: entry => gallery.galleryEntryPrimaryViewUrl(entry),
-            check: (imageUrl, clip) =>
+            check: (imageUrl, clip, clothed, anatomy) =>
               gate.checkStillAdultAppearance({
                 imageUrl,
                 // One look, no redo: anything but a clear adult read withholds it.
                 strongTake: true,
                 skipBackdrop: true,
-                ...(clip ? { clip } : {}),
+                ...(clip ? { clip } : { byScene: true, clothed }),
+                // Its body is only flagged, never a redo.
+                ...(anatomy ? { anatomy, anatomyTake: true } : {}),
                 shared: settings.loadSettingsCache().shared,
               }),
             setMark: (promptId, check) => void gallery.setGalleryAdultCheck(promptId, check),
+            noteAnatomy: promptId =>
+              void gallery.recordGalleryPlayChecks(promptId, { anatomyMiss: true }),
             persist: entry => void client.persistCompletedGalleryMedia(entry),
           },
           tried

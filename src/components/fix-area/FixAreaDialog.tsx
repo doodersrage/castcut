@@ -523,7 +523,10 @@ export default function FixAreaDialog({
                     <span className="type-caption text-[var(--text-muted)]">
                       {fixAreaCandidateCaption(candidate.state, seconds)}
                     </span>
-                    {candidate.state.status === 'withheld' && candidate.state.image && sessionId ? (
+                    {candidate.state.status === 'withheld' &&
+                    candidate.state.image &&
+                    !candidate.state.stands &&
+                    sessionId ? (
                       <Button
                         size="sm"
                         variant="secondary"

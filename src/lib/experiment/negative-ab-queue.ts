@@ -12,9 +12,12 @@ import { modelUsesNegativePrompt } from '../prompt/pair';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
 import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
+import { experimentSource, type ExperimentSource } from './source-take';
 
 export async function queueNegativeAbTest(input: {
   prompt: string;
+  /** The Gallery take it is run on. */
+  source?: ExperimentSource;
   model: ComfyImageModel | string;
   negativeA?: string;
   negativeB?: string;
@@ -23,6 +26,7 @@ export async function queueNegativeAbTest(input: {
   sharedSeed?: string;
 }): Promise<{ queued: number; held: number; seed: string }> {
   const model = input.model as ComfyImageModel;
+  const source = experimentSource(input.source);
   const seed = input.sharedSeed ?? String(Math.floor(Math.random() * 2 ** 32));
   const baseRuntime = resolveRuntimeForQueue(model, input.tool ?? 'negative-ab');
   const vramGuard = await guardQueueQualityForVram({ runtime: baseRuntime });
@@ -79,6 +83,8 @@ export async function queueNegativeAbTest(input: {
           tool: 'negative-ab',
           params,
           comfy: runtime,
+          ...source.registered,
+          ...source.sent,
         },
       ],
     });
@@ -91,6 +97,7 @@ export async function queueNegativeAbTest(input: {
       negativePrompt,
       params,
       ...(runtime ? { comfy: runtime } : {}),
+      ...source.sent,
     });
     if (!queuedJob.ok || !queuedJob.promptId) {
       queuedJob.releaseLiveSocket();
@@ -106,6 +113,7 @@ export async function queueNegativeAbTest(input: {
       clientId: queuedJob.clientId,
       queueParams: params,
       queueQualityProfile: runtime.queueQualityProfile,
+      ...source.registered,
     });
     void scheduleComfyGalleryPoll(queuedJob.promptId, {
       comfyUrl: queuedJob.comfyUrl ?? 'http://127.0.0.1:8188',

@@ -3,6 +3,7 @@ import type { ComfyUiRuntimeConfig, WorkflowParamValues } from '../comfyui/confi
 import type { QueueQualityProfile } from './quality-profile';
 import { normalizeQueueQualityProfile } from './quality-profile';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { pushSystemTrayMessage } from '../app/system-tray-messages';
 
 const STORAGE_KEY = 'prompt-studio.held-max-jobs.v1';
 
@@ -32,7 +33,29 @@ export type HeldMaxGenerateJob = {
   tool?: string;
   params?: WorkflowParamValues;
   comfy?: ComfyUiRuntimeConfig;
+  /**
+   * The rating (Story) or mood (Short) of its scene, as it was when the job was held; '' for none.
+   * Always written: a job without it was held by a version that didn't keep it.
+   */
+  rating?: string;
+  /**
+   * The page asked for the full adult check of it: for its scene's words, or the Adult generator.
+   */
+  fullCheck?: boolean;
+  /** Made for the Adult generator: only a scheduled batch says so, never worked out from others. */
+  adultGenerator?: boolean;
+  /** The Gallery take it is made from, whose adult mark it takes over. */
+  parentGalleryEntryId?: string;
+  derivedKind?: ComfyGalleryEntry['derivedKind'];
+  /** The job it repeats: the server looks that one up itself when this is sent. */
+  repeatOf?: string;
 };
+
+/** What a held job keeps for the adult check, beside what it is sent with. */
+type HeldJobSource = Pick<
+  HeldMaxGenerateJob,
+  'rating' | 'fullCheck' | 'adultGenerator' | 'parentGalleryEntryId' | 'derivedKind' | 'repeatOf'
+>;
 
 export type HeldMaxJob = HeldMaxGalleryJob | HeldMaxGenerateJob;
 
@@ -51,14 +74,30 @@ function readJobs(): HeldMaxJob[] {
   return Array.isArray(parsed) ? parsed : [];
 }
 
+/** Message shown when the waiting-for-idle list is full and a job isn't added. */
+export function heldMaxFullMessage(skippedCount = 1): string {
+  const which =
+    skippedCount === 1 ? 'This job wasn’t added.' : `${skippedCount} job(s) weren’t added.`;
+  return `All ${HELD_MAX_JOBS_LIMIT} waiting-for-idle slots are full. ${which} Open Queue → Orchestration to run or clear waiting jobs.`;
+}
+
+function notifyHeldMaxFull(skippedCount = 1): void {
+  if (typeof window === 'undefined') return;
+  pushSystemTrayMessage({
+    text: heldMaxFullMessage(skippedCount),
+    tone: 'danger',
+    href: '/queue',
+    ttlMs: 0,
+  });
+}
+
 function writeJobs(jobs: HeldMaxJob[]): void {
   if (typeof window === 'undefined') {
     return;
   }
-  // Jobs are appended to the end (see holdMaxGalleryEnhance/holdMaxGenerate below), so keeping
-  // the *last* 40 keeps the newest ones; slice(0, 40) was keeping the oldest and silently
-  // dropping every job queued past the cap.
-  writeBrowserValue(STORAGE_KEY, jobs.slice(-HELD_MAX_JOBS_LIMIT));
+  // Never slice off the oldest entry: callers refuse new jobs when at HELD_MAX_JOBS_LIMIT,
+  // and synced lists longer than the limit stay whole (#959).
+  writeBrowserValue(STORAGE_KEY, jobs);
   emitHeldMaxUpdated();
 }
 
@@ -75,7 +114,12 @@ export function holdMaxGalleryEnhance(input: {
   entry: Pick<ComfyGalleryEntry, 'id' | 'model' | 'tool'>;
   kind: 'upscale' | 'moire' | 'refine';
   qualityProfile: Extract<QueueQualityProfile, 'final' | 'max'>;
-}): HeldMaxGalleryJob {
+}): HeldMaxGalleryJob | null {
+  const existing = readJobs();
+  if (existing.length >= HELD_MAX_JOBS_LIMIT) {
+    notifyHeldMaxFull(1);
+    return null;
+  }
   const job: HeldMaxGalleryJob = {
     id: `held-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     createdAt: Date.now(),
@@ -84,19 +128,27 @@ export function holdMaxGalleryEnhance(input: {
     qualityProfile: input.qualityProfile,
     label: input.entry.model ?? input.entry.tool ?? input.entry.id.slice(0, 8),
   };
-  writeJobs([...readJobs(), job]);
+  writeJobs([...existing, job]);
   return job;
 }
 
-export function holdMaxGenerateJob(input: {
-  prompt: string;
-  negativePrompt?: string;
-  model: string;
-  tool?: string;
-  params?: WorkflowParamValues;
-  comfy?: ComfyUiRuntimeConfig;
-  qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
-}): HeldMaxGenerateJob {
+function appendHeldMaxGenerateJob(
+  input: {
+    prompt: string;
+    negativePrompt?: string;
+    model: string;
+    tool?: string;
+    params?: WorkflowParamValues;
+    comfy?: ComfyUiRuntimeConfig;
+    qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
+  } & HeldJobSource,
+  notify: boolean
+): HeldMaxGenerateJob | null {
+  const existing = readJobs();
+  if (existing.length >= HELD_MAX_JOBS_LIMIT) {
+    if (notify) notifyHeldMaxFull(1);
+    return null;
+  }
   const job: HeldMaxGenerateJob = {
     id: `held-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     createdAt: Date.now(),
@@ -109,26 +161,48 @@ export function holdMaxGenerateJob(input: {
     tool: input.tool,
     params: input.params,
     comfy: input.comfy,
+    rating: input.rating?.trim() ?? '',
+    ...(input.fullCheck ? { fullCheck: true } : {}),
+    ...(input.adultGenerator ? { adultGenerator: true } : {}),
+    ...(input.parentGalleryEntryId ? { parentGalleryEntryId: input.parentGalleryEntryId } : {}),
+    ...(input.derivedKind ? { derivedKind: input.derivedKind } : {}),
+    ...(input.repeatOf?.trim() ? { repeatOf: input.repeatOf.trim() } : {}),
   };
-  writeJobs([...readJobs(), job]);
+  writeJobs([...existing, job]);
   return job;
 }
 
-/**
- * When Hold Max is on and the Comfy queue is busy, park Max generate jobs.
- * Returns held count (0 = proceed to queue normally).
- */
-export async function maybeHoldMaxGenerateJobs(input: {
-  profile?: QueueQualityProfile;
-  jobs: Array<{
+export function holdMaxGenerateJob(
+  input: {
     prompt: string;
     negativePrompt?: string;
     model: string;
     tool?: string;
     params?: WorkflowParamValues;
     comfy?: ComfyUiRuntimeConfig;
-  }>;
-}): Promise<{ held: boolean; count: number }> {
+    qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
+  } & HeldJobSource
+): HeldMaxGenerateJob | null {
+  return appendHeldMaxGenerateJob(input, true);
+}
+
+/**
+ * When Hold Max is on and the Comfy queue is busy, park Max generate jobs.
+ * Returns held count (0 = proceed to queue normally, unless `skipped > 0` because the list is full).
+ */
+export async function maybeHoldMaxGenerateJobs(input: {
+  profile?: QueueQualityProfile;
+  jobs: Array<
+    {
+      prompt: string;
+      negativePrompt?: string;
+      model: string;
+      tool?: string;
+      params?: WorkflowParamValues;
+      comfy?: ComfyUiRuntimeConfig;
+    } & HeldJobSource
+  >;
+}): Promise<{ held: boolean; count: number; skipped?: number }> {
   if (normalizeQueueQualityProfile(input.profile) !== 'max') {
     return { held: false, count: 0 };
   }
@@ -138,13 +212,21 @@ export async function maybeHoldMaxGenerateJobs(input: {
   if (!(await shouldHoldMaxUntilIdle())) {
     return { held: false, count: 0 };
   }
+  let added = 0;
+  let skipped = 0;
   for (const job of input.jobs) {
-    holdMaxGenerateJob({
-      ...job,
-      qualityProfile: 'max',
-    });
+    const kept = appendHeldMaxGenerateJob(
+      {
+        ...job,
+        qualityProfile: 'max',
+      },
+      false
+    );
+    if (kept) added += 1;
+    else skipped += 1;
   }
-  return { held: true, count: input.jobs.length };
+  if (skipped > 0) notifyHeldMaxFull(skipped);
+  return skipped > 0 ? { held: true, count: added, skipped } : { held: true, count: added };
 }
 
 export function removeHeldMaxJob(id: string): void {
@@ -226,4 +308,40 @@ export async function shouldHoldMaxUntilIdle(): Promise<boolean> {
     return false;
   }
   return (await fetchComfyQueueIdle()) !== true;
+}
+
+/**
+ * What the Gallery is told of a held job once it is sent: what the page asked for, its scene's rating, and the take it is made from. The full check
+ * when that can't be told: the job was held before these were kept, or the take is gone.
+ */
+export function heldJobRegistration(
+  job: HeldMaxGenerateJob,
+  inGallery: (entryId: string) => boolean
+): {
+  prompt: string;
+  tool: string;
+  mood?: string;
+  adultTarget?: true;
+  workflowJson?: string;
+  parentGalleryEntryId?: string;
+  derivedKind?: ComfyGalleryEntry['derivedKind'];
+} {
+  const parent = job.parentGalleryEntryId;
+  const full =
+    job.fullCheck === true ||
+    job.adultGenerator === true ||
+    typeof job.rating !== 'string' ||
+    (parent !== undefined && !inGallery(parent));
+  return {
+    prompt: job.prompt,
+    tool: job.tool ?? 'held-max',
+    ...(job.rating ? { mood: job.rating } : {}),
+    ...(parent ? { parentGalleryEntryId: parent } : {}),
+    ...(job.derivedKind ? { derivedKind: job.derivedKind } : {}),
+    // An Adult generator batch is held for the full check either way: the record of one sent at once.
+    ...(job.comfy?.workflowJson && !job.adultGenerator
+      ? { workflowJson: job.comfy.workflowJson }
+      : {}),
+    ...(full ? { adultTarget: true as const } : {}),
+  };
 }

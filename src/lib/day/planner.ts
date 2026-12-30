@@ -565,6 +565,33 @@ export function clearDaySlotLine(slot: DaySlot): DaySlot {
   return { ...rest, lineClearedByApp: clipLineWordsHash(rest) };
 }
 
+/**
+ * What `next` changes in `was`, put onto the slots as they are `now`: what was edited since stays.
+ * `whole`: a slot takes all of its change or none (an outfit and how it was picked).
+ */
+export function withDaySlotChanges(
+  now: DaySlot[],
+  was: ReadonlyArray<DaySlot>,
+  next: ReadonlyArray<DaySlot>,
+  whole = false
+): DaySlot[] {
+  return now.map(slot => {
+    const from = was.find(entry => entry.id === slot.id);
+    const to = next.find(entry => entry.id === slot.id);
+    if (!from || !to || from === to) return slot;
+    const same = (a: DaySlot, b: DaySlot, key: keyof DaySlot) =>
+      JSON.stringify(a[key]) === JSON.stringify(b[key]);
+    const changed = (Object.keys({ ...from, ...to }) as Array<keyof DaySlot>).filter(
+      key => !same(from, to, key)
+    );
+    const free = changed.filter(key => same(slot, from, key));
+    if (!free.length || (whole && free.length < changed.length)) return slot;
+    const merged = { ...slot, ...Object.fromEntries(free.map(key => [key, to[key]])) };
+    for (const key of free) if (merged[key] === undefined) delete merged[key];
+    return merged;
+  });
+}
+
 export type DaySlotStillStatus = 'queued' | 'running' | 'completed' | 'error';
 
 export type DaySlotClipStatus = 'queued' | 'running' | 'completed' | 'error';
@@ -886,6 +913,7 @@ export function daySlotClipProgressLabel(
 /** Combined board caption: still state + optional clip line. */
 export function daySlotBoardCaption(still: DaySlotStill | undefined): string {
   if (still?.adultHold === 'withheld') return 'Withheld';
+  if (dayTakeWaits(still)) return 'Not shown yet';
   if (still?.adultHold === 'checking') return 'Checking…';
   const stillLabel = daySlotProgressLabel(daySlotProgressState(still));
   const clipLabel = daySlotClipProgressLabel(daySlotClipProgressState(still));
@@ -5121,7 +5149,29 @@ export type DayGalleryEntry = {
   adultCheck?: 'pending' | 'passed' | 'unchecked' | 'withheld';
   /** Why a withheld take was withheld (the card's message). */
   adultCheckCause?: 'age' | 'bare' | 'backdrop' | 'anatomy' | 'unchecked';
+  /** Its check gave no answer and is asked again later (adult-appearance-gate.ts adultCheckWaits). */
+  adultCheckWaits?: boolean;
 };
+
+/**
+ * A take whose check gave no answer: held, and nothing runs for it on the card ('error' with the
+ * hold 'checking'). The slot can be made again meanwhile; a later pass offers it, never places it.
+ */
+export function dayTakeWaits(
+  take: Pick<DaySlotStill, 'status' | 'adultHold'> | null | undefined
+): boolean {
+  return take?.status === 'error' && take.adultHold === 'checking';
+}
+
+/** One that waited and has passed since, put on its card because you said so. Null: it hasn't. */
+export function waitedTakePatch(
+  still: DaySlotStill | undefined,
+  entry: Pick<DayGalleryEntry, 'adultCheck' | 'imageUrl'> | undefined
+): DaySlotStill | null {
+  const imageUrl = entry?.imageUrl?.trim();
+  if (!still || !dayTakeWaits(still) || entry?.adultCheck !== 'passed' || !imageUrl) return null;
+  return { slotId: still.slotId, status: 'completed', imageUrl, adultHold: undefined };
+}
 
 /** Merge gallery poll results into day slot stills by promptId (stills + clips). */
 export function mergeDaySlotStills(
@@ -5155,7 +5205,7 @@ export function mergeDaySlotStills(
               ? 'checking'
               : undefined;
         const status: DaySlotStill['status'] =
-          hold === 'withheld' || galleryStatus === 'error'
+          hold === 'withheld' || galleryStatus === 'error' || (hold && match!.adultCheckWaits)
             ? 'error'
             : galleryStatus === 'completed'
               ? 'running'
@@ -5179,7 +5229,7 @@ export function mergeDaySlotStills(
             finishedFor: undefined,
           };
         }
-      } else if (match && !match.isClip) {
+      } else if (match && !match.isClip && !dayTakeWaits(still)) {
         if (updated.adultHold || updated.adultHoldCause) {
           changed = true;
           updated = { ...updated, adultHold: undefined, adultHoldCause: undefined };

@@ -681,6 +681,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
         {active ? (
           <div data-testid="scene-editor">
             <DaySlotEditor
+              shotId={active.id}
               locations={locations}
               slot={slot}
               slots={slots}

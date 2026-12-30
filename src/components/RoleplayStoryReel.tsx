@@ -30,6 +30,8 @@ import {
   type RoleplayStoryBeat,
   lastCompletedRoleplayStillUrl,
 } from '@/lib/story/roleplay';
+import { useTakeHolds } from '@/hooks/roleplay/useTakeHolds';
+import { shownBeat } from '@/lib/story/shown-takes';
 import { RoleplayStoryBeatCard } from '@/components/roleplay/sections/RoleplayStoryBeatCard';
 import { beatMotionUrl, beatPreviewUrl } from '@/components/roleplay/roleplay-story-helpers';
 import StillImage from '@/components/ui/StillImage';
@@ -136,12 +138,24 @@ export default function RoleplayStoryReel({
     return () => window.removeEventListener(COMFY_LIVE_PREVIEW_UPDATED_EVENT, refresh);
   }, [promptKey]);
 
-  const watchPlaylist = useMemo(() => roleplayWatchPlaylist(story), [story]);
+  // Everything drawn here leaves out what the adult check holds; actions get the saved scene.
+  const holds = useTakeHolds();
+  const seen = useMemo(() => story.map(beat => shownBeat(beat, holds)), [holds, story]);
+  const watchPlaylist = useMemo(() => roleplayWatchPlaylist(seen.map(item => item.beat)), [seen]);
+  const previewUrls = useMemo(
+    () =>
+      new Map(
+        seen.map(({ beat, still }) => [
+          `${beat.id}-${beat.at}`,
+          beatPreviewUrl(beat, still || !beat.promptId ? null : (liveUrls[beat.promptId] ?? null)),
+        ])
+      ),
+    [liveUrls, seen]
+  );
 
   const playlist = useMemo(() => {
     return story.flatMap(beat => {
-      const liveUrl = beat.promptId ? (liveUrls[beat.promptId] ?? null) : null;
-      const url = beatPreviewUrl(beat, liveUrl);
+      const url = previewUrls.get(`${beat.id}-${beat.at}`);
       if (!url) {
         return [];
       }
@@ -155,14 +169,13 @@ export default function RoleplayStoryReel({
         },
       ];
     });
-  }, [liveUrls, story]);
+  }, [previewUrls, story]);
 
   const openStill = useCallback(
     (beat: RoleplayStoryBeat) => {
-      const state = buildStoryProgressLightboxState(story, beat.id, entry => {
-        const liveUrl = entry.promptId ? (liveUrls[entry.promptId] ?? null) : null;
-        return beatPreviewUrl(entry, liveUrl);
-      });
+      const state = buildStoryProgressLightboxState(story, beat.id, entry =>
+        previewUrls.get(`${entry.id}-${entry.at}`)
+      );
       if (!state) {
         return;
       }
@@ -181,7 +194,7 @@ export default function RoleplayStoryReel({
         title: state.title,
       });
     },
-    [liveUrls, playlist, story]
+    [playlist, previewUrls, story]
   );
 
   const activeBeatId =
@@ -389,12 +402,13 @@ export default function RoleplayStoryReel({
                     {story.map((entry, index) => {
                       // The scene's still (a clip's preview url read as motion, so a scene with a
                       // clip showed "…" — 2026-11-05); a clip with no still shows its first frame.
+                      const { beat: drawn, still: stillHeld } = seen[index]!;
                       const stillThumb =
-                        lastCompletedRoleplayStillUrl(entry) ||
-                        (entry.stillStatus === 'completed' ? entry.imageUrl?.trim() : '') ||
-                        (entry.promptId ? (liveUrls[entry.promptId] ?? null) : null);
+                        lastCompletedRoleplayStillUrl(drawn) ||
+                        (drawn.stillStatus === 'completed' ? drawn.imageUrl?.trim() : '') ||
+                        (entry.promptId && !stillHeld ? (liveUrls[entry.promptId] ?? null) : null);
                       // A .webp still is a picture, not motion (story-strip-thumb.ts).
-                      const thumb = storyStripThumb(stillThumb, beatMotionUrl(entry));
+                      const thumb = storyStripThumb(stillThumb, beatMotionUrl(drawn));
                       const on = index === stageIndex;
                       // Off-stage scenes that need a look: a failed still or clip, or a prompt
                       // check that could not fix everything.
@@ -408,11 +422,11 @@ export default function RoleplayStoryReel({
                         (entry.stillStatus === 'completed' || entry.stillStatus === 'error');
                       const canClip =
                         !rendering &&
-                        entry.stillStatus === 'completed' &&
-                        Boolean(entry.imageUrl?.trim()) &&
+                        drawn.stillStatus === 'completed' &&
+                        Boolean(drawn.imageUrl?.trim()) &&
                         entry.clipStatus !== 'completed';
                       const attention =
-                        entry.stillStatus === 'error' ||
+                        drawn.stillStatus === 'error' ||
                         entry.clipStatus === 'error' ||
                         (entry.promptCheck?.remaining?.length ?? 0) > 0;
                       return (
@@ -474,7 +488,7 @@ export default function RoleplayStoryReel({
                               >
                                 <span className="sr-only">rendering</span>
                               </span>
-                            ) : entry.clipStatus === 'completed' ? (
+                            ) : drawn.clipStatus === 'completed' ? (
                               <span
                                 className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[10px] text-white"
                                 title="Has a clip"

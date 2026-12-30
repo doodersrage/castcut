@@ -118,6 +118,14 @@ export default function DeferredShellClient() {
     };
   }, [playwright]);
 
+  // Takes a closed page left without their kept copy (kept-copies.ts).
+  useEffect(() => {
+    if (!shellReady) return;
+    void import('@/lib/gallery/kept-copies').then(({ resumeWaitingGalleryCopies }) =>
+      resumeWaitingGalleryCopies()
+    );
+  }, [shellReady]);
+
   return (
     <>
       {/* Scheduled batches run Generate: Prompt Studio's (app-profile). */}

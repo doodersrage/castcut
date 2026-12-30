@@ -45,6 +45,9 @@ import {
  */
 export const ADULT_SEAL_CLOCK_TOLERANCE_MS = 2 * 60_000;
 
+/** A take's pictures read in one seal round (a batch has fewer). */
+export const ADULT_SEAL_PICTURES_MAX = 16;
+
 export type AdultSealCase =
   /** Already has its hash: nothing to do. */
   | 'already'
@@ -279,9 +282,10 @@ export function applyAdultSeals<T extends AdultSealEntry>(
       changed = true;
       return { ...entry, adultCheck: adultSealedCheck(check, h) };
     }
-    if (seal.c === 'changed') {
+    // With no hash it is for the mark it was found for: a later one (this one's too) stands.
+    if (seal.c === 'changed' && (h || check.at < seal.t)) {
       changed = true;
-      return { ...entry, adultCheck: adultChangedCheck(check, h, now) };
+      return { ...entry, adultCheck: adultChangedCheck(check, h, h ? now : Math.max(now, seal.t)) };
     }
     return entry;
   });

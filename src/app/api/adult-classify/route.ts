@@ -7,7 +7,7 @@ import {
   nudityClassifierStatus,
 } from '@/lib/adult/nudity-classifier-server';
 import { strictestNudityRead, type NudityRead } from '@/lib/adult/nudity-classifier';
-import { isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
+import { isComfyViewRef, isPictureRef, readPictureRef } from '@/lib/adult/picture-ref-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
@@ -74,7 +74,8 @@ export async function GET(request: Request) {
  * them (a ComfyUI view path or a kept Gallery copy, read here under the file readers' owner
  * rules) — or `{ image }`, a still's bytes the page fetched itself. Answers
  * `{ flag: 'adult' | 'clean' | 'unknown', score?, top?, why?, sha256? }`; 503 `{ retry: true }`
- * when a file couldn't be read now (ComfyUI down) — the page tries again later.
+ * when a file couldn't be read now (ComfyUI down) — the page tries again later. `sha256`: of the
+ * bytes sent (`image`), or of the first of `urls` when that is a ComfyUI file read from ComfyUI.
  */
 export async function POST(request: Request) {
   const owner = requestUser(request);
@@ -98,8 +99,10 @@ export async function POST(request: Request) {
   } else {
     const urls = Array.isArray(body.urls) ? body.urls.filter(isPictureRef).slice(0, MAX_FILES) : [];
     if (urls.length === 0) return apiError('A picture reference is required.', 400);
+    // The take's own first file: what the page named first, whatever else is read below.
+    const first = (body.urls as unknown[])[0];
     let unreadable = false;
-    for (const url of urls) {
+    for (const [position, url] of urls.entries()) {
       const file = await readPictureRef(url, owner.userId);
       if (!file.ok) {
         if (file.error === 'refused') return apiError('Not found.', 404);
@@ -109,7 +112,11 @@ export async function POST(request: Request) {
       }
       const read = await classifyPictureBytes(file.bytes);
       reads.push(read);
-      firstSha ??= file.sha256;
+      // The content hash stands for the take's first file, so only that file's own bytes give it:
+      // never another file's, nor a copy the app keeps (of a Gallery entry or of an upload).
+      if (position === 0 && url === first && isComfyViewRef(url) && !file.copy) {
+        firstSha = file.sha256;
+      }
       // The server's own clean read of bytes it read itself: kept as the picture check's verdict
       // (never for bytes the page sent, `image`).
       const key = read.flag === 'clean' ? pictureCheckKeyFor(url) : null;

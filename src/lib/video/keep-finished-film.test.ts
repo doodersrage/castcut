@@ -329,7 +329,7 @@ describe('a kept film is held while one of its shots is', () => {
     job('shot-film', 1024, 'a');
     holdShot('withheld');
     // The download route's answer, for comparison: refused.
-    assert.equal(m.heldServer.refuseHeldFilmDownload('a', SHOTS)?.status, 409);
+    assert.equal((await m.heldServer.refuseHeldFilmDownload('a', SHOTS))?.status, 409);
     const kept = await keep('kept-1');
     assert.equal(kept.status, 200, await kept.clone().text());
     assert.equal((await read('kept-1')).status, 404);

@@ -13,6 +13,7 @@ export type UsersAdminUserFormPanelProps = {
   groups: AuthGroup[];
   userForm: UserFormState;
   setUserForm: React.Dispatch<React.SetStateAction<UserFormState>>;
+  userFormError: string | null;
   onSaveUser: () => void | Promise<void>;
   onInviteUser: () => void | Promise<void>;
   onDeleteUser: (id: string) => void | Promise<void>;
@@ -24,6 +25,7 @@ export default function UsersAdminUserFormPanel({
   groups,
   userForm,
   setUserForm,
+  userFormError,
   onSaveUser,
   onInviteUser,
   onDeleteUser,
@@ -186,6 +188,15 @@ export default function UsersAdminUserFormPanel({
           />
         </div>
       )}
+
+      {userFormError ? (
+        <p
+          role="alert"
+          className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] px-3 py-2 text-sm text-[var(--accent-text)]"
+        >
+          {userFormError}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={() => void onSaveUser()}>

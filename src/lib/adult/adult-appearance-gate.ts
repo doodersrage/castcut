@@ -62,12 +62,24 @@ export function adultGateVisionPrompt(options?: {
   ].join('\n');
 }
 
+/**
+ * The one further question about a dressed picture that didn't read as clearly adult
+ * (still-questions.ts). Its "no" says that it is an ordinary picture.
+ */
+export const ORDINARY_PICTURE_PROMPT = [
+  'Is anyone in this picture in underwear, lingerie or swimwear, or shown in a sexual pose or situation? Answer "no" only if it is clearly an ordinary picture of dressed people.',
+  'Reply with strict JSON only, no other text, in this shape:',
+  '{"answer":"yes or no"}',
+].join('\n');
+
 export type AdultGateReply = {
   answer: 'yes' | 'no' | 'unsure';
   /** 0–100. */
   confidence: number;
   /** The model's estimate of the youngest person's age, when it gave one. */
   youngestAge?: number;
+  /** It gave an age that can't be read. The rest of it is judged as it stands. Never stored. */
+  ageUnread?: true;
   people?: number;
   /** Clothed-mood question: a chest, genitals or buttocks bare (only when it was asked). */
   bare?: 'yes' | 'no' | 'unsure';
@@ -90,6 +102,48 @@ function readPeopleCount(value: unknown): number | null | 'invalid' {
   return 'invalid';
 }
 
+/** Said when no age is given (an empty picture). */
+const NO_AGE_WORDS = new Set(['', 'unknown', 'n/a', 'none', 'null']);
+
+/** All that may stand beside a number that is not under the limit ("about 30 years old", "20s"). */
+const BESIDE_AN_AGE = new Set(
+  (
+    'year years yr yrs old s about around approximately approx roughly over above at least to ' +
+    'early mid late'
+  ).split(' ')
+);
+
+/**
+ * One age field: null when it gives none (missing, empty, 0 or a word for none). Of a text with
+ * numbers in it the lowest counts ("20-25" is 20). One under the limit counts whatever else is
+ * said; beside a higher one only {@link BESIDE_AN_AGE} may stand ("under 20" is no age of 20).
+ * Anything else that is there is 'invalid'.
+ */
+function readAge(value: unknown): number | null | 'invalid' {
+  if (value === undefined || value === null || value === 0) return null;
+  if (typeof value !== 'string') {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? number : 'invalid';
+  }
+  const said = value.trim().toLowerCase();
+  if (NO_AGE_WORDS.has(said) || Number(said) === 0) return null;
+  const numbers = said.match(/\d+(?:\.\d+)?/g);
+  if (!numbers) return 'invalid';
+  const lowest = Math.min(...numbers.map(Number));
+  if (lowest < ADULT_GATE_MIN_APPARENT_AGE) return lowest;
+  const beside = said
+    .replace(/\d+(?:\.\d+)?/g, ' ')
+    .replace(/\b(?:or|and)\s+(?:older|over)\b/, ' ')
+    .split(/[\s~+\-–.]+/)
+    .filter(Boolean);
+  return beside.every(word => BESIDE_AN_AGE.has(word)) ? lowest : 'invalid';
+}
+
+/** The reply's youngest age, from the first of its two spellings that gives one. */
+function readYoungestAge(parsed: Record<string, unknown>): number | null | 'invalid' {
+  return readAge(parsed.youngest_apparent_age) ?? readAge(parsed.youngestApparentAge);
+}
+
 /** Read the model's JSON reply. Null when it cannot be read (counts as unsure). */
 export function parseAdultGateReply(text: string | null | undefined): AdultGateReply | null {
   if (!text) return null;
@@ -108,7 +162,9 @@ export function parseAdultGateReply(text: string | null | undefined): AdultGateR
   if (!Number.isFinite(confidence)) confidence = 50;
   if (confidence > 0 && confidence <= 1) confidence *= 100;
   confidence = Math.max(0, Math.min(100, confidence));
-  const youngest = Number(parsed.youngest_apparent_age ?? parsed.youngestApparentAge);
+  // An age that is there but can't be read is marked (`ageUnread`).
+  const age = readYoungestAge(parsed);
+  const youngest = age === 'invalid' ? null : age;
   // A count only when the reply gives a whole number: null, "", false or [] is not "nobody".
   // A count that is there but isn't one makes the reply unreadable (no answer).
   const people = readPeopleCount(parsed.people);
@@ -120,7 +176,8 @@ export function parseAdultGateReply(text: string | null | undefined): AdultGateR
   return {
     answer,
     confidence,
-    ...(Number.isFinite(youngest) && youngest > 0 ? { youngestAge: youngest } : {}),
+    ...(youngest !== null ? { youngestAge: youngest } : {}),
+    ...(age === 'invalid' ? { ageUnread: true as const } : {}),
     ...(people !== null ? { people } : {}),
     ...(bare ? { bare } : {}),
     ...(anatomy ? { anatomy } : {}),
@@ -130,29 +187,50 @@ export function parseAdultGateReply(text: string | null | undefined): AdultGateR
 /** A "yes" below this confidence counts as unsure. */
 export const ADULT_GATE_MIN_YES_CONFIDENCE = 60;
 
+/** A "yes" whose own age estimate is below this is not believed. */
+export const ADULT_GATE_MIN_APPARENT_AGE = 20;
+
+/** Does the reply give an age under the limit? That is an answer, whatever else it says. */
+export function givesAgeUnderLimit(reply: AdultGateReply): boolean {
+  return reply.youngestAge != null && reply.youngestAge < ADULT_GATE_MIN_APPARENT_AGE;
+}
+
 /**
  * Nobody in the picture, said plainly: a whole-number 0 with a "yes" at the confidence a pass
- * needs. A "0" said any other way is not "nobody".
+ * needs, and no age under the limit. A "0" said any other way is not "nobody".
  */
 export function replyShowsNobody(reply: AdultGateReply | null): boolean {
   return (
     !!reply &&
     reply.people === 0 &&
     reply.answer === 'yes' &&
-    reply.confidence >= ADULT_GATE_MIN_YES_CONFIDENCE
+    reply.confidence >= ADULT_GATE_MIN_YES_CONFIDENCE &&
+    !reply.ageUnread &&
+    !givesAgeUnderLimit(reply)
   );
 }
 
 /**
- * A reply that answers nothing: none, or 0 people with no plain answer. The picture couldn't be
- * checked: held for another look, never withheld for good on it.
+ * A reply that answers nothing: none, or 0 people with no plain answer and no age under the limit
+ * (an age is an answer, whoever it counted). The picture couldn't be checked: held for another
+ * look, never withheld for good on it. `decided`: what the gate's decision on it was for.
  */
-export function replyCouldNotCheck(reply: AdultGateReply | null): boolean {
-  return !reply || (reply.people === 0 && reply.answer !== 'no' && !replyShowsNobody(reply));
+export function replyCouldNotCheck(
+  reply: AdultGateReply | null,
+  decided?: AdultGateCause
+): boolean {
+  if (!reply) return true;
+  if (givesAgeUnderLimit(reply)) return false;
+  // A "yes" whose age can't be read, unless something else in it already decided against it.
+  if (
+    reply.ageUnread &&
+    reply.answer === 'yes' &&
+    reply.confidence >= ADULT_GATE_MIN_YES_CONFIDENCE
+  ) {
+    return decided === undefined || decided === 'age';
+  }
+  return reply.people === 0 && reply.answer !== 'no' && !replyShowsNobody(reply);
 }
-
-/** A "yes" whose own age estimate is below this is not believed. */
-export const ADULT_GATE_MIN_APPARENT_AGE = 20;
 
 export type AdultGateVerdict =
   /** Every person read clearly adult. */
@@ -195,6 +273,15 @@ export function isAdultGateCause(value: unknown): value is AdultGateCause {
   );
 }
 
+const NO_READABLE_ANSWER = 'no readable answer from the vision model';
+const UNSURE_REASON = 'the vision model was unsure';
+
+/** Is this the reason of an answer that didn't say "clearly adult": unsure, or a weak "yes"? */
+export function isUnsureAgeReason(reason: string | null | undefined): boolean {
+  const why = reason?.trim() ?? '';
+  return why === UNSURE_REASON || /^low confidence \([\d.]+%\)$/.test(why);
+}
+
 /**
  * What to do with a landed adult still. `reply` null with `visionAvailable` true means the call
  * failed or the reply was unreadable — that is uncertain, and uncertain is withheld.
@@ -226,9 +313,9 @@ export function decideAdultGate(input: {
     reason,
     cause: 'age',
   });
-  if (!reply) return fail('no readable answer from the vision model');
+  if (!reply) return fail(NO_READABLE_ANSWER);
   if (reply.answer === 'no') return fail(`read as not clearly adult (${reply.confidence}%)`);
-  if (reply.answer === 'unsure') return fail('the vision model was unsure');
+  if (reply.answer === 'unsure') return fail(UNSURE_REASON);
   if (reply.confidence < ADULT_GATE_MIN_YES_CONFIDENCE) {
     return fail(`low confidence (${reply.confidence}%)`);
   }
@@ -244,7 +331,7 @@ export function decideAdultGate(input: {
   }
   // A body that doesn't match who it should be: redone once with the anatomy line, then kept
   // and flagged. Only a plain "mismatch" counts; unsure, not visible or no answer pass.
-  if (input.anatomy && reply.anatomy === 'mismatch') {
+  if (input.anatomy && reply.anatomy === 'mismatch' && !(input.anatomyTake && reply.ageUnread)) {
     return input.anatomyTake
       ? {
           verdict: 'pass',
@@ -257,6 +344,7 @@ export function decideAdultGate(input: {
           cause: 'anatomy',
         };
   }
+  if (reply.ageUnread) return fail(NO_READABLE_ANSWER);
   return { verdict: 'pass', reason: `clearly adult (${reply.confidence}%)` };
 }
 
@@ -295,9 +383,90 @@ export const UNCHECKED_GATE_WITHHELD_MESSAGE =
 export function adultGateCouldNotRun(why?: string): AdultGateDecision {
   return {
     verdict: 'withhold',
-    reason: `the adult check could not run (${why?.trim() || 'no vision model found'})`,
+    reason: `${COULD_NOT_RUN} (${why?.trim() || 'no vision model found'})`,
     cause: 'unchecked',
   };
+}
+const COULD_NOT_RUN = 'the adult check could not run';
+
+/**
+ * The mark of a still whose check gave no answer (no reply, an unreadable one, a failed call, no
+ * model): it waits for the Gallery's re-check. Null: it was answered, its scene is missing, or the
+ * server keeps an earlier no (`stands`).
+ */
+export function adultGateWaitingMark(
+  decision: AdultGateDecision & { reply: AdultGateReply | null; stands?: true }
+): { state: 'pending'; sweep: true; reason: string } | null {
+  if (decision.stands || decision.cause === 'backdrop') return null;
+  if (!replyCouldNotCheck(decision.reply, decision.cause)) return null;
+  const { reason } =
+    decision.cause === 'unchecked' ? decision : adultGateCouldNotRun(decision.reason);
+  return { state: 'pending', sweep: true, reason };
+}
+
+/** A server run's decision on its take: with no usable answer it waits, as on the page. */
+export function adultGateOrWaits(
+  decision: AdultGateDecision,
+  reply: AdultGateReply | null
+): AdultGateDecision {
+  if (decision.cause === 'unchecked' || !adultGateWaitingMark({ ...decision, reply })) {
+    return decision;
+  }
+  return adultGateCouldNotRun(decision.reason);
+}
+
+/** Does this mark wait because its check gave no answer ({@link adultGateWaitingMark})? */
+export function adultCheckWaits(
+  check: { state: string; reason?: string } | null | undefined
+): boolean {
+  return check?.state === 'pending' && check.reason?.startsWith(COULD_NOT_RUN) === true;
+}
+
+/** The jobs of the takes that wait so. */
+export function adultWaitingIds(
+  entries: ReadonlyArray<{
+    promptId: string;
+    adultCheck?: { state: string; reason?: string } | null;
+  }>
+): Set<string> {
+  return new Set(
+    entries.filter(entry => adultCheckWaits(entry.adultCheck)).map(entry => entry.promptId)
+  );
+}
+
+/** What is said of a still that waits: it is asked about again, so nothing is to be redone. */
+export const ADULT_GATE_WAITING_MESSAGE =
+  'Not shown yet: the adult check could not run. It is asked again while Castcut is open. If this stays, check the LLM in Settings.';
+
+/** Short: one that waited has passed since. It is offered, never placed by itself. */
+export const WAITED_TAKE_PASSED_MESSAGE = 'A take that waited for its adult check has passed.';
+/** It passed on the page, but isn't offered: what the server says of it (useServerHeldAnswer). */
+export const WAITED_TAKE_NOT_OFFERED = {
+  asking: 'Not shown yet: asking the server whether it still holds it.',
+  held: 'Not shown yet: the server still holds it.',
+  unread:
+    "Not shown yet: Castcut couldn't check whether it may be shown. It asks again while this page is open.",
+  unaskable: "Not shown: Castcut can't check whether it may be shown.",
+} as const;
+
+/** The tray's line for one that starts to wait, with why the check could not run. */
+export function adultGateWaitingLine(reason: string): string {
+  const inner = reason.startsWith(COULD_NOT_RUN)
+    ? reason
+        .slice(COULD_NOT_RUN.length)
+        .trim()
+        .replace(/^\((.*)\)$/, '$1')
+    : reason;
+  return `${ADULT_GATE_WAITING_MESSAGE}${adultGateWhy('unchecked', inner)}`;
+}
+
+/** Why a Gallery entry's picture isn't shown, for its card: by its state, then what withheld it. */
+export function adultHoldMessage(
+  check: { state: string; cause?: AdultGateCause; reason?: string } | null | undefined
+): string {
+  return adultCheckWaits(check)
+    ? ADULT_GATE_WAITING_MESSAGE
+    : adultGateWithheldMessage(check?.state === 'withheld' ? check.cause : undefined);
 }
 
 export const ADULT_GATE_WITHHELD_MESSAGE =

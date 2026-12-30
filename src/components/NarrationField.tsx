@@ -57,11 +57,16 @@ export default function NarrationField({
         rows={2}
         maxLength={140}
         data-testid={testId}
+        data-unsaved-text={draft !== value || undefined}
         value={draft}
         className="min-h-[3.5rem] max-w-full [field-sizing:content]"
         placeholder="Voice-over for the film, e.g. Some mornings the city feels like it was made for me."
         onChange={event => setDraft(event.target.value)}
-        onBlur={() => onSave(draft.replace(/\s+/g, ' ').trim())}
+        onBlur={() => {
+          const next = draft.replace(/\s+/g, ' ').trim();
+          setDraft(next);
+          onSave(next);
+        }}
       />
       <span className="type-caption text-[var(--text-muted)]">
         Heard over this shot when the film is cut, not said on screen — in the Cast&apos;s voice

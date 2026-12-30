@@ -600,6 +600,8 @@ async function takeOnFirstShot(
     onSend?: (prompt: string, options: unknown) => void;
     /** The take's own options (its draws). */
     options?: Record<string, unknown>;
+    /** Adult turned on, as the page and this install have it. */
+    adultOn?: boolean;
     /** Steps over the server's own (tests: the page's record steps). */
     steps?: Record<string, unknown>;
     /** The take's reference picture check, and the pictures it is asked of (C3). */
@@ -665,7 +667,7 @@ async function takeOnFirstShot(
       capturedAt: 1,
       settings: {
         model: shared.model,
-        intimateEnabled: false,
+        intimateEnabled: extra?.adultOn === true,
         allowCompanions: false,
         bestEnginePerPose: false,
         clothingGender: 'women' as const,
@@ -1202,4 +1204,34 @@ describe('a two-person still on a run: the partner’s Outfit Keep (settings-par
       globalThis.fetch = original;
     }
   });
+});
+
+describe('a take of an adult mood is queued with its mood', () => {
+  for (const mood of ['suggestive', 'intimate', 'raunchy']) {
+    it(`${mood}: held for the adult check, and the mood goes with it`, async t => {
+      const adultOn = process.env.PROMPT_NSFW_GENERATOR_ENABLED;
+      process.env.PROMPT_NSFW_GENERATOR_ENABLED = 'true';
+      t.after(() => {
+        if (adultOn === undefined) delete process.env.PROMPT_NSFW_GENERATOR_ENABLED;
+        else process.env.PROMPT_NSFW_GENERATOR_ENABLED = adultOn;
+      });
+      const sends: Array<Record<string, unknown> | undefined> = [];
+      const { result } = await takeOnFirstShot({}, finishedCutout, undefined, {
+        toolSettings: base => ({
+          ...base,
+          dayMood: mood,
+          scenes: (base.scenes as Array<Record<string, unknown>>).map(entry => ({
+            ...entry,
+            dayMood: mood,
+          })),
+        }),
+        adultOn: true,
+        onSend: (_prompt, options) => sends.push(options as Record<string, unknown> | undefined),
+      });
+      assert.equal(result.error, null);
+      const still = sends.at(-1);
+      assert.equal(Boolean(still?.adultGate), true);
+      assert.equal(still?.rating, mood);
+    });
+  }
 });

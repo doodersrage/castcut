@@ -258,6 +258,23 @@ export function restoreLocationPhoto(
   return saveLocation({ ...current, photo }, now) ? 'restored' : 'gone';
 }
 
+/**
+ * A picture that took a while (rendered or uploaded) goes onto the location as it is stored now,
+ * so what was edited meanwhile stays. "gone" when it was deleted meanwhile (it is not brought
+ * back). For a rendered one, `over` is the location the render started from: "replaced" when it
+ * has got another picture since, which stays. A photo the user picked always goes on.
+ */
+export function keepLocationPhoto(
+  id: string,
+  photo: string,
+  over?: Pick<LocationRecord, 'photo'>
+): 'kept' | 'replaced' | 'gone' {
+  const current = loadLocations().find(entry => entry.id === id);
+  if (!current) return 'gone';
+  if (over && current.photo && current.photo !== over.photo) return 'replaced';
+  return saveLocation({ ...current, photo }) ? 'kept' : 'gone';
+}
+
 /** What uses a location: the Scenes whose shot is set there (by name, for the refusal). */
 export function locationUsers(
   id: string,

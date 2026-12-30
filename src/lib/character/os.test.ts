@@ -564,6 +564,44 @@ describe('switching the active Cast', () => {
   });
 });
 
+describe('opening another Cast', () => {
+  it('clears every field that is the last one’s, present as undefined', () => {
+    withMockLocalStorage(() => {
+      const cache = loadSettingsCache();
+      const mias = {
+        activeCharacterDescriptor: 'mia in words',
+        ipAdapterImageFilename: 'mia.png',
+        ipAdapterImageFilenames: ['mia.png'],
+        ipAdapterImageUrl: '/mia.png',
+        ipAdapterComfyUrl: 'http://comfy',
+        ipAdapterStrength: 0.9,
+        ipAdapterModelFilename: 'model',
+        ipAdapterSource: 'own',
+        identityKind: 'pulid',
+        activeLookId: 'mia-look',
+        lockedWardrobeId: 'mia-outfit',
+        lockedLocation: 'mia-place',
+        lockedVariationSeed: 'mia-seed',
+        alwaysIncludeClothing: true,
+      };
+      saveSettingsCache({
+        ...cache,
+        shared: { ...cache.shared, activeCharacterId: 'mia', ...mias } as SharedToolSettings,
+      });
+      const nora = { ...createBlankCharacter('Nora', undefined as never), id: 'nora' };
+      const patch = applyCharacterRecord(nora) as Record<string, unknown>;
+      for (const [key, value] of Object.entries(mias)) {
+        assert.ok(key in patch, key);
+        // (Her own look and words are on.)
+        if (key.startsWith('active')) assert.notEqual(patch[key], value, key);
+        else assert.equal(patch[key], undefined, key);
+      }
+      const sameAgain = applyCharacterRecord({ ...nora, id: 'mia' }) as Record<string, unknown>;
+      assert.ok(!('lockedLocation' in sameAgain));
+    });
+  });
+});
+
 describe('saving an unchanged Cast', () => {
   it('keeps the stored record and its time', () => {
     withMockLocalStorage(() => {

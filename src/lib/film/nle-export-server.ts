@@ -56,6 +56,8 @@ export type FilmNleExportResult = {
   dir: string;
   shots: number;
   skipped: number;
+  /** What is really in it: which of the cut's shots, by their place, and whether its music is. */
+  packed: { shots: number[]; music: boolean };
 };
 
 export async function buildFilmNleExport(input: {
@@ -88,6 +90,7 @@ async function buildInto(
   await fs.mkdir(media, { recursive: true });
   const size = FILM_PRESET_SIZE[normalizeFilmResolution(input.recipe.resolution)];
   const shots: NleShot[] = [];
+  const packed: number[] = [];
   let skipped = 0;
 
   for (const [index, shot] of input.recipe.shots.entries()) {
@@ -178,6 +181,7 @@ async function buildInto(
           ...(shot.caption?.trim() ? { caption: shot.caption.trim() } : {}),
         });
       }
+      packed.push(index);
       await fs.rm(source, { force: true });
     } catch {
       skipped += 1;
@@ -219,7 +223,7 @@ async function buildInto(
           : null;
       if (durationSec) music = { file, durationSec };
     } catch {
-      // The cut still exports; the README lists what came along.
+      // The cut still exports; the README and the page say that it was left out.
     }
   }
 
@@ -236,7 +240,11 @@ async function buildInto(
     ['timeline.edl', buildEdl(timeline)],
     [
       'README.txt',
-      nleReadme({ ...timeline, droppedShots: (input.recipe.droppedShots ?? 0) + skipped }),
+      nleReadme({
+        ...timeline,
+        droppedShots: (input.recipe.droppedShots ?? 0) + skipped,
+        musicLeftOut: Boolean(input.recipe.audioBedUrl?.trim()) && !music,
+      }),
     ],
   ];
   const srt = buildSrt(shots);
@@ -266,5 +274,8 @@ async function buildInto(
   stopIfPageGone();
   const zipPath = path.join(/* turbopackIgnore: true */ dir, `${folder}.zip`);
   await createZipFileFromDiskPaths(zipPath, entries);
-  return { zipPath, dir, shots: shots.length, skipped };
+  return {
+    ...{ zipPath, dir, shots: shots.length, skipped },
+    packed: { shots: packed, music: Boolean(music) },
+  };
 }

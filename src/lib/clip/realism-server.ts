@@ -5,7 +5,6 @@
  * file; the caller keeps it in the Gallery).
  */
 
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
@@ -34,6 +33,7 @@ import { readClipStream } from './finish-server';
 import { filmTempOsDir, resolveFfmpegBinary } from '../video/server-encode';
 import { throwIfCancelled, type ClipJobContext } from './clip-jobs-server';
 import { ffmpegFailureMessage } from './clip-jobs';
+import type { ToolOutputSource } from '@/lib/adult/tool-output-server';
 
 function run(bin: string, args: string[], signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -136,6 +136,8 @@ export type ChunkedRerenderContext = {
   dir: string;
   size: { width: number; height: number };
   fps: number;
+  /** The clip, for an upload made from it (or from a part made of it): madeFrom. */
+  clipSource: { sources: ToolOutputSource };
   signal?: AbortSignal;
   /** Cuts `chunk`'s frames out of `from` (a video as long as the clip) into `to`, as the clip's own. */
   cut: (from: string, to: string, chunk: ClipRealismChunk) => Promise<void>;
@@ -250,6 +252,14 @@ export async function rerenderClipInChunks(
       dir,
       size,
       fps,
+      clipSource: {
+        sources: {
+          url: input.clipUrl,
+          entryId: input.entryId,
+          bytes: fetched.buffer,
+          readFrom: fetched.readFrom,
+        },
+      },
       signal,
       cut,
     };
@@ -285,6 +295,7 @@ export async function rerenderClipInChunks(
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ part)),
         filename: `${how.uploadName}-${index}.mp4`,
         mimeType: 'video/mp4',
+        madeFrom: context.clipSource,
       });
       const result = await runHeavyComfyGraph<ComfyImageRef>({
         baseUrl,
@@ -362,13 +373,17 @@ export async function rerenderClipInChunks(
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ joined)),
       filename: how.outName,
       mimeType: 'video/mp4',
+      // Held while its source is (adult/tool-output-server.ts).
+      madeFrom: {
+        owner: input.userId ?? null,
+        sources: {
+          url: input.clipUrl,
+          entryId: input.entryId,
+          bytes: fetched.buffer,
+          readFrom: fetched.readFrom,
+        },
+      },
     });
-    // Held while its source is (adult/tool-output-server.ts).
-    linkToolOutput(
-      input.userId,
-      { url: input.clipUrl, entryId: input.entryId, bytes: fetched.buffer },
-      [{ ...uploaded, filename: uploaded.name }]
-    );
     const view = new URLSearchParams({
       filename: uploaded.name,
       subfolder: uploaded.subfolder ?? '',

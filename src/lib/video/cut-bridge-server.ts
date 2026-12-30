@@ -4,7 +4,6 @@
  * misreads its frames; MP4 / WebM with ffmpeg.
  */
 
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -163,10 +162,11 @@ export async function uploadCutBridgeFrame(input: {
     bytes: png,
     filename: `castcut-${typeof input.edge === 'string' ? `bridge-${input.edge}` : 'freeze'}.png`,
     mimeType: 'image/png',
+    // Held while its source is (adult/tool-output-server.ts).
+    madeFrom: {
+      owner: input.userId ?? null,
+      sources: { url: input.url, bytes: fetched.buffer, readFrom: fetched.readFrom },
+    },
   });
-  // Held while its source is (adult/tool-output-server.ts).
-  linkToolOutput(input.userId, { url: input.url, bytes: fetched.buffer }, [
-    { ...uploaded, filename: uploaded.name },
-  ]);
   return { filename: uploaded.name, ...(frame !== undefined && fps ? { frame, fps } : {}) };
 }

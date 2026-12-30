@@ -88,6 +88,9 @@ async function resolveAutoTextModel(): Promise<string> {
   return resolveServerTextModel();
 }
 
+/** The model did reply, with nothing in it that can be read (any other error: no reply came). */
+export class LlmReplyUnreadableError extends Error {}
+
 /** A hosted provider picked in the page, with no key of its own for this request. */
 export class LlmProviderKeyMissingError extends Error {
   constructor() {
@@ -604,7 +607,7 @@ async function ollamaNativeVisionCompletion(options: {
 
   const text = extractModelOutputText(data.message);
   if (!text) {
-    throw new Error(
+    throw new LlmReplyUnreadableError(
       'Vision model returned an empty response. If using a thinking model, ensure Ollama supports think:false or returns content.'
     );
   }
@@ -718,7 +721,9 @@ async function parseJsonResponseBody(response: Response): Promise<unknown> {
       // fall through
     }
     if (error instanceof RangeError) {
-      throw new Error('Vision model returned a response too deeply nested to parse.');
+      throw new LlmReplyUnreadableError(
+        'Vision model returned a response too deeply nested to parse.'
+      );
     }
     throw error;
   }
@@ -733,6 +738,7 @@ async function openAiCompatibleChatCompletion(options: {
   temperature?: number;
   extraBody?: Record<string, unknown>;
   signal?: AbortSignal;
+  keepComfyMemory?: boolean;
 }): Promise<string> {
   let requestBody: string;
   try {
@@ -768,7 +774,7 @@ async function openAiCompatibleChatCompletion(options: {
     const detail = await response.text();
     // No room on the GPU for the model: an idle ComfyUI on this machine lets go of its cached
     // models once, and the request goes again at once (ENGINE_PLAN phase 6; server only).
-    if (!roomMade && typeof window === 'undefined') {
+    if (!roomMade && !options.keepComfyMemory && typeof window === 'undefined') {
       const room = await import('./llm-room-server');
       if (room.isLlmGpuRoomFailure(detail)) {
         roomMade = true;
@@ -795,7 +801,7 @@ async function openAiCompatibleChatCompletion(options: {
 
   const text = extractChatCompletionText(data.choices?.[0]?.message);
   if (!text) {
-    throw new Error(
+    throw new LlmReplyUnreadableError(
       'LLM returned an empty response (content and reasoning_content were blank). Try raising max tokens or disabling thinking on the vision model.'
     );
   }
@@ -1210,6 +1216,8 @@ export async function visionCompletion(options: {
   endpoint?: LlmEndpointOverride;
   /** Stops the call; joined with the page request's (stopsWithPage). */
   signal?: AbortSignal;
+  /** Never ask an idle ComfyUI for room on the GPU: the call fails instead. */
+  keepComfyMemory?: boolean;
 }): Promise<string> {
   const signal = withRequestSignal(options.signal);
   signal?.throwIfAborted();
@@ -1261,6 +1269,7 @@ async function visionCompletionUnsafe(options: {
   model?: string;
   endpoint?: LlmEndpointOverride;
   signal?: AbortSignal;
+  keepComfyMemory?: boolean;
 }): Promise<string> {
   const { baseUrl, apiKey } = getLlmConfig(options.endpoint);
   await ensureLocalLlmFor(baseUrl);
@@ -1326,6 +1335,7 @@ async function visionCompletionUnsafe(options: {
 
   return openAiCompatibleChatCompletion({
     baseUrl,
+    keepComfyMemory: options.keepComfyMemory,
     apiKey,
     model: visionModel,
     messages: [

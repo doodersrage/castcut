@@ -1,5 +1,6 @@
 'use client';
 
+import { shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { useState } from 'react';
 import SideSheet from '@/components/ui/SideSheet';
 
@@ -107,7 +108,7 @@ export default function MobileFittingToolSections(vm: ViewModel) {
 
   const mobileContinueDay = continueDayHref ? toMobileStudioHref(continueDayHref) : null;
   const mobileDayHref = toMobileStudioHref(dayPlannerHref);
-  const plateUrl = referencePreviewUrl || toolSettings.referenceImageUrl?.trim() || '';
+  const plateUrl = referencePreviewUrl || shownPlateUrl(referenceImageUrl);
   // The one solid button (owner's item 4), picked as on the desk (outfit-main-action.ts).
   const mainAction = outfitMainAction({
     hasPlate: Boolean(plateUrl),
@@ -125,7 +126,7 @@ export default function MobileFittingToolSections(vm: ViewModel) {
     enabled: true,
     fullChecks: autoReviewTryOns,
     compareTryOns,
-    plateUrl: toolSettings.referenceImageUrl?.trim() || '',
+    plateUrl: referenceImageUrl,
     plateFilename: toolSettings.referenceImageFilename?.trim() || '',
     customGarmentDescription: toolSettings.customGarmentDescription,
     customPose: toolSettings.tryOnPose,

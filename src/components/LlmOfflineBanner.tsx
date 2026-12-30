@@ -97,25 +97,28 @@ export default function LlmOfflineBanner() {
         </p>
         {notice.baseUrl ? (
           <p className="type-caption text-[var(--text-muted)]" data-testid="llm-offline-detail">
-            The server tried <code>{notice.baseUrl}</code>
+            The server tried <code className="break-all">{notice.baseUrl}</code>
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <button
           type="button"
-          className="ui-btn-secondary px-3 py-1.5 text-xs"
+          className="ui-btn-secondary min-h-[44px]! px-3 py-1.5 text-xs"
           data-testid="llm-offline-retry"
           onClick={() => void refreshSharedHealth({ force: true })}
         >
           Check again
         </button>
-        <Link href={settingsTabHref('llm')} className="ui-btn-ghost px-3 py-1.5 text-xs">
+        <Link
+          href={settingsTabHref('llm')}
+          className="ui-btn-ghost min-h-[44px]! px-3 py-1.5 text-xs"
+        >
           LLM settings
         </Link>
         <button
           type="button"
-          className="ui-btn-ghost px-3 py-1.5 text-xs"
+          className="ui-btn-ghost min-h-[44px]! px-3 py-1.5 text-xs"
           data-testid="llm-offline-dismiss"
           aria-label="Dismiss the language model notice"
           onClick={() => {

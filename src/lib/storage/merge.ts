@@ -1,3 +1,5 @@
+import type { SharedToolSettings, ToolSettingsCache } from '../settings/cache';
+import { CAST_SETTINGS_FIELDS } from '../settings/cast-fields';
 import { withMergedToolRecords } from './tool-record-merge';
 
 export type LoaderMapDiffSample = {
@@ -230,15 +232,29 @@ export function localSessionStackLooksEmpty(shared?: Record<string, unknown>): b
   return !hasLoras && !hasCurrentLoras && !hasEmbeds && !hasIdentity;
 }
 
-/** Copy server Generate-session stack fields onto local shared settings. */
+const openCast = (shared: Record<string, unknown>): string =>
+  typeof shared.activeCharacterId === 'string' ? shared.activeCharacterId.trim() : '';
+
+const isCastField = (key: string): boolean =>
+  (CAST_SETTINGS_FIELDS as readonly string[]).includes(key);
+
+/**
+ * Copy server Generate-session stack fields onto local shared settings. The face picture is its
+ * Cast's: the server's is left out when another Cast is open there than here. `looseFace` takes it
+ * as well when no Cast is open on one side.
+ */
 export function applyServerSessionStack<T extends { shared?: Record<string, unknown> }>(
   local: T,
-  server: { shared?: Record<string, unknown> }
+  server: { shared?: Record<string, unknown> },
+  options: { looseFace?: boolean } = {}
 ): T {
   const serverShared = server.shared ?? {};
   const localShared = local.shared ?? {};
   const nextShared = { ...localShared };
+  const [there, here] = [openCast(serverShared), openCast(localShared)];
+  const takeFace = there === here || (options.looseFace === true && (!there || !here));
   for (const key of SERVER_SESSION_STACK_KEYS) {
+    if (!takeFace && isCastField(key)) continue;
     if (serverShared[key] !== undefined) {
       nextShared[key] = serverShared[key];
     }
@@ -246,16 +262,130 @@ export function applyServerSessionStack<T extends { shared?: Record<string, unkn
   return { ...local, shared: nextShared };
 }
 
+const STRENGTHS_KEY = 'sessionLoraStrengthOverridesByModel';
+
+const FLAT_STRENGTHS_KEY = 'sessionLoraStrengthOverrides';
+
+const openModel = (shared: Record<string, unknown>): string =>
+  typeof shared.model === 'string' ? shared.model.trim() : '';
+
+/**
+ * A side's LoRA strengths per model. Settings from before there was a map have only the flat field:
+ * it is the open model's, as loading reads it (settings/cache.ts).
+ */
+function strengthsOf(shared: Record<string, unknown>): Record<string, object> {
+  const byModel = (shared[STRENGTHS_KEY] ?? {}) as Record<string, object>;
+  const flat = (shared[FLAT_STRENGTHS_KEY] ?? {}) as object;
+  const model = openModel(shared);
+  return Object.keys(byModel).length === 0 && model && Object.keys(flat).length > 0
+    ? { [model]: flat }
+    : byModel;
+}
+
+/**
+ * The flat field holds the open model's strengths, whichever side the map came from. With none in
+ * the map: what the side with this model open has there (the first of them counts).
+ */
+function withOpenModelStrengths(
+  shared: Record<string, unknown>,
+  sides: Record<string, unknown>[]
+): Record<string, unknown> {
+  const model = openModel(shared);
+  if (!model || shared[FLAT_STRENGTHS_KEY] === undefined) return shared;
+  const own = sides.find(side => openModel(side) === model)?.[FLAT_STRENGTHS_KEY];
+  const byModel = (shared[STRENGTHS_KEY] ?? {}) as Record<string, object>;
+  return { ...shared, [FLAT_STRENGTHS_KEY]: byModel[model] ?? own ?? {} };
+}
+
+/**
+ * LoRA strengths changed here during a start's wait (`before` is from before it), put onto the
+ * joined map. A model that had none here: joined with the server's per LoRA, for nothing was cleared
+ * here and the server's others are only missing. A model whose last one was cleared: gone.
+ */
+function withStrengthsOfWait(
+  joined: object,
+  before: Record<string, unknown>,
+  latest: Record<string, unknown>,
+  server: Record<string, unknown>
+): Record<string, object> {
+  const [had, has, there] = [strengthsOf(before), strengthsOf(latest), strengthsOf(server)];
+  const next = { ...joined } as Record<string, object>;
+  for (const model of Object.keys(has)) {
+    if (!had[model]) next[model] = { ...there[model], ...has[model] };
+  }
+  for (const model of Object.keys(had)) {
+    if (!has[model]) delete next[model];
+  }
+  return next;
+}
+
+/** Without the LoRA strengths this browser had in `stored` and has no more in `latest`. */
+function withoutCleared(
+  strengths: Record<string, object>,
+  stored: Record<string, unknown>,
+  latest: Record<string, unknown>
+): Record<string, object> {
+  const [had, has] = [strengthsOf(stored), strengthsOf(latest)];
+  const next = { ...strengths };
+  for (const [model, before] of Object.entries(had)) {
+    const cleared = Object.keys(before).filter(id => !(id in (has[model] ?? {})));
+    if (!cleared.length || !next[model]) continue;
+    const left = Object.entries(next[model]).filter(([id]) => !cleared.includes(id));
+    if (left.length) next[model] = Object.fromEntries(left);
+    else delete next[model];
+  }
+  return next;
+}
+
+/** Settings as one side of a start has them. */
+export type SettingsSide = { shared?: Partial<SharedToolSettings>; tools?: ToolSettingsCache };
+
+/**
+ * Puts what this page saved during a start's wait beside the server's (day/short-start.ts):
+ * registered, as storage never imports a feature. `onlyFirst`: only where this browser had none.
+ * `last`: the server's copy that an earlier start on this page joined; what is here was made from it.
+ */
+export type StartJoin = (
+  merged: SettingsSide,
+  sides: Record<'before' | 'page' | 'server', SettingsSide> & { last?: SettingsSide },
+  onlyFirst?: boolean
+) => ToolSettingsCache | undefined;
+
+let startJoin: StartJoin = merged => merged.tools;
+export const registerStartJoin = (join: StartJoin): void => void (startJoin = join);
+
+let joined = 0;
+let last: SettingsSide | undefined;
+let cleared = false;
+/** This browser's data was cleared (`reset`): what it holds next isn't made from what was here. */
+export const forgetLastStart = (reset = false): void => {
+  last = undefined;
+  cleared = reset;
+};
+const joinAtStart: StartJoin = (merged, sides, onlyFirst) => {
+  joined += 1;
+  const withLast = { ...sides, ...(cleared ? { before: {} } : {}), last };
+  last = sides.server;
+  cleared = false;
+  return startJoin(merged, withLast, onlyFirst);
+};
+/** Counts the answers joined: a page drawn before the last one is behind what is stored. */
+export const startsJoined = (): number => joined;
+/** A save from such a page: `before` is what it had drawn, so only its own change counts. */
+export const joinLateSave: StartJoin = (...sides) => startJoin(...sides);
+
 /**
  * A fresh profile's startup pull of the server's settings: the server's fields win and local
  * tools win — except shared fields changed on this page while the pull was in flight (a toggle
  * flipped in the first seconds, which the pull put back to the server's value; with a big gallery
  * to pull first the window is seconds long). `before` is local as the pull started, `latest` as
- * it lands.
+ * it lands. `before` can be the defaults, read before browser storage was ready: then all that was
+ * stored here counts as changed and stays. A LoRA strength cleared meanwhile shows only against
+ * `stored`, the settings this browser had.
  */
 export function mergeStartupServerSettings<
   T extends { shared?: Record<string, unknown>; tools?: object },
->(before: T, latest: T, server: T): T {
+>(before: T, latest: T, server: T, stored: T = before): T {
   const beforeShared = before.shared ?? {};
   const latestShared = latest.shared ?? {};
   const edited: Record<string, unknown> = {};
@@ -263,6 +393,18 @@ export function mergeStartupServerSettings<
     if (JSON.stringify(beforeShared[key]) !== JSON.stringify(latestShared[key])) {
       edited[key] = latestShared[key];
     }
+  }
+  if (edited[STRENGTHS_KEY]) {
+    const serverShared = server.shared ?? {};
+    edited[STRENGTHS_KEY] = withStrengthsOfWait(
+      {
+        ...strengthsOf(serverShared),
+        ...(edited[STRENGTHS_KEY] as object),
+      },
+      beforeShared,
+      latestShared,
+      serverShared
+    );
   }
   const merged = applyServerSessionStack(
     {
@@ -278,7 +420,23 @@ export function mergeStartupServerSettings<
     },
     server
   );
-  return { ...merged, shared: { ...merged.shared, ...edited } };
+  // Also when the server has them only in the flat field: this browser's empty one doesn't count.
+  const serverStrengths = strengthsOf(server.shared ?? {});
+  if (!edited[STRENGTHS_KEY] && Object.keys(serverStrengths).length > 0) {
+    edited[STRENGTHS_KEY] = serverStrengths;
+  }
+  if (edited[STRENGTHS_KEY]) {
+    const strengths = edited[STRENGTHS_KEY] as Record<string, object>;
+    edited[STRENGTHS_KEY] = withoutCleared(strengths, stored.shared ?? {}, latestShared);
+  }
+  const settings = {
+    ...merged,
+    shared: withOpenModelStrengths({ ...merged.shared, ...edited }, [
+      latestShared,
+      server.shared ?? {},
+    ]),
+  };
+  return { ...settings, tools: joinAtStart(settings, { before: stored, page: latest, server }) };
 }
 
 export function mergeSettingsCache<
@@ -288,7 +446,7 @@ export function mergeSettingsCache<
     tools?: object;
     installedPlugins?: Array<{ id: string; updatedAt?: number } & Record<string, unknown>>;
   },
->(local: T, server: T): T {
+>(local: T, server: T, options: { beforeWait?: T } = {}): T {
   const localTime = local.updatedAt ?? 0;
   const serverTime = server.updatedAt ?? 0;
   const preferLocal = localTime >= serverTime;
@@ -328,16 +486,40 @@ export function mergeSettingsCache<
     }
   }
 
-  return {
+  const [loserShared, winnerShared] = [loser.shared ?? {}, winner.shared ?? {}];
+  // The LoRA strengths as the active LoRAs: per model. Beside the list, not in it: the list is also
+  // what the conflict window compares and names.
+  const joined = { ...strengthsOf(loserShared), ...strengthsOf(winnerShared) };
+  const [localShared, serverShared] = [local.shared ?? {}, server.shared ?? {}];
+  const strengths = options.beforeWait
+    ? withStrengthsOfWait(joined, options.beforeWait.shared ?? {}, localShared, serverShared)
+    : joined;
+  if (options.beforeWait || Object.keys(strengths).length > 0) {
+    sharedMaps[STRENGTHS_KEY] = strengths;
+  }
+
+  const shared: Record<string, unknown> = { ...loserShared, ...winnerShared, ...sharedMaps };
+  // Two different Casts: the newer side's stays open with her own face picture, look, place and
+  // the like. What she has none of isn't filled in from the other Cast.
+  const [lost, won] = [openCast(loserShared), openCast(winnerShared)];
+  if (lost && won && lost !== won) {
+    for (const key of CAST_SETTINGS_FIELDS) {
+      if (winnerShared[key] === undefined) delete shared[key];
+    }
+  }
+
+  const merged = {
     ...loser,
     ...winner,
     updatedAt: Math.max(localTime, serverTime) || undefined,
-    shared: {
-      ...(loser.shared ?? {}),
-      ...(winner.shared ?? {}),
-      ...sharedMaps,
-    },
+    shared: withOpenModelStrengths(
+      shared,
+      options.beforeWait ? [localShared, serverShared] : [winnerShared, loserShared]
+    ),
     tools: withMergedToolRecords({ ...(loser.tools ?? {}), ...(winner.tools ?? {}) }, loser.tools),
     ...(installedPlugins ? { installedPlugins } : {}),
   } as T;
+  if (!options.beforeWait) return merged;
+  const sides = { before: options.beforeWait, page: local, server };
+  return { ...merged, tools: joinAtStart(merged, sides, true) };
 }

@@ -30,9 +30,14 @@ import { buildFixAreaMasks, fillMaskedGrey, type FixAreaFeather } from '@/lib/ed
 import { locateFaceInComfy } from '@/lib/face/locate-server';
 import { computeFaceBoxCropRect } from '@/lib/face/portrait-face-crop';
 import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import {
+  hashedSource,
+  linkToolOutput,
+  sourceRefs,
+  type ToolOutputSource,
+} from '@/lib/adult/tool-output-server';
 import { linkAdultJobOutputs, recordAdultJobSources } from '@/lib/sqlite/adult-held';
-import { sha256Hex } from '@/lib/comfyui/comfy-input-upload-server';
+import { noteToolJob } from '@/lib/sqlite/tool-jobs';
 
 /** ComfyUI client id of fix jobs (the queue shows them as the app's). */
 export const FIX_AREA_CLIENT_ID = 'castcut-fix-area';
@@ -73,12 +78,15 @@ export async function resolveFaceReference(input: {
    * staged from those bytes: never read straight from ComfyUI. Returns what it read, to link to.
    */
   readFace?: (ref: ComfyImageRef) => Promise<{ name: string; bytes: Uint8Array }>;
-}): Promise<{ name: string | null; note?: string; source?: { url: string; bytes: Uint8Array } }> {
+}): Promise<{ name: string | null; note?: string; source?: ToolOutputSource }> {
   if (input.faceUrl) {
     const ref = parseComfyViewRef(input.faceUrl);
     if (ref && input.readFace) {
       const read = await input.readFace(ref);
-      return { name: read.name, source: { url: viewUrlOf(ref), bytes: read.bytes } };
+      return {
+        name: read.name,
+        source: { url: viewUrlOf(ref), bytes: read.bytes, readFrom: null },
+      };
     }
     if (ref) return { name: await stageComfyImageAsInput(input.baseUrl, ref, 'fix-area-face') };
   }
@@ -96,10 +104,12 @@ export async function resolveFaceReference(input: {
   };
   const readInput = async (name: string) => {
     try {
-      return await sharp(Buffer.from(await fetchComfyBytes(input.baseUrl, inputRef(name))))
+      const bytes = await fetchComfyBytes(input.baseUrl, inputRef(name));
+      const raw = await sharp(Buffer.from(bytes))
         .removeAlpha()
         .raw()
         .toBuffer({ resolveWithObject: true });
+      return { ...raw, bytes };
     } catch {
       return null;
     }
@@ -147,6 +157,9 @@ export async function resolveFaceReference(input: {
     filename: 'fix-area-face.png',
     mimeType: 'image/png',
     timeoutMs: 30000,
+    madeFrom: {
+      sources: { url: viewUrlOf(inputRef(found.plate)), bytes: plate.bytes, readFrom: null },
+    },
   });
   return { name: staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name };
 }
@@ -313,17 +326,26 @@ export async function queueFixAreaInComfy(input: {
     denoise: input.denoise,
   });
   const fill = fillMaskedGrey(stillPixels, masks.hard, 3);
-  const upload = async (bytes: Uint8Array, filename: string) => {
+  const PAINTED = { noPicture: 'a mask of the painted area' };
+  const owner = adultOwnerOf(input.fileReader);
+  // As stored: readSourceFor turns nothing.
+  const stillSource = { url: input.imageUrl, bytes: stillBytes, readFrom: null };
+  const upload = async (
+    bytes: Uint8Array,
+    filename: string,
+    source: ToolOutputSource | { noPicture: string }
+  ) => {
     const staged = await uploadComfyInputContent({
       baseUrl,
       bytes,
       filename,
       mimeType: 'image/png',
       timeoutMs: 30000,
+      madeFrom: 'noPicture' in source ? source : { owner, sources: source },
     });
     return staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   };
-  const face: { name: string | null; note?: string; source?: { url: string; bytes: Uint8Array } } =
+  const face: { name: string | null; note?: string; source?: ToolOutputSource } =
     mode === 'face'
       ? await resolveFaceReference({
           baseUrl,
@@ -331,7 +353,8 @@ export async function queueFixAreaInComfy(input: {
           faceUrl: input.faceUrl,
           readFace: async ref => {
             const bytes = await readSourceFor(input.fileReader, baseUrl, ref);
-            return { name: await upload(bytes, 'fix-area-face.png'), bytes };
+            const source = { url: viewUrlOf(ref), bytes, readFrom: null };
+            return { name: await upload(bytes, 'fix-area-face.png', source), bytes };
           },
         })
       : { name: null };
@@ -340,18 +363,14 @@ export async function queueFixAreaInComfy(input: {
   const [stillName, fillName, hardMaskName, softMaskName] = await Promise.all([
     stillRef.type === 'input'
       ? stageComfyImageAsInput(baseUrl, stillRef, 'fix-area-still')
-      : upload(stillBytes, `fix-area-still${stillExt}`),
-    upload(await pngFromRaw(fill, width, height, 3), 'fix-area-fill.png'),
-    upload(await pngFromRaw(masks.hard, width, height, 1), 'fix-area-mask-hard.png'),
-    upload(await pngFromRaw(masks.soft, width, height, 1), 'fix-area-mask-soft.png'),
+      : upload(stillBytes, `fix-area-still${stillExt}`, stillSource),
+    upload(await pngFromRaw(fill, width, height, 3), 'fix-area-fill.png', stillSource),
+    upload(await pngFromRaw(masks.hard, width, height, 1), 'fix-area-mask-hard.png', PAINTED),
+    upload(await pngFromRaw(masks.soft, width, height, 1), 'fix-area-mask-soft.png', PAINTED),
   ]);
   // What the fix is made from: the still, and the face picture it was fixed with. Its staged
   // copies (the still, the greyed-out still) and every candidate follow them: held while they are.
-  const owner = adultOwnerOf(input.fileReader);
-  const sources = [
-    { url: input.imageUrl, bytes: stillBytes },
-    ...(face.source ? [face.source] : []),
-  ];
+  const sources = [stillSource, ...(face.source ? [face.source] : [])];
   const asInput = (name: string) => {
     const slash = name.lastIndexOf('/');
     return {
@@ -365,7 +384,7 @@ export async function queueFixAreaInComfy(input: {
     asInput(fillName),
     ...(face.source && face.name ? [asInput(face.name)] : []),
   ]);
-  const jobSources = sources.map(each => ({ url: each.url, sha256: sha256Hex(each.bytes) }));
+  const jobSources = sourceRefs(sources.map(hashedSource));
 
   const count = Math.min(4, Math.max(1, Math.round(input.candidates ?? FIX_AREA_CANDIDATES)));
   const seeds =
@@ -426,6 +445,7 @@ export async function queueFixAreaInComfy(input: {
     // Its result is linked to the still when it lands (readFixAreaJob). Can't be recorded: the
     // fix fails, and a result that lands anyway is checked itself (adult/tool-output-check.ts).
     recordAdultJobSources(promptId, owner, jobSources);
+    noteToolJob(promptId);
   }
   const identityNote =
     mode !== 'face'

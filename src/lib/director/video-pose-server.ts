@@ -141,6 +141,7 @@ export async function readVideoPoses(input: {
       bytes,
       filename: 'castcut-director-video.mp4',
       mimeType: 'video/mp4',
+      madeFrom: { sources: { bytes: input.video, readFrom: null } },
     });
     // The same video again is the same graph: runComfyUtilityGraph runs it past ComfyUI's cache.
     const { result } = await runComfyUtilityGraph({

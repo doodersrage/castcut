@@ -5,7 +5,8 @@
  * stored with an address the server no longer uses still runs. Nothing stored is rewritten.
  */
 import { resolveIdentityLockApiUrl } from '@/lib/character/identity-lock-host';
-import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
+import { getComfyUiBaseUrl, isServerDefaultComfyUrl } from '@/lib/comfyui/client';
+import { ensureComfyUiPoolStatsForQueue, parseComfyUiPool } from '@/lib/comfyui/pool';
 import { isConfiguredComfyUiAddress } from '@/lib/server/engine-addresses';
 import { readRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
@@ -56,18 +57,34 @@ export function withConfiguredRunComfy(bundle: RunBundle): RunBundle {
   return moved ? withComfyNote(next) : next;
 }
 
+/** The address a run comes with: its identity picture's pin, else its settings' own. */
+function runNamedComfyUrl(bundle: RunBundle | null): string | undefined {
+  const { queue } = bundle ?? {};
+  return (
+    (queue && resolveIdentityLockApiUrl(queue.shared)) || textOf(queue?.comfyUi.apiUrl) || undefined
+  );
+}
+
 /**
  * The one ComfyUI a run uploads to, sends its jobs to and waits on (#558): the one its identity
  * picture is pinned to (its takes are sent there), else its settings' own, else the server's.
  * Resolved once per start: with a pool, asking again can name another member.
  */
 export function runComfyUrl(bundle: RunBundle | null): string {
-  const { queue } = bundle ?? {};
-  const named =
-    (queue && resolveIdentityLockApiUrl(queue.shared)) ||
-    textOf(queue?.comfyUi.apiUrl) ||
-    undefined;
-  return getComfyUiBaseUrl({ apiUrl: named }).replace(/\/+$/, '');
+  return getComfyUiBaseUrl({ apiUrl: runNamedComfyUrl(bundle) }).replace(/\/+$/, '');
+}
+
+/**
+ * {@link runComfyUrl} as a run starts. With no address of its own a pool member is picked for it:
+ * how the members are doing is read first, as the queue does, so one that is down isn't (#633).
+ * One ComfyUI, or a run that has its address: nothing is asked.
+ */
+export async function runComfyUrlAtStart(bundle: RunBundle | null): Promise<string> {
+  const named = runNamedComfyUrl(bundle);
+  if ((!named || isServerDefaultComfyUrl(named)) && parseComfyUiPool().length > 1) {
+    await ensureComfyUiPoolStatsForQueue().catch(() => null);
+  }
+  return runComfyUrl(bundle);
 }
 
 /**
@@ -78,6 +95,24 @@ export function runComfyUrl(bundle: RunBundle | null): string {
 export function runJobComfyUrl(promptId: string, runUrl: string): string {
   const sent = readSubmittedGraph(promptId)?.comfyUrl;
   return sent && isConfiguredComfyUiAddress(sent) ? sent : runUrl;
+}
+
+/**
+ * The ComfyUI that has a take's picture: the one its own address names, when this server is set up
+ * with it, else `runUrl`. A re-check, or a run picked up again, can be on another pool member than
+ * the take, and that one may hold another picture under the same name.
+ */
+export function pictureComfyUrl(imageUrl: string, runUrl: string): string {
+  const named = textOf(comfyUrlParam(imageUrl));
+  return named && isConfiguredComfyUiAddress(named) ? named.replace(/\/+$/, '') : runUrl;
+}
+
+function comfyUrlParam(imageUrl: string): string | null {
+  try {
+    return new URL(imageUrl, 'http://castcut.invalid').searchParams.get('comfyUrl');
+  } catch {
+    return null;
+  }
 }
 
 type NotedRun = { planNotes?: unknown };

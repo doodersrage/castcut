@@ -1,5 +1,6 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { releaseInterruptedStoryWrites } from '@/hooks/roleplay/story-beat-edit';
 import { withStoryPlaceLead } from '@/lib/story/place-lead';
 import { storyTwoPeopleLine, stripStoryTwoPeopleLine } from '@/lib/story/two-people';
@@ -84,6 +85,7 @@ import {
   type RoleplayBio,
   type RoleplayContentId,
   type RoleplayStoryBeat,
+  roleplayStoryFactsFor,
 } from '@/lib/story/roleplay';
 import type { RoleplayBeatOutput } from '@/lib/story/roleplay-film';
 import { withStoryAdultAges } from '@/lib/story/adult-ages';
@@ -155,6 +157,12 @@ import { loadLocations } from '@/lib/location/records';
 const withForcedPeople = (people: 1 | 2 | undefined) => (people ? { forcePeople: people } : {});
 
 /** The Cast face pin must not be the underwear plate on a nude beat either. */
+/** No face crop: the scene goes on without it. Its picture refused: the step stops and says so. */
+function faceOrStop(error: unknown): null {
+  if (error instanceof UploadSourceRefused) throw error;
+  return null;
+}
+
 function nudeFaceIdentityParams(nudeFace: string | null): Record<string, unknown> {
   return nudeFace ? { ipAdapterImageFilename: nudeFace, ipAdapterImageFilenames: [nudeFace] } : {};
 }
@@ -325,7 +333,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
     }
   }, [openedAt, storyRef, toolSettings.story, updateToolSettings]);
 
-  const storyFactsText = toolSettings.storyFacts?.text;
+  const storyFactsText = roleplayStoryFactsFor(toolSettings.storyFacts, toolSettings.story);
   const dressForRating = useCallback(
     (prompt: string, headcount?: number) => {
       if (adult) return prompt;
@@ -416,7 +424,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         referenceUrl: referenceImageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-      }).catch(() => null);
+      }).catch(faceOrStop);
     },
     [
       adult,
@@ -451,7 +459,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         referenceUrl: referenceImageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-      }).catch(() => null);
+      }).catch(faceOrStop);
     },
     [playAs, referenceImageFilename, referenceImageUrl, shared.model, stampRoleplayCharacter]
   );
@@ -514,10 +522,23 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         return recipe && extra?.trim() ? `${recipe} ${extra.trim()}` : recipe;
       }
       const queueModel = stillOpts?.queueModel ?? shared.model;
+      const beatLayout = parseIntimateLayout(beat.blurb);
+      const beatHasPartner =
+        /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+yours\b/i.test(
+          beat.blurb ?? ''
+        ) ||
+        /\b(?:shadowed\s+figure|unseen\s+(?:guest|figure|stranger)|(?:his|their|the\s+(?:figure|stranger|partner|lover))['’]s\s+(?:hands?|fingers?|arms?|mouth|lips|body|hips|shoulder|chest|thighs))\b/i.test(
+          beat.blurb ?? ''
+        ) ||
+        (!leadIsMan() &&
+          /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+him\b|\bhis\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+his\b|\bwaits?\s+for\s+him\b/i.test(
+            beat.blurb ?? ''
+          ));
+      // Never send a solo recipe when the drawn pose guide has two skeletons.
       const isSoloBeat =
-        toolSettings.intimateMix === 'solo' ||
-        guideLayout === 'solo' ||
-        parseIntimateLayout(beat.blurb) === 'solo';
+        clothed?.people !== 2 &&
+        (beatLayout === 'solo' ||
+          (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo')));
       if (isSoloBeat) {
         const soloRecipe = buildStoryRapidSoloRecipe({
           model: queueModel,
@@ -532,12 +553,17 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           return extra?.trim() ? `${soloRecipe} ${extra.trim()}` : soloRecipe;
         }
       }
+      // Never send a two-person sex recipe when the drawn pose guide only has one skeleton.
+      if (clothed?.people === 1) {
+        return null;
+      }
       const outfit = !hasGarmentImage
-        ? storyLastOutfitPhrase([beat]) ||
+        ? storyLastOutfitPhrase([beat], { includeIntimate: true }) ||
           storyLastOutfitPhrase(
-            beat.prompt ? [{ ...beat, stillBrief: roleplayStillBrief(beat.prompt) }] : undefined
+            beat.prompt ? [{ ...beat, stillBrief: roleplayStillBrief(beat.prompt) }] : undefined,
+            { includeIntimate: true }
           ) ||
-          storyLastOutfitPhrase(storyRef.current) ||
+          storyLastOutfitPhrase(storyRef.current, { includeIntimate: true }) ||
           undefined
         : undefined;
       const recipe = buildStoryRapidDuoRecipe({
@@ -1225,6 +1251,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                   },
                 }
               : {}),
+            rating: content,
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
             ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: {} }
@@ -1516,6 +1543,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                   parentGalleryEntryId: parentEntry?.id,
                 }
               : {}),
+            rating: content,
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
             ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: { strong: options?.strongAgeLine === true } }

@@ -69,13 +69,12 @@ import {
   adultParentLookup,
   isGalleryEntryHiddenIn,
   isGalleryEntryOwnerVisiblePending,
-  pictureCheckHold,
   propagateAdultCheck,
   withPictureHoldReleased,
   withoutHiddenGalleryEntries,
   type GalleryAdultCheck,
 } from './adult-check';
-import { addedEntryAdultMark, pictureCheckHoldWanted } from './picture-check';
+import { addedEntryAdultMark } from './picture-check';
 
 export type { ComfyGalleryEntry, GalleryPlayChecks } from './comfyui-gallery-entry';
 import { mergeGalleryPlayChecks } from './play-checks';
@@ -1207,10 +1206,14 @@ export function setGalleryAdultCheck(
   });
   if (!changed) return false;
   // What was made from it follows its mark (a clip of a still withheld later is withheld too).
-  // One it was only held by, never read itself, is read now (picture-check.ts).
+  // One that only had its source's mark gets its own full check now (adult-recheck.ts), with the
+  // picture reader on or off. A failed job has no picture; a film follows its shots.
   const now = Date.now();
   const next = propagateAdultCheck(updatedList, marked, now, {
-    holdForRead: entry => (pictureCheckHoldWanted(entry) ? pictureCheckHold(now) : undefined),
+    holdForRead: entry =>
+      entry.status === 'error' || entry.cutRecipe?.shots?.length
+        ? undefined
+        : { state: 'pending', sweep: true, reason: 'held until it is checked itself', at: now },
   }).map(entry =>
     entry.adultCheck?.state === 'withheld' && entry.adultCheck.inherited
       ? withoutDurableCopies(entry)

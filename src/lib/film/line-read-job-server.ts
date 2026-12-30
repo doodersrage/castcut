@@ -8,6 +8,9 @@
  * Recorded after every line (sqlite/server-jobs.ts, kind 'lines'). Jobs read one after another,
  * never two lines at once (one voice engine, one GPU). A line that fails is counted and left: the
  * page reads it itself, as it did before there was a job.
+ *
+ * Each job's lines are read for the account that asked for them. With sign-in on, a
+ * job whose account is gone, disabled or not known reads none.
  */
 import { randomUUID } from 'node:crypto';
 import { renderNarration } from './narration-server';
@@ -16,6 +19,8 @@ import {
   listInterruptedServerJobs,
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
+import { jobOwnerRefusal } from '../auth/run-owner-server';
+import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
 import { keepServerLines, readServerLinesKeptSince, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
 import { narrationInputFrom } from './narration-input';
@@ -183,12 +188,42 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
   record(job);
 }
 
+/** Its account may not have its lines read: the rest are left, and the administrator is told. */
+function refuse(job: Entry, why: string): void {
+  job.failed += job.total - job.done;
+  job.done = job.total;
+  job.status = 'error';
+  job.error = `Not read: ${why}. The cut itself is unchanged.`;
+  job.updatedAt = Date.now();
+  record(job);
+  addServerNotice({
+    key: `lines:${job.id}`,
+    // No one's: with sign-in on the administrators read it (server-notices.ts).
+    owner: null,
+    title: `Lines for ${job.label} were not read`,
+    body: job.error,
+    href: '/cut',
+    tone: 'danger',
+  });
+}
+
 function run(job: Entry): void {
+  let refused = false;
   for (const line of job.lines.slice(job.done)) {
-    lineQueue.chain = lineQueue.chain.then(() => readOne(job, line));
+    lineQueue.chain = lineQueue.chain.then(async () => {
+      if (refused || jobs.get(job.id) !== job) return;
+      const why = jobOwnerRefusal(job.owner, 'asked for them');
+      if (why) {
+        refused = true;
+        refuse(job, why);
+        return;
+      }
+      // For its own account.
+      await runAsComfyOwner(job.owner, () => readOne(job, line));
+    });
   }
   lineQueue.chain = lineQueue.chain.then(() => {
-    if (jobs.get(job.id) !== job) return;
+    if (refused || jobs.get(job.id) !== job) return;
     job.status = job.failed === job.total && job.total > 0 ? 'error' : 'completed';
     job.updatedAt = Date.now();
     record(job);

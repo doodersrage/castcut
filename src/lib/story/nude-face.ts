@@ -1,5 +1,6 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import type { CharacterRecord } from '@/lib/character/os';
 import { resolveDayCastPlate } from '@/lib/day/plate';
 import { resolveDayNudeIdentityPlateWithFaceCrop } from '@/lib/day/nude-face-crop';
@@ -69,7 +70,8 @@ export async function resolveStoryNudeFaceFilename(input: {
         comfyUrl: input.comfyUrl?.trim() || undefined,
       });
       filename = uploaded?.filename?.trim() || null;
-    } catch {
+    } catch (error) {
+      if (error instanceof UploadSourceRefused) throw error;
       filename = null;
     }
   }

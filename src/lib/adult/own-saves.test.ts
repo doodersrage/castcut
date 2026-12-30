@@ -5,6 +5,8 @@
  * sign-in off and on.
  */
 
+import { keptFileRef } from './kept-media-address';
+import { cleanStillsPass, stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -38,7 +40,10 @@ async function load() {
     session: await import('../auth/session'),
     access: await import('../comfyui/file-access-server'),
     held: await import('../sqlite/adult-held'),
+    versions: await import('../sqlite/picture-versions'),
     seal: await import('../gallery/adult-seal-server'),
+    ratings: await import('../sqlite/job-rating'),
+    toolJobs: await import('../sqlite/tool-jobs'),
     untraced: await import('./untraced-file-check-server'),
     gallery: await import('../sqlite/gallery'),
     media: await import('../gallery/media-store'),
@@ -97,7 +102,7 @@ function resetStores() {
 
 /** The picture check: it can't run (no model, no vision model), or it reads everything clean. */
 function checkReads(answer: 'nothing' | 'clean') {
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: async () =>
       answer === 'clean'
         ? { flag: 'clean', score: 0.01 }
@@ -106,7 +111,7 @@ function checkReads(answer: 'nothing' | 'clean') {
     askClip: async () => null,
     passes: () => false,
     log: () => {},
-  });
+  }));
 }
 
 beforeEach(() => {
@@ -261,13 +266,19 @@ function take(who: Who, id: string, how: { traced: boolean; kept?: boolean; prom
  */
 function outputChecked(id: string) {
   const name = `${id}.png`;
-  m.owners.writeComfyFileCheck(
+  stillPassed(m.owners,
     adultFileKey(file(name))!,
-    createHash('sha256').update(Buffer.from(`bytes of ${name}`)).digest('hex'),
-    'clear',
-    'its own picture check passed'
-  );
+    createHash('sha256').update(Buffer.from(`bytes of ${name}`)).digest('hex'));
   refresh();
+}
+
+/** The same of a still the app saved from it: its own check has passed too (stand-in rows). */
+function savedChecked(who: Who, ...ids: string[]) {
+  for (const id of ids) {
+    const kept = m.media.readGalleryOriginalFile({ userId: who.userId, entryId: id })!;
+    const ref = keptFileRef(who.userId ?? '', id, 0, kept.filename ?? '');
+    stillPassed(m.owners, adultFileKey(ref)!, createHash('sha256').update(kept.buffer).digest('hex'));
+  }
 }
 
 /** Deleted: its row and its kept copy. */
@@ -333,15 +344,23 @@ describe('the one pass over saved data and the adult check’s records', () => {
         m.held.ADULT_LINKS_KEY,
         m.held.ADULT_JOB_SOURCES_KEY,
         m.held.ADULT_OWN_CHECK_KEY,
+        m.held.ADULT_FULL_CHECK_KEY,
+        m.ratings.JOB_RATING_KEY,
+        m.ratings.JOB_RATING_SINCE_KEY,
+        m.toolJobs.TOOL_JOB_KEY,
         m.owners.COMFY_INPUT_SHA_KEY,
+        m.owners.COMFY_FILE_JOB_KEY,
         m.seal.SEALS_KEY,
         m.seal.ROLLOUT_KEY,
+        m.versions.PICTURE_VERSIONS_KEY.replace(/:$/, ''),
       ].sort()
     );
     // A job's or a file's own row under one of them is skipped too.
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_JOB_SOURCES_KEY}:job-1`), true);
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_OWN_CHECK_KEY}:f:0123`), true);
+    assert.equal(m.owners.isAdultCheckRecordKey(`${m.held.ADULT_FULL_CHECK_KEY}:f:0123`), true);
     assert.equal(m.owners.isAdultCheckRecordKey(`${m.owners.COMFY_INPUT_SHA_KEY}:f:0123`), true);
+    assert.equal(m.owners.isAdultCheckRecordKey(`${m.versions.PICTURE_VERSIONS_KEY}a:b`), true);
     assert.equal(m.owners.isAdultCheckRecordKey('gallery-entries'), false);
     assert.equal(m.owners.ADULT_HELD_REGISTER_KEY, m.held.ADULT_HELD_KEY);
   });
@@ -395,6 +414,7 @@ for (const mode of MODES) {
       await save(who, 'film', 'linked');
       m.held.recordAdultKeptFilm([who.userId], 'linked', { shots: [shot('src')] });
       await save(who, 'poster', 'post', {}, { madeFromUrl: keptUrl('src') });
+      savedChecked(who, 'post');
       await save(who, 'upload', 'mine');
       for (const id of ['listed', 'linked', 'post']) await accepts(who, [id], id);
       // An import is the account's own upload: it waits for its own picture check, which can't
@@ -425,6 +445,7 @@ for (const mode of MODES) {
       await save(who, 'poster', 'post', {}, { madeFromUrl: keptUrl('src') });
       await save(who, 'film', 'film', { cutRecipe: { version: 1, shots: [shot('src')] } });
       await save(who, 'extend', 'further', { parentGalleryEntryId: 'by-row' });
+      savedChecked(who, 'by-link', 'by-entry', 'post');
       const all = ['by-link', 'by-entry', 'post', 'film'];
       // Named by the page only: they also get their own check (passed here).
       const pageNamed = ['by-row', 'further'];
@@ -483,6 +504,7 @@ for (const mode of MODES) {
       outputChecked('src');
       await save(who, 'relight', 'lit', {}, { madeFromEntryId: 'src' });
       await save(who, 'poster', 'post', {}, { madeFromUrl: keptUrl('src') });
+      savedChecked(who, 'lit', 'post');
       remove(who, 'src');
       for (const id of ['lit', 'post']) await accepts(who, [id], id);
     });
@@ -535,13 +557,13 @@ for (const mode of MODES) {
       comfyFiles['loose.png'] = 'bytes of loose.png';
       await save(who, 'poster', 'post', {}, { madeFromUrl: view('loose.png') });
       await m.untraced.untracedChecksIdle();
+      push(who, { id: 'named', promptId: 'job-named', images: [file('named.png')] });
       // The pass runs again over everything saved, the result's link with it.
       const db = m.db.getStudioDb();
       db.prepare("DELETE FROM schema_meta WHERE key = 'comfy-owner-backfill'").run();
       db.prepare('DELETE FROM comfy_owned_files').run();
       db.prepare('DELETE FROM comfy_file_checks').run();
       m.owners.resetComfyOwnerBackfillMemo();
-      push(who, { id: 'named', promptId: 'job-named', images: [file('named.png')] });
       m.owners.ensureComfyOwnerBackfill();
       assert.deepEqual(m.owners.comfyFileOwners(file('loose.png')), []);
       // What the user's own Gallery names is still theirs.
@@ -565,7 +587,7 @@ for (const mode of MODES) {
       refresh();
       // Made by a tool from a file with no Gallery entry: the page names only the tool's file.
       m.owners.recordComfyFileOwner(file('tool_out.png'), who.userId ?? '', 'upload');
-      linkToolOutput(who.userId, { url: view('deep.png'), bytes: Buffer.from('bytes of deep.png') }, [
+      linkToolOutput(who.userId, { url: view('deep.png'), bytes: Buffer.from('bytes of deep.png'), readFrom: null }, [
         file('tool_out.png'),
       ]);
       await save(who, 'relight', 'by-tool', {}, { madeFromUrl: view('tool_out.png') });
@@ -809,6 +831,7 @@ for (const mode of MODES) {
       comfyFiles['loose.png'] = 'bytes of loose.png';
       await save(who, 'relight', 'lit', {}, { madeFromUrl: view('loose.png') });
       await m.untraced.untracedChecksIdle();
+      savedChecked(who, 'lit');
       await accepts(who, ['lit']);
       const { readGalleryArchiveJob } = await import('../gallery/archive-job');
       const answer = globalThis.fetch;
@@ -841,10 +864,10 @@ for (const mode of MODES) {
       }
       const job = readGalleryArchiveJob(jobId)!;
       assert.ok(kept, 'kept meanwhile');
-      assert.equal(job.status, 'ready', job.error);
-      assert.equal(job.imageCount, 1);
-      assert.deepEqual(job.leftOut?.ids, ['lit']);
-      assert.deepEqual(job.purgeEntryIds, []);
+      // Its download asks about the whole take, so the take isn't in it while that one waits.
+      assert.equal(job.status, 'error');
+      assert.match(job.error ?? '', /1 take left out — still waiting for the picture check/);
+      assert.deepEqual(job.purgeEntryIds ?? [], []);
     });
 
     it('a backup leaves an import out until its own picture check has passed it', async () => {
@@ -881,6 +904,7 @@ for (const mode of MODES) {
       for (const id of ['one', 'two']) outputChecked(id);
       await save(who, 'relight', 'lit', {}, { madeFromEntryId: 'one', madeFromUrl: view('one.png') });
       await save(who, 'relight', 'lit', {}, { madeFromEntryId: 'two' });
+      savedChecked(who, 'lit');
       await accepts(who, ['lit']);
       hold(who, 'one', 'withheld');
       await refuses(who, ['lit'], 'held');

@@ -39,6 +39,9 @@ import { createScript } from './scene-scripts';
 import { draftShots } from './script-shots';
 import { parseScript } from '../script/parse';
 
+/** The adult check's list holds none of these takes. */
+const CLEAR = () => 'clear' as const;
+
 /**
  * Stale takes (3a) — the user's decision (2026-12-07): "Stale takes: record what each new take was
  * made from; mark 'Made before the line changed' (or beat, place and so on); rank such a take
@@ -179,7 +182,7 @@ describe('unknown takes are never marked', () => {
     assert.equal(keptStillStale(scene), false);
     assert.equal(sceneKeptForRun(scene), true);
     assert.equal(keptStaleLine(keptTakeStaleness(scene)), '');
-    const pick = bestSceneTake(scene, () => undefined);
+    const pick = bestSceneTake(scene, () => undefined, CLEAR);
     assert.equal(pick?.take.id, 't2', 'the newest, as before');
     assert.equal(pick?.stale, undefined);
   });
@@ -351,48 +354,48 @@ describe('ranking: a take made before the shot changed ranks below matching and 
 
   it('a matching take beats a newer stale one, an unknown one beats it too', () => {
     const scene = withTakes(now, [takeOf('t1', now), takeOf('t2', was)]);
-    assert.equal(bestSceneTake(scene, () => undefined)?.take.id, 't1');
+    assert.equal(bestSceneTake(scene, () => undefined, CLEAR)?.take.id, 't1');
     const unknown = withTakes(now, [takeOf('t1', null), takeOf('t2', was)]);
-    assert.equal(bestSceneTake(unknown, () => undefined)?.take.id, 't1');
+    assert.equal(bestSceneTake(unknown, () => undefined, CLEAR)?.take.id, 't1');
   });
 
   it('even past its checks: a stale take that passed ranks below a matching one with a miss', () => {
     const scene = withTakes(now, [takeOf('t1', now), takeOf('t2', was)]);
     const checks = { t1: { face: 0.2, faceMiss: 'face differs' }, t2: { face: 0.9 } } as Record<string, unknown>;
-    const pick = bestSceneTake(scene, id => checks[id] as never);
+    const pick = bestSceneTake(scene, id => checks[id] as never, CLEAR);
     assert.equal(pick?.take.id, 't1');
     assert.equal(pick?.stale, undefined);
   });
 
   it('only stale takes: the best of them, said stale', () => {
     const scene = withTakes(now, [takeOf('t1', was), takeOf('t2', was)]);
-    const pick = bestSceneTake(scene, () => undefined);
+    const pick = bestSceneTake(scene, () => undefined, CLEAR);
     assert.equal(pick?.take.id, 't2');
     assert.deepEqual(pick?.stale, ['beat']);
   });
 
   it('no shot given (older callers): nothing is stale', () => {
-    const pick = bestSceneTake({ takes: [takeOf('t1', was), takeOf('t2', null)] }, () => undefined);
+    const pick = bestSceneTake({ takes: [takeOf('t1', was), takeOf('t2', null)] }, () => undefined, CLEAR);
     assert.equal(pick?.take.id, 't2');
     assert.equal(pick?.stale, undefined);
   });
 
   it('only stale takes: rendered again while the redos allow, at least once', () => {
     const scene = withTakes(now, [takeOf('t1', was)]);
-    const pick = bestSceneTake(scene, () => undefined);
+    const pick = bestSceneTake(scene, () => undefined, CLEAR);
     assert.equal(episodeRedoWhy(pick, 0, 1), 'made before the beat changed', 'once, even with no redos asked');
     assert.equal(episodeRedoWhy(pick, 0, 2), null);
     assert.equal(episodeRedoWhy(pick, 2, 2), 'made before the beat changed');
     assert.equal(episodeRedoWhy(pick, 2, 3), null);
     // A matching take that passed: kept.
-    assert.equal(episodeRedoWhy(bestSceneTake(withTakes(now, [takeOf('t1', now)]), () => undefined), 0, 1), null);
+    assert.equal(episodeRedoWhy(bestSceneTake(withTakes(now, [takeOf('t1', now)]), () => undefined, CLEAR), 0, 1), null);
     // No take at all, as before.
     assert.equal(episodeRedoWhy(null, 1, 1), 'no take to keep');
     assert.equal(episodeRedoWhy(null, 0, 1), null);
   });
 
   it('kept anyway (the budget spent): flagged "Kept by the run — made before the beat changed"', () => {
-    const pick = bestSceneTake(withTakes(now, [takeOf('t1', was)]), () => undefined)!;
+    const pick = bestSceneTake(withTakes(now, [takeOf('t1', was)]), () => undefined, CLEAR)!;
     assert.deepEqual(episodeKeptNote(pick, []), {
       why: 'made before the beat changed',
       note: 'Kept by the run — made before the beat changed',
@@ -401,7 +404,7 @@ describe('ranking: a take made before the shot changed ranks below matching and 
       why: 'face not checked, made before the beat changed',
       note: 'Kept by the run — check it: face not checked, made before the beat changed',
     });
-    const clean = bestSceneTake(withTakes(now, [takeOf('t1', now)]), () => undefined)!;
+    const clean = bestSceneTake(withTakes(now, [takeOf('t1', now)]), () => undefined, CLEAR)!;
     assert.equal(episodeKeptNote(clean, []), null);
   });
 });

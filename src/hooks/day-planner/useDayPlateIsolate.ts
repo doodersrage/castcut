@@ -1,5 +1,6 @@
 'use client';
 
+import { shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
@@ -11,6 +12,7 @@ import {
   dayPlateIsolatePending,
   dayPlateSourceKey,
   resolveDayPlateForIsolate,
+  uncutDayPlate,
   type DayPlate,
 } from '@/lib/day/plate';
 import {
@@ -19,6 +21,7 @@ import {
   loadImageBlobFromUrls,
   normalizeIsolateSubject,
 } from '@/lib/edit/isolate-subject';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { resolveQueueInputImage } from '@/lib/queue/input-image';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import type { DayToolCache } from '@/lib/play/settings';
@@ -102,7 +105,7 @@ export function useDayPlateIsolate(input: {
     cache: isolateCache,
   });
   const hasPlate = Boolean(plate?.filename?.trim() || plate?.imageUrl?.trim());
-  const displayUrl = previewUrl || plate?.imageUrl?.trim() || null;
+  const displayUrl = previewUrl || shownPlateUrl(plate?.imageUrl?.trim() ?? '') || null;
 
   const clearPreview = useCallback(() => {
     setPreviewUrl(previous => {
@@ -131,7 +134,7 @@ export function useDayPlateIsolate(input: {
       setIsolateBusy(true);
       setIsolateStatus(null);
       setError(null);
-      if (originalUrl) {
+      if (shownPlateUrl(originalUrl)) {
         setPreviewUrl(previous => {
           if (previous?.startsWith('blob:') && previous !== originalUrl) {
             URL.revokeObjectURL(previous);
@@ -143,13 +146,18 @@ export function useDayPlateIsolate(input: {
       try {
         const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
         const originalName = originalFilename || `day-plate-${Date.now()}.png`;
+        // The address it is really read from: the first one may be gone.
+        let sourceUrl = originalUrl;
         const sourceFile = await (async () => {
           const blob = await loadImageBlobFromUrls(
             collectIsolateSourceUrls({
               imageUrl: originalUrl,
               filename: originalName,
               comfyUrl,
-            })
+            }),
+            url => {
+              sourceUrl = url;
+            }
           );
           return new File([blob], originalName, {
             type: blob.type || 'image/png',
@@ -163,6 +171,7 @@ export function useDayPlateIsolate(input: {
         const originalUploaded = await resolveQueueInputImage({
           tool: 'day',
           file: sourceFile,
+          sourceUrl,
           filename: originalName,
           model: model ?? undefined,
         });
@@ -187,7 +196,7 @@ export function useDayPlateIsolate(input: {
 
         if (!shouldIsolate) {
           const originalDurable = await persistOwnedPlateImage({
-            madeFrom: originalUrl,
+            madeFrom: sourceUrl,
             mediaId: sessionPlateMediaId('day'),
             file: sourceFile,
             filename: uploadedOriginalFilename,
@@ -210,6 +219,7 @@ export function useDayPlateIsolate(input: {
             const cutoutUploaded = await resolveQueueInputImage({
               tool: 'day',
               file: cutout,
+              sourceUrl,
               filename: cutout.name,
               model: model ?? undefined,
             });
@@ -218,7 +228,7 @@ export function useDayPlateIsolate(input: {
               throw new Error('Cut-out upload did not return a filename.');
             }
             const cutoutDurable = await persistOwnedPlateImage({
-              madeFrom: originalUrl,
+              madeFrom: sourceUrl,
               mediaId: sessionPlateMediaId('day'),
               file: cutout,
               filename: cutoutFilename,
@@ -237,6 +247,8 @@ export function useDayPlateIsolate(input: {
             queueUrl = cutoutDurable || cutoutPreview;
             isolated = true;
           } catch (err) {
+            // Refused because of the picture itself: the page keeps what it has.
+            if (err instanceof UploadSourceRefused) throw err;
             isolated = false;
             failed = true;
             setIsolateStatus(null);
@@ -246,7 +258,7 @@ export function useDayPlateIsolate(input: {
               `The plate couldn't be cut out (${err instanceof Error ? err.message : 'no matte'}) — takes use the photo as it is, background and all.`
             );
             const originalDurable = await persistOwnedPlateImage({
-              madeFrom: originalUrl,
+              madeFrom: sourceUrl,
               mediaId: sessionPlateMediaId('day'),
               file: sourceFile,
               filename: uploadedOriginalFilename,
@@ -305,16 +317,10 @@ export function useDayPlateIsolate(input: {
       if (!next) {
         isolateGenRef.current += 1;
         autoIsolateAttemptedRef.current = '';
-        const originalUrl =
-          toolSettings.plateOriginalUrl?.trim() ||
-          basePlate?.originalUrl?.trim() ||
-          basePlate?.imageUrl?.trim() ||
-          '';
-        const originalFilename =
-          toolSettings.plateOriginalFilename?.trim() ||
-          basePlate?.originalFilename?.trim() ||
-          basePlate?.filename?.trim() ||
-          '';
+        const { imageUrl: originalUrl, filename: originalFilename } = uncutDayPlate(basePlate, {
+          plateOriginalUrl: toolSettings.plateOriginalUrl,
+          plateOriginalFilename: toolSettings.plateOriginalFilename,
+        });
         updateSwitchesByHand({
           isolateSubject: false,
           referenceIsolated: false,
