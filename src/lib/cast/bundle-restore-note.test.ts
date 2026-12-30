@@ -8,7 +8,7 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-const importWith = async (counts: { notOwned?: number; notChecked?: number }) => {
+const importWith = async (counts: { notOwned?: number; notChecked?: number; leftOutAtExport?: string; missingAtExport?: string[]; errors?: string[] }) => {
   const castData = JSON.stringify({
     kind: 'castcut-cast-bundle',
     version: 1,
@@ -18,7 +18,7 @@ const importWith = async (counts: { notOwned?: number; notChecked?: number }) =>
     if (init?.method === 'PUT') return Response.json({ received: 3 });
     const { action } = JSON.parse(String(init?.body ?? '{}')) as { action?: string };
     return Response.json(
-      action === 'start' ? { id: 'r1' } : { state: 'done', errors: [], castData, ...counts }
+      action === 'start' ? { id: 'r1' } : { state: 'done', errors: counts.errors ?? [], castData, ...counts }
     );
   }) as typeof fetch;
   return importCastBundle(new File(['tar'], 'cast.tar'), () => undefined);
@@ -32,4 +32,20 @@ it('left alone or not checked: both are said', async () => {
   const { note } = await importWith({ notOwned: 1, notChecked: 2 });
   assert.match(note, /^ 1 ComfyUI picture was left alone: /);
   assert.match(note, / 2 ComfyUI pictures could not be checked, so they were not restored: /);
+});
+
+it('bundle with manifest counts uses leftOutAtExport and does not double-count missingAtExport (#1013)', async () => {
+  const missingAtExport = Array.from({ length: 200 }, (_, i) => `pic-${i}.png`);
+  const leftOutAtExport =
+    '250 ComfyUI pictures are not in this backup: they were not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made.';
+  const result = await importWith({ leftOutAtExport, missingAtExport, errors: ['bad.png: disk full'] });
+  assert.match(result.note, /250 ComfyUI pictures are not in this backup/);
+  assert.deepEqual(result.missing, ['bad.png']);
+});
+
+it('older bundle without manifest counts keeps missingAtExport and notes when the 200-name list may be higher (#1013)', async () => {
+  const missingAtExport = Array.from({ length: 200 }, (_, i) => `pic-${i}.png`);
+  const result = await importWith({ missingAtExport });
+  assert.equal(result.missing.length, 200);
+  assert.match(result.note, /may be higher/i);
 });
