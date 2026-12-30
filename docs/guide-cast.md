@@ -6,7 +6,7 @@ Open one from **Cast** (`/characters`) or the Film page.
 **Cast** shows everyone as portrait cards — the plate fills the card, with a ▶ badge for their
 films and **On Film** on the one your film follows. Click a card to open their page; **Start a
 film** and **⋯** (try on outfits, open Short, details, remove) are under it. **Start a film with…**,
-**New character** and **Import** sit in the header, and the last card is **+ New character**.
+**New character** and **Import** sit in the header, and the last card is **New character**.
 Past four people, search by name and sort by name or recently changed.
 
 ## Leads and supporting parts
