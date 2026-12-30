@@ -833,7 +833,6 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     // 'custom-garment' (a clothing-photo try-on) is not a kit.
     const wardrobeId = realKitId(params.get('wardrobe')) || undefined;
     const fromLook = params.get('from')?.trim() === 'look';
-    const fromStarter = params.get('starter')?.trim() === '1';
     const characterId = resolvePlayLoopEntryCharacterId({
       queryCharacterId,
       activeCharacterId: shared.activeCharacterId,
@@ -907,8 +906,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           : lookNotesPatch(
               notes,
               storedToolSettings,
-              loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE),
-              { fromStarter }
+              loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE)
             );
         updateToolSettings({
           ...handedPatch(moodAligned.slots, handed.outfitHandoffKept),

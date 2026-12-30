@@ -92,16 +92,20 @@ describe('A Look’s notes on Short', () => {
     assert.deepEqual(shortSwitchAsks(board, TYPED), []);
   });
 
-  it('keeps the starter note when fromStarter is true, and still applies a Look picked by hand (#1007)', () => {
+  it('ignores the starter Look text regardless of URL params, and keeps another Look’s notes (#1007)', () => {
     const starter = 'Starter day — Look & Outfit skipped. Queue stills (or use demo stills), then Cut film.';
     const starterLook = [
       'a quiet day-in-the-life film for one Cast lead',
       'natural candid framing, subject clear, environment readable',
+      'mood: warm natural light, soft everyday documentary feel',
+      'lighting: soft morning window light · golden-hour rim at dusk',
+      'palette: warm neutrals, denim, soft contrast',
+      'style: candid stills, shallow depth, filmic color',
+      'location: lived-in city day — café, commute, home, night street',
     ].join('\n');
-    assert.deepEqual(
-      lookNotesPatch(starterLook, { notes: starter }, {}, { fromStarter: true }),
-      {}
-    );
+    // Reload with from=look and no starter param still keeps the starter note.
+    assert.deepEqual(lookNotesPatch(starterLook, { notes: starter }, {}), {});
+    // Another Look brings its notes even if starter=1 was in the URL.
     assert.deepEqual(lookNotesPatch(LOOK, { notes: starter }, {}), { notes: LOOK });
   });
 
