@@ -111,4 +111,15 @@ describe('disabled buttons say why across the 5 updated components', () => {
     assert.doesNotMatch(dangerBlock[0], /confirm=\{null\}/, 'Remove must ask before removing');
     assert.match(dangerBlock[0], /confirm=\{\{[\s\S]*what:\s*'Remove'/);
   });
+
+  it('clickables preserve both data-testid and testId props', () => {
+    assert.match(
+      renderToStaticMarkup(<StepButton data-testid="from-attr">Go</StepButton>),
+      /data-testid="from-attr"/
+    );
+    assert.match(
+      renderToStaticMarkup(<StepButton testId="from-prop">Go</StepButton>),
+      /data-testid="from-prop"/
+    );
+  });
 });
