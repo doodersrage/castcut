@@ -9,6 +9,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.88.0] - 2026-12-30
+
+- Pictures, clips and films that the full adult check passed in an earlier version are asked about once more, the first time they leave the app. The first export or backup of older work can take longer, or leave some out until they have been checked.
+
+### Commits
+
+- Earlier passes of the adult check are asked about once more
+
 ## [v4.87.0] - 2026-12-29
 
 - A copy that Castcut knows is the same picture now follows the same rule as the picture itself about what it was made from, whichever of the two is checked first.
