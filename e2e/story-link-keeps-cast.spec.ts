@@ -281,24 +281,29 @@ async function openAndWait(page: Page, path: string, opens: CastRecord): Promise
  * The last step: this browser does send what it holds. A page gone to by its link is kept in
  * "Recent pages", which goes to the server in one piece with the Casts and the stories. Once it is
  * there, the Casts are still as they were, and the story that was only opened isn't listed.
- * (By a link: a new device takes the server's list as it starts, over a visit made by then.)
+ * (By links, and again if need be: a new device takes the server's list as it starts, over a visit
+ * made by then.)
  */
 async function expectNothingSent(page: Page, setup: Setup, opened: CastRecord): Promise<void> {
   await gotoStable(page, '/gallery');
   await dismissBlockingOverlays(page);
   const from = Date.now();
-  await page.getByRole('link', { name: 'Queue', exact: true }).first().click();
-  await page.waitForURL('**/queue**');
   const extras = () => readServer<StudioExtras>(page, 'studio-extras');
-  await expect
-    .poll(
-      async () =>
-        ((await extras())?.recentDestinations ?? []).some(
-          visit => visit.at >= from && visit.href.startsWith('/queue')
-        ),
-      { timeout: 30_000, message: 'the visit to Queue reached the server' }
-    )
-    .toBe(true);
+  await expect(async () => {
+    for (const [name, path] of [['Gallery', '/gallery'], ['Queue', '/queue']] as const) {
+      await page.getByRole('link', { name, exact: true }).first().click();
+      await page.waitForURL(`**${path}**`);
+    }
+    await expect
+      .poll(
+        async () =>
+          ((await extras())?.recentDestinations ?? []).some(
+            visit => visit.at >= from && visit.href.startsWith('/queue')
+          ),
+        { timeout: 10_000, message: 'the visit to Queue reached the server' }
+      )
+      .toBe(true);
+  }).toPass({ timeout: 60_000 });
   await expectCastsUnchanged(page, setup);
   const listed = ((await extras())?.roleplayLibrary ?? []).map(story => story.id);
   expect.soft(listed, 'the stories on the server').not.toContain(sessionOf(opened.id));
