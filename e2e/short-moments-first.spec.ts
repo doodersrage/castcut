@@ -15,6 +15,10 @@ import { isolateServerStorage } from './helpers/storage';
 
 const DESK = { width: 1440, height: 900 };
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 async function openShort(page: Page, settings: Record<string, unknown>): Promise<void> {
   const baseURL = test.info().project.use.baseURL ?? 'http://127.0.0.1:47832';
   await page
