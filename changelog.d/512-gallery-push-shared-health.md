@@ -1,0 +1,1 @@
+- Gallery: when many takes finish together, the page now asks the server's health once instead of once per take, avoiding rate-limit errors (#512).
