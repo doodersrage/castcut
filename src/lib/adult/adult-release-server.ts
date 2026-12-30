@@ -98,7 +98,8 @@ import {
   waitsByAnotherVersion,
   waitsUnderAnotherName,
 } from './untraced-file-check-server';
-import { noteAdultModel, noteAdultReply } from './adult-check-model-server';
+import { noModelAnswered, noteAdultModel, noteAdultReply } from './adult-check-model-server';
+import { askAgainWaits } from './ask-again-wait';
 import { askAboutStill } from './still-questions';
 import { addServerNotice, hasServerNotice, setNumberedNotice } from '@/lib/sqlite/server-notices';
 import {
@@ -183,18 +184,15 @@ export function queueAdultReleases(owner: string, asks: readonly AdultReleaseAsk
 }
 
 /**
- * A way out asks again at most this often for one hold (a check that couldn't run — no vision
- * model, the LLM off — isn't asked on every download).
+ * A way out doesn't ask about one hold on every download: only once its wait is over
+ * (ask-again-wait.ts).
  */
-const EXIT_RETRY_MS = 10 * 60_000;
-const lastExitAsk = new Map<string, number>();
+const exitAsks = askAgainWaits(QUEUE_MAX);
 
 function enqueueFromExit(item: Item): void {
   const key = itemKey(item);
-  const now = Date.now();
-  if (now - (lastExitAsk.get(key) ?? -Infinity) < EXIT_RETRY_MS) return;
-  if (lastExitAsk.size >= QUEUE_MAX) lastExitAsk.clear();
-  lastExitAsk.set(key, now);
+  if (!exitAsks.due(key)) return;
+  exitAsks.started(key);
   enqueue(item);
 }
 
@@ -258,18 +256,21 @@ export function resetAdultReleasesForTests(): void {
   queue.splice(0);
   waiting.clear();
   withoutComfy.clear();
-  lastExitAsk.clear();
+  exitAsks.clear();
 }
 
 async function drain(): Promise<void> {
   try {
     for (let item = queue.shift(); item; item = queue.shift()) {
       let changed = false;
+      let noModel = false;
       const namesNow = () =>
         item.kind === 'record' ? new Set(namesOf(item.ask).map(fileNameId)).size : 0;
       const names = namesNow();
       try {
-        changed = (await releaseOne(item)) === 'changed';
+        const ended = await releaseOne(item);
+        changed = ended === 'changed';
+        noModel = ended === 'no model';
         // A save meanwhile brought another name of the hold's files.
         if (namesNow() !== names) changed = true;
       } catch (error) {
@@ -279,6 +280,8 @@ async function drain(): Promise<void> {
       }
       const tries = (item.tries ?? 0) + 1;
       if (changed && tries < CHANGED_TRIES) enqueue({ ...item, tries });
+      // (One only a push asked about says nothing about the next way out.)
+      else if (exitAsks.running(itemKey(item))) exitAsks.ended(itemKey(item), noModel);
     }
     noticeWithoutComfy();
   } finally {
@@ -946,7 +949,8 @@ export async function onlyConfirmationLeft(
   }
 }
 
-async function releaseOne(item: Item): Promise<'changed' | void> {
+/** 'no model': all it still waits for is an answer no model gave. */
+async function releaseOne(item: Item): Promise<'changed' | 'no model' | void> {
   const owner = item.owner;
   const register = readAdultHeldRegister(owner || null);
   const recordId = item.kind === 'record' ? item.ask.id : null;
@@ -1195,7 +1199,8 @@ async function releaseOne(item: Item): Promise<'changed' | void> {
       said.add(index);
       noticeSawNobody(sha256, `take id: ${entryId}`);
     });
-    return;
+    const silent = results.every(({ state, why }) => state === 'clear' || noModelAnswered(why));
+    return silent && unread === 0 ? 'no model' : undefined;
   }
   if (unread > 0) {
     console.info('[adult-release] a hold stays: a picture of it could not be read just now');
@@ -1338,7 +1343,7 @@ function noticeBareReview(owner: string, entryId: string, now: 'waits' | 'withhe
  * doesn't say which picture that was. The take's id only.
  */
 export const ADULT_HELD_UNREAD_KEY = 'adult-held-unread:';
-function noticeHeldUnread(owner: string, entryId: string, nameless: boolean): void {
+export function noticeHeldUnread(owner: string, entryId: string, nameless: boolean): void {
   addServerNotice({
     key: `${ADULT_HELD_UNREAD_KEY}${owner}:${entryId}`,
     title: nameless

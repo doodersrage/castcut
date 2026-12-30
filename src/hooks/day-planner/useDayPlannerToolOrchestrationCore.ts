@@ -1,5 +1,6 @@
 'use client';
 
+import type { CutRecipe } from '@/lib/video/cut-recipe';
 import { shotPeople } from '@/lib/day/shot-mood-line';
 import { normalizeDayClipVideoSettings } from '@/lib/day/clip-engine';
 import {
@@ -513,7 +514,12 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   const [filmCutOptions, setFilmCutOptions] =
     useState<FilmCutOptionsValue>(DEFAULT_FILM_CUT_OPTIONS);
   const [filmNeedsCast, setFilmNeedsCast] = useState(false);
-  const assembledFilmRef = useRef<{ filename: string; data: Uint8Array } | null>(null);
+  /** The last film cut here, with how it was cut: the board can change before it is saved. */
+  const assembledFilmRef = useRef<{
+    filename: string;
+    data: Uint8Array;
+    cutRecipe: CutRecipe;
+  } | null>(null);
   const deepLinkHandled = useRef(false);
   const stillsRef = useRef(normalizeDaySlotStills(toolSettings.stills));
   const slotStatusRef = useRef<Partial<Record<DaySlotId, string>>>({});

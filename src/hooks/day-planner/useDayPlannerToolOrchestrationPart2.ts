@@ -1017,6 +1017,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         assembledFilmRef.current = {
           filename: result.filename,
           data: new Uint8Array(await result.blob.arrayBuffer()),
+          cutRecipe: result.cutRecipe,
         };
         lastFilmEntryRef.current = result.entryId;
         if (character && result.persisted) {
@@ -1343,6 +1344,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         characterId: next.id,
         characterName: next.name,
         lookId: next.activeLookId,
+        cutRecipe: film.cutRecipe,
       });
       if (!stamped.persisted) {
         setFilmNeedsCast(true);
