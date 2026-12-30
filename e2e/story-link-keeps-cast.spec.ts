@@ -25,6 +25,7 @@ type CastRecord = Record<string, unknown> & { id: string; name: string };
 type StudioExtras = Record<string, unknown> & {
   characters?: CastRecord[];
   roleplayLibrary?: { id: string }[];
+  recentDestinations?: { href: string; at: number }[];
 };
 
 async function readAppKv<T>(page: Page, key: string): Promise<T | null> {
@@ -257,8 +258,8 @@ const sessionOf = (castId: string) =>
 const LAST_SAVE_AND_PUSH_MS = 7_000;
 
 /**
- * Open the page and touch nothing. This Cast's story reaching the server shows that the browser
- * does send what it saves; then a wait for anything saved after that.
+ * Open the page and touch nothing: once the server has this Cast's story as the open one, wait for
+ * anything saved after that.
  */
 async function openAndWait(page: Page, path: string, opens: CastRecord): Promise<void> {
   await gotoStable(page, path);
@@ -266,13 +267,41 @@ async function openAndWait(page: Page, path: string, opens: CastRecord): Promise
   await expect
     .poll(
       async () =>
-        ((await readServer<StudioExtras>(page, 'studio-extras'))?.roleplayLibrary ?? []).map(
-          story => story.id
-        ),
-      { timeout: 30_000, message: 'the story reached the server' }
+        (await readServer<{ tools?: { roleplay?: { activeSessionId?: string } } }>(
+          page,
+          'settings-cache'
+        ))?.tools?.roleplay?.activeSessionId,
+      { timeout: 30_000, message: 'the open story reached the server' }
     )
-    .toContain(sessionOf(opens.id));
+    .toBe(sessionOf(opens.id));
   await page.waitForTimeout(LAST_SAVE_AND_PUSH_MS);
+}
+
+/**
+ * The last step: this browser does send what it holds. A page gone to by its link is kept in
+ * "Recent pages", which goes to the server in one piece with the Casts and the stories. Once it is
+ * there, the Casts are still as they were, and the story that was only opened isn't listed.
+ * (By a link: a new device takes the server's list as it starts, over a visit made by then.)
+ */
+async function expectNothingSent(page: Page, setup: Setup, opened: CastRecord): Promise<void> {
+  await gotoStable(page, '/gallery');
+  await dismissBlockingOverlays(page);
+  const from = Date.now();
+  await page.getByRole('link', { name: 'Queue', exact: true }).first().click();
+  await page.waitForURL('**/queue**');
+  const extras = () => readServer<StudioExtras>(page, 'studio-extras');
+  await expect
+    .poll(
+      async () =>
+        ((await extras())?.recentDestinations ?? []).some(
+          visit => visit.at >= from && visit.href.startsWith('/queue')
+        ),
+      { timeout: 30_000, message: 'the visit to Queue reached the server' }
+    )
+    .toBe(true);
+  await expectCastsUnchanged(page, setup);
+  const listed = ((await extras())?.roleplayLibrary ?? []).map(story => story.id);
+  expect.soft(listed, 'the stories on the server').not.toContain(sessionOf(opened.id));
 }
 
 async function expectCastsUnchanged(page: Page, setup: Setup): Promise<void> {
@@ -343,6 +372,7 @@ for (const path of ['/story', '/m/story']) {
           if (path === '/story') {
             await expect(page.getByTestId('story-cast-chip')).toContainText(setup.linked.name);
           }
+          await expectNothingSent(page, setup, setup.linked);
         });
       }
     }
@@ -361,6 +391,7 @@ for (const path of ['/story', '/m/story']) {
         TOOLS_KEY
       );
       expect(tools?.tools?.roleplay?.setting).toBe('a harbour wall at dusk');
+      await expectNothingSent(page, setup, setup.linked);
     });
 
     // The active Cast has a picture and Story holds none: it went into the linked Cast's story, so
@@ -388,6 +419,7 @@ for (const path of ['/story', '/m/story']) {
             linkedPlate ? `plate-${setup.linked.id}.png` : ''
           );
           expect(JSON.stringify(story)).not.toContain(`plate-${setup.active.id}.png`);
+          await expectNothingSent(page, setup, setup.linked);
         });
       }
     }
@@ -397,6 +429,7 @@ for (const path of ['/story', '/m/story']) {
       await openAndWait(page, `${path}?character=e2e-643-nobody`, setup.active);
       await expectCastsUnchanged(page, setup);
       await expectStoryOn(page, setup.active);
+      await expectNothingSent(page, setup, setup.active);
     });
 
     for (const activeBible of [true, false]) {
@@ -407,6 +440,7 @@ for (const path of ['/story', '/m/story']) {
         await openAndWait(page, `${path}?character=${setup.active.id}`, setup.active);
         await expectCastsUnchanged(page, setup);
         await expectStoryOn(page, setup.active);
+        await expectNothingSent(page, setup, setup.active);
       });
     }
 
@@ -415,6 +449,7 @@ for (const path of ['/story', '/m/story']) {
       await openAndWait(page, `${path}?character=${setup.linked.id}`, setup.linked);
       await expectCastsUnchanged(page, setup);
       await expectStoryOn(page, setup.linked);
+      await expectNothingSent(page, setup, setup.linked);
     });
 
     // A new device: the Casts and the active one arrive from the server while the page is open.
@@ -423,6 +458,7 @@ for (const path of ['/story', '/m/story']) {
       await openAndWait(page, `${path}?character=${setup.linked.id}`, setup.linked);
       await expectCastsUnchanged(page, setup);
       await expectStoryOn(page, setup.linked);
+      await expectNothingSent(page, setup, setup.linked);
     });
   });
 }
