@@ -140,8 +140,10 @@ type LookNotesPatch = { notes?: string; lookNotesWaiting?: true | undefined };
 export function lookNotesPatch(
   notes: string,
   day: DaySwitches | null | undefined,
-  scene: SceneSwitches | null | undefined
+  scene: SceneSwitches | null | undefined,
+  options?: { fromStarter?: boolean }
 ): LookNotesPatch {
+  if (options?.fromStarter) return {};
   const text = notes.trim();
   if (!text) return {};
   if (isAppTextNote(text)) return { notes, lookNotesWaiting: undefined };

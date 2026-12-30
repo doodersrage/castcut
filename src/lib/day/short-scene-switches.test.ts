@@ -92,6 +92,19 @@ describe('A Look’s notes on Short', () => {
     assert.deepEqual(shortSwitchAsks(board, TYPED), []);
   });
 
+  it('keeps the starter note when fromStarter is true, and still applies a Look picked by hand (#1007)', () => {
+    const starter = 'Starter day — Look & Outfit skipped. Queue stills (or use demo stills), then Cut film.';
+    const starterLook = [
+      'a quiet day-in-the-life film for one Cast lead',
+      'natural candid framing, subject clear, environment readable',
+    ].join('\n');
+    assert.deepEqual(
+      lookNotesPatch(starterLook, { notes: starter }, {}, { fromStarter: true }),
+      {}
+    );
+    assert.deepEqual(lookNotesPatch(LOOK, { notes: starter }, {}), { notes: LOOK });
+  });
+
   it('a Look with no notes saves none', () => {
     assert.deepEqual(lookNotesPatch('', { notes: 'older' }, TYPED), {});
     assert.deepEqual(lookNotesPatch(' \n', { notes: 'older' }, {}), {});
