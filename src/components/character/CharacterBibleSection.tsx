@@ -9,7 +9,7 @@ import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
 import { useState } from 'react';
 import RoleplayBibleEditor from '@/components/RoleplayBibleEditor';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { CardAction, DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { castBibleClearLoss } from '@/lib/character/cast-loss';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
@@ -336,25 +336,34 @@ export default function CharacterBibleSection({
               Rewrite bible
             </Button>
             {photoUrl ? (
-              <Button
-                type="button"
-                variant={lookIsMadeUp ? 'primary' : 'secondary'}
-                size="sm"
-                disabled={rewriting}
-                loading={describing}
-                loadingLabel="Reading the photo"
-                data-testid="cast-bible-describe-photo"
-                onClick={() => void describeFromPhoto()}
-              >
-                Describe from photo
-              </Button>
+              lookIsMadeUp ? (
+                <MainButton
+                  size="sm"
+                  busy={rewriting}
+                  loading={describing}
+                  loadingLabel="Reading the photo"
+                  testId="cast-bible-describe-photo"
+                  onClick={() => void describeFromPhoto()}
+                >
+                  Describe from photo
+                </MainButton>
+              ) : (
+                <StepButton
+                  size="sm"
+                  busy={rewriting}
+                  loading={describing}
+                  loadingLabel="Reading the photo"
+                  testId="cast-bible-describe-photo"
+                  onClick={() => void describeFromPhoto()}
+                >
+                  Describe from photo
+                </StepButton>
+              )
             ) : null}
-            <Button
-              type="button"
-              variant="secondary"
+            <StepButton
               size="sm"
-              disabled={rewriting}
-              data-testid="cast-bible-edit"
+              busy={rewriting}
+              testId="cast-bible-edit"
               onClick={() => {
                 setStatus(null);
                 setError(null);
@@ -362,7 +371,7 @@ export default function CharacterBibleSection({
               }}
             >
               Edit bible
-            </Button>
+            </StepButton>
             <DangerAction
               // Acts with Undo via loseWithUndo in clearBible.
               confirm={null}
@@ -514,16 +523,12 @@ export default function CharacterBibleSection({
       )}
       {bio && editorOpen ? (
         <div className="mt-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={rewriting}
-            data-testid="cast-bible-cancel"
+          <CardAction
+            label="Cancel"
+            busy={rewriting}
+            testId="cast-bible-cancel"
             onClick={() => setEditorOpen(false)}
-          >
-            Cancel
-          </Button>
+          />
         </div>
       ) : null}
       {error ? (

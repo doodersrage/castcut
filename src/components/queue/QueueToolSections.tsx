@@ -7,6 +7,7 @@ import { requeueComfyJobFromEntry } from '@/lib/comfyui/requeue';
 import FailedJobFixButtons from '@/components/FailedJobFixButtons';
 import { EmptyState, ErrorState } from '@/components/ui/ViewState';
 import { Button } from '@/components/ui/Button';
+import { DangerAction } from '@/components/ui/clickables';
 import {
   CollapsibleSection,
   ToolActionRow,
@@ -105,16 +106,15 @@ export default function QueueToolSections({
               className="ml-auto flex items-center border-l border-[var(--border-subtle)] pl-3"
               data-testid="queue-interrupt-area"
             >
-              <Button
-                size="sm"
-                variant="danger"
-                data-testid="queue-interrupt"
-                disabled={interruptAsking}
+              <DangerAction
+                confirm={null}
+                testId="queue-interrupt"
+                busy={interruptAsking}
                 aria-busy={interruptAsking || undefined}
                 onClick={() => void interruptComfyQueue()}
               >
                 Interrupt queue
-              </Button>
+              </DangerAction>
             </div>
           ) : null}
         </div>

@@ -139,24 +139,26 @@ export default function GallerySelectionBar(props: GallerySelectionBarProps) {
           </button>
         </div>
 
-        <button
-          type="button"
-          className={`ui-btn-ghost ui-btn-sm text-xs rounded-xl border border-[var(--tint-success-border)] bg-[var(--tint-success-bg)] transition hover:bg-[var(--tint-success-bg)] hover:border-[var(--tint-success-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tint-success-border)] text-[var(--tint-success-text)] disabled:!hidden`}
-          disabled={!compareReady}
-          onClick={props.onCompare}
-        >
-          Compare
-        </button>
+        {compareReady ? (
+          <button
+            type="button"
+            className={`ui-btn-ghost ui-btn-sm text-xs rounded-xl border border-[var(--tint-success-border)] bg-[var(--tint-success-bg)] transition hover:bg-[var(--tint-success-bg)] hover:border-[var(--tint-success-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tint-success-border)] text-[var(--tint-success-text)]`}
+            onClick={props.onCompare}
+          >
+            Compare
+          </button>
+        ) : null}
 
-        <button
-          type="button"
-          className={`ui-btn-ghost ui-btn-sm text-xs rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] text-[var(--accent-text)] disabled:!hidden`}
-          disabled={!stitchReady}
-          title="Join selected clips end-to-end in oldest-to-newest order, including animated webp/gif. Re-encodes in the browser — does not run a video model."
-          onClick={props.onStitchVideos}
-        >
-          {`Stitch clips (${stitchableCount})`}
-        </button>
+        {stitchReady ? (
+          <button
+            type="button"
+            className={`ui-btn-ghost ui-btn-sm text-xs rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] text-[var(--accent-text)]`}
+            title="Join selected clips end-to-end in oldest-to-newest order, including animated webp/gif. Re-encodes in the browser — does not run a video model."
+            onClick={props.onStitchVideos}
+          >
+            {`Stitch clips (${stitchableCount})`}
+          </button>
+        ) : null}
 
         <GallerySelectionBarBulkMenus
           {...props}

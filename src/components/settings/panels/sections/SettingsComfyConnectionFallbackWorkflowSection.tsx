@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import dynamic from 'next/dynamic';
 import DiffusersWorkflowSupportHint from '@/components/DiffusersWorkflowSupportHint';
 import { SETTINGS_TOOL_ACCENT } from '@/components/settings/tabs/settings-tool-shared';
@@ -135,16 +135,14 @@ export function SettingsComfyConnectionFallbackWorkflowSection({
           rows={3}
           className={accentFocusClass(ACCENT)}
         />
-        <Button
-          variant="outline"
-          tone="accent"
-          type="button"
-          disabled={previewLoading || !previewPrompt.trim()}
+        <StepButton
+          loading={previewLoading}
+          loadingLabel="Previewing…"
+          disabledReason={!previewPrompt.trim() ? 'Enter a prompt first.' : undefined}
           onClick={() => void handlePreviewWorkflow()}
-          className="rounded-lg px-4 py-2 text-sm disabled:opacity-50"
         >
-          {previewLoading ? 'Previewing…' : 'Preview injection'}
-        </Button>
+          Preview injection
+        </StepButton>
         <WorkflowPreviewPanel
           loading={previewLoading}
           error={previewError}
