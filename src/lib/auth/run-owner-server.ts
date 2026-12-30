@@ -34,24 +34,48 @@ export function runOwnerRefusal(scope: string): string | null {
   return null;
 }
 
+export const JOB_OWNER_LOOKUP_TRIES = 3;
+
+export function jobOwnerRefusalWithLookup(
+  owner: string | null | undefined,
+  did: string,
+  deps: {
+    authEnabled: () => boolean;
+    findUser: (id: string) => { enabled: boolean } | null | undefined;
+    tries?: number;
+  }
+): string | null {
+  const maxTries = Math.max(1, deps.tries ?? JOB_OWNER_LOOKUP_TRIES);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < maxTries; attempt += 1) {
+    try {
+      if (!deps.authEnabled()) return null;
+      const id = owner?.trim() ?? '';
+      if (!id) {
+        return 'sign-in is on and no account is recorded (as when it was asked for with sign-in off)';
+      }
+      const account = deps.findUser(id);
+      if (!account) return `the account that ${did} no longer exists`;
+      return account.enabled ? null : `the account that ${did} is disabled`;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  console.error('[run-owner] a job’s account could not be looked up:', lastError);
+  return `the account that ${did} could not be looked up`;
+}
+
 /**
  * Why a job kept on the server (a queued render, a line read) may not go on for the account that
  * asked for it, or null when it may; `did`: what the account did ("lined it up"). Asked just before
  * the job starts, in its own words for whoever reads it. With sign-in off always null. With sign-in
  * on the account must exist and be enabled, nothing more; one that can't be told or looked up may
- * not.
+ * not. A lookup that throws is retried up to {@link JOB_OWNER_LOOKUP_TRIES} times; a real refusal
+ * (gone, disabled, missing id) returns immediately.
  */
 export function jobOwnerRefusal(owner: string | null | undefined, did: string): string | null {
-  try {
-    if (!isAuthEnabled()) return null;
-    const id = owner?.trim() ?? '';
-    if (!id)
-      return 'sign-in is on and no account is recorded (as when it was asked for with sign-in off)';
-    const account = findUserById(id);
-    if (!account) return `the account that ${did} no longer exists`;
-    return account.enabled ? null : `the account that ${did} is disabled`;
-  } catch (error) {
-    console.error('[run-owner] a job’s account could not be looked up:', error);
-    return `the account that ${did} could not be looked up`;
-  }
+  return jobOwnerRefusalWithLookup(owner, did, {
+    authEnabled: isAuthEnabled,
+    findUser: findUserById,
+  });
 }
