@@ -1,0 +1,1 @@
+Cut: refused line reads say "Not read" before the first line and "The rest were not read" partway, retry brief account-lookup errors before refusing, and send one error notice with the reason for read-ahead jobs (#997).
