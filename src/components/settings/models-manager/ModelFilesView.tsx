@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ChipButton } from '@/components/ui/Field';
 import { StatCard } from '@/components/ui/ToolPageShell';
-import { Tabs } from '@/components/ui/clickables';
+import { DangerAction, StepButton, Tabs } from '@/components/ui/clickables';
 import type { AssetRow } from '@/components/settings/comfy-model-assets/comfy-model-assets-types';
 import { getComfyModelDefinition } from '@/lib/comfy-models/client';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
@@ -116,21 +116,19 @@ function ModelFileRowView({ file, uses, selected, onSelect, onDelete, readOnly }
           {file.linkTarget ? 'link' : file.bytes ? formatBytes(file.bytes) : '—'}
         </span>
         {readOnly ? null : (
-          <Button
-            variant="quiet"
-            type="button"
+          <StepButton
+            size="sm"
             onClick={() => {
               setConfirming(value => !value);
               setTyped('');
               setError(null);
             }}
-            disabled={Boolean(block)}
+            disabledReason={block ?? undefined}
             title={block ?? `Delete ${baseName} from disk`}
-            data-testid="model-file-delete"
-            className="rounded-lg border border-[var(--border-default)] px-2 py-1 text-2xs transition hover:border-[var(--tint-danger-border)] hover:text-[var(--tint-danger-text)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[var(--border-default)] disabled:hover:text-[var(--text-muted)]"
+            testId="model-file-delete"
           >
             Delete
-          </Button>
+          </StepButton>
         )}
       </div>
       {block && !readOnly ? (
@@ -161,15 +159,15 @@ function ModelFileRowView({ file, uses, selected, onSelect, onDelete, readOnly }
               className="mt-1 block w-full min-w-[16rem] rounded-lg border border-[var(--border-default)] bg-[var(--bg-base)] px-2 py-1 font-mono text-xs"
             />
           </label>
-          <Button
+          <DangerAction
             type="submit"
-            size="sm"
-            variant="danger"
-            disabled={typed !== baseName}
+            confirm={null}
+            onClick={() => undefined}
+            disabledReason={typed !== baseName ? `Type ${baseName} to confirm.` : undefined}
             loading={busy}
           >
             Delete permanently
-          </Button>
+          </DangerAction>
           {error ? <p className="w-full text-2xs ui-status-danger">{error}</p> : null}
         </form>
       ) : null}
@@ -423,15 +421,17 @@ export default function ModelFilesView({
             aria-label="Confirm bulk delete"
             className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-base)] px-2 py-1 text-xs"
           />
-          <Button
+          <DangerAction
             type="submit"
-            size="sm"
-            variant="danger"
-            disabled={bulkTyped.trim().toLowerCase() !== 'delete'}
+            confirm={null}
+            onClick={() => undefined}
+            disabledReason={
+              bulkTyped.trim().toLowerCase() !== 'delete' ? 'Type "delete" to confirm.' : undefined
+            }
             loading={bulkBusy}
           >
             Delete {selectedFiles.length} file{selectedFiles.length === 1 ? '' : 's'}
-          </Button>
+          </DangerAction>
           <button
             type="button"
             onClick={() => setSelected(new Set())}

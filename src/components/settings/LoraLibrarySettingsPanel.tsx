@@ -17,6 +17,7 @@ import { useLoraLibraryInventory } from '@/hooks/useLoraLibraryInventory';
 import LoraSearchDownloadPanel from '@/components/settings/LoraSearchDownloadPanel';
 import LoraLibraryManager from '@/components/settings/LoraLibraryManager';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
+import { CardAction } from '@/components/ui/clickables';
 import { Button } from '@/components/ui/Button';
 import { fetchLoraScanRows } from '@/lib/lora/scan-client';
 import {
@@ -475,15 +476,13 @@ export default function LoraLibrarySettingsPanel({
           <p className="text-xs text-[var(--text-muted)]">
             Library · {entries.length} entr{entries.length === 1 ? 'y' : 'ies'}
           </p>
-          <button
-            type="button"
+          <CardAction
+            label="Rescan files"
+            loading={scanning}
+            loadingLabel="Scanning files…"
+            testId="lora-library-scan"
             onClick={() => void scan(true)}
-            disabled={scanning}
-            data-testid="lora-library-scan"
-            className="type-caption ui-text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] disabled:opacity-50"
-          >
-            {scanning ? 'Scanning files…' : 'Rescan files'}
-          </button>
+          />
           <button
             type="button"
             onClick={addBlank}

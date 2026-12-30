@@ -12,6 +12,7 @@ import type { SharedToolSettings } from '@/lib/settings/cache';
 import { SETTINGS_TOOL_ACCENT } from '@/components/settings/tabs/settings-tool-shared';
 import { CollapsibleSection, ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { FieldLabel } from '@/components/ui/Field';
+import { StepButton } from '@/components/ui/clickables';
 
 const ACCENT = SETTINGS_TOOL_ACCENT;
 
@@ -217,14 +218,13 @@ export default function SettingsIpAdapterPanel({
           )}
         </span>
         {lockedFile && !castOwnsIdentity ? (
-          <button
-            type="button"
-            className="ui-btn-secondary ui-btn-sm"
-            disabled={!sharedMounted}
+          <StepButton
+            size="sm"
+            disabledReason={!sharedMounted ? 'Loading settings…' : undefined}
             onClick={clearLock}
           >
             Clear
-          </button>
+          </StepButton>
         ) : null}
       </div>
       {modelField}

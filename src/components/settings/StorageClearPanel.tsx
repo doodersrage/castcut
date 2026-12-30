@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { Button } from '@/components/ui/Button';
 import {
   CACHE_SKIP_LABELS,
@@ -193,18 +193,17 @@ export default function StorageClearPanel() {
         first; nothing goes until you confirm.
       </p>
       {!preview ? (
-        <Button
+        <StepButton
           ref={openRef}
-          type="button"
-          variant="secondary"
           onClick={() => void showSizes()}
-          disabled={busy !== null || running}
+          busy={running}
           loading={busy === 'preview'}
           loadingLabel="Measuring…"
-          data-testid="storage-clear-open"
+          disabledReason={running ? 'Clearing is already running.' : undefined}
+          testId="storage-clear-open"
         >
           {running ? 'Clearing…' : 'Clear caches…'}
-        </Button>
+        </StepButton>
       ) : (
         <div className="space-y-3" data-testid="storage-clear-preview">
           <PreviewList caches={preview} />
@@ -225,15 +224,9 @@ export default function StorageClearPanel() {
             >
               {clearable.length > 0 ? `Clear ${formatStorageBytes(total)}` : 'Clear'}
             </DangerAction>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={cancel}
-              disabled={busy === 'start'}
-              data-testid="storage-clear-cancel"
-            >
+            <StepButton onClick={cancel} busy={busy === 'start'} testId="storage-clear-cancel">
               Cancel
-            </Button>
+            </StepButton>
           </div>
         </div>
       )}

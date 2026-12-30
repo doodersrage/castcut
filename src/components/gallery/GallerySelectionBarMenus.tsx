@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { StepButton } from '@/components/ui/clickables';
 
 export function ActionMenu(props: { label: string; children: ReactNode; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -24,13 +25,9 @@ export function ActionMenu(props: { label: string; children: ReactNode; disabled
 
   if (props.disabled) {
     return (
-      <button
-        type="button"
-        disabled
-        className={`ui-btn-ghost ui-btn-sm text-xs opacity-35 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-muted)]`}
-      >
+      <StepButton size="sm" disabledReason="Not available for the current selection.">
         {props.label}
-      </button>
+      </StepButton>
     );
   }
 
@@ -54,6 +51,7 @@ export function MenuItem(props: { label: string; onClick: () => void; disabled?:
   return (
     <button
       type="button"
+      role="menuitem"
       disabled={props.disabled}
       onClick={props.onClick}
       className={`ui-menu-item rounded-xl border-[var(--border-subtle)]/60 bg-[var(--bg-elevated)] text-2xs transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-muted)] hover:text-[var(--accent-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]`}

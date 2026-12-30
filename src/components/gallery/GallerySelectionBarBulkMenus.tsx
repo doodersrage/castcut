@@ -264,7 +264,9 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
             />
             <button
               type="submit"
+              role="menuitem"
               disabled={!groupDraft.trim()}
+              title={!groupDraft.trim() ? 'Enter a group name first.' : undefined}
               data-testid="gallery-group-assign"
               className="ui-menu-item rounded-xl border-[var(--border-subtle)]/60 bg-[var(--bg-elevated)] text-2xs transition hover:border-[var(--accent-border)] hover:bg-[var(--accent-muted)] hover:text-[var(--accent-text)] disabled:opacity-40"
             >
