@@ -213,7 +213,7 @@ async function plan(job: StoredCutReady): Promise<void> {
 }
 
 /** The lines are read: what was read ahead, what is left and why, the estimate, the notice. */
-function finish(job: StoredCutReady): void {
+function finish(job: StoredCutReady, linesError?: string): void {
   const planned = job.plan;
   if (!planned) throw new Error('The plan was lost.');
   const kept = readServerLines(job.owner, planned.builtKeys);
@@ -228,7 +228,22 @@ function finish(job: StoredCutReady): void {
   });
   job.status = 'ready';
   job.readyAt = Date.now();
+  if (linesError) job.error = linesError;
   record(job);
+  if (linesError) {
+    addServerNotice({
+      key: `cut-ready:${job.id}`,
+      // No one's: with sign-in on, administrators read it (server-notices.ts).
+      owner: null,
+      title: /^The rest were not read:/i.test(linesError)
+        ? `The rest of the lines for ${job.label} were not read`
+        : `Lines for ${job.label} were not read`,
+      body: linesError,
+      tone: 'danger',
+      href: cutReadyHref(job),
+    });
+    return;
+  }
   const notice = cutReadyNotice(job);
   addServerNotice({
     key: `cut-ready:${job.id}`,
@@ -243,8 +258,8 @@ function finish(job: StoredCutReady): void {
 async function work(job: StoredCutReady): Promise<void> {
   try {
     if (job.step !== 'reading') await plan(job);
-    if (job.linesJobId) await lineReadJobSettled(job.linesJobId);
-    finish(job);
+    const settled = job.linesJobId ? await lineReadJobSettled(job.linesJobId) : undefined;
+    finish(job, settled?.status === 'error' ? settled.error : undefined);
   } catch (error) {
     job.status = 'error';
     job.error = error instanceof Error ? error.message : 'The lines could not be read ahead.';

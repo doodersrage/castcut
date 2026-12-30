@@ -242,4 +242,19 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
     assert.equal(getCutReadyMark(user('u2'), 'run-1'), null);
     assert.equal(clearCutReady(user('u2'), { castId: 'mara', scriptId: 'ep' }), 0);
   });
+
+  it('read-ahead refused for the account: one danger notice to the administrator with the reason (#997)', async () => {
+    const prevAuth = process.env.PROMPT_AUTH_ENABLED;
+    process.env.PROMPT_AUTH_ENABLED = 'true';
+    try {
+      await startCutReady({ scope: 'global', run: run() });
+      const notices = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices;
+      assert.equal(notices.length, 1, 'exactly one notice');
+      assert.equal(notices[0]!.tone, 'danger');
+      assert.match(notices[0]!.body ?? '', /no account is recorded/);
+    } finally {
+      if (prevAuth === undefined) delete process.env.PROMPT_AUTH_ENABLED;
+      else process.env.PROMPT_AUTH_ENABLED = prevAuth;
+    }
+  });
 });
