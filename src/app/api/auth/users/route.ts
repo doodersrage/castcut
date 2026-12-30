@@ -75,7 +75,8 @@ export async function POST(request: Request) {
   }
 
   // An id is an account that is saved again, not one to make.
-  if (body.id && !freshAuthStore().users.users.some(user => user.id === body.id)) {
+  const existing = body.id ? freshAuthStore().users.users.find(user => user.id === body.id) : null;
+  if (body.id && !existing) {
     return apiError('This user no longer exists. Reload the page.', 404);
   }
 
@@ -85,6 +86,14 @@ export async function POST(request: Request) {
   }
 
   try {
+    const scheduledCampaign = body.scheduledCampaign
+      ? (() => {
+          const { lastRunAt: _ignored, ...rest } = body.scheduledCampaign;
+          return existing?.scheduledCampaign?.lastRunAt !== undefined
+            ? { ...rest, lastRunAt: existing.scheduledCampaign.lastRunAt }
+            : rest;
+        })()
+      : undefined;
     const user = upsertUser({
       id: body.id,
       username: body.username,
@@ -96,7 +105,7 @@ export async function POST(request: Request) {
       enabled: body.enabled,
       comfyUiUrl: body.comfyUiUrl,
       quotaMaxPerMinute: body.quotaMaxPerMinute,
-      scheduledCampaign: body.scheduledCampaign,
+      scheduledCampaign,
       exportEnabled: body.exportEnabled,
       email: body.email,
       emailNotifyBatch: body.emailNotifyBatch,

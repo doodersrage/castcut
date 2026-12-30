@@ -83,6 +83,14 @@ export async function POST(request: Request) {
   }
 
   try {
+    const scheduledCampaign = body.scheduledCampaign
+      ? (() => {
+          const { lastRunAt: _ignored, ...rest } = body.scheduledCampaign;
+          return existing?.scheduledCampaign?.lastRunAt !== undefined
+            ? { ...rest, lastRunAt: existing.scheduledCampaign.lastRunAt }
+            : rest;
+        })()
+      : undefined;
     const user = upsertUser({
       id: existing?.id,
       username,
@@ -92,7 +100,7 @@ export async function POST(request: Request) {
       enabled: body.enabled,
       comfyUiUrl: body.comfyUiUrl,
       quotaMaxPerMinute: body.quotaMaxPerMinute,
-      scheduledCampaign: body.scheduledCampaign,
+      scheduledCampaign,
       exportEnabled: body.exportEnabled,
       email,
       emailNotifyBatch: body.emailNotifyBatch,
