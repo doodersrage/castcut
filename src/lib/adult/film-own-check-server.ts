@@ -293,10 +293,13 @@ const placeOf = ({ file, kept, asItself }: FilmFile) => ({
   ...(asItself && kept ? { of: kept.entryId } : {}),
 });
 
-const contentCleared = (name: string, sha256: string): boolean =>
-  !contentsThatStay().has(sha256) &&
-  (readComfyFileCheck(name, sha256)?.state === 'clear' ||
-    readGateVerdict(gateKeyOf(name), sha256)?.state === 'clear');
+const contentCleared = (name: string, sha256: string): boolean => {
+  if (contentsThatStay().has(sha256)) return false;
+  if (readComfyFileCheck(name, sha256)?.state === 'clear') return true;
+  const gate = readGateVerdict(gateKeyOf(name), sha256);
+  // (Not by a pass on age from before: GateVerdict.earlier.)
+  return gate?.state === 'clear' && !gate.earlier;
+};
 
 /** needOfContent, of the kept file that goes in this one's place. */
 const ownContentNeed = (owner: string, { kept, asItself }: Partial<FilmFile>) =>

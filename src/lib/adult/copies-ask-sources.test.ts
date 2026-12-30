@@ -91,7 +91,7 @@ const settled = async () => {
 /** Its picture was read as adult, and the full check passed it. */
 function readAsAdult(name: string) {
   answered(name, 'clearly adult');
-  const why = 'the adult check passed it';
+  const why = 'the adult check passed it, ages read';
   m.owners.writeComfyFileCheck(keyOf(name), sha(comfyFiles.get(name)!), 'clear', why);
 }
 /** The ways it leaves, asked until every check it needs has answered. */

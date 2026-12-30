@@ -202,7 +202,7 @@ function allPassed() {
       values: [`gate:${key}`, HASHES[at % 6]!, 'clear', `asked=bare|${NOBODY_WHY}`, 1],
     })),
     ...FILMS.map(id => adultFileKey(ref(`${id}.mp4`))!).flatMap(key => [
-      { sql: answer, values: [`gate:${key}`, HASHES[6]!, 'clear', 'asked=age,frames|passed', 2] },
+      { sql: answer, values: [`gate:${key}`, HASHES[6]!, 'clear', 'asked=age,ages,frames|passed', 2] },
       kv('global', `adult-full-check:${key}`, {}),
     ]),
   ]);

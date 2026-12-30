@@ -32,6 +32,7 @@ import {
   comfyFileContentsSeen,
   comfyFileOwnersByKey,
   readComfyFileCheck,
+  readStoredFileCheck,
   writeComfyFileCheck,
   type ComfyFileCheckState,
   type ComfyFileRef,
@@ -176,7 +177,9 @@ function isClipFile(fileKey: string, name?: string | null): boolean {
   const named = rowsWith(fileKey).some(row =>
     (row.images ?? []).some(image => isClipName(image?.filename) && adultFileKey(image) === fileKey)
   );
-  if (named || gateAnswersOnFile(fileKey).some(answer => answer.asked.has('frames'))) return true;
+  // (A pass from before that is no answer now still says what it was asked of.)
+  const askedOfFrames = ({ asked, earlier }: GateVerdict) => (earlier ?? asked).has('frames');
+  if (named || gateAnswersOnFile(fileKey).some(askedOfFrames)) return true;
   return readAsCleanFile(fileKey, isCleanClipReason);
 }
 
@@ -249,7 +252,7 @@ function adultByContent(sha256: string): boolean {
   return versionsOf(sha256).some(each =>
     contentFullCheck(each).files.some(key => {
       const gate = readGateVerdict(gateKeyOf(key), each);
-      const read = readComfyFileCheck(key, each);
+      const read = readStoredFileCheck(key, each);
       if (gate?.state !== 'clear' && read?.state !== 'clear') return false;
       return !ordinaryPass(gate) && !isCleanReadReason(read?.reason);
     })

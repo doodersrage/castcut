@@ -32,6 +32,7 @@ import {
 import { jobMayShowNudity, ratingAllowsNudity, readJobRating } from '@/lib/sqlite/job-rating';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
 import { readSubmittedGraph } from '@/lib/sqlite/submitted-graphs';
+import { AGES_READ, askedAboutAgeBefore, isEarlierAgePass } from './age-passes';
 import { adultCheckSignals, adultGraphPositiveText, adultGraphText } from './adult-check-needed';
 import { asksForNudity, mustStayClothed } from './clothed-words';
 import { isCleanReadReason } from './nudity-classifier';
@@ -98,10 +99,29 @@ export type GateVerdict = {
   why: string;
   /** When it was answered. */
   at: number;
+  /**
+   * A pass on age from an earlier version (without AGES_READ), and what it was asked: no answer to
+   * anything. A wait for bare skin with one inside it still waits.
+   */
+  earlier?: ReadonlySet<GateAsked>;
+  /** It waits: such a pass (`earlier`) was asked about again, last at `at`, without a usable answer. */
+  tried?: boolean;
 };
 
-const encodeReason = (asked: readonly GateAsked[], why: string) =>
-  `asked=${[...new Set(asked)].sort().join(',')}|${why}`.slice(0, 500);
+/** Beside the questions: age, passed before (`earlier`), was asked about again without an answer. */
+const TRIED = 'tried';
+/** A gate answer as it is stored. One that passed age (also one that waits for skin) says AGES_READ. */
+const encodeReason = (
+  state: ComfyFileCheckState,
+  asked: readonly GateAsked[],
+  why: string,
+  tried = false
+) => {
+  const onAge = asked.includes('age') || asked.includes('frames');
+  const passedAge = state === 'clear' || (state === 'pending' && why === GATE_BARE_PENDING_WHY);
+  const marks = tried ? [TRIED] : onAge && passedAge ? [AGES_READ] : [];
+  return `asked=${[...new Set([...asked, ...marks])].sort().join(',')}|${why}`.slice(0, 500);
+};
 
 /**
  * A stored gate answer. Earlier versions kept an unsure answer about age as 'pending'; it is
@@ -110,13 +130,20 @@ const encodeReason = (asked: readonly GateAsked[], why: string) =>
 export function gateVerdictOf(row: ComfyFileCheck): GateVerdict {
   const [head, ...rest] = (row.reason ?? '').split('|');
   const why = rest.join('|');
+  const words = head?.startsWith('asked=') ? head.slice(6).split(',') : [];
   const asked = new Set<GateAsked>(
-    (head?.startsWith('asked=') ? head.slice(6).split(',') : []).filter(
+    words.filter(
       (each): each is GateAsked => each === 'age' || each === 'bare' || each === 'frames'
     )
   );
   const unsure = row.state === 'pending' && isUnsureAgeReason(why);
-  return { state: unsure ? 'withheld' : row.state, asked, why, at: row.at };
+  const answer: GateVerdict = { state: unsure ? 'withheld' : row.state, asked, why, at: row.at };
+  const tried = row.state === 'pending' && words.includes(TRIED) ? { tried: true } : {};
+  // The whole pass: without its age question it would read as an ordinary picture's.
+  if (isEarlierAgePass(row)) return { ...answer, asked: new Set(), earlier: asked };
+  if (row.state === 'pending' && why === GATE_BARE_PENDING_WHY && askedAboutAgeBefore(row.reason))
+    return { ...answer, ...tried, earlier: asked };
+  return { ...answer, ...tried };
 }
 
 /**
@@ -163,7 +190,7 @@ export function ordinaryNotAdult(): { contents: ReadonlySet<string>; keys: Reado
     .prepare(
       `SELECT file_key AS key, sha256 FROM comfy_file_checks WHERE state = 'clear' AND reason = ?`
     )
-    .all(encodeReason(['bare'], ORDINARY_WHY)) as Array<{ key: string; sha256: string }>;
+    .all(encodeReason('clear', ['bare'], ORDINARY_WHY)) as Array<{ key: string; sha256: string }>;
   const found = {
     stamp,
     contents: new Set(rows.map(row => row.sha256)),
@@ -223,7 +250,7 @@ export function nobodySeenIn(sha256: string): boolean {
 export function gateAskedLately(verdict: GateVerdict | null, now = Date.now()): boolean {
   return (
     verdict?.state === 'pending' &&
-    !bareAnswerStands(verdict) &&
+    (!bareAnswerStands(verdict) || verdict.tried === true) &&
     !ageUnsettled(verdict) &&
     now - verdict.at < (noModelAnswered(verdict.why) ? NO_MODEL_RETRY_MS : UNTRACED_RETRY_AFTER_MS)
   );
@@ -548,6 +575,14 @@ export function writeGateVerdict(
     let answers = asked;
     if (known && state !== 'withheld') {
       if (known.state === 'withheld' || ageUnsettled(known)) return false;
+      if (known.state === 'pending' && known.earlier && !unsettled) {
+        // It waits for bare skin all the same. Its pass on age is asked about again: passed now, or
+        // asked in vain.
+        const passed = asked.includes('age') && (state === 'clear' || why === known.why);
+        const reason = encodeReason('pending', [...known.asked, ...asked], known.why, !passed);
+        writeComfyFileCheck(key, sha256, 'pending', reason);
+        return true;
+      }
       if (bareAnswerStands(known) && !unsettled) return false;
       if (known.state === 'clear' && !unsettled) {
         // No answer to a question that has one says nothing new; an answer that stands does.
@@ -561,7 +596,10 @@ export function writeGateVerdict(
         if (state === 'clear' && !ageOpen) answers = [...known.asked, ...asked];
       }
     }
-    writeComfyFileCheck(key, sha256, state, encodeReason(answers, why));
+    // Asked about again without an answer: that it passed before isn't lost.
+    const again = known?.tried === true || (known?.state === 'clear' && !!known.earlier);
+    const noAnswer = state === 'pending' && !bareAnswerStands({ state, why }) && !unsettled;
+    writeComfyFileCheck(key, sha256, state, encodeReason(state, answers, why, again && noAnswer));
     return true;
   });
   if (written) bumpServerVerdictGeneration();
@@ -587,16 +625,79 @@ export function readPictureVerdict(file: ComfyFileRef, sha256: string): ComfyFil
   }
 }
 
+/** The marker of an entry confirmed on passes that carry AGES_READ. */
+const ENTRY_CONFIRMED = 'confirmed by the server, ages read';
+
+/**
+ * What passed on age before (GateVerdict.earlier) and has had no answer since: the contents, and the
+ * names (nameOfKey) of the checks. Kept in memory as refusedContents. Throws when it can't be read.
+ */
+function earlierAgePasses(): { contents: ReadonlySet<string>; names: ReadonlySet<string> } {
+  const stamp = studioDbStamp();
+  if (earlierKnown?.stamp === stamp) return earlierKnown;
+  const rows = (
+    getStudioDb()
+      .prepare(
+        `SELECT file_key AS key, sha256, state, reason FROM comfy_file_checks WHERE state <> 'withheld'`
+      )
+      .all() as { key: string; sha256: string; state: ComfyFileCheckState; reason: string | null }[]
+  ).filter(({ key, ...row }) => {
+    if (!key.startsWith('gate:')) return isEarlierAgePass(row);
+    const { earlier, tried } = gateVerdictOf({ ...row, at: 0 });
+    return earlier !== undefined || tried === true;
+  });
+  const found = {
+    stamp,
+    contents: new Set(rows.map(row => row.sha256)),
+    names: new Set(rows.map(row => nameOfKey(row.key))),
+  };
+  if (!studioDbInTransaction()) earlierKnown = found;
+  return found;
+}
+let earlierKnown: {
+  stamp: string;
+  contents: ReadonlySet<string>;
+  names: ReadonlySet<string>;
+} | null = null;
+
+/** Does an entry's marker from before rest on a pass on age from then? `fileKeys`: files it lists. */
+function restsOnEarlierPass(
+  owner: string | null | undefined,
+  entryId: string,
+  contents: readonly string[],
+  fileKeys: readonly string[]
+): boolean {
+  const earlier = earlierAgePasses();
+  const kept = `kept:${verdictOwnerScope(owner)}:${entryId.trim()}`;
+  return (
+    contents.some(sha256 => earlier.contents.has(sha256)) ||
+    [kept, ...fileKeys].some(name => earlier.names.has(name))
+  );
+}
+
 /**
  * Is a Gallery entry confirmed by the server (its marker written), on a content no check stopped
- * since? Never throws (no: false).
+ * since, and not by a pass on age from before (AGES_READ)? `fileKeys`: the files it lists, where the
+ * caller has them. Never throws (no: false).
  */
-export function entryConfirmed(owner: string | null | undefined, entryId: string): boolean {
+export function entryConfirmed(
+  owner: string | null | undefined,
+  entryId: string,
+  fileKeys: readonly string[] = []
+): boolean {
   try {
     const markers = getStudioDb()
-      .prepare(`SELECT sha256 FROM comfy_file_checks WHERE file_key = ? AND state = 'clear'`)
-      .all(gateEntryMarkerKey(owner, entryId)) as { sha256: string }[];
-    return markers.length > 0 && !markers.some(({ sha256 }) => contentsThatStay().has(sha256));
+      .prepare(
+        `SELECT sha256, reason FROM comfy_file_checks WHERE file_key = ? AND state = 'clear'`
+      )
+      .all(gateEntryMarkerKey(owner, entryId)) as { sha256: string; reason: string | null }[];
+    if (markers.length === 0) return false;
+    const contents = markers.map(({ sha256 }) => sha256);
+    if (contents.some(sha256 => contentsThatStay().has(sha256))) return false;
+    return (
+      markers.some(({ reason }) => reason === ENTRY_CONFIRMED) ||
+      !restsOnEarlierPass(owner, entryId, contents, fileKeys)
+    );
   } catch {
     return false;
   }
@@ -609,11 +710,15 @@ export function entryConfirmed(owner: string | null | undefined, entryId: string
 export function entryConfirmedWith(
   owner: string | null | undefined,
   entryId: string,
-  sha256: string
+  sha256: string,
+  fileKeys: readonly string[] = []
 ): boolean {
   try {
     const marker = readComfyFileCheck(gateEntryMarkerKey(owner, entryId), sha256);
-    return marker?.state === 'clear' && !contentsThatStay().has(sha256);
+    if (marker?.state !== 'clear' || contentsThatStay().has(sha256)) return false;
+    return (
+      marker.reason === ENTRY_CONFIRMED || !restsOnEarlierPass(owner, entryId, [sha256], fileKeys)
+    );
   } catch {
     return false;
   }
@@ -625,12 +730,7 @@ export function markEntryConfirmed(
   entryId: string,
   sha256: string
 ): void {
-  writeComfyFileCheck(
-    gateEntryMarkerKey(owner, entryId),
-    sha256,
-    'clear',
-    'confirmed by the server'
-  );
+  writeComfyFileCheck(gateEntryMarkerKey(owner, entryId), sha256, 'clear', ENTRY_CONFIRMED);
   bumpServerVerdictGeneration();
 }
 
@@ -890,7 +990,7 @@ export function gateVerdictCovers(
 ): boolean {
   // Bare skin is looked at only once age has passed: where it isn't asked about, that is a pass.
   if (bareAnswerStands(verdict) && verdict!.why === GATE_BARE_PENDING_WHY)
-    return !need.clip && !need.bare && verdict!.asked.has('age');
+    return !need.clip && !need.bare && verdict!.asked.has('age') && !verdict!.earlier;
   if (!verdict || verdict.state !== 'clear') return false;
   if (need.clip) return verdict.asked.has('frames');
   return verdict.asked.has('age') && (!need.bare || verdict.asked.has('bare'));

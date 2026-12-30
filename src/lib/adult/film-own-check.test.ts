@@ -276,6 +276,60 @@ for (const mode of MODES)
       assert.deepEqual([opened, framesAsked], asked, 'and not checked again');
     });
 
+    it('its frames passed in an earlier version (age-passes.ts): asked once more', async () => {
+      const who = userOf(mode);
+      await checked(who);
+      assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+      // As an earlier version wrote it.
+      const old = (await db()).prepare(
+        "UPDATE comfy_file_checks SET reason = replace(reason, 'ages,', '') WHERE sha256 = ? AND reason LIKE 'asked=%frames%'"
+      );
+      assert.equal(old.run(sha(filmBytes())).changes > 0, true);
+      m.own.resetFilmOwnChecksForTests();
+      const asked = framesAsked;
+      assert.deepEqual(await goesBy(who), []);
+      assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+      const again = framesAsked;
+      assert.equal(again > asked, true, 'asked');
+      await goesBy(who);
+      assert.equal(framesAsked, again, 'and only once');
+      // The model doesn't say it is about grown-ups now: the film stays.
+      old.run(sha(filmBytes()));
+      m.own.resetFilmOwnChecksForTests();
+      ofFilm = 'no';
+      await goesBy(who);
+      assert.deepEqual(await goesBy(who), []);
+    });
+
+    for (const now of ['yes', 'no'] as const)
+      it(`a shot in it passed before, asked once more: ${now === 'yes' ? 'the film goes' : 'it stays'}`, async () => {
+        const who = userOf(mode);
+        // (Its scene is plain, but it reads as adult: otherwise a clean read is enough.)
+        flagged = true;
+        made(who, 'plain.png', true);
+        await checked(who, { shots: [{ url: view('plain.png') }] });
+        await goesBy(who);
+        assert.deepEqual((await goesBy(who)).sort(), [...ALL].sort());
+        // As an earlier version left it: the full check's pass, and its text under the file's name.
+        const { writeComfyFileCheck } = m.owners;
+        const key = m.check.adultFileKey({ filename: 'plain.png', subfolder: '', type: 'output' })!;
+        const of = sha(comfyFiles.get('plain.png')!);
+        writeComfyFileCheck(m.verdict.gateKeyOf(key), of, 'clear', 'asked=age,bare|clearly adult (95%)');
+        writeComfyFileCheck(key, of, 'clear', 'the adult check passed it');
+        m.own.resetFilmOwnChecksForTests();
+        ofRest = now;
+        let asks = 0;
+        m.untraced.setUntracedCheckDepsForTests({
+          ask: async () => ((asks += 1), reply(ofRest)),
+          askClip: async () => null,
+          log: () => undefined,
+        });
+        assert.equal(why(who) === null, false, 'the film waits for it');
+        for (let i = 0; i < 3; i += 1) await goesBy(who);
+        assert.deepEqual((await goesBy(who)).sort(), now === 'yes' ? [...ALL].sort() : []);
+        assert.equal(asks, 1, 'asked once');
+      });
+
     for (const there of [true, false])
       it(`one check of the film answers its ways out too (its file ${there ? 'is' : 'isn’t'} in ComfyUI)`, async () => {
         const who = userOf(mode);

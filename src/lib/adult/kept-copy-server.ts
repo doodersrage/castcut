@@ -41,6 +41,7 @@ import {
   comfyFileOwners,
   comfyFileOwnersByKey,
   readComfyFileCheck,
+  readStoredFileCheck,
 } from '../sqlite/comfy-file-owners';
 import { goesByItsRow, queuedOutputNeedsLeaveCheck } from './tool-output-check';
 import {
@@ -1256,7 +1257,7 @@ function linkedSourceOf(
   let found: { fileKey: string; engine?: string; rank: number } | null = null;
   for (const fileKey of sources.includes(`h:${sha256}`) ? keys : []) {
     for (const engine of [undefined, ...OWNED_ENGINE_IDS]) {
-      const check = readComfyFileCheck(untracedCheckKey(fileKey, engine), sha256);
+      const check = readStoredFileCheck(untracedCheckKey(fileKey, engine), sha256);
       if (!check || (found && found.rank >= rank[check.state])) continue;
       found = { fileKey, ...(engine ? { engine } : {}), rank: rank[check.state] };
     }

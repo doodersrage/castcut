@@ -57,9 +57,11 @@ import {
 } from '@/lib/gallery/media-store';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { lastModifiedMs, sha256Hex } from '@/lib/gallery/adult-seal-server';
+import { isEarlierAgePass } from './age-passes';
 import {
   comfyFileOnlyAnothers,
   readComfyFileCheck,
+  readStoredFileCheck,
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
@@ -484,7 +486,7 @@ function storedContentPass(sha256: string, need: Need, names: readonly string[])
   return rows.some(row =>
     row.key.startsWith('gate:')
       ? storedGatePass(row.key, sha256, need)
-      : cleanIsEnough(row, need, names)
+      : !isEarlierAgePass(row) && cleanIsEnough(row, need, names)
   );
 }
 
@@ -567,7 +569,7 @@ async function judgeSource(source: Source, need: Need, keys: readonly string[]):
   if (found.state !== 'clear') return found;
   // An adult picture made from an ordinary one that isn't clearly adult stays, though it passed.
   const key = source.file && adultFileKey(source.file);
-  const read = key ? readComfyFileCheck(key, source.sha256) : null;
+  const read = key ? readStoredFileCheck(key, source.sha256) : null;
   const adult = !(need.picture && (!read || isCleanReadReason(read.reason)));
   return (adult && need.ordinary) || staysWithOrdinary(adult, [source.sha256], key)
     ? { state: 'pending', why: MADE_FROM_ORDINARY }

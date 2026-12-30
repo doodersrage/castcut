@@ -20,6 +20,7 @@
  * Keys only — never a prompt or a picture. Older releases never read these tables.
  */
 
+import { isEarlierAgePass } from '../adult/age-passes';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
@@ -750,8 +751,20 @@ export function settleComfyJob(promptId: string, now = Date.now()): void {
 
 /* ------------------------------ the picture check of a file ------------------------------ */
 
-/** What the picture check (and gate) said about these bytes under this name; null: never read. */
+/**
+ * What the picture check (and gate) said about these bytes under this name; null: never read, or
+ * passed on age before (isEarlierAgePass; a gate answer says so itself: gateVerdictOf).
+ */
 export function readComfyFileCheck(
+  fileKey: string,
+  sha256: string | null | undefined
+): ComfyFileCheck | null {
+  const row = readStoredFileCheck(fileKey, sha256);
+  return row && !fileKey.startsWith('gate:') && isEarlierAgePass(row) ? null : row;
+}
+
+/** readComfyFileCheck, an earlier pass on age included: what was once said, not whether it may go. */
+export function readStoredFileCheck(
   fileKey: string,
   sha256: string | null | undefined
 ): ComfyFileCheck | null {
@@ -837,16 +850,14 @@ export function writeComfyFileCheck(
 }
 
 /**
- * Is there any 'clear' check row under this key, whatever its content hash? (The per-entry
- * marker the server writes when it confirms a Gallery picture: adult/server-verdict-server.ts.)
+ * Is there any pass that counts (isEarlierAgePass) under this key, whatever its content hash? (The
+ * per-entry marker the server writes when it confirms a Gallery picture: adult/server-verdict-server.ts.)
  */
 export function comfyFileCheckCleared(fileKey: string): boolean {
-  const row = getStudioDb()
-    .prepare(
-      `SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state = 'clear' LIMIT 1`
-    )
-    .get(fileKey) as { found?: number } | undefined;
-  return row?.found === 1;
+  const rows = getStudioDb()
+    .prepare(`SELECT state, reason FROM comfy_file_checks WHERE file_key = ? AND state = 'clear'`)
+    .all(fileKey) as { state: string; reason: string | null }[];
+  return rows.some(row => !isEarlierAgePass(row));
 }
 
 /** Was a check asked for under this key that hasn't cleared (still waiting, or withheld)? */

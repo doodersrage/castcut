@@ -1,0 +1,1 @@
+- Pictures, clips and films that the full adult check passed in an earlier version are asked about once more, the first time they leave the app. The first export or backup of older work can take longer, or leave some out until they have been checked.

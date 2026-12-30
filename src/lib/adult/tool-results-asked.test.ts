@@ -46,7 +46,7 @@ const load = async () => ({
 let m: Awaited<ReturnType<typeof load>>;
 
 const FACE = 'a-face.png';
-const PASSED = 'the adult check passed it';
+const PASSED = 'the adult check passed it, ages read';
 /** The bytes of what a tool made (the harness names them so). */
 const RESULT = carries('result ');
 let resultReads: 'clean' | 'adult' = 'clean';

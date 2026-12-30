@@ -35,7 +35,7 @@ export function stillPassed(
   why = 'the picture read as clean'
 ) {
   owners.writeComfyFileCheck(key, sha256, 'clear', why);
-  owners.writeComfyFileCheck(`gate:${key}`, sha256, 'clear', 'asked=age,bare|it passed');
+  owners.writeComfyFileCheck(`gate:${key}`, sha256, 'clear', 'asked=age,ages,bare|it passed');
 }
 
 /** On record: these bytes were read as clean, and nobody is in them (see nobodyInThem). */
