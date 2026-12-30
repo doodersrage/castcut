@@ -4,6 +4,7 @@ import { readSessionFromRequest } from '@/lib/auth/session';
 import { appendAuditLog } from '@/lib/auth/audit-log';
 import type { AppFeatureId } from '@/lib/auth/features';
 import {
+  campaignWithStoredLastRun,
   deleteUser,
   findUserById,
   freshAuthStore,
@@ -86,14 +87,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const scheduledCampaign = body.scheduledCampaign
-      ? (() => {
-          const { lastRunAt: _ignored, ...rest } = body.scheduledCampaign;
-          return existing?.scheduledCampaign?.lastRunAt !== undefined
-            ? { ...rest, lastRunAt: existing.scheduledCampaign.lastRunAt }
-            : rest;
-        })()
-      : undefined;
+    const scheduledCampaign = campaignWithStoredLastRun(
+      body.scheduledCampaign,
+      existing?.scheduledCampaign
+    );
     const user = upsertUser({
       id: body.id,
       username: body.username,

@@ -3,6 +3,7 @@ import { apiError, apiJson } from '@/lib/api/response';
 import { readSessionFromRequest } from '@/lib/auth/session';
 import { appendAuditLog } from '@/lib/auth/audit-log';
 import {
+  campaignWithStoredLastRun,
   findUserById,
   freshAuthStore,
   isAuthEnabled,
@@ -77,14 +78,7 @@ export async function PATCH(request: Request) {
     const storedCampaign = body.scheduledCampaign
       ? freshAuthStore().users.users.find(u => u.id === resolved.user.id)?.scheduledCampaign
       : undefined;
-    const scheduledCampaign = body.scheduledCampaign
-      ? (() => {
-          const { lastRunAt: _ignored, ...rest } = body.scheduledCampaign;
-          return storedCampaign?.lastRunAt !== undefined
-            ? { ...rest, lastRunAt: storedCampaign.lastRunAt }
-            : rest;
-        })()
-      : undefined;
+    const scheduledCampaign = campaignWithStoredLastRun(body.scheduledCampaign, storedCampaign);
     const user = updateUserProfile(resolved.user.id, {
       currentPassword: body.currentPassword,
       password: body.password,

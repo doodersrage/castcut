@@ -6,6 +6,7 @@ import type { AppFeatureId } from '@/lib/auth/features';
 import { createPasswordResetToken } from '@/lib/auth/password-reset-store';
 import { readSessionFromRequest } from '@/lib/auth/session';
 import {
+  campaignWithStoredLastRun,
   findUserById,
   freshAuthStore,
   isAuthEnabled,
@@ -83,14 +84,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const scheduledCampaign = body.scheduledCampaign
-      ? (() => {
-          const { lastRunAt: _ignored, ...rest } = body.scheduledCampaign;
-          return existing?.scheduledCampaign?.lastRunAt !== undefined
-            ? { ...rest, lastRunAt: existing.scheduledCampaign.lastRunAt }
-            : rest;
-        })()
-      : undefined;
+    const scheduledCampaign = campaignWithStoredLastRun(
+      body.scheduledCampaign,
+      existing?.scheduledCampaign
+    );
     const user = upsertUser({
       id: existing?.id,
       username,

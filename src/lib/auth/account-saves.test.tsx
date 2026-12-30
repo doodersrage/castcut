@@ -812,6 +812,24 @@ describe('the role in an invite', () => {
 describe('scheduled campaign lastRunAt belongs to the server', () => {
   beforeEach(putFull);
 
+  it('campaignWithStoredLastRun keeps stored time, omits when none stored, and passes through undefined', () => {
+    const base = {
+      enabled: true,
+      target: 'topics' as const,
+      count: 2,
+      intervalMin: 30,
+      autoQueueComfyUi: false,
+    };
+    assert.equal(m.auth.campaignWithStoredLastRun(undefined, { ...base, lastRunAt: 9999 }), undefined);
+    assert.deepEqual(
+      m.auth.campaignWithStoredLastRun({ ...base, count: 3, lastRunAt: 100 }, { ...base, lastRunAt: 9999 }),
+      { ...base, count: 3, lastRunAt: 9999 }
+    );
+    const withoutStored = m.auth.campaignWithStoredLastRun({ ...base, count: 4, lastRunAt: 100 }, base);
+    assert.deepEqual(withoutStored, { ...base, count: 4 });
+    assert.equal('lastRunAt' in withoutStored!, false);
+  });
+
   it('profile, users, and invite keep the stored lastRunAt when a page sends an older one', async () => {
     const base = {
       enabled: true,
