@@ -207,6 +207,7 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
       'Both are adults. She drags his head up as she presses her pelvis against his ribs. Exactly two separate people with real skin — touching where the skeletons touch, never merged.';
     const anchored = withFreeformDuoBodyAnchor(freeform);
     assert.ok(anchored.startsWith(QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR));
+    assert.match(anchored, /one distinct adult man.*short dark hair.*never a copy of <image1>/i);
     assert.doesNotMatch(anchored, /skeletons touch/i);
 
     const recipe = 'Explicit sex photo: Side view. Both are adults.';
