@@ -6,6 +6,7 @@ import type { AppFeatureId } from '@/lib/auth/features';
 import { createPasswordResetToken } from '@/lib/auth/password-reset-store';
 import { readSessionFromRequest } from '@/lib/auth/session';
 import {
+  campaignWithStoredLastRun,
   findUserById,
   freshAuthStore,
   isAuthEnabled,
@@ -83,6 +84,10 @@ export async function POST(request: Request) {
   }
 
   try {
+    const scheduledCampaign = campaignWithStoredLastRun(
+      body.scheduledCampaign,
+      existing?.scheduledCampaign
+    );
     const user = upsertUser({
       id: existing?.id,
       username,
@@ -92,7 +97,7 @@ export async function POST(request: Request) {
       enabled: body.enabled,
       comfyUiUrl: body.comfyUiUrl,
       quotaMaxPerMinute: body.quotaMaxPerMinute,
-      scheduledCampaign: body.scheduledCampaign,
+      scheduledCampaign,
       exportEnabled: body.exportEnabled,
       email,
       emailNotifyBatch: body.emailNotifyBatch,

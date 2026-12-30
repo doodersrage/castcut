@@ -4,6 +4,7 @@ import { readSessionFromRequest } from '@/lib/auth/session';
 import { appendAuditLog } from '@/lib/auth/audit-log';
 import type { AppFeatureId } from '@/lib/auth/features';
 import {
+  campaignWithStoredLastRun,
   deleteUser,
   findUserById,
   freshAuthStore,
@@ -75,7 +76,8 @@ export async function POST(request: Request) {
   }
 
   // An id is an account that is saved again, not one to make.
-  if (body.id && !freshAuthStore().users.users.some(user => user.id === body.id)) {
+  const existing = body.id ? freshAuthStore().users.users.find(user => user.id === body.id) : null;
+  if (body.id && !existing) {
     return apiError('This user no longer exists. Reload the page.', 404);
   }
 
@@ -85,6 +87,10 @@ export async function POST(request: Request) {
   }
 
   try {
+    const scheduledCampaign = campaignWithStoredLastRun(
+      body.scheduledCampaign,
+      existing?.scheduledCampaign
+    );
     const user = upsertUser({
       id: body.id,
       username: body.username,
@@ -96,7 +102,7 @@ export async function POST(request: Request) {
       enabled: body.enabled,
       comfyUiUrl: body.comfyUiUrl,
       quotaMaxPerMinute: body.quotaMaxPerMinute,
-      scheduledCampaign: body.scheduledCampaign,
+      scheduledCampaign,
       exportEnabled: body.exportEnabled,
       email: body.email,
       emailNotifyBatch: body.emailNotifyBatch,
