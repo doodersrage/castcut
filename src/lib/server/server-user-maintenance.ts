@@ -1,7 +1,7 @@
 import 'server-only';
 
 import {
-  findUserById,
+  freshAuthStore,
   listUsers,
   listUsersWithCampaigns,
   updateUserProfile,
@@ -64,7 +64,9 @@ export async function runServerUserMaintenance(): Promise<{
   let again = false;
 
   for (const user of listUsersWithCampaigns()) {
-    const campaign = user.scheduledCampaign;
+    const campaign = freshAuthStore().users.users.find(
+      ({ id }) => id === user.id
+    )?.scheduledCampaign;
     if (!campaign || !shouldRunCampaign(campaign)) {
       continue;
     }
@@ -89,7 +91,9 @@ export async function runServerUserMaintenance(): Promise<{
     });
 
     // Re-read after the run so edits or switching the campaign off meanwhile are kept (#990, #998).
-    const freshCampaign = findUserById(user.id)?.scheduledCampaign;
+    const freshCampaign = freshAuthStore().users.users.find(
+      ({ id }) => id === user.id
+    )?.scheduledCampaign;
     if (freshCampaign) {
       updateUserProfile(user.id, {
         scheduledCampaign: { ...freshCampaign, lastRunAt: Date.now() },

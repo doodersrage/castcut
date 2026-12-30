@@ -30,13 +30,13 @@ let campaignUsers: CampaignUser[] = [];
 let exportUsers: ExportUser[] = [];
 
 const listUsersWithCampaigns = mock.fn(() => campaignUsers as never[]);
-const findUserById = mock.fn((id: string) => campaignUsers.find(u => u.id === id) as never);
+const freshAuthStore = mock.fn(() => ({ users: { version: 1, users: campaignUsers }, groups: { version: 1, groups: [] } }) as never);
 const listUsers = mock.fn(() => exportUsers as never[]);
 const updateUserProfile = mock.fn((_id: string, _patch: unknown) => undefined);
 mock.module('../auth/store', {
   namedExports: {
     listUsersWithCampaigns,
-    findUserById,
+    freshAuthStore,
     listUsers,
     updateUserProfile,
     userCanAccessFeature: () => true,
@@ -76,7 +76,7 @@ afterEach(() => {
   };
   for (const m of [
     listUsersWithCampaigns,
-    findUserById,
+    freshAuthStore,
     listUsers,
     updateUserProfile,
     runUserCampaignWithBestOfN,
@@ -188,7 +188,6 @@ describe('server-user-maintenance', async () => {
     // intercept it on every Node version. The real function no-ops without email configured,
     // so we only assert the campaign path completes without throwing.
   });
-
 
   it('keeps an edit made during a campaign run and updates only lastRunAt', async () => {
     campaignUsers = [
