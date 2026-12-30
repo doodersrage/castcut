@@ -10,7 +10,6 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { Button } from '@/components/ui/Button';
-import { StepButton } from '@/components/ui/clickables';
 import {
   galleryEntryHeroPreviewUrl,
   galleryEntryPrimaryMediaKind,
@@ -500,36 +499,41 @@ function ClipCompareView({
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <StepButton
+          <Button
+            variant="secondary"
             size={size}
-            disabledReason={!ready ? 'Wait for clips to finish loading.' : undefined}
+            className={pad}
+            disabled={!ready}
             aria-label="One frame back"
             title="One frame back (←)"
             data-testid="clip-compare-frame-back"
             onClick={() => stepFrame(-1)}
           >
             ◀|
-          </StepButton>
-          <StepButton
+          </Button>
+          <Button
+            variant="secondary"
             size={size}
-            className="min-w-[5rem]"
-            disabledReason={!ready ? 'Wait for clips to finish loading.' : undefined}
+            className={`${pad} min-w-[5rem]`}
+            disabled={!ready}
             data-testid="clip-compare-play"
             title="Play or pause all clips (Space)"
             onClick={togglePlay}
           >
             {playing ? 'Pause' : 'Play'}
-          </StepButton>
-          <StepButton
+          </Button>
+          <Button
+            variant="secondary"
             size={size}
-            disabledReason={!ready ? 'Wait for clips to finish loading.' : undefined}
+            className={pad}
+            disabled={!ready}
             aria-label="One frame on"
             title="One frame on (→)"
             data-testid="clip-compare-frame-forward"
             onClick={() => stepFrame(1)}
           >
             |▶
-          </StepButton>
+          </Button>
           <span
             className="px-1 font-mono text-xs tabular-nums text-[var(--text-secondary)]"
             data-testid="clip-compare-time"
@@ -541,24 +545,28 @@ function ClipCompareView({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="type-caption text-[var(--text-muted)]">Loop</span>
-          <StepButton
+          <Button
+            variant="secondary"
             size={size}
-            disabledReason={!ready ? 'Wait for clips to finish loading.' : undefined}
+            className={pad}
+            disabled={!ready}
             title="Start the loop here (I)"
             data-testid="clip-compare-loop-in"
             onClick={() => setLoopPoint('start')}
           >
             In here
-          </StepButton>
-          <StepButton
+          </Button>
+          <Button
+            variant="secondary"
             size={size}
-            disabledReason={!ready ? 'Wait for clips to finish loading.' : undefined}
+            className={pad}
+            disabled={!ready}
             title="End the loop here (O)"
             data-testid="clip-compare-loop-out"
             onClick={() => setLoopPoint('end')}
           >
             Out here
-          </StepButton>
+          </Button>
           {loop ? (
             <>
               <span
