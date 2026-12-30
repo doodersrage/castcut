@@ -4898,6 +4898,37 @@ describe('a photo cut out while another story is opened (#741)', () => {
       });
   }
 
+  for (const [page, element] of [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const)
+    for (const when of ['under way', 'not begun yet'] as const)
+      it(`${page}: its cut-out ${when}, another story is opened from another page: it isn't sent for that one`, async () => {
+        await begun();
+        const sent: string[] = [];
+        const answer = answers.get('/api/comfyui/upload')!;
+        answers.set('/api/comfyui/upload', () => (sent.push('upload'), answer()));
+        if (when === 'under way') {
+          await openLink(element);
+          await until(() => cuts.length === 1, 'the cut-out is asked for');
+        } else {
+          activate(CAST);
+          saveToolSettings('roleplay', { ...listed()!.snapshot, activeSessionId: SESSION });
+        }
+        const before = [cuts.length, sent.length];
+        await leave();
+        // As a link does: the page itself moves to its Cast.
+        await visit(createElement(element), '?character=lead-2');
+        await settled();
+        await wait(300);
+        assert.deepEqual([cuts.length, sent.length], before, 'nothing more is sent');
+        for (const cut of cuts) await cut();
+        await autosave();
+        assert.equal(draft().activeSessionId, 'cast-lead-2');
+        assert.deepEqual(photoOf(draft()), [OTHERS, true], 'the open story');
+        assert.deepEqual(photoOf(getRoleplayLibrarySession('cast-lead-2')!.snapshot), [OTHERS, true]);
+      });
+
   it('desk: a photo picked by hand, another Cast picked meanwhile: it is named', async () => {
     await begun();
     await openLink(DeskStory);

@@ -3,7 +3,7 @@
 import { plateUrl, shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { sourcesOf } from '@/lib/media/file-source';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { watchPhotoStory } from '@/lib/story/late-photo';
+import { photoIsOfOpenStory, watchPhotoStory } from '@/lib/story/late-photo';
 import { useGalleryHandoff } from '@/hooks/useGalleryHandoff';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import {
@@ -60,6 +60,7 @@ type UseRoleplayReferenceImageOptions = {
   >;
   toolSettings: Pick<
     RoleplayToolCache,
+    | 'activeSessionId'
     | 'playAs'
     | 'isolateSubject'
     | 'referenceImageUrl'
@@ -396,6 +397,7 @@ export function useRoleplayReferenceImage({
     if (!mounted || playAs !== 'photo' || referenceUploading) {
       return;
     }
+    if (!photoIsOfOpenStory(sessionRef, toolSettings.activeSessionId)) return;
     if (!isolateSubject) {
       autoIsolateAttemptedRef.current = false;
       return;
@@ -432,7 +434,9 @@ export function useRoleplayReferenceImage({
     referenceOriginalFilename,
     referenceOriginalUrl,
     referenceUploading,
+    sessionRef,
     setError,
+    toolSettings.activeSessionId,
     toolSettings.referenceIsolated,
   ]);
 

@@ -11,6 +11,18 @@ import { activeStoryCastId, castOwningStory } from '@/lib/story/late-send';
 import { getRoleplayLibrarySession } from '@/lib/story/roleplay-library';
 
 /**
+ * Is the photo on the page the open story's? As a link opens another story, the session goes ahead
+ * of the page's settings: the photo there is still the one of the story before (#741).
+ */
+export function photoIsOfOpenStory(
+  sessionRef: { current: string | undefined } | undefined,
+  /** The session of the settings the photo was read from. */
+  photoSession: string | undefined
+): boolean {
+  return !sessionRef || (sessionRef.current || undefined) === (photoSession || undefined);
+}
+
+/**
  * The story a photo is begun for. The answer: is another one open now? If so it is said, once, and
  * the photo isn't used. `picked` names a photo a person chose; without it the page began by itself.
  */

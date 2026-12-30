@@ -11,7 +11,7 @@ import { useStoryAutosave } from '@/hooks/useRoleplayLibraryPersist';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
-import { watchPhotoStory } from '@/lib/story/late-photo';
+import { photoIsOfOpenStory, watchPhotoStory } from '@/lib/story/late-photo';
 import {
   roleplayHandNote,
   type RoleplayHandFallback,
@@ -193,6 +193,7 @@ export function useMobilePlayToolOrchestrationCore() {
     if (!mounted || isolating) {
       return;
     }
+    if (!photoIsOfOpenStory(sessionRef, toolSettings.activeSessionId)) return;
     if (!isolateSubject) {
       autoIsolateAttemptedRef.current = false;
       return;
@@ -295,6 +296,7 @@ export function useMobilePlayToolOrchestrationCore() {
     referenceOriginalUrl,
     sessionRef,
     shared.model,
+    toolSettings.activeSessionId,
     toolSettings.referenceIsolated,
     updateToolSettings,
   ]);
