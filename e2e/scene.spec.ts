@@ -7628,3 +7628,59 @@ test('the run on Script: to check on Shot with Next and Back, the run elsewhere,
     /\/script\?character=[^&]+&script=script-runs#run/
   );
 });
+
+// #958: a very long unbroken word (e.g. a long URL) in a scene's reading text wraps instead of
+// widening the whole page sideways.
+test('Script: a very long word in an unfolded scene wraps at every width (#958)', async ({ page }) => {
+  const longWord = 'a'.repeat(230);
+  const source = `INT. CAFE - DAY\n\nNora reads ${longWord} on her phone.\n`;
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: cast,
+    tools: {
+      scene: {
+        ...sceneWithTakes(),
+        scripts: [
+          {
+            id: 'script-long-word',
+            castId: CAST,
+            name: 'Long Word',
+            source,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      },
+    },
+  });
+  await gotoStable(page, `/script?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  const dismissOffline = page.getByTestId('llm-offline-dismiss');
+  if (await dismissOffline.isVisible().catch(() => false)) {
+    await dismissOffline.click();
+  }
+  await page.getByTestId('script-open-script-long-word').click({ timeout: 60_000 });
+  const cafe = page.getByTestId('script-scene-int-cafe-day');
+  await cafe.locator('summary').click();
+  await expect(cafe).toContainText(longWord.slice(0, 40));
+
+  for (const width of [320, 390, 768, 900, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(100);
+    if (await dismissOffline.isVisible().catch(() => false)) {
+      await dismissOffline.click();
+    }
+    const sizes = await cafe.evaluate(el => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+      sceneScrollWidth: el.scrollWidth,
+      sceneClientWidth: el.clientWidth,
+    }));
+    expect(sizes.sceneScrollWidth, `scene overflow at ${width}px`).toBeLessThanOrEqual(
+      sizes.sceneClientWidth + 1
+    );
+    expect(sizes.scrollWidth, `page overflow at ${width}px`).toBeLessThanOrEqual(
+      sizes.clientWidth + 1
+    );
+  }
+});
