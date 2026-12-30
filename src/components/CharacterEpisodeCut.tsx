@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { MainButton } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import { ToolActionRow } from '@/components/ui/ToolPageShell';
 import FilmWatchPlayer from '@/components/FilmWatchPlayer';
@@ -178,17 +179,18 @@ export default function CharacterEpisodeCut({
             </div>
           </details>
           <ToolActionRow>
-            <Button
+            <MainButton
               size="sm"
-              variant="primary"
               loading={assembling}
               loadingLabel="Cutting"
-              disabled={cutShots.length === 0 || assembling}
-              data-testid="character-episode-cut"
+              disabledReason={
+                cutShots.length === 0 ? 'Add at least one shot to cut the episode.' : null
+              }
+              testId="character-episode-cut"
               onClick={() => void cutEpisode()}
             >
               Cut episode · {cutShots.length} shot{cutShots.length === 1 ? '' : 's'}
-            </Button>
+            </MainButton>
           </ToolActionRow>
         </>
       )}

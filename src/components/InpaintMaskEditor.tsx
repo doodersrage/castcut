@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { ChipButton, FieldLabel } from '@/components/ui/Field';
 import {
   clearExportMaskCanvas,
@@ -299,9 +300,13 @@ export default function InpaintMaskEditor({
                 {size}px
               </ChipButton>
             ))}
-            <Button type="button" size="sm" variant="ghost" onClick={clearMask} disabled={!hasMask}>
+            <CardAction
+              label="Clear"
+              disabledReason={!hasMask ? 'Draw a mask first.' : null}
+              onClick={clearMask}
+            >
               Clear
-            </Button>
+            </CardAction>
           </div>
 
           <div className="overflow-hidden rounded-xl border border-[var(--tint-warning-border)] bg-[var(--bg-base)]/80">

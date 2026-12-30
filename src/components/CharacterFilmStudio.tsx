@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { CardAction, DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { castUndoLoss } from '@/lib/character/cast-loss';
 import { FieldError, FieldLabel } from '@/components/ui/Field';
@@ -320,22 +320,20 @@ export default function CharacterFilmStudio({
                   >
                     {item.included ? 'Skip' : 'Keep'}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={index === 0}
+                  <CardAction
+                    label="Up"
+                    disabledReason={index === 0 ? 'Already first.' : null}
                     onClick={() => persistCut(moveFilmCutItem(cut, item.entryId, -1))}
                   >
                     Up
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={index === cut.items.length - 1}
+                  </CardAction>
+                  <CardAction
+                    label="Down"
+                    disabledReason={index === cut.items.length - 1 ? 'Already last.' : null}
                     onClick={() => persistCut(moveFilmCutItem(cut, item.entryId, 1))}
                   >
                     Down
-                  </Button>
+                  </CardAction>
                 </div>
               </li>
             );
@@ -359,10 +357,9 @@ export default function CharacterFilmStudio({
                 </option>
               ))}
             </select>
-            <Button
+            <StepButton
               size="sm"
-              variant="secondary"
-              disabled={!stillPick}
+              disabledReason={!stillPick ? 'Choose a still to add.' : null}
               onClick={() => {
                 const entry = unusedStills.find(candidate => candidate.id === stillPick);
                 if (!entry) {
@@ -373,7 +370,7 @@ export default function CharacterFilmStudio({
               }}
             >
               Add still
-            </Button>
+            </StepButton>
           </>
         ) : null}
         <DangerAction
@@ -454,13 +451,14 @@ export default function CharacterFilmStudio({
       </details>
 
       <ToolActionRow>
-        <Button
+        <MainButton
           size="sm"
-          variant="primary"
           loading={assembling}
           loadingLabel="Assembling"
-          disabled={playlist.length === 0 || assembling}
-          data-testid="character-film-assemble"
+          disabledReason={
+            playlist.length === 0 ? 'Include at least one shot to assemble the film.' : null
+          }
+          testId="character-film-assemble"
           onClick={() => {
             setAssembling(true);
             setError(null);
@@ -504,7 +502,7 @@ export default function CharacterFilmStudio({
           }}
         >
           Assemble film
-        </Button>
+        </MainButton>
         <Button
           size="sm"
           variant="secondary"
