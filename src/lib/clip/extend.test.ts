@@ -741,6 +741,29 @@ describe('keyframe drafts: unchecked is not clean (2026-12-06)', () => {
     assert.equal(betterKeyframeDraft(scoreKeyframeDraft(base), score), true);
   });
 
+  it('passes the real detector reason and marks partial face-only or hand-only counts unchecked (#993)', () => {
+    const missing = scoreKeyframeDraft({
+      ...base,
+      countUnchecked: 'faces and hands not checked (detector not installed)',
+    } as never);
+    assert.deepEqual(missing.unchecked, [
+      'faces and hands not checked (detector not installed)',
+    ]);
+    assert.equal(keyframeDraftWorthRedrawing(missing), false);
+
+    const noFaces = scoreKeyframeDraft({
+      ...base,
+      countUnchecked: 'faces not checked (the detector did not answer)',
+    } as never);
+    assert.deepEqual(noFaces.unchecked, ['faces not checked (the detector did not answer)']);
+
+    const noHands = scoreKeyframeDraft({
+      ...base,
+      countUnchecked: 'hands not checked (the detector did not answer)',
+    } as never);
+    assert.deepEqual(noHands.unchecked, ['hands not checked (the detector did not answer)']);
+  });
+
   it('the job records an unchecked keyframe entry and says so', () => {
     const job = {
       keyframeUnchecked: ['part 3: new things in the place not checked (the LLM timed out)'],

@@ -1085,6 +1085,8 @@ export type KeyframeDraftChecks = {
   handsOver: number;
   /** True when the face/hand detector could not answer (#993). */
   facesUnchecked?: boolean;
+  /** Specific unchecked note for a failed or partial face/hand count (#993). */
+  countUnchecked?: string | null;
   /** Share of the picture that changed (0–1). */
   moved: number;
 };
@@ -1140,7 +1142,9 @@ export function scoreKeyframeDraft(checks: KeyframeDraftChecks): KeyframeDraftSc
   unanswered('what is worn or held', checks.personChanged);
   // Record a failed face/hand count as unchecked without pushing to uncheckedReasons so the number
   // of redraws is unchanged (#993).
-  if (checks.facesUnchecked) {
+  if (checks.countUnchecked) {
+    unchecked.push(checks.countUnchecked);
+  } else if (checks.facesUnchecked) {
     unchecked.push('faces and hands not checked (the detector did not answer)');
   }
   return { extra, misses, unchecked, uncheckedReasons };
