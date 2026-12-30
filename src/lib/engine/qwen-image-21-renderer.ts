@@ -1193,6 +1193,28 @@ function isWomanAndManSpooningOnBed(placement: string): boolean {
   );
 }
 
+export const QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR =
+  "Wide shot, both adults' full bodies head-to-toe and both faces clearly visible inside the frame, two complete arms and two complete legs on each person, all limbs fully in frame.";
+
+/**
+ * Freeform duo briefs that miss the explicit recipe keyword table only describe isolated parts
+ * of the partner ("his wrist", "his throat", "his ribs") — without a wide full-body anchor,
+ * Qwen 2.1 crops the partner off-screen, drops him entirely, or clips a leg.
+ */
+export function withFreeformDuoBodyAnchor(prompt: string): string {
+  if (
+    !/\b(?:Two adults:|Both are adults|Exactly two separate people)\b/i.test(prompt) ||
+    /\bExplicit sex photo\b|\bPOSE FIRST:/i.test(prompt) ||
+    /\bboth adults' full bodies\b|\bWide shot\b/i.test(prompt)
+  ) {
+    return prompt;
+  }
+  const cleaned = /\bOpenPose\b|pose map/i.test(prompt)
+    ? prompt
+    : prompt.replace(/touching where the skeletons touch,?\s*/gi, '');
+  return `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR} ${cleaned}`;
+}
+
 export function withDuoPlacementFirst(prompt: string): string {
   const match = DUO_PLACEMENT_RE.exec(prompt);
   const rawPlacement = match?.[1]?.trim();
@@ -1611,27 +1633,29 @@ export function convertQwenEditWorkflowToImage21(
           ? withDuoPlacementFirst
           : (text: string) => text)(
       withPhotoRealismTail(
-        withTwoPersonFaces(
-          withoutDroppedReferences(
-            withProfilePromptFixes(
-              withCameraFirst(
-                withNaturalPoses(toQwenImage21Prompt(String(encoder.inputs.prompt ?? '')), {
-                  customPose: referenceFiles.some(isPlayerPoseGuide),
-                })
+        withFreeformDuoBodyAnchor(
+          withTwoPersonFaces(
+            withoutDroppedReferences(
+              withProfilePromptFixes(
+                withCameraFirst(
+                  withNaturalPoses(toQwenImage21Prompt(String(encoder.inputs.prompt ?? '')), {
+                    customPose: referenceFiles.some(isPlayerPoseGuide),
+                  })
+                ),
+                {
+                  namePartnerOutfit: profile.namePartnerOutfit,
+                  dressWhenNoOutfit: profile.dressWhenNoOutfit && !nudeStill,
+                }
               ),
-              {
-                namePartnerOutfit: profile.namePartnerOutfit,
-                dressWhenNoOutfit: profile.dressWhenNoOutfit && !nudeStill,
-              }
+              dropped,
+              kept.map(entry => entry.from),
+              !kept.some(entry => isPoseGuideFilename(sourceFilename(workflow, entry.ref)))
             ),
-            dropped,
-            kept.map(entry => entry.from),
-            !kept.some(entry => isPoseGuideFilename(sourceFilename(workflow, entry.ref)))
-          ),
-          {
-            partnerImage: partnerKept >= 0 ? partnerKept + 1 : null,
-            droppedPoseMap: dropped.length > 0,
-          }
+            {
+              partnerImage: partnerKept >= 0 ? partnerKept + 1 : null,
+              droppedPoseMap: dropped.length > 0,
+            }
+          )
         )
       )
     ),
