@@ -336,6 +336,9 @@ async function expectStoryOn(page: Page, cast: CastRecord): Promise<void> {
   expect.soft(story?.bio?.look).toBe(bible?.look ?? cast.descriptor);
 }
 
+// The last step may go to Queue more than once, for up to a minute.
+test.describe.configure({ timeout: 120_000 });
+
 let serverBefore: { extras: StudioExtras | null; settings: unknown };
 
 test.beforeEach(async ({ page }) => {
