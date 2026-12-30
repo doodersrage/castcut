@@ -323,7 +323,13 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
             continue;
           }
           const checked = deps.refusal(next.userId);
-          const why = typeof checked === 'object' && checked ? await checked : checked;
+          const waited = typeof checked === 'object' && checked !== null;
+          const why = waited ? await checked : checked;
+          if (waited) {
+            if (closed) return;
+            if (nextCutRender(list ?? [])?.id !== next.id) continue;
+            if (!why && deps.busy()) continue;
+          }
           if (why) {
             await refuse(next, why);
             continue;

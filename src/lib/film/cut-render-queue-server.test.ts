@@ -287,4 +287,77 @@ describe('cut render queue on the server', () => {
       await queue.idle();
     }
   });
+
+  for (const [label, answer] of [
+    ['allowed', null],
+    ['refused', 'account is disabled'],
+  ] as const) {
+    it(`render removed while account lookup waits (${label}): no start and no notice (#997)`, async () => {
+      let release!: (value: string | null) => void;
+      let startedLookup!: () => void;
+      const lookupStarted = new Promise<void>(resolve => {
+        startedLookup = resolve;
+      });
+      const gate = new Promise<string | null>(resolve => {
+        release = resolve;
+      });
+      const base = deps();
+      const beforeStarts = started.length;
+      const beforeNotices = notices.length;
+      const queue = createCutRenderQueue({
+        ...base,
+        refusal: () => {
+          startedLookup();
+          return gate;
+        },
+      });
+      const entry = await queue.add({
+        label: 'Gone',
+        filename: 'gone',
+        request: { shots },
+        userId: null,
+      });
+      await lookupStarted;
+      await queue.remove(entry.id);
+      release(answer);
+      await queue.idle();
+      assert.equal(started.length, beforeStarts, 'must not start a removed render');
+      assert.equal(notices.length, beforeNotices, 'must not notify for a removed render');
+    });
+  }
+
+  it('encoder becomes busy while account lookup waits: starts only once free (#997)', async () => {
+    let release!: (value: string | null) => void;
+    let startedLookup!: () => void;
+    const lookupStarted = new Promise<void>(resolve => {
+      startedLookup = resolve;
+    });
+    const gate = new Promise<string | null>(resolve => {
+      release = resolve;
+    });
+    let calls = 0;
+    const base = deps();
+    const beforeStarts = started.length;
+    const queue = createCutRenderQueue({
+      ...base,
+      refusal: () => {
+        calls += 1;
+        if (calls === 1) {
+          startedLookup();
+          return gate;
+        }
+        return null;
+      },
+    });
+    await queue.add({ label: 'Wait', filename: 'wait', request: { shots }, userId: null });
+    await lookupStarted;
+    busy = true;
+    release(null);
+    // Give pump a tick to see busy = true and enter its poll wait.
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(started.length, beforeStarts, 'must not start while busy');
+    busy = false;
+    await queue.idle();
+    assert.equal(started.length, beforeStarts + 1, 'starts once free');
+  });
 });
