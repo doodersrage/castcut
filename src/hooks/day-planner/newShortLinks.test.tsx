@@ -34,6 +34,10 @@ let health: Promise<void> | undefined;
 let held = false;
 /** The films Short cut by itself: the pictures of each. */
 let films: string[][] = [];
+/** The encoder makes the film, but it isn't kept yet. */
+let makes = false;
+/** The cut each film was saved to the Cast with: its pictures, in order. */
+let savedWith: (string[] | undefined)[] = [];
 /** The same one on every draw, as Next's is. */
 const router = {
   push() {},
@@ -61,7 +65,14 @@ mock.module('../../lib/film/character-film-assemble-lazy', {
     ...realAssemble,
     assembleAndStampFilm: async ({ shots }: { shots: { url: string }[] }) => {
       films.push(shots.map(shot => shot.url));
-      throw new Error('Not made in this test.');
+      if (!makes) throw new Error('Not made in this test.');
+      const cutRecipe = { version: 1, shots: shots.map(shot => ({ ...shot })) };
+      return { blob: new Blob(['a film']), filename: 'a.mp4', persisted: false, cutNotes: [], cutRecipe };
+    },
+    downloadFilmBlob: () => {},
+    stampAssembledFilm: async ({ cutRecipe }: { cutRecipe?: { shots: { url: string }[] } }) => {
+      savedWith.push(cutRecipe?.shots.map(shot => shot.url));
+      return { persisted: true, entryId: 'saved' };
     },
   },
 });
@@ -202,6 +213,8 @@ beforeEach(async () => {
   resetBrowserStorageCache();
   sent = 0;
   films = [];
+  makes = false;
+  savedWith = [];
   comfyUp = false;
   health = undefined;
   held = false;
@@ -306,6 +319,19 @@ for (const path of ['/day', '/m/day']) {
         assert.equal(films.length, 1);
         assert.deepEqual(query(), { character: 'ada' });
       });
+
+    it('Save film to Cast: with the shots it was cut from, though the board changed since', async () => {
+      makes = true;
+      await open(`${path}?character=ada&autocut=1`);
+      await done();
+      const cut = ['/old-morning.png', '/old-night.png'];
+      assert.deepEqual(films, [cut]);
+      const stills = MOMENTS.map(slotId => ({ slotId, status: 'completed' as const, promptId: `new-${slotId}`, imageUrl: `/new-${slotId}.png` }));
+      await act(async () => short.updateToolSettings({ stills, stillsCharacterId: 'ada' }));
+      await act(async () => short.saveFilmToCast());
+      await done();
+      assert.deepEqual(savedWith, [cut]);
+    });
 
     it('Same look, new short: its film is cut once its stills are there, and not again', async () => {
       await open(link('remix=1'));

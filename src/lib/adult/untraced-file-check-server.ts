@@ -855,7 +855,21 @@ export function ensureUntracedFileCheck(input: {
     if (known?.state === 'withheld') return 'withheld';
     const byGate = !ordinaryPass(gate) && !isCleanReadReason(known?.reason);
     if (gateAnswered) {
-      if (known?.state === 'clear') return passed(byGate);
+      if (known?.state === 'clear') {
+        const now = passed(byGate);
+        if (now === 'clear' && !input.knownOnly && checkKey === fileKey && !waiting.has(id)) {
+          // Passed in full, so a hold of its own that still waits for that comes off. The hold
+          // doesn't say what it was asked for: both questions count, or a clip's frames.
+          const inFull = (answer: GateVerdict | null) =>
+            isClip
+              ? gateVerdictCovers(answer, { clip: true, bare: false })
+              : gateVerdictCovers(answer, { clip: false, bare: true }) ||
+                (!needsGate && ordinaryPass(answer));
+          if ((inFull(gate) || inFull(ofSource)) && hasOwnHold(holdId, false))
+            liftOwnHold(holdId, input.sha256);
+        }
+        return now;
+      }
       // Its own check had no usable answer (or only waited for the full one), and the full check of
       // its take passed these bytes since, on every question they need: its own hold comes off
       // here, as on its own pass. Any other hold stands, and its own check looks again (below).

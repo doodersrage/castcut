@@ -91,14 +91,17 @@ for (const who of [
         cutRecipe: { version: 1, source: 'day', shots },
       } as unknown as ComfyGalleryEntry;
       const again = { entry, characterName: 'Rosa', shape: 'wide', quality: '720p' } as const;
+      const first = await assembleAndStampFilm(cut);
       const films = [
-        await assembleAndStampFilm(cut),
+        first,
         await assembleAndStampFilm({ ...cut, parentGalleryEntryId: EXISTING }),
         await recutFilm(again),
         await recutFilm(again),
       ];
       assert.deepEqual(films.map(film => film.persisted), [true, true, true, true]);
       assert.deepEqual(keptUnder, films.map(film => film.entryId));
+      // Each says how it was cut, for who keeps it later.
+      assert.deepEqual(first.cutRecipe?.shots.map(shot => shot.url), [shots[0]!.url]);
       assert.equal(new Set([EXISTING, ...keptUnder]).size, 5);
       assert.equal(keptUnder.every(id => UUID.test(id)), true);
     });
