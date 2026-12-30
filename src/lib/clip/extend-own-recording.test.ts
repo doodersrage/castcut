@@ -18,6 +18,7 @@ import {
   H3_REF_NODE,
   H3_REQUIRED_NODE,
 } from '../engine/h3-renderer';
+import { setComfyUtilityPollMsForTest } from '../comfyui/comfy-utility-graph-server';
 import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
 import type { ClipExtendInput } from './extend-server';
 
@@ -118,6 +119,7 @@ describe(
   };
 
   before(async () => {
+    setComfyUtilityPollMsForTest(1);
     Object.assign(process.env, env);
     const file = path.join(root, 'clip.mp4');
     await promisify(execFile)('ffmpeg', [
@@ -180,6 +182,7 @@ describe(
   });
 
   after(async () => {
+    setComfyUtilityPollMsForTest(undefined);
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
