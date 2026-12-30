@@ -1,0 +1,1 @@
+- “Use the clip anyway” and “Make another” are no longer undone when another browser saves an older copy of the Shot.

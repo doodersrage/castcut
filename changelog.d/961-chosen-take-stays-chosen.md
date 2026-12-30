@@ -1,0 +1,1 @@
+- A take you chose in one browser stays chosen, and stays in the film, when the same Shot is changed in another browser that doesn't have that take yet. Before, the choice was gone without a word. A choice that is already lost doesn't come back (#961).
