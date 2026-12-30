@@ -5,7 +5,7 @@ import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { isCancelledJob } from '@/lib/comfyui/queue-cancel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { countOf } from '@/lib/app/loss-question';
 import { pushAppToast } from '@/lib/app/toast';
@@ -328,15 +328,14 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
           <ChipButton active={holdMaxUntilIdle} onClick={() => toggleHoldMax(!holdMaxUntilIdle)}>
             Hold Best until idle
           </ChipButton>
-          <Button
-            variant="secondary"
+          <StepButton
             size="sm"
             loading={flushing}
-            disabled={heldJobs.length === 0}
+            disabledReason={heldJobs.length === 0 ? 'No held Best jobs.' : null}
             onClick={() => void flushHeldJobs(heldJobs)}
           >
             Flush held Best
-          </Button>
+          </StepButton>
           <DangerAction
             // Acts with Undo via loseWithUndo.
             confirm={null}
@@ -390,14 +389,13 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
       </div>
 
       <ToolActionRow className="mt-4">
-        <Button
-          variant="secondary"
+        <StepButton
           size="sm"
-          disabled={pendingLocal.length === 0}
+          disabledReason={pendingLocal.length === 0 ? 'No pending jobs to poll.' : null}
           onClick={() => void refreshPendingJobs()}
         >
           Poll pending jobs
-        </Button>
+        </StepButton>
         <ButtonLink href="/gallery" size="sm">
           Open gallery
         </ButtonLink>

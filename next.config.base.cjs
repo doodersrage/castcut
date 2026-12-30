@@ -155,7 +155,6 @@ const baseConfig = {
     // gallery with saved workflows) passes that in normal use and then failed with a 500, and
     // large uploads were at risk the same way.
     proxyClientMaxBodySize: '80mb',
-    optimizeCss: true,
   },
   serverExternalPackages: [
     'onnxruntime-web',

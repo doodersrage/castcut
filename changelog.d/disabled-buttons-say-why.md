@@ -1,0 +1,1 @@
+- Disabled controls on Episode cut, Film studio, Film review, Inpaint mask editor, and Queue orchestration now show why they are unavailable on hover, focus, or tap.

@@ -43,8 +43,6 @@ export const imageOptimization = {
 
 // CSS optimization settings
 export const cssOptimization = {
-  // Enable CSS optimization in experimental mode
-  optimizeCss: true,
   // Enable font optimization
   optimizeFonts: true,
 };

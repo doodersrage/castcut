@@ -180,7 +180,7 @@ _Trailer · N s_.
 in it, a page of stills and the credits, on one page to print or save as PDF and send with the film.
 
 **Overlay…** on a shot adds a lower third (a name or place, and a smaller line) or a picture — in a corner for the whole shot, or **Full frame (a cutaway)** from and to a second of the shot: the picture covers it there while the shot's sound carries on (an insert over someone talking). A shot has one picture, corner or cutaway. **Clip from Gallery…** makes it a moving cutaway: a
-clip from the Gallery plays full frame over that window (muted — the shot's sound carries on). **Add a logo** (in Options) puts a watermark over the whole film. When an overlay or the logo can't be read, the film is made without it and says so; a film too long for a logo says that too. A still's move can be **from… to…**: pick where the frame starts and ends.
+clip from the Gallery plays full frame over that window (muted — the shot's sound carries on). **Logo → Add** (in Options) puts a watermark over the whole film. When an overlay or the logo can't be read, the film is made without it and says so; a film too long for a logo says that too. A still's move can be **from… to…**: pick where the frame starts and ends.
 
 **Export for an editor** downloads a .zip for Final Cut, DaVinci Resolve or Premiere: the media, an FCPXML and an EDL timeline, the music and the subtitles. After a cut, **Subtitles (.srt)** downloads the film's subtitles on their own. The FCPXML sets the timeline to Rec. 709; clips made from WebP are Rec. 709 and say so, and every other clip says what it is in its own file. An EDL can't carry a colour space: if you import the EDL, set the project to Rec. 709 yourself.
 
