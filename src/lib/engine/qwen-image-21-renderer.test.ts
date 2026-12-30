@@ -191,6 +191,14 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
     assert.match(out, /Exactly two separate people with real skin — never merged, no extra person\./);
   });
 
+  it('rewrites second-person POV pronouns to third-person on Qwen 2.1 duo prompts and strips phantom skeleton phrasing', () => {
+    const out = toQwenImage21Prompt(
+      'Both are adults. She pulls your head back, one hand pressing into your shoulder — eyes never leaving yours. Exactly two separate people with real skin — touching where the skeletons touch, never merged.'
+    );
+    assert.doesNotMatch(out, /\byou\b|\byour\b|\byours\b|skeletons touch/i);
+    assert.match(out, /pulls his head back.*pressing into his shoulder.*eyes never leaving his/);
+  });
+
   it('drops a duo pose map and the sentences that point at it', () => {
     const graph = {
       '4': {

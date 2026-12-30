@@ -346,16 +346,34 @@ const IMAGE_ORDINALS = [
  * "Image 2" and "the second image" → "<image2>": Qwen-Image 2.1's own reference syntax.
  * The Day brief says both, and only the "Image N" form was binding a face to a person.
  */
-export function toQwenImage21Prompt(prompt: string): string {
+const DUO_PROMPT_MARKER_RE = /\b(?:Both are adults|Two adults:|Explicit sex photo)\b/i;
+
+function rewriteDuoSecondPersonPov(prompt: string): string {
+  if (!DUO_PROMPT_MARKER_RE.test(prompt) || !/\byou(?:r|rs|rself)?\b/i.test(prompt)) {
+    return prompt;
+  }
   return prompt
-    .replace(/\b[Ii]mage ([1-9])\b/g, '<image$1>')
-    .replace(
-      /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth) image\b/gi,
-      (_match, word: string) => {
-        const index = IMAGE_ORDINALS.indexOf(word.toLowerCase());
-        return index >= 0 ? `<image${index + 1}>` : _match;
-      }
-    );
+    .replace(/\byourself\b/gi, 'himself')
+    .replace(/\byours\b/gi, 'his')
+    .replace(/\byour\b/gi, 'his')
+    .replace(/\byou\b/gi, 'him');
+}
+
+export function toQwenImage21Prompt(prompt: string): string {
+  return rewriteDuoSecondPersonPov(
+    prompt
+      .replace(/\b[Ii]mage ([1-9])\b/g, '<image$1>')
+      .replace(
+        /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth) image\b/gi,
+        (_match, word: string) => {
+          const index = IMAGE_ORDINALS.indexOf(word.toLowerCase());
+          return index >= 0 ? `<image${index + 1}>` : _match;
+        }
+      )
+      .replace(/touching where the skeletons touch,?\s*/gi, match =>
+        /\bOpenPose\b|pose map/i.test(prompt) ? match : ''
+      )
+  );
 }
 
 /** Clothed Day partner face (`day-partner-vl-*`) and the invented stand-in crop. */
