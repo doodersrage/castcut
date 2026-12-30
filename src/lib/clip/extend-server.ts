@@ -553,6 +553,17 @@ async function keyframeEditor(
           () => null
         );
         const counts = counted?.available ? counted.counts : null;
+        const countUnchecked = !counted
+          ? 'faces and hands not checked (the detector did not answer)'
+          : !counted.available
+            ? `faces and hands not checked (${counted.reason?.trim() || 'the detector failed'})`
+            : counts && counts.faces == null && counts.hands == null
+              ? 'faces and hands not checked (the detector did not answer)'
+              : counts && counts.faces == null
+                ? 'faces not checked (the detector did not answer)'
+                : counts && counts.hands == null
+                  ? 'hands not checked (the detector did not answer)'
+                  : null;
         // A new place, not a new pose (a beat that "glanced around the room" moved her indoors):
         // most of the picture changed — a redraw, ranked last.
         const moved = await pictureChanged(png, drawn);
@@ -577,6 +588,7 @@ async function keyframeEditor(
           personChanged: changed,
           faceOff,
           handsOver,
+          countUnchecked,
           moved,
         });
         if (betterKeyframeDraft(score, best?.score ?? null)) {

@@ -17,7 +17,7 @@
  */
 
 import { DEFAULT_SCENE_TOOL_CACHE } from '../play/settings';
-import { isAppTextNote } from './app-notes';
+import { isAppTextNote, isStarterLookNote } from './app-notes';
 
 /** The switches (their menu labels: DayAdvancedDrawer, DayPlateSection). */
 export const SHORT_SCENE_SWITCHES = {
@@ -143,7 +143,7 @@ export function lookNotesPatch(
   scene: SceneSwitches | null | undefined
 ): LookNotesPatch {
   const text = notes.trim();
-  if (!text) return {};
+  if (!text || isStarterLookNote(text)) return {};
   if (isAppTextNote(text)) return { notes, lookNotesWaiting: undefined };
   const waits =
     shortSwitchesChosen(scene).includes('notes') &&

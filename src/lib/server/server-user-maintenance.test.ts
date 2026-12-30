@@ -30,11 +30,13 @@ let campaignUsers: CampaignUser[] = [];
 let exportUsers: ExportUser[] = [];
 
 const listUsersWithCampaigns = mock.fn(() => campaignUsers as never[]);
+const freshAuthStore = mock.fn(() => ({ users: { version: 1, users: campaignUsers.map(u => ({ enabled: true, ...u })) }, groups: { version: 1, groups: [] } }) as never);
 const listUsers = mock.fn(() => exportUsers as never[]);
 const updateUserProfile = mock.fn((_id: string, _patch: unknown) => undefined);
 mock.module('../auth/store', {
   namedExports: {
     listUsersWithCampaigns,
+    freshAuthStore,
     listUsers,
     updateUserProfile,
     userCanAccessFeature: () => true,
@@ -74,6 +76,7 @@ afterEach(() => {
   };
   for (const m of [
     listUsersWithCampaigns,
+    freshAuthStore,
     listUsers,
     updateUserProfile,
     runUserCampaignWithBestOfN,
@@ -184,6 +187,53 @@ describe('server-user-maintenance', async () => {
     // notifyBatchCompleted is reached via a call-time dynamic import; mock.module may not
     // intercept it on every Node version. The real function no-ops without email configured,
     // so we only assert the campaign path completes without throwing.
+  });
+
+  it('keeps an edit made during a campaign run and updates only lastRunAt', async () => {
+    campaignUsers = [
+      {
+        id: 'u1',
+        username: 'alice',
+        scheduledCampaign: {
+          enabled: true,
+          target: 'random-scene',
+          count: 3,
+          intervalMin: 60,
+          autoQueueComfyUi: true,
+          lastRunAt: 0,
+        },
+      },
+    ];
+    runUserCampaignWithBestOfN.mock.mockImplementationOnce(async () => {
+      campaignUsers = [
+        {
+          id: 'u1',
+          username: 'alice',
+          scheduledCampaign: {
+            enabled: false,
+            target: 'topics',
+            count: 7,
+            intervalMin: 30,
+            autoQueueComfyUi: false,
+            lastRunAt: 0,
+          },
+        },
+      ];
+      return campaignResult;
+    });
+    const result = await runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    assert.equal(updateUserProfile.mock.calls.length, 1);
+    const [, patch] = updateUserProfile.mock.calls[0]!.arguments as [
+      string,
+      { scheduledCampaign: Campaign },
+    ];
+    assert.equal(patch.scheduledCampaign.enabled, false);
+    assert.equal(patch.scheduledCampaign.target, 'topics');
+    assert.equal(patch.scheduledCampaign.count, 7);
+    assert.equal(patch.scheduledCampaign.intervalMin, 30);
+    assert.equal(patch.scheduledCampaign.autoQueueComfyUi, false);
+    assert.ok(patch.scheduledCampaign.lastRunAt! > 0);
   });
 
   it('treats an interval below 5 minutes as a 5-minute floor', async () => {

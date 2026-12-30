@@ -8,6 +8,7 @@
  * its checks; the dressed plates it made, in this browser's store.
  */
 import type { DayDressPlateEntry } from './dress-plate-cache';
+import { describeOversizedQueueSettings, describeOversizedRunBundle } from './run-bundle-size';
 import type { RunBundle } from './run-bundle';
 import type { RunPatch, RunPatchTake } from './run-loop-server';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
@@ -19,22 +20,30 @@ export type ServerRunPatchRow = {
   patch: RunPatch & { dressPlates?: DayDressPlateEntry[] };
 };
 
-/** Send the run's bundle and wait for the server to keep it. */
-export async function sendRunBundle(bundle: RunBundle): Promise<boolean> {
+/** Send the run's bundle and wait for the server to keep it. Null when OK; why not otherwise. */
+export async function sendRunBundleWithReason(bundle: RunBundle): Promise<string | null> {
   try {
     const response = await fetch('/api/scene-runs/bundle', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ bundle }),
     });
-    if (!response.ok) return false;
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (response.status === 413) {
+        return body?.error || describeOversizedRunBundle(bundle);
+      }
+      return body?.error || 'its inputs did not reach the server';
+    }
     const body = (await response.json().catch(() => null)) as { queueSettings?: string } | null;
     // Kept without its queue settings (too large): the server cannot render it.
-    return body?.queueSettings !== 'too large';
+    return body?.queueSettings === 'too large' ? describeOversizedQueueSettings(bundle) : null;
   } catch {
-    return false;
+    return 'its inputs did not reach the server';
   }
 }
+
+/** Send the run's bundle and wait for the server to keep it. */
 
 /** Ask the server to render (or pause) the run. Null when it did; why not otherwise. */
 export async function askServerRun(

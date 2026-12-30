@@ -408,6 +408,10 @@ jobs:
           PROMPT_E2E_AUTH: '1'
           NEXT_PUBLIC_PLAYWRIGHT: '1'
           NODE_OPTIONS: --import ${{ github.workspace }}/e2e/helpers/connection-log.mjs
+      # When the test server can't bind 47832 (EADDRINUSE, #988), print what holds the port.
+      - name: Check what holds port 47832 (on failure)
+        if: failure()
+        run: sudo bash scripts/report-port-holder.sh 47832
       - name: Connection log report
         if: always() && env.CONNECTION_LOG_ON == 'true'
         run: node e2e/helpers/connection-log-report.mjs "$E2E_CONNECTION_LOG"

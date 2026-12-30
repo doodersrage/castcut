@@ -422,12 +422,21 @@ export async function importCastBundle(
   if (!data) throw new Error('That file is not a Castcut Cast bundle.');
   const added = addCastFromBundle(data);
   const notWritten = restoreNotWrittenMessage(status);
+  const leftOut = status.leftOutAtExport?.trim() ?? '';
+  const hasMissingCount =
+    typeof status.missingCountAtExport === 'number' && status.missingCountAtExport > 0;
+  const missingAtExport = status.missingAtExport ?? [];
+  const truncatedListNote =
+    !hasMissingCount && missingAtExport.length >= 200
+      ? 'The bundle lists at most 200 missing names, so the total may be higher.'
+      : '';
+  const extraNotes = [notWritten, leftOut, truncatedListNote].filter(Boolean).join(' ');
   return {
     ...added,
-    note: `${added.note}${notWritten ? ` ${notWritten}` : ''}`,
+    note: `${added.note}${extraNotes ? ` ${extraNotes}` : ''}`,
     status,
     missing: [
-      ...(status.missingAtExport ?? []),
+      ...(hasMissingCount ? [] : missingAtExport),
       ...status.errors.map(error => error.split(':')[0] ?? error),
     ],
   };

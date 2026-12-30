@@ -80,6 +80,7 @@ jobs:
       - name: Smoke test
         env:
           DEB_SMOKE_IMAGE: public.ecr.aws/docker/library/ubuntu:24.04
+          DEB_SMOKE_FALLBACK_IMAGE: ubuntu:24.04
         run: |
           set -euo pipefail
           shopt -s nullglob

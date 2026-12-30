@@ -35,21 +35,24 @@ export default function RenderOfflineBanner() {
           </p>
         ) : comfyUrl ? (
           <p className="type-caption text-[var(--text-muted)]" data-testid="render-offline-detail">
-            The server tried <code>{comfyUrl}</code>
+            The server tried <code className="break-all">{comfyUrl}</code>
             {error ? <> — {error}</> : null}
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <button
           type="button"
-          className="ui-btn-secondary px-3 py-1.5 text-xs"
+          className="ui-btn-secondary min-h-[44px]! px-3 py-1.5 text-xs"
           data-testid="render-offline-retry"
           onClick={recheckRenderBackend}
         >
           Check again
         </button>
-        <Link href={settingsTabHref('overview')} className="ui-btn-ghost px-3 py-1.5 text-xs">
+        <Link
+          href={settingsTabHref('overview')}
+          className="ui-btn-ghost min-h-[44px]! px-3 py-1.5 text-xs"
+        >
           Connection settings
         </Link>
       </div>

@@ -28,6 +28,7 @@ export type MediaRestoreStatus = {
   notChecked?: number;
   /** What the backup was made without, and why. */
   leftOutAtExport?: string;
+  missingCountAtExport?: number;
   /** The server's words on what else it didn't write. */
   leftNote?: string;
 };

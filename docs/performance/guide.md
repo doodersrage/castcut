@@ -66,7 +66,7 @@ prettier --clear-cache      # if formatting feels stale
 
 Key settings live in [`next.config.ts`](https://github.com/doodersrage/castcut/blob/main/next.config.ts) and [`tsconfig.json`](https://github.com/doodersrage/castcut/blob/main/tsconfig.json):
 
-- `optimizeCss`, `optimizePackageImports` for `@tanstack/react-virtual` and `@xyflow/react`
+- `optimizePackageImports` for `@tanstack/react-virtual` and `@xyflow/react`
 - TypeScript `incremental` + `composite` builds
 - Turbopack production build runs strict type-check (`npm run build`)
 
