@@ -74,6 +74,16 @@ describe('buildIntimateClipPrompt', () => {
     assert.match(prompt, /Both stay completely nude as in the first frame\./);
   });
 
+  it('strips inline "in the dark suit" phrases on nude duo clips without losing the subject', () => {
+    const prompt = buildIntimateClipPrompt(
+      'The man in the dark suit leans into the frame from behind her, hand brushing her shoulder',
+      4,
+      { nude: true }
+    );
+    assert.doesNotMatch(prompt, /dark suit|\bsuit\b/i);
+    assert.match(prompt, /Scene: The man leans into the frame from behind her, hand brushing her shoulder\./);
+  });
+
   it('avoids doubled or broken trailing punctuation in Scene line', () => {
     assert.match(
       buildIntimateClipPrompt('candlelight catching the oil on her inner thighs.'),

@@ -10,7 +10,10 @@ import { adultAgeLine, neutralizeYouthWords } from '../adult/adult-age-safeguard
  * This keeps the first frame: locked camera, one steady motion for the pose, calm faces.
  */
 const CLIP_GARMENT_RE =
-  /\b(?:corset|bodice|garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|chemise|lingerie|bra|panties|thong|bodysuit|teddy|gown|nightgown|dress|skirt|shorts|jeans|trousers|pants|shirt|blouse|robe|heels|boots)\b/i;
+  /\b(?:corset|bodice|garter(?:\s+belt|\s+strap)?s?|stockings|thigh[- ]?highs?|chemise|lingerie|bra|panties|thong|bodysuit|teddy|gown|nightgown|dress|skirt|shorts|jeans|trousers|pants|shirt|blouse|robe|suit|tuxedo|blazer|jacket|coat|vest|sweater|hoodie|tie|heels|boots)\b/i;
+
+const INLINE_GARMENT_PHRASE_RE =
+  /\s+in\s+(?:a|an|the)\s+(?:[a-z-]+\s+){0,2}(?:suit|tuxedo|blazer|jacket|coat|vest|sweater|hoodie|dress|shirt|blouse|robe|corset|bodysuit|lingerie)\b/gi;
 
 /**
  * Drop clauses mentioning garments from a clip beat when the rendered still is completely nude,
@@ -20,7 +23,8 @@ export function stripClipWardrobeMentions(text: string): string {
   const parts = text.split(/(\s*(?:,|;|—|–)\s*)/).filter(Boolean);
   const kept: string[] = [];
   for (let i = 0; i < parts.length; i += 2) {
-    const clause = parts[i] ?? '';
+    const rawClause = parts[i] ?? '';
+    const clause = rawClause.replace(INLINE_GARMENT_PHRASE_RE, '');
     if (!clause.trim() || CLIP_GARMENT_RE.test(clause)) continue;
     if (kept.length > 0 && parts[i - 1]) {
       kept.push(parts[i - 1]!);
