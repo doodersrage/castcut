@@ -33,6 +33,11 @@ export type ToolRecordListSpec = {
      */
     pendingFields?: readonly string[];
     pendingKeyField?: string;
+    /**
+     * The field naming the chosen child, and the one saying who chose it (`{ [idField], by }`,
+     * `by`: `hand` or `run`), which counts only while it names the chosen child.
+     */
+    choice?: { field: string; markField: string; idField: string };
   };
 };
 
@@ -46,6 +51,7 @@ export const TOOL_RECORD_LISTS: readonly ToolRecordListSpec[] = [
       removedField: 'removedTakeIds',
       pendingFields: ['renderingTakeIds', 'checkingTakeIds'],
       pendingKeyField: 'promptId',
+      choice: { field: 'keptTakeId', markField: 'keptBy', idField: 'takeId' },
     },
   },
   // A Cast's screenplays (day/scene-scripts.ts), merged per script.
@@ -137,17 +143,43 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
 }
 
-/** Two copies of one record: the newer as it is, with the older's children it lacks. */
-function mergeRecord(newer: Rec, older: Rec, spec: ToolRecordListSpec): Rec {
+/**
+ * The older copy's choice, when the newer never knew that child: it is one of those `added` (so not
+ * removed). A newer copy that has the child and no choice may have let it go: nothing then. A choice
+ * of the newer's own stays, except a run's beside one made by hand (the user's rule 2026-12-07).
+ */
+function choiceKept(
+  newer: Rec,
+  older: Rec,
+  added: readonly unknown[],
+  choice: NonNullable<NonNullable<ToolRecordListSpec['children']>['choice']>
+): Rec | null {
+  const chosen = older[choice.field];
+  if (!chosen || !added.some(entry => idOf(entry) === chosen)) return null;
+  const markOf = (record: Rec) => {
+    const mark = record[choice.markField];
+    return isRec(mark) && mark[choice.idField] === record[choice.field] ? mark : undefined;
+  };
+  const mark = markOf(older);
+  if (newer[choice.field] && !(mark?.by === 'hand' && markOf(newer)?.by === 'run')) return null;
+  return { [choice.field]: chosen, [choice.markField]: mark };
+}
+
+/**
+ * Two copies of one record: the newer as it is, with the older's children it lacks, and the older's
+ * choice of one of those ({@link choiceKept}; none from a copy deleted at `deletedAt`).
+ */
+function mergeRecord(newer: Rec, older: Rec, spec: ToolRecordListSpec, deletedAt = -1): Rec {
   const child = spec.children;
   if (!child) return newer;
-  const removed = [
+  const allRemoved = [
     ...new Set([
       ...stringList(newer[child.removedField]),
       ...stringList(older[child.removedField]),
     ]),
-  ].slice(-MAX_REMOVED_CHILDREN);
-  const gone = new Set(removed);
+  ];
+  const removed = allRemoved.slice(-MAX_REMOVED_CHILDREN);
+  const gone = new Set(allRemoved);
   const mine = Array.isArray(newer[child.field]) ? (newer[child.field] as unknown[]) : [];
   const theirs = Array.isArray(older[child.field]) ? (older[child.field] as unknown[]) : [];
   const have = new Set(mine.map(idOf));
@@ -164,8 +196,12 @@ function mergeRecord(newer: Rec, older: Rec, spec: ToolRecordListSpec): Rec {
     [child.field]: children,
     ...(removed.length ? { [child.removedField]: removed } : {}),
     ...pending,
+    ...(child.choice && timeOf(older, spec.timeField) > deletedAt
+      ? choiceKept(newer, older, added, child.choice)
+      : null),
   };
-  for (const field of child.pendingFields ?? []) if (out[field] === undefined) delete out[field];
+  for (const field of [...(child.pendingFields ?? []), child.choice?.markField])
+    if (field && out[field] === undefined) delete out[field];
   return out;
 }
 
@@ -224,8 +260,8 @@ function mergeList(
     const merged = !copy
       ? entry
       : time(copy) > time(entry)
-        ? mergeRecord(copy, entry, spec)
-        : mergeRecord(entry, copy, spec);
+        ? mergeRecord(copy, entry, spec, removedAt[id])
+        : mergeRecord(entry, copy, spec, removedAt[id]);
     if (keep(merged)) out.push(merged);
   }
   for (const entry of theirs) {
