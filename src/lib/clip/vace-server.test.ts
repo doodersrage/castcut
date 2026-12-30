@@ -44,6 +44,7 @@ mock.module('./realism-server', {
           size: { width: 64, height: 64 },
           fps: 24,
           signal: input.job?.signal,
+          clipSource: { sources: undefined as never },
           cut: async () => undefined,
         } satisfies ChunkedRerenderContext)
       ),
