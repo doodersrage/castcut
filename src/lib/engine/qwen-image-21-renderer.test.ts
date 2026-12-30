@@ -199,6 +199,20 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
     assert.match(out, /pulls his head back.*pressing into his shoulder.*eyes never leaving his/);
   });
 
+  it('adds a wide full-body and limb anchor to freeform Qwen 2.1 duo prompts without touching recipes', async () => {
+    const { withFreeformDuoBodyAnchor, QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR } = await import(
+      './qwen-image-21-renderer'
+    );
+    const freeform =
+      'Both are adults. She drags his head up as she presses her pelvis against his ribs. Exactly two separate people with real skin — touching where the skeletons touch, never merged.';
+    const anchored = withFreeformDuoBodyAnchor(freeform);
+    assert.ok(anchored.startsWith(QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR));
+    assert.doesNotMatch(anchored, /skeletons touch/i);
+
+    const recipe = 'Explicit sex photo: Side view. Both are adults.';
+    assert.equal(withFreeformDuoBodyAnchor(recipe), recipe);
+  });
+
   it('drops a duo pose map and the sentences that point at it', () => {
     const graph = {
       '4': {
