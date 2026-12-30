@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Button } from '@/components/ui/Button';
 import { MainButton } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import { ToolActionRow } from '@/components/ui/ToolPageShell';
