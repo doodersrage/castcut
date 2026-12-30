@@ -41,7 +41,9 @@ import { serverPictureIo } from '@/lib/media/picture-io-server';
 import type { DayToolCache } from '@/lib/play/settings';
 import {
   framedTalkingStillOnServer,
+  talkingStillBodyCheckOnServer,
   talkingStillBodyOnServer,
+  talkingStillFramingCheckOnServer,
   talkingStillFramingOnServer,
 } from '@/lib/clip/talking-clip-framing-server';
 import { dayClipEngineFor } from './clip-engine';
@@ -269,11 +271,13 @@ export async function runServerAnimate(
         uploadInput: async ({ imageUrl: url, filename }) =>
           (await copyToInputs(io, url, filename))?.filename,
         framing: url => talkingStillFramingOnServer(framingSteps, url),
+        framingCheck: url => talkingStillFramingCheckOnServer(framingSteps, url),
         framedStill: async url => {
           const filename = await framedTalkingStillOnServer(framingSteps, url);
           return filename ? { inputImageFilename: filename } : null;
         },
         stillBody: (url, prompt) => talkingStillBodyOnServer(framingSteps, url, prompt),
+        stillBodyCheck: (url, prompt) => talkingStillBodyCheckOnServer(framingSteps, url, prompt),
         // Written before the run; a line changed since is asked now, as before.
         lineDeliveries: lines =>
           Promise.resolve(preparedDeliveries(deliveries, lines)).then(
