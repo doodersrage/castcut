@@ -23,6 +23,7 @@ import {
   setSceneTakeReview,
   setSceneTakeNotes,
   resolveSceneChecks,
+  sceneCheckGallery,
   renderingTakeIdsOf,
   SCENE_TAKE_LIMIT,
   sceneCardBusy,
@@ -955,6 +956,37 @@ describe('scenes: the open scene follows the engine', () => {
       random,
     }).slots.find(slot => slot.id === 'night')!;
     assert.equal(solo.location, typed);
+  });
+
+  it('a take made from one still at its check waits with it, and settles as it does', () => {
+    const base = createScene({ castId: 'nora', name: 'Scene 1', id: 'scene-c', now: 10 });
+    // The take has no mark of its own; the still it was made from is two steps up.
+    const gallery = (state: 'pending' | 'passed' | 'withheld') =>
+      sceneCheckGallery(
+        [
+          { id: 'g-take', promptId: 'p-take', status: 'completed', parentGalleryEntryId: 'g-mid' },
+          { id: 'g-mid', promptId: 'p-mid', status: 'completed', parentGalleryEntryId: 'g-still' },
+          {
+            id: 'g-still',
+            promptId: 'p-still',
+            status: 'completed',
+            adultCheck: { state, at: 1 },
+          },
+        ],
+        entry => `/view?filename=${entry.promptId}.png`
+      );
+    for (const field of ['checkingTakeIds', 'renderingTakeIds'] as const) {
+      const scene = { ...base, [field]: ['p-take'] };
+      const waiting = resolveSceneChecks(scene, gallery('pending'), 20);
+      assert.deepEqual(waiting.takes, [], field);
+      assert.deepEqual(waiting.checkingTakeIds, ['p-take'], field);
+      const passed = resolveSceneChecks(waiting, gallery('passed'), 30);
+      assert.deepEqual(passed.takes.map(take => take.id), ['p-take'], field);
+      assert.equal(passed.checkingTakeIds, undefined, field);
+      const withheld = resolveSceneChecks(waiting, gallery('withheld'), 30);
+      assert.deepEqual(withheld.takes, [], field);
+      assert.equal(withheld.checkingTakeIds, undefined, field);
+    }
   });
 
   it('a take at the adult check goes with its scene: switching is not blocked by it', () => {

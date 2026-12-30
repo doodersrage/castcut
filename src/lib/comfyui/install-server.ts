@@ -16,7 +16,7 @@ import {
   noteComfyInstall,
   type ComfyInstallRecord,
 } from './install-store-server';
-import { comfyInputStoreRoot, uploadComfyInputCopy } from './input-store-server';
+import { comfyHasFile, comfyInputStoreRoot, uploadComfyInputCopy } from './input-store-server';
 import {
   COMFY_NODE_PACKS,
   comfyNodePackState,
@@ -341,7 +341,7 @@ function keptFiles(): Array<{ type: string; subfolder: string; filename: string;
   return out;
 }
 
-/** Put every kept picture ComfyUI lacks back into it (HEAD first: present ones are left alone). */
+/** Put every kept picture ComfyUI lacks back into it (asked first: only what it says it lacks is sent). */
 export function startRestorePicturesJob(
   baseUrl: string,
   fetchImpl: FetchLike = fetch
@@ -356,22 +356,9 @@ export function startRestorePicturesJob(
       const worker = async () => {
         while (next < files.length) {
           const file = files[next++]!;
-          const params = new URLSearchParams({
-            filename: file.filename,
-            subfolder: file.subfolder,
-            type: file.type,
-          });
-          let present = false;
-          try {
-            const head = await fetchImpl(`${url}/view?${params}`, {
-              method: 'HEAD',
-              signal: AbortSignal.timeout(10_000),
-            });
-            present = head.ok;
-          } catch {
-            present = false;
-          }
+          const present = await comfyHasFile(fetchImpl, url, file);
           if (present) job.skipped += 1;
+          else if (present === null) job.notChecked = (job.notChecked ?? 0) + 1;
           else if (await uploadComfyInputCopy(url, file, { fetchImpl })) {
             job.copied += 1;
             job.bytes += file.size;

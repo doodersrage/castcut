@@ -1,5 +1,6 @@
 'use client';
 
+import { madeFrom } from '@/lib/media/file-source';
 import { countDuoStill } from '@/lib/checks/duo-still-check-client';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
@@ -66,7 +67,10 @@ export async function emptyPlacePhoto(input: {
     const response = await fetch(url, { credentials: 'same-origin' });
     if (!response.ok) throw new Error('The empty place could not be read back.');
     const uploaded = await uploadComfyInputImage({
-      file: new File([await response.blob()], 'place-empty.png', { type: 'image/png' }),
+      file: madeFrom(
+        new File([await response.blob()], 'place-empty.png', { type: 'image/png' }),
+        url
+      ),
     });
     return { photo: uploaded.name, emptied: true };
   } catch (error) {

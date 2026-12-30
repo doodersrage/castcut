@@ -11,6 +11,13 @@ use tauri::{AppHandle, Manager, RunEvent};
 
 const DEFAULT_PORT: u16 = 47832;
 
+/// The bundled Node's file name. On Linux the app is /usr/bin/prompt-studio, so a plain "node" beside
+/// it is the system's: never ours, never started (#468).
+#[cfg(target_os = "linux")]
+const SIDECAR_NODE_NAMES: [&str; 1] = ["castcut-node"];
+#[cfg(not(target_os = "linux"))]
+const SIDECAR_NODE_NAMES: [&str; 2] = ["node", "node.exe"];
+
 struct ServerProcess(Mutex<Option<Child>>);
 
 fn exe_dir() -> PathBuf {
@@ -64,12 +71,13 @@ fn wait_for_port(port: u16, timeout: Duration) -> bool {
 
 fn find_sidecar_node() -> Result<PathBuf, String> {
     let dir = exe_dir();
-    for name in ["node", "node.exe"] {
+    for name in SIDECAR_NODE_NAMES {
         let candidate = dir.join(name);
         if candidate.is_file() {
             return Ok(candidate);
         }
     }
+    let with_target = format!("{}-", SIDECAR_NODE_NAMES[0]);
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let mut matches: Vec<PathBuf> = entries
             .flatten()
@@ -79,7 +87,7 @@ fn find_sidecar_node() -> Result<PathBuf, String> {
                     && path
                         .file_name()
                         .and_then(|name| name.to_str())
-                        .is_some_and(|name| name.starts_with("node-"))
+                        .is_some_and(|name| name.starts_with(&with_target))
             })
             .collect();
         matches.sort();
@@ -88,8 +96,9 @@ fn find_sidecar_node() -> Result<PathBuf, String> {
         }
     }
     Err(format!(
-        "Bundled Node runtime missing next to {}. Expected node or node-<target-triple>.",
-        dir.display()
+        "Bundled Node runtime missing next to {}. Expected {name} or {name}-<target-triple>.",
+        dir.display(),
+        name = SIDECAR_NODE_NAMES[0]
     ))
 }
 

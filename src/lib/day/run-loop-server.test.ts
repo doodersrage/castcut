@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, describe, it, mock } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import sharp from 'sharp';
 import { serverOwnOrigin } from '../server/own-origin';
 
@@ -140,6 +140,7 @@ async function harness(edit: (tool: ReturnType<typeof sceneTool>) => void = () =
     appOrigin: 'http://app',
     inventory: null,
     catalog: [],
+    stillHeld: () => null,
     dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
     fetchImpl,
     sleep: async () => undefined,
@@ -659,7 +660,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
   });
 
   for (const [name, adultGate] of [
-    // No check wired into this server: withheld, never kept unchecked (2026-12-06).
+    // No check wired into this server: never kept unchecked (2026-12-06).
     ['no adult check on the server', undefined],
     // The check said it could not run (no vision model, the LLM off).
     [
@@ -670,7 +671,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
         cause: 'unchecked',
       }),
     ],
-    // The check itself threw (the route, the LLM): redone once, then withheld.
+    // The check itself threw (the route, the LLM).
     [
       'the check threw',
       async () => {
@@ -678,7 +679,7 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
       },
     ],
   ] as const) {
-    it(`an adult take the check couldn't look at is withheld, never kept: ${name}`, async () => {
+    it(`an adult take the check couldn't look at waits, is never kept, and isn't made again: ${name}`, async () => {
       const original = globalThis.fetch;
       const { bundle, deps, patches } = await harness(tool => {
         (tool.scenes[1] as { dayMood: string }).dayMood = 'suggestive';
@@ -696,22 +697,21 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
         assert.equal(run?.outcomes?.s2, 'failed');
         const window = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
         assert.deepEqual([window.takes.length, window.keptTakeId], [0, undefined]);
-        const states = patches.flatMap(
+        const marks = patches.flatMap(
           patch =>
-            (patch as { takes?: { adultCheck?: { state: string } }[] }).takes?.map(
-              take => take.adultCheck?.state
-            ) ?? []
-        )
-          .filter(Boolean);
-        assert.ok(states.length >= 1);
-        assert.ok(states.every(state => state === 'withheld'), JSON.stringify(states));
-        if (name !== 'the check threw') {
-          assert.equal(run?.attempts?.s2, 1, 'withheld at once: a redo could not be checked either');
-          assert.ok(
-            run?.log.some(entry => /the adult check could not run/.test(entry.detail ?? '')),
-            'says why'
-          );
-        }
+            (patch as { takes?: { adultCheck?: { state: string; sweep?: boolean; reason?: string } }[] })
+              .takes ?? []
+        ).flatMap(take => (take.adultCheck ? [take.adultCheck] : []));
+        assert.deepEqual(
+          marks.map(mark => [mark.state, mark.sweep, /^the adult check could not run/.test(mark.reason ?? '')]),
+          [['pending', true, true]]
+        );
+        assert.equal(run?.attempts?.s2, 1, 'a redo could not be checked either');
+        assert.equal(window.checkingTakeIds?.length, 1, 'its Scene lists it at the check');
+        assert.ok(
+          run?.log.some(entry => /Not shown yet: the adult check could not run/.test(entry.detail ?? '')),
+          'says why'
+        );
       } finally {
         globalThis.fetch = original;
       }
@@ -2499,7 +2499,7 @@ describe('a covered moment cut from its wide on a server run (Cover this moment)
         },
       } as never);
       assert.equal(run?.state, 'done');
-      assert.deepEqual(asked, [{ masterUrl: '/wide.png', cut: { who: 'lead', shot: 'head' }, shot: 'Window' }]);
+      assert.deepEqual(asked, [{ masterUrl: '/wide.png', masterEntryId: 'wide-t', cut: { who: 'lead', shot: 'head' }, shot: 'Window' }]);
       assert.equal(queued.length, 0, 'no still rendered');
       const s2 = state.sceneTool.scenes!.find(entry => entry.id === 's2')!;
       const kept = s2.takes.find(take => take.id === s2.keptTakeId);
@@ -3746,8 +3746,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     const holds: string[] = [];
     let heldAtFirstGate: string[] = [];
     await twoTakesRun(undefined, () => ({
-      holdTake: (take: { promptId: string }, hold: string | null) =>
-        void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+      holdTake: (take: { promptId: string }, hold: string) =>
+        void holds.push(`${take.promptId}:${hold}`),
+      takePassed: async (take: { promptId: string }) => void holds.push(`${take.promptId}:let go`),
       adultGate: async (input: { imageUrl: string }) => {
         if (jobOf(input.imageUrl) === 'job-1') heldAtFirstGate = [...holds];
         return jobOf(input.imageUrl) === 'job-2' ? requeue : pass;
@@ -3768,6 +3769,7 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       holdTake: (take: { promptId: string }, hold: string | null) => {
         if (take.promptId === 'job-2' && hold === 'pending') throw new Error('register unreadable');
       },
+      takePassed: async () => undefined,
       adultGate: async () => pass,
       checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
     }));
@@ -3778,8 +3780,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
 
   it('a hold that can’t be let go is never silent: the take passes and is filed, and What it did says so, counted', async () => {
     const { run, state } = await twoTakesRun(undefined, () => ({
-      holdTake: (take: { promptId: string }, hold: string | null) => {
-        if (take.promptId === 'job-2' && hold === null) throw new Error('register unreadable');
+      holdTake: () => {},
+      takePassed: async (take: { promptId: string }) => {
+        if (take.promptId === 'job-2') throw new Error('register unreadable');
       },
       adultGate: async () => pass,
       checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
@@ -3797,6 +3800,23 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     );
   });
 
+  it('a take the run passed and an answer on record: said', async () => {
+    const { run, state, sent } = await twoTakesRun(undefined, () => ({
+      holdTake: () => {},
+      takePassed: async (take: { promptId: string }) =>
+        take.promptId === 'job-2' ? 'withheld' : undefined,
+      adultGate: async () => pass,
+      checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+    }));
+    const kitchen = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+    assert.deepEqual(kitchen.takes.map(take => take.id), ['job-1']);
+    assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
+    assert.equal(
+      run?.log.some(entry => /an earlier check said no to this picture/.test(entry.detail ?? '')),
+      true
+    );
+  });
+
   it('paused while the second renders: the first is already held; picked up again, both are waited for and checked', async () => {
     const original = globalThis.fetch;
     const { bundle, deps, saved } = await harness(intimate());
@@ -3808,8 +3828,9 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       const gated: string[] = [];
       const common = {
         ...deps,
-        holdTake: (take: { promptId: string }, hold: string | null) =>
-          void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+        holdTake: (take: { promptId: string }, hold: string) =>
+          void holds.push(`${take.promptId}:${hold}`),
+        takePassed: async (take: { promptId: string }) => void holds.push(`${take.promptId}:let go`),
         adultGate: async (input: { imageUrl: string }) => {
           gated.push(jobOf(input.imageUrl));
           return pass;
@@ -3845,11 +3866,14 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
 
   it('a finished picture is held with its take: let go when it passes, withheld with it', async () => {
     const holds: string[] = [];
+    const named = (imageUrl: string) => (/-ff/.test(imageUrl) ? 'finished' : 'raw');
     await twoTakesRun(undefined, () => ({
-      holdTake: (take: { promptId: string; imageUrl: string }, hold: string | null) =>
-        void holds.push(
-          `${take.promptId}:${/-ff/.test(take.imageUrl) ? 'finished' : 'raw'}:${hold ?? 'let go'}`
-        ),
+      holdTake: (take: { promptId: string; imageUrl: string }, hold: string) =>
+        void holds.push(`${take.promptId}:${named(take.imageUrl)}:${hold}`),
+      takePassed: async (take: { promptId: string; imageUrls: readonly string[] }) => {
+        // One ask for both.
+        holds.push(`${take.promptId}:${take.imageUrls.map(named).join('+')}:let go`);
+      },
       finishLead: async (input: { imageUrl: string }) => ({
         imageUrl: input.imageUrl.replace('.png', '-ff.png'),
       }),
@@ -3859,8 +3883,7 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
     }));
     for (const line of [
       'job-1:finished:pending',
-      'job-1:raw:let go',
-      'job-1:finished:let go',
+      'job-1:raw+finished:let go',
       'job-2:finished:pending',
       'job-2:raw:withheld',
       'job-2:finished:withheld',
@@ -3980,6 +4003,89 @@ describe('Two takes on a server run (the owner’s rule, 2026-12-14)', () => {
       gated.every(id => sent.find(take => take.promptId === id)?.adultCheck?.state === 'withheld'),
       'each listed as withheld'
     );
+  });
+
+  describe('a take of the pair whose adult check gives no answer', () => {
+    const none = {
+      verdict: 'withhold' as const,
+      reason: 'the adult check could not run (no vision model found)',
+      cause: 'unchecked' as const,
+    };
+    const run2 = async (one: object, two: object, strong: object = pass) => {
+      const holds: string[] = [];
+      const { run, state, sent } = await twoTakesRun(undefined, () => ({
+        holdTake: (take: { promptId: string }, hold: string | null) =>
+          void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+        adultGate: async (input: { imageUrl: string; strongTake: boolean }) =>
+          input.strongTake ? strong : jobOf(input.imageUrl) === 'job-1' ? one : two,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      }));
+      const shot = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      const last = (job: string) => holds.filter(line => line.startsWith(`${job}:`)).at(-1);
+      return {
+        run,
+        listed: [shot.takes.map(take => take.id), shot.keptTakeId, shot.checkingTakeIds],
+        marks: ['job-1', 'job-2'].map(id => sent.find(take => take.promptId === id)?.adultCheck?.state),
+        holds: [last('job-1'), last('job-2')],
+      };
+    };
+    for (const [waits, stands] of [
+      ['job-1', 'job-2'],
+      ['job-2', 'job-1'],
+    ] as const) {
+      it(`${waits} waits, ${stands} passes: ${stands} stands, and nothing is made again`, async () => {
+        const got = await run2(waits === 'job-1' ? none : pass, waits === 'job-1' ? pass : none);
+        assert.deepEqual(got.listed, [[stands], stands, [waits]]);
+        assert.equal(got.marks[waits === 'job-1' ? 0 : 1], 'pending');
+        assert.equal(got.holds[waits === 'job-1' ? 0 : 1], `${waits}:pending`);
+        assert.deepEqual([got.run?.attempts?.s1, got.run?.pairTakes?.s1], [1, 1]);
+        assert.ok(
+          got.run?.log.some(entry => /waits for its adult check \(.*\) — take \d stands/.test(entry.detail ?? ''))
+        );
+      });
+    }
+    it('both wait: flagged, not made again, and both on the Shot’s list at the check', async () => {
+      const got = await run2(none, none);
+      assert.deepEqual(got.listed, [[], undefined, ['job-1', 'job-2']]);
+      assert.deepEqual(got.marks, ['pending', 'pending']);
+      assert.deepEqual(got.holds, ['job-1:pending', 'job-2:pending']);
+      assert.deepEqual([got.run?.attempts?.s1, got.run?.pairTakes?.s1], [1, 1]);
+      assert.deepEqual([got.run?.outcomes?.s1, got.run?.state], ['failed', 'done']);
+      assert.match(got.run?.flagged?.s1 ?? '', /take 1 waits .*; take 2 waits for its adult check/);
+    });
+    it('its hold can’t be written: withheld, as before, not waiting', async () => {
+      const { state, sent } = await twoTakesRun(undefined, () => ({
+        holdTake: (take: { promptId: string }, hold: string | null) => {
+          if (take.promptId === 'job-2' && hold === 'pending') throw new Error('unreadable');
+        },
+        adultGate: async (input: { imageUrl: string }) =>
+          jobOf(input.imageUrl) === 'job-2' ? none : pass,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      }));
+      const shot = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.equal(sent.find(take => take.promptId === 'job-2')?.adultCheck?.state, 'withheld');
+      assert.deepEqual([shot.takes.map(take => take.id), shot.checkingTakeIds], [['job-1'], undefined]);
+    });
+    it('the check itself throws: it waits, and nothing is made again', async () => {
+      const thrown = await twoTakesRun(undefined, () => ({
+        adultGate: async (input: { imageUrl: string }) => {
+          if (jobOf(input.imageUrl) === 'job-2') throw new Error('the call failed');
+          return pass;
+        },
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+      }));
+      const shot = thrown.state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      assert.deepEqual([shot.takes.map(take => take.id), shot.keptTakeId, shot.checkingTakeIds], [['job-1'], 'job-1', ['job-2']]);
+      assert.equal(thrown.run?.pairTakes?.s1, 1);
+    });
+    it('one waits, the other is a real no: made again once for the no, as before; the first still waits', async () => {
+      const got = await run2(none, requeue);
+      assert.deepEqual(got.marks, ['pending', 'withheld']);
+      assert.deepEqual(got.holds, ['job-1:pending', 'job-2:withheld']);
+      assert.equal(got.run?.pairTakes?.s1, 2);
+      assert.deepEqual(got.listed[2], ['job-1']);
+      assert.equal(got.run?.outcomes?.s1, 'landed');
+    });
   });
 
   it('one take fails in ComfyUI: the other, checked, stands — the run doesn’t stop', async () => {
@@ -4227,8 +4333,9 @@ describe('a single take on a server run, before its adult check (2026-12-14)', (
     const holds: string[] = [];
     let tries = 0;
     await singleRun(() => ({
-      holdTake: (take: { promptId: string }, hold: string | null) =>
-        void holds.push(`${take.promptId}:${hold ?? 'let go'}`),
+      holdTake: (take: { promptId: string }, hold: string) =>
+        void holds.push(`${take.promptId}:${hold}`),
+      takePassed: async (take: { promptId: string }) => void holds.push(`${take.promptId}:let go`),
       adultGate: async () => {
         tries += 1;
         return tries === 1
@@ -4496,5 +4603,639 @@ describe('Check poses with Auto-review off on a server run (settings-parity B3)'
     );
     assert.match(drawer, /\{UI_LABELS\.autoReviewStills\}/);
     assert.match(drawer, /\{UI_LABELS\.checkPoses\}/);
+  });
+});
+
+describe('the take a run keeps, and what the adult check’s list says of it', () => {
+  // The release step may ask for a picture by itself: a ComfyUI that doesn't answer.
+  const real = globalThis.fetch;
+  const releases = async () => (await import('../adult/adult-release-server')).adultReleasesIdle();
+  before(() => {
+    globalThis.fetch = (async () => new Response(null, { status: 503 })) as typeof fetch;
+  });
+  after(async () => {
+    await releases();
+    globalThis.fetch = real;
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+  type State = import('./run-loop-server').ServerRunState;
+  const WITHHELD = 'withheld by the adult check';
+  const NOT_FINISHED = 'the server’s adult check isn’t finished';
+  const LIST_UNREAD =
+    'whether the adult check holds its takes couldn’t be checked — nothing new is kept';
+  const good = { outfitChecked: true, face: 0.99, at: 1 };
+  const missed = { ...good, placeMiss: 'a garden' };
+  const old = (id: string, at = 1) => ({
+    id,
+    promptId: id,
+    at,
+    imageUrl: `${COMFY}/view?filename=${id}.png&subfolder=&type=output`,
+  });
+  type Held = Record<string, 'withheld' | 'pending' | 'unread' | undefined>;
+  /** One Shot with these takes (`noAddress`: one saved without its address); the run makes `job-1` (then `job-2`), and the list says `held`. */
+  async function keeps(input: {
+    takes?: string[];
+    noAddress?: string;
+    kept?: { id: string; by: 'hand' | 'run' };
+    checks?: Record<string, object>;
+    held: Held | ((asks: number) => Held);
+    passed?: string[];
+    redo?: number;
+    deps?: (state: State) => Record<string, unknown>;
+  }) {
+    const original = globalThis.fetch;
+    const { bundle, deps, queued } = await harness(tool => {
+      const [first] = tool.scenes as Record<string, unknown>[];
+      first!.takes = (input.takes ?? []).map((id, at) => ({
+        ...old(id, at + 1),
+        ...(id === input.noAddress ? { imageUrl: '' } : {}),
+      }));
+      if (input.kept) {
+        first!.keptTakeId = input.kept.id;
+        first!.keptBy = { takeId: input.kept.id, by: input.kept.by };
+      }
+      tool.scenes = [tool.scenes[0]!];
+      tool.run.items = [tool.run.items[0]!];
+      tool.run.auto.redo = input.redo ?? 1;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      for (const [id, checks] of Object.entries(input.checks ?? {})) {
+        state.checks[id] = checks as never;
+      }
+      let asks = 0;
+      const asked: string[] = [];
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async ({ promptId }: { promptId: string }) => ({
+          outfitChecked: true,
+          face: 0.5,
+          ...input.checks?.[promptId],
+        }),
+        stillHeld: ({ promptId, url }: { promptId?: string; url?: string }) => {
+          asked.push(`${promptId}${url ? ' by its address' : ''}`);
+          const held = typeof input.held === 'function' ? input.held((asks += 1)) : input.held;
+          const now = held[promptId ?? ''] ?? held.all ?? null;
+          return now === 'unread' ? { state: 'pending', unreadable: true } : now;
+        },
+        passedInGallery: (id: string) => input.passed?.includes(id) === true,
+        ...input.deps?.(state),
+      } as never);
+      const shot = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      return {
+        kept: shot.keptTakeId,
+        by: shot.keptBy?.by,
+        takes: shot.takes.map(take => take.id),
+        made: queued.length,
+        outcome: run?.outcomes?.s1,
+        toCheck: run?.flagged?.s1,
+        asked,
+        log: (run?.log ?? []).map(entry => entry.detail ?? '').filter(Boolean),
+      };
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+  const has = (log: string[], line: string) => assert.ok(log.includes(line), `${line}\n${log.join('\n')}`);
+
+  it('the best is withheld: the next is kept, and the log says why', async () => {
+    const got = await keeps({ takes: ['old'], checks: { old: good }, held: { old: 'withheld' } });
+    assert.deepEqual([got.kept, got.made, got.outcome, got.toCheck], ['job-1', 1, 'landed', undefined]);
+    has(got.log, `Kitchen: take 1 left out: ${WITHHELD}`);
+    has(got.log, 'Kitchen: passed its checks');
+  });
+
+  it('all withheld: made again within the run’s redos, then none is kept', async () => {
+    const got = await keeps({ takes: ['old'], checks: { old: good }, held: { all: 'withheld' } });
+    assert.deepEqual([got.kept, got.made, got.outcome], [undefined, 2, 'failed']);
+    has(got.log, 'Kitchen: no take to keep');
+    const none = await keeps({ held: { all: 'withheld' }, redo: 0 });
+    assert.deepEqual([none.kept, none.made], [undefined, 1]);
+  });
+
+  it('one that passed and waits for the server: under a clear one alike, over one with a miss', async () => {
+    const alike = { old: good, 'job-1': good };
+    const clear = await keeps({ takes: ['old'], checks: alike, held: { 'job-1': 'pending' }, passed: ['job-1'] });
+    assert.equal(clear.kept, 'old');
+    const waits = await keeps({
+      takes: ['old'],
+      checks: { old: missed, 'job-1': good },
+      held: asks => (asks < 4 ? { 'job-1': 'pending' } : {}),
+      passed: ['job-1'],
+    });
+    assert.deepEqual([waits.kept, waits.made, waits.toCheck], ['job-1', 1, undefined]);
+    has(waits.log, `Kitchen: kept; ${NOT_FINISHED}`);
+    assert.equal(waits.log.includes('Kitchen: passed its checks'), false);
+  });
+
+  it('still waiting as the run ends: on its list to check', async () => {
+    const got = await keeps({ held: { 'job-1': 'pending' }, passed: ['job-1'] });
+    assert.deepEqual([got.kept, got.toCheck], ['job-1', NOT_FINISHED]);
+  });
+
+  it('waiting with no yes from anything: not kept, not made again, and said', async () => {
+    const got = await keeps({ held: { 'job-1': 'pending' } });
+    assert.deepEqual([got.kept, got.takes, got.made, got.outcome], [undefined, ['job-1'], 1, 'failed']);
+    has(got.log, 'Kitchen: take 1 waits for its adult check — not kept');
+  });
+
+  it('the list can’t be read: nothing new is kept, nothing made again, and what was kept stays', async () => {
+    const got = await keeps({ held: { all: 'unread' } });
+    assert.deepEqual([got.kept, got.made], [undefined, 1]);
+    has(got.log, `Kitchen: ${LIST_UNREAD}`);
+    const before = await keeps({ takes: ['old'], kept: { id: 'old', by: 'run' }, held: { all: 'unread' } });
+    assert.deepEqual([before.kept, before.by, before.made], ['old', 'run', 1]);
+    has(before.log, `Kitchen: ${LIST_UNREAD}`);
+  });
+
+  it('one take can’t be told: only that one is left out', async () => {
+    const got = await keeps({ takes: ['old'], checks: { old: good }, held: { old: 'unread' } });
+    assert.deepEqual([got.kept, got.made], ['job-1', 1]);
+    has(got.log, 'Kitchen: take 1: whether the adult check holds it couldn’t be checked — not kept');
+  });
+
+  it('a take with no address is asked about by its job alone', async () => {
+    const got = await keeps({
+      takes: ['old'],
+      noAddress: 'old',
+      checks: { old: good },
+      held: { old: 'withheld' },
+    });
+    assert.equal(got.kept, 'job-1');
+    assert.equal(got.asked.includes('old'), true);
+    assert.equal(got.asked.includes('job-1 by its address'), true);
+    has(got.log, `Kitchen: take 1 left out: ${WITHHELD}`);
+  });
+
+  it('no list to ask at all: it can’t be told, so nothing is kept', async () => {
+    const got = await keeps({ held: {}, deps: () => ({ stillHeld: undefined }) });
+    assert.deepEqual([got.kept, got.made], [undefined, 1]);
+    has(got.log, `Kitchen: ${LIST_UNREAD}`);
+  });
+
+  it('kept by hand and withheld now: it stays kept, and that is said', async () => {
+    const got = await keeps({
+      takes: ['old'],
+      kept: { id: 'old', by: 'hand' },
+      held: { old: 'withheld' },
+    });
+    assert.deepEqual([got.kept, got.by, got.takes], ['old', 'hand', ['old', 'job-1']]);
+    has(got.log, `Kitchen: your kept take is ${WITHHELD}`);
+    has(got.log, 'Kitchen: your kept take stays kept');
+  });
+
+  it('kept by an earlier run and withheld now: a clear take may take its place, else it stays', async () => {
+    const kept = { id: 'old', by: 'run' as const };
+    const got = await keeps({ takes: ['old'], kept, checks: { old: good }, held: { old: 'withheld' } });
+    assert.equal(got.kept, 'job-1');
+    has(got.log, `Kitchen: its kept take is ${WITHHELD}`);
+    const none = await keeps({ takes: ['old'], kept, held: { all: 'withheld' } });
+    assert.deepEqual([none.kept, none.by], ['old', 'run']);
+    has(none.log, `Kitchen: its kept take is ${WITHHELD}`);
+  });
+
+  it('one whose source is withheld by the time it is kept: said as the run ends', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      (tool.run as Record<string, unknown>).masterCuts = {
+        s2: { master: 's1', who: 'lead', shot: 'head' },
+      };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      let cut = false;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        checkTake: async () => ({ outfitChecked: true, face: 0.8 }),
+        cutFromMaster: async () => {
+          cut = true;
+          return { imageUrl: old('the-cut').imageUrl };
+        },
+        stillHeld: () => (cut ? 'withheld' : null),
+      } as never);
+      assert.deepEqual(run?.flagged, { s1: WITHHELD, s2: WITHHELD });
+      assert.ok(
+        run?.log.some(
+          entry => entry.detail === `Window: its kept take, as the run ended: ${WITHHELD}`
+        )
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  for (const owner of [null, 'alice']) {
+    it(`by the list itself, sign-in ${owner ? 'on' : 'off'}: held through the picture it was made from; asking changes nothing`, async () => {
+      const { serverStillHold, serverTakeHold } = await import('./run-clip-adult-server');
+      const { readAdultHeldRegister, recordAdultHeldDerived } = await import('../sqlite/adult-held');
+      const { upsertGalleryEntries, galleryTakePassed } = await import('../sqlite/gallery');
+      const { getStudioDb } = await import('../sqlite/studio-db');
+      const file = (name: string) => ({ filename: `${name}.png`, subfolder: '', type: 'output' });
+      const source = old('source');
+      serverTakeHold(owner, { promptId: 'source', imageUrl: source.imageUrl }, 'withheld');
+      recordAdultHeldDerived(owner, { promptId: 'source', url: source.imageUrl }, [file('old')]);
+      serverTakeHold(owner, { promptId: 'job-1', imageUrl: old('job-1').imageUrl }, 'pending');
+      upsertGalleryEntries(owner ?? '', [
+        {
+          id: 'row-1',
+          promptId: 'job-1',
+          prompt: 'p',
+          status: 'completed',
+          queuedAt: 1,
+          images: [file('job-1')],
+          adultCheck: { state: 'passed', at: 1 },
+        },
+      ]);
+      const checks = () => getStudioDb().prepare('SELECT * FROM comfy_file_checks').all();
+      const register = () => [readAdultHeldRegister(''), readAdultHeldRegister(owner ?? '')];
+      // Asking alone (the run reads its new take's file for other reasons).
+      const before = JSON.stringify([checks(), register()]);
+      const says = [source, old('old'), old('job-1'), old('nobody-asked')].map(
+        take => serverStillHold(owner, { promptId: take.promptId, url: take.imageUrl })?.state
+      );
+      assert.deepEqual(says, ['withheld', 'withheld', 'pending', undefined]);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(JSON.stringify([checks(), register()]), before);
+      const got = await keeps({
+        takes: ['old'],
+        checks: { old: good },
+        held: {},
+        deps: () => ({
+          stillHeld: (still: { promptId?: string; url?: string }) => serverStillHold(owner, still),
+          passedInGallery: (id: string) => galleryTakePassed(owner ?? '', id),
+        }),
+      });
+      assert.deepEqual([got.kept, got.toCheck], ['job-1', NOT_FINISHED]);
+      has(got.log, `Kitchen: take 1 left out: ${WITHHELD}`);
+      assert.equal(galleryTakePassed(owner ?? '', 'nobody'), false);
+      // A pass taken over from the picture it was made from isn't its own.
+      const own = { prompt: 'p', status: 'completed' as const, queuedAt: 1 };
+      for (const [mark, passed] of [
+        [{ state: 'passed' as const, at: 1, inherited: true }, false],
+        [{ state: 'passed' as const, at: 2 }, true],
+      ] as const) {
+        upsertGalleryEntries(owner ?? '', [{ ...own, id: `row-${mark.at}-made`, promptId: `made-${mark.at}`, adultCheck: mark }]);
+        assert.equal(galleryTakePassed(owner ?? '', `made-${mark.at}`), passed);
+      }
+    });
+  }
+
+  /** What the stores hold of a kept take as its run ends, and whether it is on the list to check. */
+  describe('a kept take whose check said yes, its confirmation still to come', () => {
+    const file = (name: string) => ({ filename: `${name}.png`, subfolder: '', type: 'output' });
+    const stores = async () => ({
+      gallery: await import('../sqlite/gallery'),
+      verdicts: await import('../adult/server-verdict-server'),
+      release: await import('../adult/adult-release-server'),
+      checks: await import('../sqlite/comfy-file-owners'),
+      kv: await import('../sqlite/kv'),
+      hash: (await import('../gallery/adult-seal-server')).sha256Hex,
+      hold: (await import('./run-clip-adult-server')).serverStillHold,
+      exits: await import('../gallery/adult-held-server'),
+    });
+    type Stores = Awaited<ReturnType<typeof stores>>;
+    type Case = {
+      id: string;
+      owner: string | null;
+      m: Stores;
+      row: (more?: object) => void;
+      yes: (name?: string, asked?: ('age' | 'bare')[], bytes?: string) => void;
+      sha: (bytes: string) => string;
+      gone: Set<string>;
+    };
+    const bytes = (name: string) => new TextEncoder().encode(`the picture ${name}`);
+    let cases = 0;
+    /** A run that keeps its new take; `store` says what is there by then, `late` as the run ends. */
+    async function ends(owner: string | null, store: (c: Case) => void, late?: (c: Case) => void) {
+      const m = await stores();
+      const id = `ends-${(cases += 1)}`;
+      const gone = new Set<string>();
+      const sha = (name: string) => m.hash(bytes(name));
+      const c: Case = {
+        id,
+        owner,
+        m,
+        gone,
+        sha,
+        row: more =>
+          void m.gallery.upsertGalleryEntries(owner ?? '', [
+            {
+              id: `row-${id}`,
+              promptId: id,
+              prompt: 'p',
+              status: 'completed',
+              queuedAt: 1,
+              images: [file(id)],
+              adultCheck: { state: 'passed', at: 1, sha256: sha(id) },
+              ...more,
+            },
+          ]),
+        yes: (name = id, asked = ['age', 'bare'], of = name) =>
+          m.verdicts.writeGateVerdict(
+            m.verdicts.gateFileKey(file(name))!,
+            sha(of),
+            'clear',
+            asked,
+            'clearly adult (95%)'
+          ),
+      };
+      store(c);
+      await releases();
+      let landed = false;
+      const got = await keeps({
+        held: {},
+        passed: [id],
+        deps: () => {
+          const inner = globalThis.fetch;
+          globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+            const url = new URL(String(args[0] instanceof Request ? args[0].url : args[0]), 'http://app');
+            const name = url.searchParams.get('filename')?.replace(/\.png$/, '');
+            if (url.pathname !== '/view' || !name?.startsWith('ends-')) return inner(...args);
+            return gone.has(name)
+              ? new Response(null, { status: 404 })
+              : new Response(bytes(name), { headers: { 'content-type': 'image/png' } });
+          }) as typeof fetch;
+          return {
+            queue: async () => ({ ok: true, promptId: id }),
+            checkTake: async () => {
+              landed = true;
+              return { outfitChecked: true, face: 0.8 };
+            },
+            stillHeld: (still: { promptId?: string; url?: string }) => m.hold(owner, still),
+            onlyConfirmationLeft: async (take: { promptId: string; urls: string[] }) => {
+              assert.ok(landed);
+              late?.(c);
+              return m.release.onlyConfirmationLeft(owner, take);
+            },
+          };
+        },
+      });
+      assert.equal(got.kept, id);
+      const url = old(id).imageUrl;
+      const held = () => m.exits.adultHeldIndexFor(owner).held({ promptId: id, url });
+      return { ...got, held };
+    }
+
+    for (const owner of [null, 'alice']) {
+      const who = `sign-in ${owner ? 'on' : 'off'}`;
+      it(`${who}: not on the list, and still held at every way out; nothing is asked or written`, async () => {
+        const { getStudioDb } = await import('../sqlite/studio-db');
+        const all = () =>
+          JSON.stringify(getStudioDb().prepare('SELECT * FROM comfy_file_checks').all());
+        let before = '';
+        const got = await ends(
+          owner,
+          c => {
+            c.row();
+            c.yes();
+          },
+          () => (before = all())
+        );
+        assert.equal(got.toCheck, undefined);
+        assert.equal(all(), before);
+        assert.equal(got.held(), true);
+        assert.equal(got.log.some(line => line.includes('as the run ended')), false);
+      });
+
+      it(`${who}: the page open or closed, the same list`, async () => {
+        const open = await ends(owner, c => (c.row(), c.yes()));
+        const closed = await ends(owner, c => c.yes());
+        assert.deepEqual([open.toCheck, closed.toCheck], [undefined, undefined]);
+      });
+    }
+
+    const listed: Record<string, (c: Case) => void> = {
+      '“passed” on its row, with no answer stored': c => c.row(),
+      'a no under its name, for other bytes': c => {
+        c.row();
+        c.yes();
+        c.m.verdicts.writeGateVerdict(
+          c.m.verdicts.gateFileKey(file(c.id))!,
+          c.sha('other bytes'),
+          'withheld',
+          ['age'],
+          'no'
+        );
+      },
+      'a no of the picture check under its name, for other bytes': c => {
+        c.row();
+        c.yes();
+        c.m.checks.writeComfyFileCheck(
+          c.m.verdicts.gateFileKey(file(c.id))!.replace('gate:', ''),
+          c.sha('other bytes'),
+          'withheld',
+          'no'
+        );
+      },
+      'a no for the same picture under another name': c => {
+        c.row();
+        c.yes();
+        c.m.verdicts.writeGateVerdict(
+          c.m.verdicts.gateFileKey(file('elsewhere'))!,
+          c.sha(c.id),
+          'withheld',
+          ['age'],
+          'no'
+        );
+      },
+      'the same picture waits for a person under another name': c => {
+        c.row();
+        c.yes();
+        c.m.verdicts.writeGateVerdict(
+          c.m.verdicts.gateFileKey(file('elsewhere'))!,
+          c.sha(c.id),
+          'pending',
+          ['age', 'bare'],
+          c.m.verdicts.NOT_ORDINARY_WHY
+        );
+      },
+      'the same picture waits under another name, and a second picture has no answer': c => {
+        c.row({ images: [file(c.id), file(`${c.id}-b`)] });
+        c.yes();
+        c.m.verdicts.writeGateVerdict(
+          c.m.verdicts.gateFileKey(file('elsewhere'))!,
+          c.sha(c.id),
+          'pending',
+          ['age', 'bare'],
+          c.m.verdicts.NOT_ORDINARY_WHY
+        );
+      },
+      'a yes for other bytes under its name': c => {
+        c.row({ adultCheck: { state: 'passed', at: 1, sha256: c.sha('older bytes') } });
+        c.yes(c.id, ['age', 'bare'], 'older bytes');
+      },
+      'its hold is about other bytes': c => {
+        c.row({ adultCheck: { state: 'passed', at: 1, sha256: c.sha('older bytes') } });
+        c.yes();
+      },
+      'a yes that wasn’t asked about bare skin': c => {
+        c.row();
+        c.yes(c.id, ['age']);
+      },
+      'a second picture with no answer': c => {
+        c.row({ images: [file(c.id), file(`${c.id}-b`)] });
+        c.yes();
+      },
+      'its hold names a file its row doesn’t': c => {
+        c.row({ adultMediaKeys: ['f:0123456789abcdef'] });
+        c.yes();
+      },
+      'made from a take that waits itself': c => {
+        c.m.gallery.upsertGalleryEntries(c.owner ?? '', [
+          {
+            id: `source-${c.id}`,
+            promptId: `source-${c.id}`,
+            prompt: 'p',
+            status: 'completed',
+            queuedAt: 1,
+            images: [file(`source-${c.id}`)],
+            adultCheck: { state: 'pending', at: 1 },
+          },
+        ]);
+        c.row({ parentGalleryEntryId: `source-${c.id}` });
+        c.yes();
+      },
+      'made from a take whose pass isn’t confirmed': c => {
+        c.m.gallery.upsertGalleryEntries(c.owner ?? '', [
+          {
+            id: `source-${c.id}`,
+            promptId: `source-${c.id}`,
+            prompt: 'p',
+            status: 'completed',
+            queuedAt: 1,
+            images: [file(`source-${c.id}`)],
+            adultCheck: { state: 'passed', at: 1 },
+          },
+        ]);
+        c.row({ parentGalleryEntryId: `source-${c.id}` });
+        c.yes();
+      },
+      'its picture can’t be read': c => {
+        c.row();
+        c.yes();
+        c.gone.add(c.id);
+      },
+    };
+    for (const [why, store] of Object.entries(listed)) {
+      it(`on the list: ${why}`, async () => {
+        assert.equal((await ends(null, store)).toCheck, NOT_FINISHED);
+      });
+    }
+
+    it('on the list: a no that came after it was picked', async () => {
+      const got = await ends(
+        null,
+        c => (c.row(), c.yes()),
+        c =>
+          c.m.verdicts.writeGateVerdict(
+            c.m.verdicts.gateFileKey(file('found-later'))!,
+            c.sha(c.id),
+            'withheld',
+            ['age'],
+            'no'
+          )
+      );
+      assert.equal(got.toCheck, NOT_FINISHED);
+    });
+
+    it('on the list: what was answered can’t be read', async () => {
+      const { getStudioDb } = await import('../sqlite/studio-db');
+      const rename = (from: string, to: string) =>
+        getStudioDb().exec(`ALTER TABLE ${from} RENAME TO ${to}`);
+      try {
+        const got = await ends(
+          null,
+          c => (c.row(), c.yes()),
+          () => rename('comfy_file_checks', 'checks_away')
+        );
+        assert.ok(got.toCheck, 'listed');
+      } finally {
+        rename('checks_away', 'comfy_file_checks');
+      }
+    });
+
+    it('a ComfyUI that doesn’t answer: two reads for all takes, then the rest are listed unread', async () => {
+      const m = await stores();
+      const ids = ['silent-1', 'silent-2', 'silent-3', 'silent-4'];
+      m.gallery.upsertGalleryEntries(
+        '',
+        ids.map(id => ({
+          id: `row-${id}`,
+          promptId: id,
+          prompt: 'p',
+          status: 'completed' as const,
+          queuedAt: 1,
+          images: [file(id)],
+          adultCheck: { state: 'passed' as const, at: 1 },
+        }))
+      );
+      const inner = globalThis.fetch;
+      let reads = 0;
+      globalThis.fetch = (async () => {
+        reads += 1;
+        throw new Error('no answer');
+      }) as typeof fetch;
+      try {
+        const silent = { count: 0 };
+        const left: boolean[] = [];
+        for (const id of ids) {
+          const take = { promptId: id, urls: [old(id).imageUrl] };
+          left.push(await m.release.onlyConfirmationLeft(null, take, undefined, silent));
+        }
+        assert.deepEqual(left, [false, false, false, false]);
+        assert.equal(reads, 2);
+      } finally {
+        globalThis.fetch = inner;
+      }
+    });
+
+    it('nothing to ask it with: on the list, as before', async () => {
+      const got = await keeps({
+        held: { 'job-1': 'pending' },
+        passed: ['job-1'],
+        deps: () => ({ onlyConfirmationLeft: () => Promise.reject(new Error('no')) }),
+      });
+      assert.equal(got.toCheck, NOT_FINISHED);
+    });
+  });
+
+  it('a finished run with no Shots saved ends', async () => {
+    const original = globalThis.fetch;
+    const { bundle, deps } = await harness(tool => {
+      tool.run.items = [];
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      delete state.sceneTool.scenes;
+      let rounds = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        // A run that never ended is stopped here.
+        shouldStop: () => ((rounds += 1) > 20 ? 'it goes round' : null),
+      } as never);
+      assert.deepEqual([run?.state, rounds], ['done', 1]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('a run in the page, which can’t be told: nothing is kept, and that is said', async () => {
+    const { bestSceneTake } = await import('./episode-run');
+    const { withRunHeldTakes } = await import('./keep-held');
+    const run = sceneTool().run as never;
+    const shot = { ...scene('s1', 'Kitchen', ''), takes: [old('a')] } as never;
+    const pick = bestSceneTake(shot, () => good as never, () => 'unread');
+    const said = withRunHeldTakes(run, shot, () => 'unread', pick, 1);
+    assert.deepEqual([pick, said.noRedo], [null, true]);
+    assert.equal(said.run.log.at(-1)?.detail, `Kitchen: ${LIST_UNREAD}`);
+    const page = fs.readFileSync('src/hooks/day-planner/useSceneRun.ts', 'utf8');
+    assert.match(page, /NOT_ASKED: TakesHeld = \(\) => 'unread'/);
+    assert.match(page, /bestSceneTake\(\s*active,[^;]*?NOT_ASKED/);
   });
 });

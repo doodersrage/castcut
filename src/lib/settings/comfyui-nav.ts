@@ -1,4 +1,5 @@
 import { APP_HAS_PLAY } from '@/lib/app/profile';
+import { UI_LABELS } from '@/lib/app/ui-labels';
 export type ComfyUiSettingsSectionId =
   | 'comfy-setup'
   | 'workflow-map'
@@ -84,7 +85,7 @@ export const COMFYUI_SETTINGS_SECTIONS: ComfyUiSettingsSection[] = [
   },
   {
     id: 'castcut-nodes',
-    label: 'Castcut nodes',
+    label: UI_LABELS.castcutNodesSection,
     keywords: [
       'castcut',
       'node pack',

@@ -239,7 +239,7 @@ export async function runServerTake(
     state.sceneTool = { ...state.sceneTool, ...patch };
     state.patches.push(patch);
   };
-  const opened = openScenePatch(state.sceneTool, sceneId);
+  const opened = openScenePatch(state.sceneTool, sceneId, Date.now(), 'all');
   if (!opened && state.sceneTool.activeSceneId !== sceneId) {
     return { error: 'The Shot is not in the run’s settings.' };
   }

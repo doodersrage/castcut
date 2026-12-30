@@ -5,6 +5,7 @@
  * opens. The rules are day/scenes.ts.
  */
 import { parseScript } from '../script/parse';
+import { stableJson } from './shot-hash';
 import { coverMomentShots, withLlmMomentPlan } from './short-scene-edit';
 import { requestShotDraft, scriptMoodIsAdult } from './script-shots-llm';
 import { sharedLlmRequestBody } from '../llm/request-options';
@@ -42,6 +43,7 @@ import {
   setScriptCastPatch,
   setScriptShotsPatch,
   type ScriptsCache,
+  type SavedScript,
 } from './scene-scripts';
 import { scriptsCacheOf } from './scene-script-store';
 import { applySceneScriptsPatch, loadSceneScriptStore } from './scene-script-store-client';
@@ -298,6 +300,9 @@ export function followShortMood(input: {
   return result;
 }
 
+const sameScriptIgnoringTime = (a: SavedScript, b: SavedScript): boolean =>
+  stableJson({ ...a, updatedAt: 0 }) === stableJson({ ...b, updatedAt: 0 });
+
 /**
  * "This Day as a script" / "Make the short" (day-as-short.ts): the Day's one short, written to
  * the Scene page's stores — the script (and its shots, the lead in Who's who) in the scripts'
@@ -325,6 +330,8 @@ export function saveDayAsShort(input: {
    * since, elsewhere, while the card changed too is a clash (dayAsShort `cardBase`).
    */
   inStep?: DayToolCache | null;
+  /** Moments that keep their Shots' kept takes, written anew or not (dayAsShort). */
+  keepTakes?: readonly DaySlotId[];
 }): { scriptId: string; runId?: string; link: DayShortLink } | { error: string } {
   const castId = input.castId.trim();
   // One run at a time on Scene: one going (or paused, or listed) is never replaced.
@@ -388,6 +395,12 @@ export function saveDayAsShort(input: {
       ...scripts,
       ...(setScriptCastPatch(scripts, short.script.id, short.leadSpeaker, castId) ?? {}),
     };
+    // The script written again as it was stays the one it was, with its time: not a newer copy
+    // that would replace another browser's (#716).
+    const written = scripts.scripts?.find(entry => entry.id === short.script.id);
+    if (linked && written && sameScriptIgnoringTime(linked, written)) {
+      scripts = { ...scripts, scripts: scripts.scripts!.map(e => (e === written ? linked : e)) };
+    }
     applySceneScriptsPatch({ scripts: scripts.scripts });
     scenes = normalizeSavedScenes(
       short.scenes.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), [...scenes])

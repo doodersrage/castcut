@@ -134,7 +134,7 @@ Gate path: `src/proxy.ts` → `authorizeAppRequest` (`src/lib/auth/access.ts`). 
 
 Session cookie `prompt-studio-session`; also Bearer / `x-prompt-api-token` / per-user API keys.
 
-Invites: `POST /api/auth/invite` (admin) creates or re-sends a user and emails a 1-hour reset token via `src/lib/email/notifications.ts`. Mailer: `src/lib/email/mailer.ts` (transporter rebuilt when SMTP overlay changes).
+Invites: `POST /api/auth/invite` (admin) creates a user, or with an `id` re-sends that user's invite (a username that exists is refused without it), and emails a 1-hour reset token via `src/lib/email/notifications.ts`. Mailer: `src/lib/email/mailer.ts` (transporter rebuilt when SMTP overlay changes).
 
 ## Plugins
 

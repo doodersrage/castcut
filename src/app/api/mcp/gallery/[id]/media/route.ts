@@ -107,7 +107,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   });
   if (leaving === 'adult') return notFound();
   if (leaving === 'waiting') {
-    const { message, retryAfterSec } = await pictureWaitingAnswer();
+    const { message, retryAfterSec } = await pictureWaitingAnswer({
+      userId,
+      entryId,
+      index: index ?? 0,
+    });
     return mcpJsonResponse(
       { error: message, pictureCheckWaiting: true },
       { status: 409, headers: { 'Retry-After': String(retryAfterSec) } }

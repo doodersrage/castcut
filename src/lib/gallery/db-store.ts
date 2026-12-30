@@ -1,5 +1,11 @@
 import { appDb } from '../app/db';
-import { readBrowserValue, removeBrowserKey, writeBrowserValue } from '../storage/browser-storage';
+import {
+  isGallerySaveRefused,
+  noteGallerySave,
+  readBrowserValue,
+  removeBrowserKey,
+  writeBrowserValue,
+} from '../storage/browser-storage';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   COMFYUI_GALLERY_KEY,
@@ -19,6 +25,11 @@ let cacheDirty = false;
 let ready = false;
 let readyPromise: Promise<void> | null = null;
 let fullLoadPromise: Promise<void> | null = null;
+let fullyRead = false;
+/** Reads of the whole table that failed, one after another. */
+let failedReads = 0;
+const FULL_READ_TRIES = 3;
+const FULL_READ_AGAIN_MS = 5_000;
 /** Fingerprints of entries last written to IndexedDB (incremental sync). */
 let persistedFingerprints = new Map<string, string>();
 
@@ -232,6 +243,16 @@ export function isGalleryStoreReady(): boolean {
   return ready;
 }
 
+/**
+ * 'all': every row is in memory, not only the first page, so a row that is missing is gone.
+ * 'failed': the rest couldn't be read, though it was tried again.
+ */
+export type GalleryReadState = 'part' | 'all' | 'failed';
+export function galleryReadState(): GalleryReadState {
+  if (appDb ? fullyRead : ready) return 'all';
+  return failedReads >= FULL_READ_TRIES ? 'failed' : 'part';
+}
+
 export function getGalleryCache(): ComfyGalleryEntry[] {
   return cache;
 }
@@ -257,6 +278,36 @@ export async function reloadGalleryForActiveUser(): Promise<void> {
   notifyGalleryUpdated();
 }
 
+/**
+ * The table's entries as this page takes them in. A change the table refused stays as this page
+ * has it, still to be written: reading the table back dropped it. Not one deleted in another tab.
+ */
+function takeEntriesFromDb(stored: ComfyGalleryEntry[]): void {
+  if (!isGallerySaveRefused()) {
+    allEntries = stored;
+    assignLegacyGalleryEntriesToActiveUser();
+    refreshCacheFromAll();
+    persistedFingerprints = new Map(
+      allEntries.map(entry => [entry.id, galleryEntryFingerprint(entry)])
+    );
+    return;
+  }
+  const here = new Set(allEntries.map(entry => entry.id));
+  const unsaved = new Map(
+    filterOutDeletedGalleryEntries(allEntries)
+      .filter(entry => persistedFingerprints.get(entry.id) !== galleryEntryFingerprint(entry))
+      .map(entry => [entry.id, entry])
+  );
+  const removed = (id: string) => persistedFingerprints.has(id) && !here.has(id);
+  const fingerprints = new Map(stored.map(entry => [entry.id, galleryEntryFingerprint(entry)]));
+  allEntries = [
+    ...[...unsaved.values()].filter(entry => !fingerprints.has(entry.id)),
+    ...stored.filter(entry => !removed(entry.id)).map(entry => unsaved.get(entry.id) ?? entry),
+  ];
+  refreshCacheFromAll();
+  persistedFingerprints = fingerprints;
+}
+
 /** Re-read IndexedDB into memory (other tabs / external writers). */
 export async function reloadGalleryFromDb(): Promise<void> {
   if (typeof window === 'undefined') {
@@ -275,12 +326,7 @@ export async function reloadGalleryFromDb(): Promise<void> {
     return;
   }
   try {
-    allEntries = await readAllGalleryEntriesFromDb();
-    assignLegacyGalleryEntriesToActiveUser();
-    refreshCacheFromAll();
-    persistedFingerprints = new Map(
-      allEntries.map(entry => [entry.id, galleryEntryFingerprint(entry)])
-    );
+    takeEntriesFromDb(await readAllGalleryEntriesFromDb());
     notifyGalleryUpdated();
   } catch {
     /* keep current cache */
@@ -351,16 +397,20 @@ async function loadRemainingGalleryEntries(): Promise<void> {
         full = await readAllGalleryEntriesFromDb();
       }
 
-      allEntries = full;
-      seedBatchCorpus(allEntries);
-      assignLegacyGalleryEntriesToActiveUser();
-      refreshCacheFromAll();
-      persistedFingerprints = new Map(
-        allEntries.map(entry => [entry.id, galleryEntryFingerprint(entry)])
-      );
+      seedBatchCorpus(full);
+      takeEntriesFromDb(full);
+      fullyRead = true;
+      failedReads = 0;
       notifyGalleryUpdated();
     } catch {
-      /* keep partial cache */
+      // The part that is here stays. Asked for again after a while, or by the next who needs it.
+      fullLoadPromise = null;
+      failedReads += 1;
+      // The page closed while it was read: nobody to ask again for.
+      if (typeof window === 'undefined') return;
+      if (failedReads < FULL_READ_TRIES) {
+        window.setTimeout(() => void loadRemainingGalleryEntries(), FULL_READ_AGAIN_MS);
+      } else notifyGalleryUpdated();
     }
   })();
 
@@ -438,10 +488,10 @@ export async function hydrateGalleryStore(): Promise<void> {
         persistedFingerprints = new Map(
           allEntries.map(entry => [entry.id, galleryEntryFingerprint(entry)])
         );
-        scheduleLoadRemainingGalleryEntries();
       } else {
         await persistGalleryCache();
       }
+      scheduleLoadRemainingGalleryEntries();
     } catch {
       if (allEntries.length === 0) {
         allEntries = readLegacyLocalStorageGallery().slice(0, MAX_GALLERY_ENTRIES);
@@ -449,6 +499,9 @@ export async function hydrateGalleryStore(): Promise<void> {
         assignLegacyGalleryEntriesToActiveUser();
         refreshCacheFromAll();
       }
+      // The old list stands in for the table: the table isn't read over it.
+      if (allEntries.length > 0) failedReads = FULL_READ_TRIES;
+      else scheduleLoadRemainingGalleryEntries();
     }
 
     ready = true;
@@ -459,8 +512,8 @@ export async function hydrateGalleryStore(): Promise<void> {
 }
 
 export async function persistGalleryCache(): Promise<void> {
-  const merged = mergeUserEntriesIntoAll(cache);
-  allEntries = merged;
+  // One another tab has deleted since is not written again.
+  allEntries = filterOutDeletedGalleryEntries(mergeUserEntriesIntoAll(cache));
   refreshCacheFromAll();
 
   const db = appDb;
@@ -502,8 +555,10 @@ export async function persistGalleryCache(): Promise<void> {
     }
 
     persistedFingerprints = nextFingerprints;
+    noteGallerySave(false);
     removeBrowserKey(COMFYUI_GALLERY_KEY);
   } catch {
+    noteGallerySave(true);
     writeLegacyLocalStorageGallery(allEntries);
   }
 }
@@ -522,6 +577,7 @@ export async function clearGalleryDb(): Promise<void> {
   cache = [];
   cacheDirty = false;
   persistedFingerprints = new Map();
+  noteGallerySave(false);
   removeBrowserKey(COMFYUI_GALLERY_KEY);
 
   if (appDb) {

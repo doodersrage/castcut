@@ -1,3 +1,5 @@
+import { madeFrom } from '../media/file-source';
+
 /** Extract a decoded frame from a same-origin (or CORS) video as a JPEG blob. */
 
 function extractVideoFrameAt(url: string, seekSeconds: number, frameLabel: string): Promise<Blob> {
@@ -55,7 +57,7 @@ function extractVideoFrameAt(url: string, seekSeconds: number, frameLabel: strin
             fail(`${frameLabel} was empty.`);
             return;
           }
-          resolve(blob);
+          resolve(madeFrom(blob, trimmed));
         },
         'image/jpeg',
         0.92

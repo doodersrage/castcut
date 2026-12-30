@@ -14,9 +14,23 @@
  * (comfy-input-name.ts: `<prefix>-<16 hex>.<ext>`). No bulk rewrite: judged when the file is read.
  */
 
-import { adultFileLinkedInAny, adultFileNeedsOwnCheck } from '@/lib/sqlite/adult-held';
-import { comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
+import { adultFileKey } from '@/lib/gallery/adult-check';
+import {
+  adultFileLinkedInAny,
+  adultFileNeedsOwnCheck,
+  galleryRowSpeaksForFile,
+} from '@/lib/sqlite/adult-held';
+import { comfyFileCheckOpen, comfyFileOwners } from '@/lib/sqlite/comfy-file-owners';
+import {
+  gateAnswersOnFile,
+  gateKeyOf,
+  gateVerdictCovers,
+  gateWithheldFile,
+  readGateVerdict,
+  stillAnswered,
+} from './server-verdict-server';
 import { PAGE_MADE_INPUT_PREFIXES } from './page-made-names';
+import { fullCheckBySources, stillNeedOf } from './untraced-file-check-server';
 
 type FileRef = { filename?: string; subfolder?: string; type?: string };
 
@@ -152,8 +166,74 @@ export function isOwnUploadAddress(raw: string | null | undefined): boolean {
  * before it first leaves the app, whatever mark the page gave it or didn't (P3 ruling 5, 2026-12-20:
  * a take the page never marked was let out unread). Cached by content (comfy_file_checks), so it
  * waits once; a clean read the page already asked for by reference (/api/adult-classify) or the
- * gate's own pass counts. Read in the app as before. Never throws.
+ * gate's own pass counts. Read in the app as before.
+ *
+ * So does an output whose owner was taken from saved data ('before'), unless a Gallery row from then
+ * that the server itself confirmed lists it (galleryRowSpeaksForFile): a row with no mark, or with
+ * only a page's "passed", speaks for nothing, nor does a row added since. The server confirmed the
+ * row about certain bytes (`sha256`: those that would leave), so it speaks for no others: a file
+ * changed since gets its own check. With no bytes to compare yet the answer is yes: it is read, and
+ * asked again then. One such a row speaks for goes by it — unless its check was asked for already, which is then seen through (else it would
+ * wait with nothing to clear it), or the full check said "no" under its name: then it is read, and
+ * other bytes there now get a check of their own. One made from what needs the full check gets that
+ * too. The background picture check asks here too. Never throws: an answer that can't be had is
+ * yes.
  */
-export function queuedOutputNeedsLeaveCheck(rows: readonly { origin?: string | null }[]): boolean {
-  return rows.some(row => row.origin === 'output');
+export function queuedOutputNeedsLeaveCheck(
+  file: FileRef,
+  rows: readonly { owner?: string | null; origin?: string | null }[],
+  sha256?: string
+): boolean {
+  if (rows.some(row => row.origin === 'output')) return true;
+  if (!rows.some(row => row.origin === 'before') || isInput(file)) return false;
+  return sha256 === undefined || !rowSpeaksFor(file, rows, sha256);
+}
+
+const isInput = (file: FileRef) => (file.type?.trim() || 'output') === 'input';
+
+/**
+ * queuedOutputNeedsLeaveCheck's exception, for a file whose bytes can't be had (gone, out of reach,
+ * or not worth a read): was it told by its name alone that a confirmed row speaks for it? Of what
+ * leaves it says nothing. Never throws (no).
+ */
+export function goesByItsRow(
+  file: FileRef,
+  rows: readonly { owner?: string | null; origin?: string | null }[]
+): boolean {
+  return !isInput(file) && !rows.some(row => row.origin === 'output') && rowSpeaksFor(file, rows);
+}
+
+function rowSpeaksFor(
+  file: FileRef,
+  rows: readonly { owner?: string | null; origin?: string | null }[],
+  sha256?: string
+): boolean {
+  const before = rows.filter(row => row.origin === 'before');
+  if (before.length === 0) return false;
+  try {
+    const key = adultFileKey(file);
+    if (!key || comfyFileCheckOpen(key) || gateWithheldFile(key)) return false;
+    const owners = before.map(row => row.owner);
+    if (fullCheckBySources(key).full) return false;
+    // A still the row was confirmed for on its picture read alone has its own check.
+    const need = stillNeedOf(key, { name: file.filename, ...(sha256 ? { now: sha256 } : {}) });
+    const asks = { full: need.full, bare: need.skin };
+    const answers = need.clean
+      ? null
+      : sha256 === undefined
+        ? gateAnswersOnFile(key)
+        : [readGateVerdict(gateKeyOf(key), sha256)];
+    if (answers && !(answers.length > 0 && answers.every(each => stillAnswered(each, asks))))
+      return false;
+    if (galleryRowSpeaksForFile(owners, key, sha256)) return true;
+    // The confirmation names the take's first picture only; the server keeps its answer about each.
+    if (sha256 === undefined || !galleryRowSpeaksForFile(owners, key)) return false;
+    const passed = readGateVerdict(gateKeyOf(key), sha256);
+    return (
+      gateVerdictCovers(passed, { clip: true, bare: false }) ||
+      gateVerdictCovers(passed, { clip: false, bare: true })
+    );
+  } catch {
+    return false;
+  }
 }

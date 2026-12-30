@@ -222,6 +222,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
     keepPreviousTake,
     dropPreviousTake,
     pickTwoTake,
+    showWaitedTake,
     looksWrongSlot,
     fixAreaTargetForSlot,
     plateUploading,
@@ -1148,6 +1149,7 @@ export default function MobileDayToolSections(vm: ViewModel) {
           poseRedoMarks={poseRedoMarks}
           clipChecks={clipChecks}
           onPickTwoTake={pickTwoTake}
+          onShowWaitedTake={showWaitedTake}
           onLooksWrong={slot => void looksWrongSlot(slot.id)}
           onFixArea={slot => setFixAreaTarget(fixAreaTargetForSlot(slot.id))}
           // The same finishing tools as desk (⋯ → Make it move: Copy moves, Direct a move…).

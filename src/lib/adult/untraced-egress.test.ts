@@ -6,6 +6,7 @@
  * and uses them in the app. Each route out, with sign-in off and on.
  */
 
+import { cleanStillsPass, stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,6 +37,11 @@ type Mods = {
   luma: typeof import('../cloud/luma-client');
   backup: typeof import('../storage/media-backup-server');
   gallery: typeof import('../sqlite/gallery');
+  egress: typeof import('./untraced-egress-server');
+  output: typeof import('../engine/output-fetch');
+  archiveJob: typeof import('../gallery/archive-job');
+  lumaView: typeof import('../../app/api/luma/view/route');
+  falView: typeof import('../../app/api/fal/view/route');
   diffusersView: typeof import('../../app/api/diffusers/view/route');
   exportProject: typeof import('../../app/api/cut/export-project/route');
   filmExport: typeof import('../../app/api/film/export/route');
@@ -69,6 +75,11 @@ before(async () => {
     luma: await import('../cloud/luma-client'),
     backup: await import('../storage/media-backup-server'),
     gallery: await import('../sqlite/gallery'),
+    egress: await import('./untraced-egress-server'),
+    output: await import('../engine/output-fetch'),
+    archiveJob: await import('../gallery/archive-job'),
+    lumaView: await import('../../app/api/luma/view/route'),
+    falView: await import('../../app/api/fal/view/route'),
     diffusersView: await import('../../app/api/diffusers/view/route'),
     exportProject: await import('../../app/api/cut/export-project/route'),
     filmExport: await import('../../app/api/film/export/route'),
@@ -118,7 +129,7 @@ function letGo(flag: 'clean' | 'flagged') {
 function checkWaits() {
   released = false;
   waitingReads = [];
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: () =>
       new Promise(resolve => {
         const answer = (flag: 'clean' | 'flagged') =>
@@ -130,7 +141,7 @@ function checkWaits() {
     askClip: async () => null,
     passes: () => false,
     log: () => {},
-  });
+  }));
 }
 
 async function checkPasses() {
@@ -364,7 +375,7 @@ describe('routes out: refused while the check runs, with how many and why', () =
       engineFiles[OLD_CLIP] = 'old clip bytes';
       // The encode read the shot in the app (its check started); the download asks again.
       await m.diffusersView.GET(req(OLD_URL, who.headers));
-      const refused = m.heldServer.refuseHeldFilmDownload(who.userId, {
+      const refused = await m.heldServer.refuseHeldFilmDownload(who.userId, {
         shots: [{ url: OLD_URL }],
       } as never);
       assert.equal(refused?.status, 409);
@@ -487,10 +498,167 @@ describe('what is made from it, and its kept copy', () => {
   }
 });
 
+/**
+ * A cloud engine's view doesn't read `type` (every file it has is an output), so an address that
+ * says another one names the same file, and is held as it is.
+ */
+describe('a cloud engine’s file by an address with another type', () => {
+  const TYPES = ['input', 'temp', 'OUTPUT'];
+  const SUB = 'ray-3_dot_2';
+  const CLOUD = ['fal', 'replicate', 'runway', 'luma', 'grok', 'gemini', 'openai'];
+  const FAL_SUB = 'fal-ai--flux--schnell';
+  const FAL_STILL = 'req-old1.png';
+  /** An old Fal still, in the app's cache as a finished job leaves it (its ZIP reads it there). */
+  const oldFalStill = async () => {
+    const asBefore = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/status')) return Response.json({ status: 'COMPLETED' });
+      if (url.endsWith('/old.png')) {
+        return new Response('old fal still', { headers: { 'content-type': 'image/png' } });
+      }
+      return Response.json({ image: { url: 'https://fal.media/files/old.png' } });
+    }) as typeof fetch;
+    try {
+      const { encodeFalPromptId, fetchFalJobStatus } = await import('../cloud/fal-client');
+      const done = await fetchFalJobStatus(encodeFalPromptId('fal-ai/flux/schnell', 'req-old1'), 'k');
+      assert.deepEqual(
+        done?.images?.map(({ filename, subfolder }) => ({ filename, subfolder })),
+        [{ filename: FAL_STILL, subfolder: FAL_SUB }]
+      );
+    } finally {
+      globalThis.fetch = asBefore;
+    }
+  };
+  const clipAs = (type: string) => `/api/luma/view?filename=${OLD_CLIP}&subfolder=${SUB}&type=${type}`;
+
+  it('it is the same file for every cloud engine; Diffusers keeps its own types', () => {
+    const query = `filename=${OLD_CLIP}&subfolder=some-model`;
+    const key = m.check.adultFileKey({ filename: OLD_CLIP, subfolder: 'some-model', type: 'output' });
+    for (const engine of CLOUD) {
+      for (const type of TYPES) {
+        const url = `/api/${engine}/view?${query}&type=${type}`;
+        assert.deepEqual(m.check.adultRefKeys({ url }), [key], url);
+        assert.equal(m.egress.mayBeUntracedAddress(url), true, url);
+      }
+    }
+    const input = { filename: OLD_CLIP, subfolder: 'some-model', type: 'input' };
+    assert.deepEqual(m.check.adultRefKeys({ url: `/api/diffusers/view?${query}&type=input` }), [
+      m.check.adultFileKey(input),
+    ]);
+  });
+
+  for (const mode of MODES) {
+    for (const type of TYPES) {
+      for (const before of ['never read', 'waiting'] as const) {
+        const ready = async () => {
+          const who = as(mode);
+          m.luma.putLumaOutputForTests(SUB, OLD_CLIP, Buffer.from('old luma clip'));
+          if (before === 'waiting') {
+            // Opened in the app by its own address: its check runs.
+            await m.lumaView.GET(req(clipAs('output'), who.headers));
+            assert.equal(m.heldServer.adultHeldIndexFor(who.userId).held({ url: clipAs('output') }), true);
+          }
+          return who;
+        };
+
+        it(`${mode}, type=${type}, ${before}: the page's ask`, async () => {
+          const who = await ready();
+          const ask = async () =>
+            (await bodyOf(
+              await m.heldRoute.POST(req('/api/adult-check/held', who.headers, { urls: [clipAs(type)] }))
+            )).held as { url: string }[];
+          assert.deepEqual((await ask()).map(item => item.url), [clipAs(type)]);
+          await checkPasses();
+          assert.deepEqual(await ask(), [], 'cleared: it goes');
+        });
+
+        it(`${mode}, type=${type}, ${before}: a film`, async () => {
+          const who = await ready();
+          const film = () =>
+            m.filmExport.POST(
+              req('/api/film/export', who.headers, { recipe: recipe(clipAs(type)), name: 'x' })
+            );
+          assert.equal((await film()).status, 409);
+          await checkPasses();
+          assert.notEqual((await film()).status, 409, 'cleared: it goes');
+        });
+
+        it(`${mode}, type=${type}, ${before}: a cloud extend`, async () => {
+          const who = await ready();
+          const read = () => m.parentClip.readParentClip(clipAs(type), 'http://castcut.test', who.userId);
+          await assert.rejects(read);
+          await checkPasses();
+          assert.equal(Buffer.from((await read()).bytes).toString(), 'old luma clip');
+        });
+
+        it(`${mode}, type=${type}, ${before}: the ZIP's reader, and a ZIP`, async () => {
+          const who = as(mode);
+          await oldFalStill();
+          if (before === 'waiting') {
+            const url = `/api/fal/view?filename=${FAL_STILL}&subfolder=${FAL_SUB}`;
+            assert.equal((await m.falView.GET(req(url, who.headers))).status, 200);
+          }
+          const read = () =>
+            m.output.fetchEngineOutputBuffer({
+              engineId: 'fal',
+              filename: FAL_STILL,
+              subfolder: FAL_SUB,
+              type: type as 'temp',
+              reader: who.userId ? { kind: 'user', id: who.userId } : { kind: 'local' },
+              leaving: true,
+            });
+          await assert.rejects(read, { name: 'ComfyFileRefused' });
+          const zipped = async () => {
+            const entry = {
+              id: 'zip-cloud',
+              promptId: 'fal-ai/flux/schnell::req-old1',
+              engineId: 'fal',
+              status: 'completed',
+              images: [{ filename: FAL_STILL, subfolder: FAL_SUB, type }],
+            };
+            const job = m.archiveJob.createGalleryArchiveJob({
+              ownerId: who.userId ?? '_global',
+              total: 1,
+            });
+            await m.archiveJob.runGalleryArchiveJob(job.id, [entry] as never);
+            const zip = m.archiveJob.getGalleryArchiveZipPath(job.id);
+            return zip ? fs.readFileSync(zip).includes(FAL_STILL) : false;
+          };
+          assert.equal(await zipped(), false);
+          await checkPasses();
+          assert.equal((await read())?.buffer.toString(), 'old fal still');
+          // A type no file has isn't read for a ZIP at all, as before.
+          assert.equal(await zipped(), type !== 'OUTPUT');
+        });
+      }
+    }
+
+    it(`${mode}: a Gallery copy kept by such an address is held by its entry`, async () => {
+      const who = as(mode);
+      await oldFalStill();
+      const kept = await m.persist.POST(
+        req('/api/gallery/media/persist', who.headers, {
+          galleryEntryId: 'kept-cloud',
+          engineId: 'fal',
+          filename: FAL_STILL,
+          subfolder: FAL_SUB,
+          type: 'temp',
+        })
+      );
+      assert.equal(kept.status, 200, JSON.stringify(await bodyOf(kept)));
+      const held = () => m.heldServer.adultHeldIndexFor(who.userId).held({ entryId: 'kept-cloud' });
+      assert.equal(held(), true);
+      await checkPasses();
+      assert.equal(held(), false);
+    });
+  }
+});
+
 describe('fail closed', () => {
   it('a check that can’t run stays held and is counted for the administrator', async () => {
     signIn();
-    m.untraced.setUntracedCheckDepsForTests({
+    m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
       classify: async () => ({ flag: 'unknown', why: 'no model' }) as never,
       ask: async () => {
         throw new Error('no vision model');
@@ -498,7 +666,7 @@ describe('fail closed', () => {
       askClip: async () => null,
       passes: () => false,
       log: () => {},
-    });
+    }));
     engineFiles[OLD_CLIP] = 'old clip bytes';
     const cookie = signIn();
     await m.diffusersView.GET(req(OLD_URL, { cookie: cookie.alice! }));
@@ -563,7 +731,7 @@ describe('reviewer follow-ups', () => {
       const who = as(mode);
       engineFiles[OLD_CLIP] = 'old clip bytes';
       await m.diffusersView.GET(req(OLD_URL, who.headers));
-      const refused = m.heldServer.refuseHeldZipDownload(who.userId, {
+      const refused = await m.heldServer.refuseHeldZipDownload(who.userId, {
         entries: [{ entryId: 'zip-1', urls: [OLD_URL] }],
       });
       assert.equal(refused?.status, 409);
@@ -583,9 +751,9 @@ describe('reviewer follow-ups', () => {
       engineFiles[OLD_CLIP] = 'old clip bytes';
       await m.diffusersView.GET(req(OLD_URL, who.headers));
       assert.equal(
-        m.heldServer.adultHeldFilmRefusal(who.userId, 'film-x', 'review link', {
+        (await m.heldServer.adultHeldFilmRefusal(who.userId, 'film-x', 'review link', {
           readEntries: unreadable,
-        })?.status,
+        }))?.status,
         503
       );
     });
@@ -736,7 +904,7 @@ describe('files built in the page (a Gallery or Story ZIP, a LoRA dataset) ask a
       engineFiles[OLD_CLIP] = 'old clip bytes';
       await m.diffusersView.GET(req(OLD_URL, who.headers));
       const answer = await m.pageHeld.askServerHeld([OLD_URL], { fetcher: pageFetch(who) });
-      assert.equal(answer.checkNotReady, true);
+      assert.match(answer.checkNote, /picture check can’t run yet/);
     });
   }
 
@@ -874,6 +1042,13 @@ describe('the exports themselves, with the addresses they build, answered by the
       const who = as(mode);
       // Kept on the server, and its check passed; then ComfyUI stops answering for the file. The
       // server's ZIP packs the kept copy without reading the engine file: the page does too.
+      const kept = {
+        ...comfyTake,
+        id: 'take-kept',
+        promptId: 'p-take-kept',
+        durableOriginalPath: 'gallery-media/x/take-kept/original-0.png',
+      } as Entry;
+      m.gallery.upsertGalleryEntries(who.userId ?? '', [kept as never]);
       comfyFiles[COMFY_STILL] = 'untraced still';
       const persisted = await m.persist.POST(
         req('/api/gallery/media/persist', who.headers, {
@@ -886,12 +1061,6 @@ describe('the exports themselves, with the addresses they build, answered by the
       assert.equal(persisted.status, 200, JSON.stringify(await bodyOf(persisted)));
       await checkPasses();
       delete comfyFiles[COMFY_STILL];
-      const kept = {
-        ...comfyTake,
-        id: 'take-kept',
-        promptId: 'p-take-kept',
-        durableOriginalPath: 'gallery-media/x/take-kept/original-0.png',
-      } as Entry;
       const net = pageNetwork(who);
       const undo = domStubs();
       try {
@@ -990,12 +1159,9 @@ describe('single saves from the page ask the server too, and say why they are re
     comfyFiles[CLEAR.filename] = 'clear still';
     // P3 item 5: a job's output gets the server's picture check before it first leaves. The clear
     // picture here is the one that goes: its own check stands in as already passed for its bytes.
-    m.owners.writeComfyFileCheck(
+    stillPassed(m.owners,
       m.check.adultFileKey(CLEAR)!,
-      m.seal.sha256Hex(new TextEncoder().encode('clear still')),
-      'clear',
-      'its own picture check passed'
-    );
+      m.seal.sha256Hex(new TextEncoder().encode('clear still')));
     comfyFiles[COMFY_STILL] = 'untraced still';
     engineFiles[OLD_CLIP] = 'old clip bytes';
   }

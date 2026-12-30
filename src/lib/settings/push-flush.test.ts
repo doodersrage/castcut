@@ -44,6 +44,11 @@ describe('settings-push-flush', () => {
       flush.clearSettingsPushPending();
       listeners.pagehide!();
       assert.equal(calls.length, sent, 'a landed debounced push clears the flush');
+
+      // Over the browser's 64 KiB in bytes, though not in characters: it would only be refused.
+      flush.markSettingsPushPending(() => ({ shared: { sceneHints: '雨'.repeat(25_000) } }));
+      listeners.pagehide!();
+      assert.equal(calls.length, sent, 'left to the full push');
     } finally {
       g.window = saved.window;
       g.fetch = saved.fetch;

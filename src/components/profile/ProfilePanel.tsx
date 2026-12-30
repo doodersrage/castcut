@@ -23,10 +23,13 @@ export default function ProfilePanel() {
   const [comfyUiUrl, setComfyUiUrl] = useState('');
   const [exportEnabled, setExportEnabled] = useState(false);
   const [email, setEmail] = useState('');
+  /** The address the form was filled with. */
+  const [storedEmail, setStoredEmail] = useState('');
   const [emailNotifyBatch, setEmailNotifyBatch] = useState(true);
   const [emailNotifySecurity, setEmailNotifySecurity] = useState(true);
   const [sharedPresets, setSharedPresets] = useState<SharedPresetEntry[]>([]);
   const [status, setStatus] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<{ text: string; error: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
 
   // All hooks run unconditionally; auth guard runs after them.
@@ -47,6 +50,7 @@ export default function ProfilePanel() {
       setComfyUiUrl(data.user.comfyUiUrl ?? '');
       setExportEnabled(Boolean(data.user.exportEnabled));
       setEmail(data.user.email ?? '');
+      setStoredEmail(data.user.email ?? '');
       setEmailNotifyBatch(data.user.emailNotifyBatch !== false);
       setEmailNotifySecurity(data.user.emailNotifySecurity !== false);
     }
@@ -68,7 +72,7 @@ export default function ProfilePanel() {
 
   async function saveProfile() {
     setLoading(true);
-    setStatus(null);
+    setSaveStatus(null);
     try {
       const response = await fetch('/api/auth/profile', {
         method: 'PATCH',
@@ -78,7 +82,8 @@ export default function ProfilePanel() {
           password: password || undefined,
           comfyUiUrl,
           exportEnabled,
-          email,
+          // (Only when edited: an address changed elsewhere since stays.)
+          email: email.trim() === storedEmail.trim() ? undefined : email,
           emailNotifyBatch,
           emailNotifySecurity,
         }),
@@ -89,11 +94,14 @@ export default function ProfilePanel() {
       }
       setPassword('');
       setCurrentPassword('');
-      setStatus('Profile saved.');
+      setSaveStatus({ text: 'Profile saved.', error: false });
       await refresh();
       await loadProfile();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Save failed.');
+      setSaveStatus({
+        text: error instanceof Error ? error.message : 'Save failed.',
+        error: true,
+      });
     } finally {
       setLoading(false);
     }
@@ -181,8 +189,15 @@ export default function ProfilePanel() {
               onChange={event => setEmail(event.target.value)}
               placeholder="you@example.com"
               autoComplete="email"
+              aria-describedby="profile-email-hint"
             />
           </label>
+          <p
+            id="profile-email-hint"
+            className="type-caption text-[var(--text-muted)] sm:col-span-2"
+          >
+            To change or remove the address, also type your current password under Account above.
+          </p>
           <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
             <input
               type="checkbox"
@@ -297,9 +312,25 @@ export default function ProfilePanel() {
       <ProfileBackupPanel />
       <ProfileSecurityPanel />
 
-      <Button type="button" disabled={loading} onClick={() => void saveProfile()}>
-        {loading ? 'Saving…' : 'Save profile'}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" disabled={loading} onClick={() => void saveProfile()}>
+          {loading ? 'Saving…' : 'Save profile'}
+        </Button>
+        {saveStatus ? (
+          <p
+            role={saveStatus.error ? 'alert' : 'status'}
+            aria-live={saveStatus.error ? 'assertive' : 'polite'}
+            data-testid="profile-save-status"
+            className={
+              saveStatus.error
+                ? 'text-sm text-[var(--tint-danger-text)]'
+                : 'text-sm text-[var(--tint-success-text)]'
+            }
+          >
+            {saveStatus.text}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

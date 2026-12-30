@@ -5,6 +5,19 @@ phone): stills, clips, finished films, sound and 3D files. This guide covers wha
 knows about the film. For the full list of what the Gallery does, see
 [Features → Gallery](features.md#gallery).
 
+## Castcut's own copies {#kept-copies}
+
+The Gallery saves its own copy of each finished take, so the take is still there if ComfyUI deletes
+its output. Copies are made a few at a time while a Castcut page is open. If you close the page
+first, the next one you open in the same browser makes the rest. If some can't be made, one notice
+says how many, with **Try again**. You can turn the copies off in **Settings** under **Gallery
+backups**.
+
+ComfyUI can use a file name again, for example after its output folder was emptied, or when two films
+share a name. A take or film that already has its copy keeps it: the other file is not saved over it,
+and one notice says how many takes this was. A film without a copy is not saved with another film's
+file.
+
 ## Where a file is used {#where-used}
 
 A file in the Gallery is often part of the film: a take on a Shot, the kept take Cut plays, a
@@ -29,7 +42,7 @@ The places it checks:
 | **plate**    | A Cast member's plate or a look's plate, kept stills and standing pictures                                           |
 | **Dressed plate**  | The try-on you kept on a look in Outfit                                                                              |
 | **Room**          | A script scene's room or a Location's picture                                                                        |
-| **Reference**     | Anything else the film holds: a Short still, a Story scene, a Shot's outfit pictures or the clip it continues from    |
+| **Reference**     | Anything else the film holds: a Short still, a Story scene, a season's episode, a Shot's outfit pictures or the clip it continues from |
 
 ### Not used anywhere
 
@@ -47,13 +60,19 @@ selection, the duplicate clean-up and the phone. If the check can't be made, the
 and still lets you choose. Removed files wait in **Recently deleted** for 14 days.
 
 Clean-ups that remove many files at once (the Gallery's size limit, **Purge rest** and **Archive &
-purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates and
-the film's pictures, but not every place listed here.
+purge**) don't ask this question yet. They keep favourites, 4★ files, kept takes, plates, the
+film's pictures and what the episodes of seasons in this browser use, but not every place listed
+here. Seasons stay in the browser you made them in, so a clean-up in another browser can still take
+their files.
 
 **Archive & purge** removes a take only when all its pictures are in the ZIP. A take stays in the
 Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
 list, when it has pictures but didn't finish, or when the app has no record of the job that made
 it. The message at the end says how many were kept and why.
+
+A ZIP is made without the takes the adult check holds, those still waiting for their check, and
+those that can't be checked just then. It says how many. They stay in the Gallery, and **Archive &
+purge** doesn't remove them. If no take is left for it, no ZIP is made, and it says why.
 
 Nothing is removed until the whole ZIP has downloaded and you've said it's saved. Castcut then asks
 **Is the ZIP saved?** Check that the ZIP is in your downloads and opens, then choose **Remove**, or

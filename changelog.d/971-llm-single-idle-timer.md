@@ -1,0 +1,1 @@
+- Built-in LLM: the server now shares one idle timer across all routes so it is no longer stopped while another request is writing (#971).

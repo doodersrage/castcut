@@ -22,15 +22,40 @@ export type MediaRestoreStatus = {
   castData?: string;
   /** Files the exporting install already lacked. */
   missingAtExport?: string[];
-  /** ComfyUI files left alone: a file of that name belongs to another account. */
+  /** ComfyUI files left alone: a file of that name is not this account's alone. */
   notOwned?: number;
+  /** ComfyUI files not written: it couldn't be told whether ComfyUI has one of that name. */
+  notChecked?: number;
   /** What the backup was made without, and why. */
   leftOutAtExport?: string;
+  missingCountAtExport?: number;
+  /** The server's words on what else it didn't write. */
+  leftNote?: string;
 };
 
 export type MediaRestoreProgress =
   | { phase: 'upload'; sent: number; total: number }
   | { phase: 'unpack'; status: MediaRestoreStatus };
+
+/** What a restore did not write, how many and why; '' when it wrote them all. */
+export function restoreNotWrittenMessage(
+  status: Pick<MediaRestoreStatus, 'notOwned' | 'notChecked' | 'leftNote'>
+): string {
+  const { notOwned = 0, notChecked = 0 } = status;
+  const pictures = (count: number) => `${count} ComfyUI picture${count === 1 ? '' : 's'}`;
+  const one = notChecked === 1;
+  return [
+    notOwned
+      ? `${pictures(notOwned)} ${notOwned === 1 ? 'was' : 'were'} left alone: a picture of that name isn’t only yours.`
+      : '',
+    notChecked
+      ? `${pictures(notChecked)} could not be checked, so ${one ? 'it was' : 'they were'} not restored: ComfyUI didn’t say whether it already has ${one ? 'it' : 'them'}. Restore this file again once ComfyUI answers.`
+      : '',
+    status.leftNote,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 async function errorText(response: Response): Promise<string> {
   try {
@@ -46,11 +71,51 @@ function wait(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const RESULT_ASK_MS = 3000;
+/** This many asks in a row without an answer: it can't be told any more. */
+const RESULT_ASKS_LOST = 20;
+/** What the page says while the file is being written. */
+export const BACKUP_KEEP_OPEN =
+  'Keep this page open: it says here what is in the file once it is written.';
+
 /**
- * Start the download; resolves with how many ComfyUI pictures it will carry, and what the server
- * left out and why.
+ * What is really in a backup whose download just started (`url`: its link): asked for until the
+ * server has written the file. Null when `signal` ended the wait.
  */
-export async function downloadPicturesBackup(): Promise<{ comfyFiles: number; message?: string }> {
+export async function waitForBackupResult(
+  url: string,
+  options: { signal?: AbortSignal; askMs?: number } = {}
+): Promise<string | null> {
+  let lost = 0;
+  while (lost < RESULT_ASKS_LOST) {
+    await wait(options.askMs ?? RESULT_ASK_MS);
+    if (options.signal?.aborted) return null;
+    const response = await fetch(`${url}&result=1`).catch(() => null);
+    const result = response?.ok
+      ? ((await response.json().catch(() => null)) as { state?: string; message?: string } | null)
+      : null;
+    if (options.signal?.aborted) return null;
+    if (response?.status === 404) break;
+    if (result?.state === 'done' && result.message) return result.message;
+    if (result?.state === 'stopped') {
+      return 'The download stopped before the end, so that file is not complete. Start the backup again.';
+    }
+    lost = result ? 0 : lost + 1;
+  }
+  return 'It can’t be told how that download ended, or what is in the file. Start the backup again.';
+}
+
+/**
+ * Start the download; resolves with how many ComfyUI pictures it will carry at most, what the
+ * server left out and why, and its link, to ask how it came out (waitForBackupResult).
+ * `browserIds`: the kept copies this browser uses; without them every one counts as used. Asked for
+ * by the page (media-cleanup-client.ts), as others load this file for its restore only.
+ */
+export async function downloadPicturesBackup(browserIds?: string[]): Promise<{
+  comfyFiles: number;
+  message?: string;
+  url: string;
+}> {
   const comfyFiles = collectComfyFileRefs(exportStudioBackup());
   const response = await fetch('/api/storage/media-backup', {
     method: 'POST',
@@ -58,6 +123,7 @@ export async function downloadPicturesBackup(): Promise<{ comfyFiles: number; me
     body: JSON.stringify({
       comfyFiles,
       comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
+      browserIds,
     }),
   });
   if (!response.ok) throw new Error(await errorText(response));
@@ -72,7 +138,7 @@ export async function downloadPicturesBackup(): Promise<{ comfyFiles: number; me
   document.body.appendChild(link);
   link.click();
   link.remove();
-  return { comfyFiles: carried ?? comfyFiles.length, message };
+  return { comfyFiles: carried ?? comfyFiles.length, message, url };
 }
 
 async function putChunk(id: string, offset: number, chunk: Blob): Promise<number> {

@@ -95,7 +95,17 @@ export async function requeueLostJob(
   const now = deps.now?.() ?? Date.now();
   const graph = readSubmittedGraph(promptId);
   if (!graph) return null;
-  if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) return null;
+  if (graph.comfyUrl && !isConfiguredComfyUiAddress(graph.comfyUrl)) {
+    // Stay unclaimed so the job can still be queued again if the address is configured later,
+    // and note the refusal once in the run log ("What it did").
+    const why = `its ComfyUI address (${graph.comfyUrl}) is not configured`;
+    const detail = `ComfyUI lost ${promptId}; not queued again: ${why}.`;
+    const run = readSceneRun(owner.scope, owner.runId) as
+      (Record<string, unknown> & { log?: Array<{ detail?: unknown }>; updatedAt: number }) | null;
+    const alreadyNoted = Array.isArray(run?.log) && run.log.some(entry => entry?.detail === detail);
+    if (!alreadyNoted) notSentAgain(promptId, owner, why, now);
+    return null;
+  }
   if (!claimJobRequeue(promptId, now)) return null;
   // The run's account may no longer have ComfyUI work done for it (auth/run-owner-server.ts): the
   // claim is kept, so the job is never sent again, and the run says why.
@@ -118,6 +128,7 @@ export async function requeueLostJob(
     const prepared = await prepareGraphJobSources(graph.graph, {
       comfyUrl,
       reader: comfyReaderForOwner(first),
+      sounds: true,
     });
     await recordGraphJobSources(sentId, prepared, first);
     recorded = prepared.sources.length > 0 || prepared.ownCheck;
@@ -153,7 +164,15 @@ export async function requeueLostJob(
   }
   // The job again is the same owners' (the owner rule: comfy-file-owners.ts).
   if (sourcesKept) for (const who of owners) await noteQueuedComfyJob(next, comfyUrl, who);
-  recordSubmittedGraph({ promptId: next, comfyUrl, model: graph.model, graph: graph.graph, now });
+  // The same job for the same scene: it keeps what is known of its rating.
+  recordSubmittedGraph({
+    promptId: next,
+    comfyUrl,
+    model: graph.model,
+    graph: graph.graph,
+    scene: { repeatOf: promptId },
+    now,
+  });
   markJobSeen(next, { runId: owner.runId, sceneId: owner.sceneId, comfyUrl }, now);
   console.info(`[run-watch] ${owner.runId}: ${promptId} was lost — queued again as ${next}`);
   return next;

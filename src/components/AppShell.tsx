@@ -44,6 +44,7 @@ import '@/lib/video/last-frame';
 import '@/components/MobileStickyQueueBar';
 import '@/components/PromptDiagnosticsPanel';
 import '@/components/ToolSetupBanner';
+import OtherTabNotice from '@/components/OtherTabNotice';
 import RenderOfflineBanner from '@/components/RenderOfflineBanner';
 import LlmOfflineBanner from '@/components/LlmOfflineBanner';
 import AppSlot from '@/components/AppSlot';
@@ -128,6 +129,7 @@ export default function AppShell({ children, kiosk }: { children: ReactNode; kio
       {kioskOn ? (
         <div className={kiosk?.contentClassName}>
           <div className="px-4">
+            <OtherTabNotice />
             <RenderOfflineBanner />
             <LlmOfflineBanner />
             <AppSlot name="shell.banners" />
@@ -139,6 +141,7 @@ export default function AppShell({ children, kiosk }: { children: ReactNode; kio
       ) : (
         <>
           <div className="px-4 lg:px-8">
+            <OtherTabNotice />
             <RenderOfflineBanner />
             <LlmOfflineBanner />
             <AppSlot name="shell.banners" />

@@ -44,6 +44,8 @@ import { DAY_PARTS, slotDayPart, type DayPart } from '@/lib/day/parts';
 import { ROLEPLAY_SETTING_PRESETS } from '@/lib/story/roleplay';
 
 export type DaySlotEditorProps = {
+  /** The Shot page's open Shot: words typed and not saved stay with it. */
+  shotId?: string;
   slot: DaySlot;
   slots: DaySlot[];
   stills: DaySlotStill[];
@@ -103,6 +105,7 @@ export type DaySlotEditorProps = {
  * slot's controls reaches both.
  */
 export default function DaySlotEditor({
+  shotId = '',
   slot,
   slots,
   stills,
@@ -369,7 +372,7 @@ export default function DaySlotEditor({
               getCharacter(loadSettingsCache().shared.activeCharacterId?.trim() || '')
             )}
             // A new picture clears the slot's line (clearDaySlotLine): start the field afresh.
-            key={`${slot.id}:${still?.promptId ?? ''}`}
+            key={`${shotId}:${slot.id}:${still?.promptId ?? ''}`}
             line={slot.line}
             fullFrame={slot.lineFullFrame === true}
             tone={slot.lineTone}
@@ -411,7 +414,7 @@ export default function DaySlotEditor({
             testId="day-slot-line"
           />
           <NarrationField
-            key={`${slot.id}:narration`}
+            key={`${shotId}:${slot.id}:narration`}
             value={slot.narration ?? ''}
             onSave={narration => updateSlot(slot.id, { narration: narration || undefined })}
             onSuggest={() =>
@@ -498,7 +501,7 @@ export default function DaySlotEditor({
           plateUrl={plateUrl}
           updateSlot={updateSlot}
         />
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <BlockingDiagram
             camera={slot.poseCamera}
             leadSide={slot.poseLead}
@@ -507,14 +510,17 @@ export default function DaySlotEditor({
             }
             testId="day-slot-blocking"
           />
-          <label className="flex flex-wrap items-center gap-2" data-testid="day-slot-lighting">
+          <label
+            className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
+            data-testid="day-slot-lighting"
+          >
             <span className="type-caption text-[var(--text-muted)]">Light</span>
             <SelectInput
               value={slot.lighting ?? ''}
               disabled={busy}
               aria-label="The light on this shot"
               title="How this shot is lit — said in its prompt in place of the short's own light for the time of day"
-              className="!w-auto"
+              className="!w-auto min-w-0 max-w-full"
               data-testid="day-slot-lighting-select"
               onChange={event =>
                 updateSlot(slot.id, { lighting: normalizeShotLighting(event.target.value) })

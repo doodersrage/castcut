@@ -5,6 +5,7 @@
  * follows what it was saved from. Each with sign-in off and on.
  */
 
+import { cleanStillsPass, stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -105,7 +106,7 @@ function letGo(flag: 'clean' | 'flagged') {
 function checkWaits() {
   released = false;
   waitingReads = [];
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: () =>
       new Promise(resolve => {
         const answer = (flag: 'clean' | 'flagged') =>
@@ -117,7 +118,7 @@ function checkWaits() {
     askClip: async () => null,
     passes: () => false,
     log: () => {},
-  });
+  }));
 }
 
 async function checkPasses() {
@@ -299,12 +300,9 @@ function keep(who: Who, id: string, names: string[], traced = false) {
  * kept copy's, or the ComfyUI file's where there is no kept copy).
  */
 function outputChecked(filename: string, bytes = `bytes of ${filename}`) {
-  m.owners.writeComfyFileCheck(
+  stillPassed(m.owners,
     adultFileKey(file(filename))!,
-    createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
-    'clear',
-    'its own picture check passed'
-  );
+    createHash('sha256').update(Buffer.from(bytes)).digest('hex'));
   refresh();
 }
 
@@ -434,13 +432,13 @@ describe('a Gallery copy kept before copies were linked to their source', () => 
     it(`${mode}: one the check withheld stays out, counted as withheld`, async () => {
       const who = as(mode);
       keep(who, 'old-1', ['old_1.png']);
-      m.untraced.setUntracedCheckDepsForTests({
+      m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
         classify: async () => ({ flag: 'adult', score: 0.99 }) as never,
         ask: async () => ({ reply: 'FAIL', ok: true }) as never,
         askClip: async () => null,
         passes: () => false,
         log: () => {},
-      });
+      }));
       await startBackup(who);
       await m.untraced.untracedChecksIdle();
       const started = await startBackup(who);
@@ -681,6 +679,9 @@ describe('the identity lock', () => {
       m.owners.recordComfyFileOwner(file('face_1.png'), who.userId ?? '', 'output');
       assert.equal((await save(who, 'face_1.png')).status, 200);
       assert.equal((await shown(who)).status, 200);
+      // Never asked about: it waits for its check, as the picture itself would.
+      assert.equal((await toCloud(who))?.status, 409);
+      await checkPasses();
       assert.equal(await toCloud(who), null);
       assert.equal((await carried(who)).lock, true);
 
@@ -836,7 +837,7 @@ describe('a ZIP or a render held only for the picture check says it is waiting',
       // Both on the shared list, where one mark is kept for what is made from them.
       hold({ ...who, userId: null }, 'known_1.png', 'pending');
       for (const entryId of ['two-1', 'two-2']) {
-        const refused = m.heldServer.refuseHeldZipDownload(who.userId, {
+        const refused = await m.heldServer.refuseHeldZipDownload(who.userId, {
           entries: [{ entryId, urls: [] }],
         });
         assert.equal(refused?.status, 409);
@@ -858,14 +859,14 @@ describe('a ZIP or a render held only for the picture check says it is waiting',
         m.heldServer.refuseHeldZipDownload(who.userId, {
           entries: [{ entryId: 'zip-1', urls: [view('waits_1.png'), view('known_1.png')] }],
         });
-      for (const refused of [film(), archive()]) {
+      for (const refused of [await film(), await archive()]) {
         assert.equal(refused?.status, 409);
         const body = await bodyOf(refused!);
         assert.equal(body.untracedWaiting, 1);
         assert.match(String(body.error), /can't leave the app yet: 1 \w+ is waiting for the picture check/);
       }
       hold(who, 'known_1.png', 'pending');
-      for (const refused of [film(), archive()]) {
+      for (const refused of [await film(), await archive()]) {
         assert.equal(refused?.status, 409);
         const body = await bodyOf(refused!);
         assert.equal(body.untracedWaiting, undefined);
@@ -1278,6 +1279,7 @@ describe('Archive & purge removes only takes whose pictures are all in the ZIP',
   }
 });
 
+const PLATE = 'cast-plate-char-0f8fad5b-d9cb-469f-a165-70867728950e';
 describe('kept pictures no Gallery entry is left of', () => {
   for (const mode of MODES) {
     it(`${mode}: a backup carries them once their picture check passed, and says how many when it starts and in its own counts`, async () => {
@@ -1289,7 +1291,7 @@ describe('kept pictures no Gallery entry is left of', () => {
       for (const index of [0, 1]) {
         m.media.persistGalleryOriginalFile({
           userId: who.userId,
-          entryId: 'cast-plate-1',
+          entryId: PLATE,
           index,
           buffer: Buffer.from(`plate ${index}`),
           contentType: 'image/png',
@@ -1300,7 +1302,7 @@ describe('kept pictures no Gallery entry is left of', () => {
       const waiting = await startBackup(who);
       assert.equal(waiting.untracedWaitingLeftOut, 1);
       const first = await readBackup(who, waiting.url);
-      assert.equal(inBackup(first.names, 'gallery-media/cast-plate-1/'), false);
+      assert.equal(inBackup(first.names, `gallery-media/${PLATE}/`), false);
       await checkPasses();
       const started = (await startBackup(who)) as { url: string; message?: string };
       assert.equal(
@@ -1308,7 +1310,7 @@ describe('kept pictures no Gallery entry is left of', () => {
         '2 kept pictures have no Gallery entry, so the app can’t tell where they came from. They are in this backup.'
       );
       const { names, counts } = await readBackup(who, started.url);
-      assert.equal(inBackup(names, 'gallery-media/cast-plate-1/'), true);
+      assert.equal(inBackup(names, `gallery-media/${PLATE}/`), true);
       assert.equal(counts.withoutGalleryEntry, 2);
     });
   }
@@ -1316,7 +1318,7 @@ describe('kept pictures no Gallery entry is left of', () => {
 
 describe('a backup of a big Gallery starting', () => {
   for (const mode of MODES) {
-    it(`${mode}: the server's other requests get their turn meanwhile`, async () => {
+    it(`${mode}: the server's other requests get their turn meanwhile`, async t => {
       const who = as(mode);
       for (let at = 0; at < 50; at += 1) {
         m.media.persistGalleryOriginalFile({
@@ -1325,6 +1327,9 @@ describe('a backup of a big Gallery starting', () => {
           buffer: Buffer.from(`plate ${at}`),
         });
       }
+      // Each take takes long.
+      let clock = 0;
+      t.mock.method(performance, 'now', () => (clock += 60));
       let turns = 0;
       let done = false;
       const other = () => {
@@ -1341,7 +1346,7 @@ describe('a backup of a big Gallery starting', () => {
         reader: who.userId ? { kind: 'user', id: who.userId } : { kind: 'local' },
       });
       done = true;
-      assert.ok(turns >= 2, String(turns));
+      assert.ok(turns >= 50, String(turns));
     });
   }
 });

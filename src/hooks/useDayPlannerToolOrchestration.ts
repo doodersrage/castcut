@@ -40,7 +40,11 @@ import {
 import { applyCastLookPlateFromSource } from '@/lib/look/outfit-plate';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { flaggedRetryPlan } from '@/lib/play/slot-quality';
-import { loadComfyGallery, recordGalleryPlayerVerdict } from '@/lib/gallery/comfyui-gallery';
+import {
+  galleryEntryPrimaryViewUrl,
+  loadComfyGallery,
+  recordGalleryPlayerVerdict,
+} from '@/lib/gallery/comfyui-gallery';
 import { mergeDeliveryProblems } from '@/lib/film/delivery-check';
 import { checkCutDelivery } from '@/lib/film/delivery-check-client';
 import type { FixAreaTarget } from '@/lib/edit/fix-area-client';
@@ -57,6 +61,7 @@ import {
   dayWatchPlaylist,
   normalizeDayMood,
   restorePreviousDayTake,
+  waitedTakePatch,
   upsertDaySlotStill,
   type DaySlotId,
 } from '@/lib/day/planner';
@@ -80,10 +85,16 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     (next: DaySlot[]) => updateDayTool({ slots: next, dayLength: next.length as DayLength }),
     [updateDayTool]
   );
+  const openCast = core.shared.activeCharacterId?.trim() || '';
+  // Whose board is shown: right after another Cast is picked it is still the last one's.
+  const boardCast =
+    core.toolSettings.stillsCharacterId?.trim() ||
+    core.toolSettings.shortLink?.castId?.trim() ||
+    openCast;
   const planHistory = useDayPlanHistory({
     slots: core.slots,
-    owner:
-      core.toolSettings.stillsCharacterId?.trim() || core.shared.activeCharacterId?.trim() || '',
+    // Over at the pick, and again when the opened Cast's board is on the page.
+    owner: `${boardCast}|${openCast}`,
     applySlots: applyPlanSlots,
   });
   // Balanced: the pose check runs on each take as it lands and Face finish waits for it — a
@@ -175,28 +186,31 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     slotOrder: core.slots.map(slot => slot.id),
   });
   const flaggedRetryCount = retryPlan.stills.length + retryPlan.clips.length;
-  const { queueSlot, setBusy, slots } = core;
+  const { pressBoard, queueSlot, setBusy, slots } = core;
   const { animateSlot } = part2;
   const retryFlagged = useCallback(async () => {
+    const board = pressBoard(true);
     setBusy(true);
     try {
       // Sequential — sendComfyUi is single-flight (same as Queue day).
-      for (const slotId of retryPlan.stills) {
-        const slot = slots.find(entry => entry.id === slotId);
-        if (slot) {
-          await queueSlot(slot, { manageBusy: false });
-        }
-      }
-      for (const slotId of retryPlan.clips) {
-        const slot = slots.find(entry => entry.id === slotId);
-        if (slot) {
-          await animateSlot(slot, { manageBusy: false });
-        }
-      }
+      const flagged = (ids: ReadonlyArray<string>) => slots.filter(({ id }) => ids.includes(id));
+      const asked = [
+        ...flagged(retryPlan.stills).map(slot => ({ slot, clip: false, label: slot.label })),
+        ...flagged(retryPlan.clips).map(slot => ({
+          slot,
+          clip: true,
+          label: `${slot.label}’s clip`,
+        })),
+      ];
+      await board.inTurn(asked, 'retries', async ({ slot, clip }) =>
+        clip
+          ? (await animateSlot(slot, { manageBusy: false, quiet: true }))?.end
+          : queueSlot(slot, { manageBusy: false, loop: board, asked: slots })
+      );
     } finally {
       setBusy(false);
     }
-  }, [animateSlot, queueSlot, retryPlan.clips, retryPlan.stills, setBusy, slots]);
+  }, [animateSlot, pressBoard, queueSlot, retryPlan.clips, retryPlan.stills, setBusy, slots]);
 
   // Upload a plate from Day: it becomes the Cast's look plate (the same one Outfit and Story
   // use), not a Day-only copy, so identity stays one record.
@@ -414,6 +428,25 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     },
     [activeCharacterId, keepOnShort, stillsRef, updateToolSettings]
   );
+  // A take that waited for its adult check and has passed since: on the card once you say so.
+  const showWaitedTake = useCallback(
+    (slotId: DaySlotId) => {
+      const waited = stillsRef.current.find(entry => entry.slotId === slotId);
+      const entry = loadComfyGallery().find(item => item.promptId === waited?.promptId);
+      const patch = waitedTakePatch(
+        waited,
+        entry && {
+          adultCheck: entry.adultCheck?.state,
+          imageUrl: galleryEntryPrimaryViewUrl(entry),
+        }
+      );
+      if (!patch) return;
+      const next = upsertDaySlotStill(stillsRef.current, patch);
+      stillsRef.current = next;
+      updateToolSettings(dayStillsCachePatch(next, activeCharacterId));
+    },
+    [activeCharacterId, stillsRef, updateToolSettings]
+  );
   const twoTakesMarks: Record<string, string> = {};
   for (const still of core.stills) {
     const mark = dayTwoTakesMark(still);
@@ -524,6 +557,7 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     keepPreviousTake,
     dropPreviousTake,
     pickTwoTake,
+    showWaitedTake,
     looksWrongSlot,
   };
 }

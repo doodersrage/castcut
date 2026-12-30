@@ -13,6 +13,7 @@ import {
   CUT_PACKAGE_FORMAT,
   CUT_PACKAGE_MANIFEST,
   CUT_PACKAGE_VERSION,
+  cutInlineMedia,
   cutMediaUrls,
   packageMediaEntryId,
   parseCutPackageManifest,
@@ -88,6 +89,29 @@ function askServerHeld(fetcher: typeof fetch) {
   };
 }
 
+/**
+ * What of these `data:` addresses may not leave, judged by the server from their bytes. One an ask
+ * (each can be megabytes). Throws when it can't be asked, or its answer doesn't say it judged it.
+ */
+function askServerInline(fetcher: typeof fetch) {
+  return async (inline: readonly string[]): Promise<ServerHeldMedia[]> => {
+    const held: ServerHeldMedia[] = [];
+    for (const item of inline) {
+      const response = await fetcher('/api/adult-check/held', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: [], inline: [item] }),
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      const body = (await response.json()) as { held?: ServerHeldMedia[]; inlineAsked?: number };
+      if (!Array.isArray(body.held) || body.inlineAsked !== 1) throw new Error('no answer');
+      held.push(...body.held);
+    }
+    return held;
+  };
+}
+
 /** The refusal for media the server holds: how many, and each reason with its count. */
 export function serverHeldPackageMessage(held: readonly ServerHeldMedia[]): string {
   const byWhy = new Map<string, number>();
@@ -142,10 +166,13 @@ export async function buildCutPackage(input: {
   }
   // The server's list too, before anything is fetched: refused with how many and why — never a
   // file dropped from the .zip without a word. An answer the page can't get refuses (fail closed).
-  if (urls.length > 0) {
+  // What the package would carry inside itself (light or full) is judged there by its bytes.
+  const inline = cutInlineMedia({ cut: input.cut, short: input.short });
+  if (urls.length > 0 || inline.length > 0) {
     let serverHeld: ServerHeldMedia[];
     try {
-      serverHeld = await (input.serverHeld ?? askServerHeld(fetcher))(urls);
+      serverHeld = urls.length > 0 ? await (input.serverHeld ?? askServerHeld(fetcher))(urls) : [];
+      serverHeld = [...serverHeld, ...(await askServerInline(fetcher)(inline))];
     } catch {
       throw new Error(adultRegisterUnreadableMessage('package'));
     }

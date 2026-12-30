@@ -19,6 +19,7 @@ import sharp from 'sharp';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
 
+import { runAsComfyOwner } from './file-owner-server';
 import { RequestAbandonedError, PAGE_GONE_STATUS } from '../server/request-abort';
 
 type Module = typeof import('./comfy-utility-graph-server');
@@ -142,6 +143,11 @@ class StandInComfy {
           this.running = id && targeted ? this.running.filter(entry => entry !== id) : [];
           return json(200, {});
         }
+        // The picture its graphs load is there (a job whose picture can't be read isn't sent).
+        if (req.method === 'GET' && url.pathname === '/view') {
+          res.writeHead(200, { 'content-type': 'image/png' });
+          return res.end(Buffer.from('a picture'));
+        }
         if (url.pathname === '/models/checkpoints') {
           return json(200, ['Qwen-Rapid-AIO-NSFW-v23.safetensors']);
         }
@@ -213,6 +219,11 @@ before(async () => {
   ({ measureFaceMatchInComfy } = await import('../face/match-server'));
   ({ locateFaceInComfy } = await import('../face/locate-server'));
   ({ castcutFallbackCounts } = await import('../castcut/routes-server'));
+  // That picture's own check: read as clean here, no model asked.
+  const { setUntracedCheckDepsForTests } = await import('../adult/untraced-file-check-server');
+  setUntracedCheckDepsForTests({
+    classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+  });
 });
 
 after(() => {
@@ -493,7 +504,8 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
         '9': { class_type: 'SaveImage', inputs: { images: ['4', 0], filename_prefix: 'day' } },
       });
       const controller = new AbortController();
-      const reply = loraCheckPost(
+      // As its request's user: here no request is being answered that could say whose it is.
+      const reply = runAsComfyOwner('', () => loraCheckPost(
         new Request('http://127.0.0.1/api/comfyui/lora-check', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -505,7 +517,7 @@ describe('an abandoned ComfyUI wait (issue #142)', () => {
           }),
           signal: controller.signal,
         })
-      );
+      ));
       await comfy.waitFor(() => comfy.historyPolls() >= 1);
       assert.deepEqual(comfy.pending, ['app-1', 'owner-waiting']);
       controller.abort();

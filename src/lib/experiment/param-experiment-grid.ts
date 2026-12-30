@@ -13,9 +13,12 @@ import { resolveQueueParams } from '../queue/params-settings';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
 import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
+import { experimentSource, type ExperimentSource } from './source-take';
 
 export async function queueParamExperimentGrid(input: {
   prompt: string;
+  /** The Gallery take it is run on. */
+  source?: ExperimentSource;
   model: ComfyImageModel | string;
   negativePrompt?: string;
   hints?: string;
@@ -29,6 +32,7 @@ export async function queueParamExperimentGrid(input: {
   skippedReason?: string;
 }> {
   const model = input.model as ComfyImageModel;
+  const source = experimentSource(input.source);
 
   if (isQwenLightningModel(model)) {
     return {
@@ -81,6 +85,8 @@ export async function queueParamExperimentGrid(input: {
             tool: 'param-grid',
             params,
             comfy: runtime,
+            ...source.registered,
+            ...source.sent,
           },
         ],
       });
@@ -94,6 +100,7 @@ export async function queueParamExperimentGrid(input: {
         negativePrompt,
         params,
         ...(runtime ? { comfy: runtime } : {}),
+        ...source.sent,
       });
 
       if (!queuedJob.ok || !queuedJob.promptId) {
@@ -112,6 +119,7 @@ export async function queueParamExperimentGrid(input: {
         queueParams: params,
         projectId,
         queueQualityProfile: runtime.queueQualityProfile,
+        ...source.registered,
       });
       void scheduleComfyGalleryPoll(queuedJob.promptId, {
         comfyUrl: queuedJob.comfyUrl ?? 'http://127.0.0.1:8188',

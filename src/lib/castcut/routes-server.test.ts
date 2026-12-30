@@ -14,7 +14,6 @@ import {
   castcutPngPrompt,
   castcutPoseJson,
   castcutRoutes,
-  castcutStageAsInput,
   forgetCastcutRoutes,
   parseCastcutRoutesInfo,
   resetCastcutFallbackCounts,
@@ -156,26 +155,6 @@ describe('Castcut node pack routes', () => {
       castcutFaceBoxes(BASE, { image: { data: 'x' }, rotations: ['none'] }, failing.impl),
       /HTTP 400\): Invalid type/
     );
-  });
-
-  it('stage sends the cleaned name prefix the app gives uploads', async () => {
-    const { impl, calls } = fakeFetch({
-      '/castcut/stage': () => [200, { name: 'face-check-0123456789abcdef.png', subfolder: '' }],
-    });
-    const name = await castcutStageAsInput(
-      BASE,
-      { filename: 'Castcut_02887_.PNG', subfolder: '', type: 'output' },
-      'face-check',
-      impl
-    );
-    assert.equal(name, 'face-check-0123456789abcdef.png');
-    assert.deepEqual(calls[0]!.body, {
-      filename: 'Castcut_02887_.PNG',
-      subfolder: '',
-      type: 'output',
-      prefix: 'face-check',
-      extension: '.png',
-    });
   });
 
   it('the object_info fingerprint needs the route', async () => {

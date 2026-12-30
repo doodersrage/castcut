@@ -10,7 +10,13 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createZipFileFromDiskPaths, type ZipDiskEntry } from '../gallery/zip-stream';
-import { buildEdl, buildFcpxml, projectMediaName, type ProjectClip } from './cut-project-export';
+import {
+  NLE_MISSING_SOUNDS_LINE,
+  buildEdl,
+  buildFcpxml,
+  projectMediaName,
+  type ProjectClip,
+} from './cut-project-export';
 import { fetchFilmShotBytes } from './shot-fetch';
 import { extForShot, filmTempOsDir, resolveFfmpegBinary } from './server-encode';
 import { REC709_OUTPUT_ARGS, clipToRec709Filter, tagUntaggedH264Args } from './film-colour';
@@ -24,6 +30,8 @@ export type ProjectExportShot = {
   entryId?: string;
   /** A clip's still (the adult check holds the clip while it holds the still). */
   stillEntryId?: string;
+  /** What a framed still was cut from (held while that is). */
+  cutFrom?: string;
   fromSec: number;
   durSec: number;
 };
@@ -246,6 +254,7 @@ export async function packCutProject(input: {
         'Shots butt together here — add transitions, grade and effects in your editor.',
         'Colour: Rec. 709, limited range. The FCPXML says so; an EDL cannot, so with the EDL set the',
         'project to Rec. 709 yourself. Each clip says how it is coded in its own file.',
+        NLE_MISSING_SOUNDS_LINE,
         '',
       ].join('\n')
     );

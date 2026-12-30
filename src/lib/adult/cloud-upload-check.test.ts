@@ -366,6 +366,34 @@ for (const route of ROUTES) {
         await expectHeld(await upload(route, bytes, who.headers));
         assert.equal(classified, 0);
       });
+
+      // Sent as bytes alone.
+      for (const state of ['pending', 'withheld'] as const) {
+        const take = (bytes: Buffer, owner: string | null) => {
+          const sha256 = createHash('sha256').update(bytes).digest('hex');
+          const file = { filename: `take-${sha256.slice(0, 8)}.png`, subfolder: '', type: 'output' };
+          m.held.recordAdultHeldFile(owner ?? '', 'take-2', { file, sha256 }, state);
+          refresh();
+        };
+        it(`the bytes of a ${state} take: they stay`, async () => {
+          const who = as(mode);
+          const bytes = png((tint += 1));
+          take(bytes, who.userId);
+          await expectHeld(await upload(route, bytes, who.headers));
+          assert.equal(classified, 0);
+        });
+
+        it(`a smaller picture of a ${state} take: its own check decides`, async () => {
+          const who = as(mode);
+          take(png((tint += 1)), who.userId);
+          readAs = 'flagged';
+          gate = 'fail';
+          const smaller = png((tint += 1));
+          await expectWaiting(await upload(route, smaller, who.headers));
+          await settled();
+          await expectHeld(await upload(route, smaller, who.headers));
+        });
+      }
     });
   }
 }

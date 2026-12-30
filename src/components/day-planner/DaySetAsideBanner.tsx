@@ -1,7 +1,7 @@
 'use client';
 
 import { CardAction, StepButton } from '@/components/ui/clickables';
-import type { SetAsideDay } from '@/lib/day/episode-snapshot';
+import { OTHER_COPY, type SetAsideDay } from '@/lib/day/episode-snapshot';
 
 /**
  * After "Open this Day again" on the Cast page: the Day that was on the board is kept aside —
@@ -27,8 +27,10 @@ export default function DaySetAsideBanner({
       data-testid="day-set-aside"
     >
       <p className="type-caption text-[var(--text-primary)]">
-        Opened {aside.reason} again. The short you had ({count} still{count === 1 ? '' : 's'}) is
-        kept aside.
+        {aside.reason === OTHER_COPY
+          ? 'This browser and the server had different shorts for this Cast. The other one'
+          : `Opened ${aside.reason} again. The short you had`}{' '}
+        ({count} still{count === 1 ? '' : 's'}) is kept aside.
       </p>
       <span className="flex gap-2">
         <StepButton

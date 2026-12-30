@@ -48,6 +48,11 @@ export function parseFilmPlaylistShots(raw: unknown): FilmPlaylistShot[] {
       clip && typeof record.stillEntryId === 'string'
         ? record.stillEntryId.trim().slice(0, 200)
         : '';
+    // What a framed still was cut from: the page's word, so it can only add a reason to refuse.
+    const cutFrom =
+      url.startsWith('data:') && typeof record.cutFrom === 'string'
+        ? record.cutFrom.trim().slice(0, 4000)
+        : '';
     // Edited in the Cut shot list — dropping it burned the shot title instead.
     const caption = typeof record.caption === 'string' ? record.caption.trim() : '';
     const trimStartSec = positiveSec(record.trimStartSec);
@@ -74,6 +79,7 @@ export function parseFilmPlaylistShots(raw: unknown): FilmPlaylistShot[] {
       ...(holdSec != null ? { holdSec } : {}),
       ...(entryId ? { entryId } : {}),
       ...(stillEntryId ? { stillEntryId } : {}),
+      ...(cutFrom && !cutFrom.startsWith('data:') ? { cutFrom } : {}),
       ...(caption ? { caption } : {}),
       ...(record.captionless === true ? { captionless: true } : {}),
       ...(record.holdFixed === true ? { holdFixed: true } : {}),

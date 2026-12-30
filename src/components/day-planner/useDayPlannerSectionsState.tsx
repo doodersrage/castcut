@@ -29,6 +29,7 @@ import { useDayQualityPreset } from '@/hooks/day-planner/useDayQualityPreset';
 import type { ImageLightboxSlideChrome } from '@/components/ui/image-lightbox/types';
 import { useWardrobeGarmentThumbManifestGeneration } from '@/hooks/useWardrobeGarmentThumbManifest';
 import { welcomeSampleFilmShots } from '@/lib/film/welcome-sample-film';
+import { changePageAddress } from '@/lib/app/page-address';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import {
   useCallback,
@@ -173,6 +174,7 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     keepPreviousTake,
     dropPreviousTake,
     pickTwoTake,
+    showWaitedTake,
     looksWrongSlot,
     fixAreaTargetForSlot,
     plateUploading,
@@ -626,11 +628,9 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
   const tomorrowAsked = useRef(false);
   useEffect(() => {
     if (tomorrowAsked.current || !character?.id) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('tomorrow') !== '1') return;
+    if (new URLSearchParams(window.location.search).get('tomorrow') !== '1') return;
     tomorrowAsked.current = true;
-    url.searchParams.delete('tomorrow');
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    changePageAddress({ tomorrow: undefined });
     void startTomorrow();
   }, [character?.id, startTomorrow]);
 
@@ -868,6 +868,7 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     people,
     pickEndPoseStill,
     pickTwoTake,
+    showWaitedTake,
     plate,
     platePreviewUrl,
     plateUploadError,

@@ -4,6 +4,7 @@
  * it (fitting-room re-exports these); docs/architecture-boundaries.md.
  */
 
+import { plateUrl } from '../gallery/shared-plate';
 import { activeLook, type CharacterLook, type CharacterRecord } from './os';
 
 export type FittingPlate = {
@@ -27,17 +28,15 @@ function plateFromPictures(
       reference.isolatedFilename?.trim() ||
       reference.originalFilename?.trim() ||
       '';
-    const imageUrl =
-      (isolated ? reference.isolatedUrl : reference.originalUrl)?.trim() ||
-      reference.isolatedUrl?.trim() ||
-      reference.originalUrl?.trim() ||
-      '';
+    const isolatedUrl = plateUrl(reference.isolatedUrl, reference.isolatedFilename);
+    const originalUrl = plateUrl(reference.originalUrl, reference.originalFilename);
+    const imageUrl = (isolated ? isolatedUrl : originalUrl) || isolatedUrl || originalUrl;
     if (filename || imageUrl) {
       return {
         filename: filename || undefined,
         imageUrl: imageUrl || undefined,
         originalFilename: reference.originalFilename?.trim() || undefined,
-        originalUrl: reference.originalUrl?.trim() || undefined,
+        originalUrl: originalUrl || undefined,
         isolated,
         isolateSubject: reference.isolateSubject !== false,
       };
@@ -45,7 +44,7 @@ function plateFromPictures(
   }
 
   const filename = ip?.imageFilename?.trim() || '';
-  const imageUrl = ip?.imageUrl?.trim() || ip?.comfyUrl?.trim() || '';
+  const imageUrl = plateUrl(ip?.imageUrl, filename) || ip?.comfyUrl?.trim() || '';
   if (!filename && !imageUrl) {
     return null;
   }
@@ -101,8 +100,11 @@ export function castVideoReferences(character: CharacterRecord | null | undefine
     look = undefined;
   }
   const reference = look?.reference ?? character.reference;
-  const body = reference?.isolatedUrl?.trim() || reference?.originalUrl?.trim() || '';
-  const face = (look?.ipAdapter ?? character.ipAdapter)?.imageUrl?.trim() || '';
+  const body =
+    plateUrl(reference?.isolatedUrl, reference?.isolatedFilename) ||
+    plateUrl(reference?.originalUrl, reference?.originalFilename);
+  const lock = look?.ipAdapter ?? character.ipAdapter;
+  const face = plateUrl(lock?.imageUrl, lock?.imageFilename);
   const words = (look?.descriptor ?? character.descriptor)?.trim() || '';
   return {
     ...(face && face !== body ? { face } : {}),

@@ -214,6 +214,61 @@ describe('the assistant’s memory and jobs', () => {
     fs.rmSync(to, { recursive: true, force: true });
   });
 
+  for (const [answer, look] of [
+    ['error 500', async () => new Response(null, { status: 500 })],
+    ['error 403', async () => new Response(null, { status: 403 })],
+    ['a redirect', async () => new Response(null, { status: 302, headers: { location: '/login' } })],
+    [
+      'no answer',
+      async () => {
+        throw new TypeError('fetch failed');
+      },
+    ],
+  ] as [string, () => Promise<Response>][]) {
+    it(`ComfyUI can’t say whether it has a kept picture (${answer}): nothing is sent for it, and it is counted`, async () => {
+      const { keepComfyInputCopy } = await import('./input-store-server');
+      const { comfyInstallJob, startRestorePicturesJob } = await import('./install-server');
+      keepComfyInputCopy({ filename: 'restore-unsure.png' }, new Uint8Array([1]));
+      keepComfyInputCopy({ filename: 'restore-gone.png' }, new Uint8Array([2]));
+      const uploaded: string[] = [];
+      const fetchImpl = async (url: string, init?: RequestInit) => {
+        if (init?.method === 'HEAD') {
+          const name = new URL(url).searchParams.get('filename');
+          if (name === 'restore-unsure.png') return look();
+          return new Response(null, { status: name === 'restore-gone.png' ? 404 : 200 });
+        }
+        uploaded.push(((init?.body as FormData).get('image') as File).name);
+        return Response.json({ name: 'ok' });
+      };
+      const job = startRestorePicturesJob('http://comfy', fetchImpl);
+      for (let i = 0; i < 100 && comfyInstallJob(job.id)?.status === 'running'; i += 1) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      const done = comfyInstallJob(job.id)!;
+      assert.equal(done.status, 'completed');
+      assert.deepEqual(uploaded, ['restore-gone.png']);
+      assert.deepEqual([done.copied, done.notChecked, done.failed], [1, 1, 0]);
+      assert.equal(done.done, done.total);
+    });
+  }
+
+  it('says how a finished job went, what could not be checked too', async () => {
+    const { comfyInstallJobDoneLine } = await import('./install-report');
+    const job = { copied: 1200, bytes: 2048, skipped: 3, failed: 0 };
+    assert.equal(
+      comfyInstallJobDoneLine(job, '2 KB'),
+      `Done — ${(1200).toLocaleString()} copied (2 KB), 3 already there.`
+    );
+    assert.equal(
+      comfyInstallJobDoneLine({ ...job, copied: 1, failed: 2, notChecked: 1 }, '2 KB'),
+      'Done — 1 copied (2 KB), 3 already there, 2 failed. 1 picture could not be checked, so it was not put back: ComfyUI didn’t say whether it already has it. Try again once ComfyUI answers.'
+    );
+    assert.match(
+      comfyInstallJobDoneLine({ ...job, notChecked: 4 }, '2 KB'),
+      / 4 pictures could not be checked, so they were not put back: ComfyUI didn’t say whether it already has them\. /
+    );
+  });
+
   it('puts the app’s kept pictures into ComfyUI, only the ones it lacks', async () => {
     const { keepComfyInputCopy } = await import('./input-store-server');
     const { comfyInstallJob, startRestorePicturesJob } = await import('./install-server');

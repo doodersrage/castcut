@@ -79,6 +79,36 @@ describe('a note’s setting paths', () => {
     assert.equal(await renderNote('Plain words.'), 'Plain words.');
   });
 
+  /** The run's note about its Castcut nodes (run-pack-fallbacks.ts), as a run says it. */
+  const nodesNote = async () => {
+    const { withRunPackFallbacks } = await import('../day/run-pack-fallbacks');
+    return withRunPackFallbacks([], new Map(), new Map([['pose', 2]]))![0]!;
+  };
+
+  it('a run’s note names the Castcut nodes section: a link to it, the rest unchanged (#619)', async () => {
+    const note = await nodesNote();
+    const link =
+      '<a class="ui-text-link" data-testid="note-link-castcut-nodes" href="/settings?tab=comfyui&amp;section=castcut-nodes">Settings → ComfyUI → Castcut nodes</a>';
+    assert.equal(
+      await renderNote(note),
+      `Castcut nodes failed during this run: pose ×2. The app tried the slower way each time, so those steps may have taken longer. Check the nodes in ${link}.`
+    );
+    assert.equal(normalizeComfyUiSettingsSection('castcut-nodes'), 'castcut-nodes');
+  });
+
+  it('while a run renders in this tab, the Castcut nodes link opens a new one (#619)', async () => {
+    const { holdPage } = await import('./page-hold');
+    const release = holdPage();
+    try {
+      assert.match(
+        await renderNote(await nodesNote()),
+        /<a [^>]*data-testid="note-link-castcut-nodes"[^>]*target="_blank"[^>]*rel="noopener"/
+      );
+    } finally {
+      release();
+    }
+  });
+
   it('the Checks link stays on the page that has the drawer, its params kept', () => {
     for (const page of ['/day', '/scene', '/m/day', '/m/scene']) {
       assert.equal(hasAdvancedDrawer(page), true, page);

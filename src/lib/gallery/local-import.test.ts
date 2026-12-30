@@ -5,8 +5,8 @@ import {
   galleryUploadPromptLooksGeneric,
   isGalleryImportImageFile,
   MAX_GALLERY_UPLOAD_BYTES,
-  sanitizeGalleryUploadFilename,
 } from './local-import';
+import { sanitizeGalleryUploadFilename } from './upload-filename';
 
 describe('gallery local import', () => {
   it('accepts common still formats and rejects empty or oversized files', () => {

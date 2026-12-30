@@ -35,6 +35,9 @@ import {
   type SceneRun,
 } from './scene-run';
 
+/** The adult check's list holds none of these takes. */
+const CLEAR = () => 'clear' as const;
+
 /**
  * The user's rule (2026-12-07): "record master cuts too. A shot cut from a master records what the
  * shot was and which master take it came from, so it's marked when either changes."
@@ -190,9 +193,9 @@ describe('a master take that changed marks its cuts', () => {
     const redone = wideWith(take('wide-2'));
     const fresh = take('t9', { madeFrom: masterCutMadeFrom(scene, redone).madeFrom, at: 0 });
     const withFresh = { ...scene, takes: [...scene.takes, fresh] };
-    const pick = bestSceneTake(withFresh, () => undefined, undefined, [redone, withFresh]);
+    const pick = bestSceneTake(withFresh, () => undefined, CLEAR, undefined, [redone, withFresh]);
     assert.equal(pick?.take.id, 't9');
-    const onlyCut = bestSceneTake(scene, () => undefined, undefined, [redone, scene]);
+    const onlyCut = bestSceneTake(scene, () => undefined, CLEAR, undefined, [redone, scene]);
     assert.deepEqual(onlyCut?.stale, ['master']);
   });
 });

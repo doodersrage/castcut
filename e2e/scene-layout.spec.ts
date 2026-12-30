@@ -150,3 +150,40 @@ test('Scene: rate a take with 1–5 and note it', async ({ page }) => {
   await page.getByTestId('scene-take-note-1').press('Enter');
   await expect(page.getByTestId('scene-take-note-1')).toHaveValue('hands wrong');
 });
+
+// #995: the desktop Shot page must not overflow sideways at 900 px and narrower.
+test('Scene: no sideways overflow at 320, 390, 768, 900 or 1440 px (#995)', async ({ page }) => {
+  await seed(page);
+  await gotoStable(page, `/scene?character=${CAST}`);
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('scene-take')).toHaveCount(3, { timeout: 60_000 });
+  const dismissOffline = page.getByTestId('llm-offline-dismiss');
+  for (const width of [320, 390, 768, 900, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(100);
+    if (await dismissOffline.isVisible().catch(() => false)) {
+      await dismissOffline.click();
+    }
+    const { scrollWidth, clientWidth, culprits } = await page.evaluate(() => {
+      const cw = document.documentElement.clientWidth;
+      const offenders = [...document.querySelectorAll('button, select, input, [data-testid="scene-action-bar"] *')]
+        .filter(el => el.getBoundingClientRect().right > cw + 1)
+        .slice(0, 6)
+        .map(el => ({
+          tag: el.tagName,
+          testid: el.getAttribute('data-testid'),
+          text: (el.textContent ?? '').trim().slice(0, 30),
+          right: Math.round(el.getBoundingClientRect().right),
+        }));
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: cw,
+        culprits: offenders,
+      };
+    });
+    expect(
+      scrollWidth,
+      `overflow at ${width}px: ${JSON.stringify(culprits)}`
+    ).toBeLessThanOrEqual(clientWidth + 1);
+  }
+});

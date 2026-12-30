@@ -1,10 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { collectBrowserGalleryMediaIds } from '@/lib/gallery/media-cleanup-client';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
   downloadPicturesBackup,
+  restoreNotWrittenMessage,
   restorePicturesBackup,
+  waitForBackupResult,
+  BACKUP_KEEP_OPEN,
   type MediaRestoreProgress,
 } from '@/lib/storage/media-backup-client';
 
@@ -31,18 +35,30 @@ export default function PicturesBackupPanel() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState<string | null>(null);
+  /** What the last download said, then what is in its file. A restore meanwhile leaves it. */
+  const [made, setMade] = useState<string | null>(null);
+  const waiting = useRef<AbortController | null>(null);
+  useEffect(() => () => waiting.current?.abort(), []);
   const [errors, setErrors] = useState<string[]>([]);
 
   const download = async () => {
     setBusy(true);
     setErrors([]);
+    setLine(null);
+    waiting.current?.abort();
+    const { signal } = (waiting.current = new AbortController());
     try {
-      const { comfyFiles, message } = await downloadPicturesBackup();
-      setLine(
-        `Download started: Gallery copies plus ${comfyFiles} ComfyUI pictures from the Cast and plates. A large Gallery takes a while — let it finish.${message ? ` ${message}` : ''}`
+      const { comfyFiles, message, url } = await downloadPicturesBackup(
+        await collectBrowserGalleryMediaIds().catch(() => undefined)
       );
+      setMade(
+        `Download started: Gallery copies plus up to ${comfyFiles} ComfyUI pictures from the Cast and plates. A large Gallery takes a while — let it finish. ${BACKUP_KEEP_OPEN}${message ? ` ${message}` : ''}`
+      );
+      void waitForBackupResult(url, { signal }).then(result => {
+        if (result) setMade(`Pictures backup: ${result}`);
+      });
     } catch (error) {
-      setLine(`Backup failed: ${error instanceof Error ? error.message : String(error)}`);
+      setMade(`Backup failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setBusy(false);
     }
@@ -56,8 +72,9 @@ export default function PicturesBackupPanel() {
       if (status.state === 'failed') {
         setLine(`Restore failed: ${status.message ?? 'unknown error'}`);
       } else {
+        const notWritten = restoreNotWrittenMessage(status);
         setLine(
-          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here).${status.notOwned ? ` ${status.notOwned} ComfyUI ${status.notOwned === 1 ? 'picture was' : 'pictures were'} left alone: another account has a picture of that name.` : ''}${status.leftOutAtExport ? ` ${status.leftOutAtExport}` : ''} Reload the page.`
+          `Restored ${status.galleryFiles} Gallery files, ${status.identityFiles} identity files and ${status.comfyUploaded} ComfyUI pictures (${status.skipped} were already here).${notWritten ? ` ${notWritten}` : ''}${status.leftOutAtExport ? ` ${status.leftOutAtExport}` : ''} Reload the page.`
         );
       }
       setErrors(status.errors);
@@ -95,6 +112,11 @@ export default function PicturesBackupPanel() {
           }}
         />
       </div>
+      {made ? (
+        <p className="text-sm text-[var(--text-primary)]" role="status">
+          {made}
+        </p>
+      ) : null}
       {line ? (
         <p className="text-sm text-[var(--text-primary)]" role="status">
           {line}

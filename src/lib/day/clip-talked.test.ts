@@ -5,6 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { keptCopyRenderJob } from '../clip/render-job';
+import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { keptClipNeeded } from './continuous-take';
 import {
   clipAnywayRun,
@@ -18,6 +20,7 @@ import {
   recordSceneFromWorking,
   sceneCutShots,
   scenesTalkingClips,
+  takeAsStill,
   takeClipRejected,
   withRejectedClipDropped,
   withRejectedClipUsed,
@@ -172,6 +175,36 @@ describe('setting a talking clip aside, and the two clicks', () => {
     // Nothing set aside: the same Scene.
     const plain = withClip();
     assert.equal(withRejectedClipUsed(plain, 't1'), plain);
+  });
+
+  it('use the clip anyway, a kept copy: it comes back with the job that rendered it (#383)', () => {
+    // A voiced copy: its id names the copy, clipRenderPromptId the render.
+    const voiced = scene({ clipUrl: '/v.mp4', clipPromptId: 'voice-v', clipRenderPromptId: 'wan-job' });
+    const aside = normalizeSavedScenes([
+      withTakeClipRejected(voiced, 't1', { ...talked, clipUrl: '/v.mp4', clipPromptId: 'voice-v' }, 50),
+    ])[0]!;
+    const file = (filename: string) => [{ filename, subfolder: '', type: 'output' }];
+    const gallery = [
+      { id: 'w', promptId: 'wan-job', derivedKind: 'i2v', images: file('w.webp') },
+      {
+        id: 'v',
+        promptId: 'voice-v',
+        derivedKind: 'voice',
+        parentGalleryEntryId: 'w',
+        images: file('v.mp4'),
+      },
+    ] as ComfyGalleryEntry[];
+    const used = withRejectedClipUsed(aside, 't1', id => keptCopyRenderJob(id, gallery));
+    const take = used.takes[0]!;
+    assert.equal(take.clipPromptId, 'voice-v');
+    // Make it 30 s asks ComfyUI for this job's graph (clipRenderPromptId, else clipPromptId).
+    assert.equal(take.clipRenderPromptId, 'wan-job');
+    assert.deepEqual(normalizeSavedScenes([used])[0]!.takes[0], take);
+    assert.equal(takeAsStill('morning', take).clipRenderPromptId, 'wan-job');
+    // Not in the Gallery any more: as before, no job named.
+    const gone = withRejectedClipUsed(aside, 't1', id => keptCopyRenderJob(id, []));
+    assert.equal(gone.takes[0]!.clipRenderPromptId, undefined);
+    assert.equal(gone.takes[0]!.clipUrl, '/v.mp4');
   });
 
   it('make another: the clip let go, and the run made again animates that shot only', () => {

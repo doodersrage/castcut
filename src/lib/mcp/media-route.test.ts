@@ -89,6 +89,7 @@ let classified = 0;
 let released = false;
 /** The check can't run: the classifier fails and no vision model is there to decide. */
 let checkCantRun = false;
+let lastRead: ReadAnswer = 'fail';
 
 function checkWaits() {
   released = false;
@@ -103,21 +104,30 @@ function checkWaits() {
           reject(new Error('the picture check model is not installed'));
           return;
         }
-        const answer = (flag: ReadAnswer) =>
-          flag === 'fail'
+        const answer = (flag: ReadAnswer) => {
+          lastRead = flag;
+          return flag === 'fail'
             ? reject(new Error('the server stopped'))
             : resolve(
                 flag === 'clean' ? { flag: 'clean', score: 0.01 } : { flag: 'adult', score: 0.99 }
               );
+        };
         if (released) answer('clean');
         else waitingReads.push(answer);
       }),
     ask: async () =>
       (checkCantRun
         ? { available: false, why: 'no vision model', reply: null }
-        : { available: true, reply: 'FAIL' }) as never,
+        : {
+            available: true,
+            reply:
+              lastRead === 'clean'
+                ? { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'no' }
+                : { answer: 'no', confidence: 90, people: 1, youngestAge: 15, bare: 'no' },
+          }) as never,
     askClip: async () => null,
-    passes: () => false,
+    // The full check says as the read does.
+    passes: () => lastRead === 'clean',
     log: () => {},
   });
 }
@@ -305,12 +315,11 @@ const keepEntry = keep;
  * what an MCP ask does stand in that check as already passed for the kept picture's own bytes.
  */
 function outputChecked(who: Who, id: string) {
-  m.owners.writeComfyFileCheck(
-    adultFileKey(file(`${id}.png`))!,
-    createHash('sha256').update(Buffer.concat([TINY_PNG, Buffer.from(id)])).digest('hex'),
-    'clear',
-    'its own picture check passed'
-  );
+  const key = adultFileKey(file(`${id}.png`))!;
+  const sha = createHash('sha256').update(Buffer.concat([TINY_PNG, Buffer.from(id)])).digest('hex');
+  m.owners.writeComfyFileCheck(key, sha, 'clear', 'its own picture check passed');
+  // And nobody is in it: enough for a still, and its kept copy is asked about by itself.
+  m.owners.writeComfyFileCheck(`gate:${key}`, sha, 'clear', 'asked=bare|nobody in it');
   void who;
   refresh();
 }
@@ -793,6 +802,21 @@ describe('MCP pictures: a withheld result holds the entry on every way out', () 
       await m.egress.resumePictureCheckIntents(true);
       await answerChecks('flagged');
       assert.equal(await inZip(who, 'r-1'), false, 'the ZIP leaves it out');
+      assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
+    });
+
+    it(`${mode}: a restart while its file waits too: started again at start-up, with no second ask`, async () => {
+      const who = as(mode);
+      keepEntry(who, 'r-3');
+      assert.equal((await ask(who, 'r-3')).status, 409);
+      checkCantRun = true;
+      await answerChecks('fail');
+      checkWaits();
+      resetStores();
+      assert.equal(await backupHeld(who), 0, 'nothing was held before the answer');
+      await m.egress.resumePictureCheckIntents(true);
+      await answerChecks('flagged');
+      assert.equal(await inZip(who, 'r-3'), false, 'the ZIP leaves it out');
       assert.equal(await backupHeld(who), 1, 'the backup leaves it out');
     });
 

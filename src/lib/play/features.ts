@@ -4,6 +4,7 @@
  * app does not, so the shared code never imports Play.
  */
 
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import { openClipRestyle } from '../clip/restyle-open';
 import { openClipBackground } from '../clip/background-open';
 import { openMotionBrush } from '../clip/motion-open';
@@ -48,6 +49,8 @@ import { followCurrentPlayLoopHref } from './loop-nav-click';
 import { registerGalleryKeeperHook } from '../gallery/judgment-hooks';
 import { registerGalleryReferenceSource } from '../gallery/reference-sources';
 import { playGalleryReferences } from './gallery-references';
+import { registerGalleryLocalUsageSource } from '../gallery/usage-client';
+import { playSeasonReferences, playSeasonUses } from './season-uses';
 import { registerGalleryTakeSource } from '../gallery/take-marks';
 import { shortSwitchValues } from '../day/short-scene-switches';
 import { playGalleryTakeSource } from '../day/gallery-take-marks';
@@ -55,6 +58,8 @@ import { registerGalleryTakeShotSource } from '../gallery/stacks';
 import { playGalleryTakeShots } from '../day/gallery-take-shots';
 import { registerGalleryFilmSource } from '../gallery/film-tree';
 import { playGalleryFilmSource } from '../day/gallery-film-source';
+// Registers how a start joins this page's Short with the server's.
+import '../day/short-start';
 import { registerQueueJobDescriber } from '../queue/job-context';
 import { registerCharacterNormalizer, registerStickyCharacterFields } from '../character/os';
 import { normalizeCharacterLookPacks } from './cast';
@@ -159,6 +164,10 @@ registerGalleryKeeperHook(entries => {
 // The renders the film uses (Scene takes, Day stills, Story takes, Cut's added shots) keep their
 // stored graph and stay through the Gallery's cap and Archive & purge.
 registerGalleryReferenceSource(playGalleryReferences);
+// So does what a Short's season uses (#691). Seasons are only in this browser, so "where it's used"
+// adds them here to the server's answer.
+registerGalleryReferenceSource(playSeasonReferences);
+registerGalleryLocalUsageSource(playSeasonUses);
 
 // A Scene take's stars, Keep and Approve (Gallery item 5): a kept, approved or 4★+ take stays
 // through the cap and Archive & purge, and a rating given in the Gallery is written to the take.
@@ -200,7 +209,7 @@ registerReferenceHealthItems(dayPartnerReferenceHealth);
 // LoRA "Check on Cast" compares against Day's session plate (the plate Day stills go out with).
 registerFaceCheckReference(() => {
   const day = loadSettingsCache().tools.day;
-  const url = day?.plateImageUrl?.trim();
+  const url = plateUrl(day?.plateImageUrl, day?.plateImageFilename);
   if (url?.includes('/api/comfyui/view?')) return url;
   return comfyInputViewUrl(day?.plateImageFilename);
 });

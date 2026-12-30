@@ -277,9 +277,10 @@ export type ComfyFileAccess = {
   untraced: boolean;
   /**
    * An output of a job the app queued: it gets the server's picture check before it first leaves
-   * the app (P3 ruling 5), cached by content; read in the app as before.
+   * the app (P3 ruling 5), cached by content; read in the app as before. Asked with the content it
+   * was read as: a Gallery row the server confirmed speaks for the bytes confirmed then only.
    */
-  leaveCheck?: boolean;
+  leaveCheck?: (sha256: string) => boolean;
   requester: ComfyRequester | null;
 };
 
@@ -361,7 +362,9 @@ export async function resolveComfyFileAccessFor(
     return {
       allowed: comfyFileAllowed(requester, rows, adminId),
       untraced,
-      ...(!untraced && queuedOutputNeedsLeaveCheck(rows) ? { leaveCheck: true } : {}),
+      ...(!untraced && queuedOutputNeedsLeaveCheck(file, rows)
+        ? { leaveCheck: (sha256: string) => queuedOutputNeedsLeaveCheck(file, rows, sha256) }
+        : {}),
       requester,
     };
   } catch (error) {

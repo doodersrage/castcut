@@ -5,6 +5,7 @@
  * ComfyUI's input folder, and the still's pose read in ComfyUI. The rules are the shared ones
  * (talking-clip-framing.ts).
  */
+import { madeFrom } from '@/lib/media/file-source';
 import sharp from 'sharp';
 import { detectPoseInComfyStill } from '../pose/detect-server';
 import type { PictureIo } from '../media/picture-io';
@@ -36,7 +37,7 @@ async function stillAndFace(steps: TalkingFramingSteps, imageUrl: string) {
   const width = (swap ? meta.height : meta.width) ?? 0;
   const height = (swap ? meta.width : meta.height) ?? 0;
   if (!width || !height) return null;
-  return { bytes, face: located.face, width, height };
+  return { blob, bytes, face: located.face, width, height };
 }
 
 /** Wide, mid or close (a faceless or unreadable still counts as mid). */
@@ -76,7 +77,10 @@ export async function framedTalkingStillOnServer(
       .png()
       .toBuffer();
     const uploaded = await steps.io.upload(
-      new File([new Uint8Array(png)], `talking-still-${Date.now()}.png`, { type: 'image/png' })
+      madeFrom(
+        new File([new Uint8Array(png)], `talking-still-${Date.now()}.png`, { type: 'image/png' }),
+        read.blob
+      )
     );
     return uploaded?.filename ?? null;
   } catch {

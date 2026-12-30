@@ -4,7 +4,15 @@ import { CUT_FRAMINGS, type CutFraming } from '@/lib/video/cut-move';
 import { CutShotOverlayEditor } from '@/components/cut/CutOverlayControls';
 import CutShotColour from '@/components/cut/CutShotColour';
 import type { ShotGrade } from '@/lib/video/cut-look';
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type DragEvent,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import ShotCardMenu, {
   SHOT_CARD_MENU_ITEM_CLASS,
   ShotCardMenuGroup,
@@ -56,7 +64,7 @@ export default function FilmCutShotList({
   holdsLocked: boolean;
   disabled?: boolean;
   testIdPrefix: string;
-  onChange: (next: CutShotEdits) => void;
+  onChange: Dispatch<SetStateAction<CutShotEdits | undefined>>;
   /** Cut: pick a Gallery clip as a shot's moving cutaway (unset: pictures only). */
   onPickCutawayClip?: (key: string) => void;
   /** Cut: the shot Match shots matches the others to, and setting it. */
@@ -100,6 +108,19 @@ export default function FilmCutShotList({
         ),
         [key]: { ...edits?.shots?.[key], ...patch },
       },
+    });
+
+  /** A picture read for a shot's corner, on the edits as they are by then. */
+  const placePicture = (key: string, url: string) =>
+    onChange(now => {
+      const own = now?.shots?.[key];
+      // It replaces a clip cutaway (and keeps its window).
+      const picture = { pipUrl: url, pipCorner: own?.pipCorner ?? 'tr', pipKind: undefined };
+      return {
+        ...now,
+        order: now?.order ?? keys,
+        shots: { ...now?.shots, [key]: { ...own, ...picture } },
+      };
     });
 
   // After a keyboard move re-renders the list, put focus back on the moved shot's grip.
@@ -520,6 +541,7 @@ export default function FilmCutShotList({
                     ) : null}
                     {shot.kind === 'clip' ? (
                       <ClipTrimInputs
+                        key={shot.url}
                         url={shot.url}
                         title={shot.title}
                         edit={edit}
@@ -608,6 +630,7 @@ export default function FilmCutShotList({
                           disabled={disabled}
                           testId={`${testIdPrefix}-shot-overlay-editor-${shot.key}`}
                           onPatch={patch => patchShot(shot.key, patch)}
+                          onPicture={url => placePicture(shot.key, url)}
                           {...(onPickCutawayClip
                             ? { onPickClip: () => onPickCutawayClip(shot.key) }
                             : {})}
@@ -706,14 +729,34 @@ function ClipTrimInputs({
   const full = length != null ? Math.round(length * 10) / 10 : null;
   const inputClass =
     'w-14 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-[var(--text-primary)]';
-  const set = (key: 'trimStartSec' | 'trimEndSec', raw: string) => {
+  // The field being edited shows what is typed: a length read meanwhile, or the clip's own end once
+  // it is emptied, would put its digits in front of the next one. A trim changed by anything else
+  // (Undo) shows as it is now.
+  type Side = 'trimStartSec' | 'trimEndSec';
+  const shown = { trimStartSec: range.start, trimEndSec: range.end ?? full ?? '' };
+  const [typing, setTyping] = useState<{ key: Side; text: string; trim?: number } | null>(null);
+  const edited = (key: Side) => ({ key, text: String(shown[key]), trim: edit?.[key] });
+  if (typing && typing.trim !== edit?.[typing.key]) setTyping(edited(typing.key));
+  const field = (key: Side) => ({
+    value: typing?.key === key ? typing.text : shown[key],
+    onFocus: () => setTyping(edited(key)),
+    onBlur: () => setTyping(null),
+    onChange: (event: { target: { value: string } }) => {
+      const text = event.target.value;
+      const trim = set(key, text);
+      setTyping(now => now && { key, text, trim });
+    },
+  });
+  const set = (key: Side, raw: string) => {
     const value = Number(raw);
     // Back to the clip's own start / end clears the trim.
     const cleared =
       !Number.isFinite(value) ||
       value <= 0 ||
       (key === 'trimEndSec' && full != null && value >= full);
-    onChange({ [key]: cleared ? undefined : Math.round(value * 10) / 10 });
+    const trim = cleared ? undefined : Math.round(value * 10) / 10;
+    onChange({ [key]: trim });
+    return trim;
   };
   return (
     <span className="flex items-center gap-1 text-[var(--text-muted)]" data-testid={testId}>
@@ -726,9 +769,8 @@ function ClipTrimInputs({
         disabled={disabled}
         aria-label={`${title} starts at (seconds)`}
         className={inputClass}
-        value={range.start}
+        {...field('trimStartSec')}
         data-testid={`${testId}-start`}
-        onChange={event => set('trimStartSec', event.target.value)}
       />
       to
       <input
@@ -739,10 +781,9 @@ function ClipTrimInputs({
         disabled={disabled}
         aria-label={`${title} ends at (seconds)`}
         className={inputClass}
-        value={range.end ?? full ?? ''}
+        {...field('trimEndSec')}
         placeholder="end"
         data-testid={`${testId}-end`}
-        onChange={event => set('trimEndSec', event.target.value)}
       />
       {full != null ? `of ${full} s` : 's'}
     </span>

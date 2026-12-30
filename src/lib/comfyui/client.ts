@@ -28,7 +28,8 @@ import {
   type WorkflowParamValues,
 } from './config';
 import { writeQueueArtifact } from '../queue/artifacts';
-import { noteQueuedComfyJob } from './file-owner-server';
+import { currentComfyOwner, noteQueuedComfyJob } from './file-owner-server';
+import type { JobScene } from '../sqlite/submitted-graphs';
 import {
   assertGraphFilesReadable,
   currentComfyReader,
@@ -49,6 +50,7 @@ import {
   getDefaultPoolBusyThreshold,
   markComfyUiPoolEndpointUnhealthy,
   parseComfyUiPool,
+  parseEnvComfyUiPool,
   resolveComfyUiUrlWithPoolDetailed,
   type ComfyUiPoolRoutingMeta,
 } from './pool';
@@ -59,6 +61,7 @@ import {
 } from '../queue/oom-retry';
 import {
   getComfyUiAllowedHosts,
+  isAddressInList,
   isComfyClientUrlAllowed,
   normalizeSafeHttpUrl,
 } from '../server/url-safety';
@@ -101,6 +104,10 @@ export type ComfyQueueRequest = {
   clientId?: string;
   /** Jump ahead of pending jobs (ComfyUI `front: true`). Interactive singles only. */
   front?: boolean;
+  /** The rating or mood of the scene the prompt was written for (sqlite/job-rating.ts). */
+  rating?: string;
+  /** The job this one repeats, or whose still it edits: its rating counts, when it is the asker's own. */
+  repeatOf?: string;
 };
 
 export type ComfyQueueResult = {
@@ -276,16 +283,34 @@ function rememberQueuedGraphForWarmUp(graph: unknown, model: string | undefined)
  * Keep the graph as ComfyUI received it, for exact replay on any device and after ComfyUI
  * restarts (M7 T4, sqlite/submitted-graphs.ts); best-effort.
  */
+/** What the request says of its scene: a job it repeats only when it is the asker's own. */
+async function jobSceneOf(request: ComfyQueueRequest): Promise<JobScene> {
+  const repeatOf = typeof request.repeatOf === 'string' ? request.repeatOf.trim() : '';
+  let own = false;
+  if (repeatOf) {
+    try {
+      const owner = await currentComfyOwner();
+      const { comfyJobOwners } = await import('../sqlite/comfy-file-owners');
+      own = owner !== null && comfyJobOwners(repeatOf).includes(owner);
+    } catch (error) {
+      console.warn('[comfyui] whose job is repeated could not be read:', error);
+      return { rating: request.rating, repeatUnread: true };
+    }
+  }
+  return { rating: request.rating, ...(own ? { repeatOf } : {}) };
+}
+
 function rememberSubmittedGraph(input: {
   promptId: string | undefined;
   comfyUrl: string;
   model: string | undefined;
   graph: unknown;
+  scene?: JobScene;
 }): void {
   if (!input.promptId) return;
   void import('../sqlite/submitted-graphs')
     .then(module => module.recordSubmittedGraph(input))
-    .catch(() => undefined);
+    .catch(error => console.warn('[comfyui] a submitted graph was not kept:', error));
 }
 
 /** Max prompts accepted by /api/comfyui in one request. */
@@ -343,12 +368,23 @@ function isLoopbackComfyUrl(raw: string): boolean {
 /**
  * A browser-side 127.0.0.1 / localhost ComfyUI address is the built-in default (gallery entries,
  * old settings). When the server has its own non-loopback COMFYUI_API_URL — the Docker case,
- * where the container's loopback has no ComfyUI — use that instead of the browser's loopback.
+ * where the container's loopback has no ComfyUI — it is read as that instead of the browser's
+ * loopback. Not one listed in COMFYUI_POOL: the server has a ComfyUI there, and asking for it
+ * gives it, not whichever member's turn it is (#633).
  */
+export function isServerDefaultComfyUrl(raw: string): boolean {
+  const envUrl = process.env.COMFYUI_API_URL?.trim();
+  return (
+    Boolean(envUrl) &&
+    isLoopbackComfyUrl(raw) &&
+    !isLoopbackComfyUrl(envUrl!) &&
+    !isAddressInList(raw, parseEnvComfyUiPool())
+  );
+}
+
 function dropLoopbackClientUrl<T extends { apiUrl?: string }>(runtime: T): T {
   const clientUrl = runtime.apiUrl?.trim();
-  const envUrl = process.env.COMFYUI_API_URL?.trim();
-  if (!clientUrl || !envUrl || !isLoopbackComfyUrl(clientUrl) || isLoopbackComfyUrl(envUrl)) {
+  if (!clientUrl || !isServerDefaultComfyUrl(clientUrl)) {
     return runtime;
   }
   return { ...runtime, apiUrl: undefined };
@@ -1129,12 +1165,19 @@ export async function queuePromptToComfyUi(
     // the app gives the job; not kept, nothing is sent. Diffusers names its jobs itself, so there
     // it is kept as soon as the id is known and before the job is recorded as the owner's; not
     // kept, the job isn't the owner's and its outputs get the picture check.
-    const { prepareGraphJobSources, recordGraphJobSources } =
+    const { JobSourceNotChecked, prepareGraphJobSources, recordGraphJobSources } =
       await import('./graph-job-sources-server');
-    const jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
-      comfyUrl: config.apiUrl,
-      reader: fileReader,
-    });
+    let jobSources: Awaited<ReturnType<typeof prepareGraphJobSources>>;
+    try {
+      jobSources = await prepareGraphJobSources(activePromptBody.prompt, {
+        comfyUrl: config.apiUrl,
+        reader: fileReader,
+        sounds: true,
+      });
+    } catch (error) {
+      if (!(error instanceof JobSourceNotChecked)) throw error;
+      return { ok: false, error: error.message, comfyUrl: config.apiUrl };
+    }
     const keepJobSources = async (
       promptId: string | undefined,
       knownOutputs: readonly string[] = []
@@ -1166,6 +1209,7 @@ export async function queuePromptToComfyUi(
       comfyUrl,
       engineId,
     });
+    const jobScene = await jobSceneOf(request);
     // The id ComfyUI runs the job under (ComfyUI takes a client-set `prompt_id` on /prompt).
     const comfyPromptId = randomUUID();
     const sourcesRecorded = jobSources.sources.length > 0 || jobSources.ownCheck;
@@ -1403,6 +1447,7 @@ export async function queuePromptToComfyUi(
         comfyUrl: routedUrl,
         model: activeRequest.model,
         graph,
+        scene: jobScene,
       });
       if (!(await answeredIdKept(data.prompt_id))) {
         return { ...sentIdNotKept(data.prompt_id, routedUrl), clientId };
@@ -1516,6 +1561,7 @@ export async function queuePromptToComfyUi(
       comfyUrl: routedUrl,
       model: activeRequest.model,
       graph: activePromptBody.prompt,
+      scene: jobScene,
     });
     if (!(await answeredIdKept(data.prompt_id))) {
       return { ...sentIdNotKept(data.prompt_id, routedUrl), clientId };

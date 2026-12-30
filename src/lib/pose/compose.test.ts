@@ -156,4 +156,28 @@ describe('composedPoseForScene', () => {
     // The words name an action the pose list has: that pose is drawn, not a composed one.
     assert.equal(composedPoseForScene({ pose: { limbs }, sceneText: 'She waves from the pier.' }), null);
   });
+
+  it('falls back when pose.body contradicts explicit posture words in the scene', () => {
+    // Live 2026-12-23 (7e944f10 / c0e57144): writer emitted body='sit' on standing/kneeling beats.
+    assert.equal(
+      composedPoseForScene({
+        pose: { body: 'sit', limbs },
+        sceneText: 'She stands by the velvet-draped pillar.',
+      }),
+      null
+    );
+    assert.equal(
+      composedPoseForScene({
+        pose: { body: 'sit', limbs },
+        sceneText: 'She is kneeling on the rug.',
+      }),
+      null
+    );
+    assert.ok(
+      composedPoseForScene({
+        pose: { body: 'sit', limbs },
+        sceneText: 'She rises from standing to sit on the bench.',
+      })
+    );
+  });
 });

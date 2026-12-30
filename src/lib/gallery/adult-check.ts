@@ -6,6 +6,7 @@
  */
 
 import { SERVER_CHECK_HOLD_WHY } from '../adult/untraced-waiting';
+import { engineFileType, engineOfViewPath } from '../engine/engine-view-type';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import {
   adultCheckSignalReason,
@@ -367,15 +368,12 @@ export type AdultMarked = WithAdultCheck & {
 /** The entry a parent id names, if it is known. */
 export type AdultParentLookup = (id: string) => AdultMarked | null | undefined;
 
-const ADULT_STATE_RANK: Record<GalleryAdultCheckState, number> = {
+export const ADULT_STATE_RANK: Record<GalleryAdultCheckState, number> = {
   passed: 0,
   unchecked: 1,
   pending: 2,
   withheld: 3,
 };
-
-/** A long or looping chain of sources is cut short (a broken parent link must not hang). */
-const ADULT_ANCESTOR_DEPTH = 32;
 
 /** The entries by id, for the walk up a take's sources. */
 export function adultParentLookup(entries: readonly AdultMarked[]): AdultParentLookup {
@@ -415,22 +413,24 @@ function sourceIdsOf(entry: AdultMarked): string[] {
   return ids;
 }
 
-/** Every mark on an entry and on the takes it was made from (each visited once). */
+/**
+ * Every mark on an entry and on the takes it was made from, however long the chain. Each is
+ * visited once, so a broken parent link that loops ends.
+ */
 function marksUpTheChain(entry: AdultMarked, parentOf?: AdultParentLookup): AdultMarked[] {
-  const found: AdultMarked[] = [];
-  const seen = new Set<string>();
-  const walk = (node: AdultMarked | null | undefined, depth: number) => {
-    if (!node || depth > ADULT_ANCESTOR_DEPTH) return;
+  if (!parentOf) return [entry];
+  const found: AdultMarked[] = [entry];
+  const seen = new Set<string>(entry.id ? [entry.id] : []);
+  const next = sourceIdsOf(entry).reverse();
+  while (next.length > 0) {
+    const id = next.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const node = parentOf(id);
+    if (!node) continue;
     found.push(node);
-    if (!parentOf) return;
-    for (const id of sourceIdsOf(node)) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      walk(parentOf(id), depth + 1);
-    }
-  };
-  if (entry.id) seen.add(entry.id);
-  walk(entry, 0);
+    next.push(...sourceIdsOf(node).reverse());
+  }
   return found;
 }
 
@@ -456,6 +456,61 @@ export function adultEntriesThatMayLeave<T extends AdultMarked>(
   return entries.filter(entry => adultEntryMayLeave(entry, parentOf));
 }
 
+/** The gate's reason when the vision model gave nothing it could read (adult-appearance-gate.ts). */
+const NO_READABLE_ANSWER = 'no readable answer from the vision model';
+
+/**
+ * A mark a later check may still change: the check could not run or gave no readable answer, or
+ * the mark was taken from the picture this one was made from (it follows that picture).
+ */
+function markMayBeAskedAgain(check: GalleryAdultCheck | null | undefined): boolean {
+  return (
+    check?.inherited === true ||
+    check?.cause === 'unchecked' ||
+    check?.reason?.trim() === NO_READABLE_ANSWER
+  );
+}
+
+/** Withheld by a check of its own that answered (age, bare skin, no scene, a body), or unsaid. */
+function withheldForGood(check: GalleryAdultCheck | null | undefined): boolean {
+  return check?.state === 'withheld' && !markMayBeAskedAgain(check);
+}
+
+/**
+ * What a pushed Gallery row may do to the server's own row of that take. `stored`: that row (null:
+ * none); `hold`: its hold on the server. A push is a page's word, and a page can have an older copy
+ * (another browser, a restored backup):
+ * - null: refused. The take was withheld for good, and the push says anything else. The row, its
+ *   mark and its hold stay as they are, and nobody is asked about it. So too when only the hold
+ *   says so; with no row at all, one is written
+ *   that says withheld.
+ * - else the row to write: as pushed, except that a pass over a withheld mark that may be asked
+ *   about again still says so, for as long as the hold stands.
+ */
+export function pushedOverStoredRow<T extends AdultMarked>(
+  entry: T,
+  stored: AdultMarked | null,
+  hold: GalleryAdultCheckState | undefined
+): T | null {
+  const own = stored?.adultCheck;
+  const again = markMayBeAskedAgain(own);
+  const pushed = entry.adultCheck;
+  if (withheldForGood(own) || (hold === 'withheld' && !again)) {
+    if (!withheldForGood(pushed)) {
+      return stored
+        ? null
+        : { ...entry, adultCheck: { state: 'withheld', at: pushed?.at ?? Date.now() } };
+    }
+    return withheldForGood(own) && own!.cause !== pushed!.cause ? null : entry;
+  }
+  const waits = again && hold === 'withheld' && pushed?.state !== 'withheld';
+  // A pass taken from another picture says nothing of this one while it is held: the server's own
+  // check has to answer.
+  if (!waits && !(hold && pushed?.state === 'passed' && pushed.inherited)) return entry;
+  const { inherited: _source, ...mark } = pushed ?? { state: 'passed', at: own!.at };
+  return { ...entry, adultCheck: { ...mark, cause: 'unchecked' } };
+}
+
 /** The strictest of two marks (withheld › pending › unchecked › passed); a tie keeps `own`. */
 export function strictestAdultCheck(
   own: GalleryAdultCheck | null | undefined,
@@ -464,6 +519,15 @@ export function strictestAdultCheck(
   if (!own) return inherited ?? undefined;
   if (!inherited) return own;
   return ADULT_STATE_RANK[inherited.state] > ADULT_STATE_RANK[own.state] ? inherited : own;
+}
+
+/** Does `next` hold a take back more than its own mark? (Withheld for good over asked again, too.) */
+export function isStricterAdultCheck(
+  next: GalleryAdultCheck | null | undefined,
+  own: GalleryAdultCheck | null | undefined
+): boolean {
+  if (!next || next.state === 'passed') return false;
+  return strictestAdultCheck(own, next) !== own || (withheldForGood(next) && !withheldForGood(own));
 }
 
 /** The strictest mark on a picture or any picture it was made from (undefined: none has one). */
@@ -572,9 +636,9 @@ export function propagateAdultCheck<T extends AdultMarked>(
   now = Date.now(),
   options: {
     /**
-     * The picture-check hold for a take that was held only by what it was made from and is now
-     * let go by it (picture-check.ts pictureCheckHoldWanted → pictureCheckHold): it was never
-     * read itself, so it is read now (withOwnPictureRead). Unset: the inherited mark, as before.
+     * The hold for a take that was held only by what it was made from and is now let go by it: it
+     * gets its own full check (comfyui-gallery.ts setGalleryAdultCheck, withOwnPictureRead).
+     * Unset: the inherited mark, as before.
      */
     holdForRead?: (entry: T) => GalleryAdultCheck | undefined;
   } = {}
@@ -604,8 +668,8 @@ export function propagateAdultCheck<T extends AdultMarked>(
       if (!inherited) continue;
       const own = entry.adultCheck;
       let mark = !own || own.inherited ? inherited : strictestAdultCheck(own, inherited)!;
-      // Held so far only by its source (never shown, never read itself): it is read before it
-      // shows, now that the source lets it go.
+      // Held so far only by its source: it gets its own full check before it shows, now that the
+      // source lets it go.
       if (own?.inherited && own.state !== 'passed' && options.holdForRead) {
         mark = withOwnPictureRead(mark, options.holdForRead(entry)) ?? mark;
       }
@@ -756,7 +820,10 @@ export function adultRefKeys(ref: AdultMediaRef): string[] {
       const file = adultFileKey({
         filename: url.searchParams.get('filename') ?? undefined,
         subfolder: url.searchParams.get('subfolder') ?? undefined,
-        type: url.searchParams.get('type') ?? undefined,
+        type: engineFileType(
+          engineOfViewPath(url.pathname),
+          url.searchParams.get('type') ?? undefined
+        ),
       });
       if (file) keys.push(file);
     } catch {
@@ -866,13 +933,86 @@ export type AdultReleaseAsk = {
   entryId: string;
   /** The files the push named for it (names only: the server reads and hashes them itself). */
   files: { filename?: string; subfolder?: string; type?: string }[];
+  /**
+   * More names a hold's file may have: those of the server's own row just before a save. They only
+   * say what to read. In memory only.
+   */
+  before?: { filename?: string; subfolder?: string; type?: string }[];
 };
+
+/** A hold on an entry whose id is one of the server's own names: kept apart from those records. */
+const ENTRY_HOLD = 'entry-hold:';
+
+/** What the server's own records of holds and links start with: never a Gallery entry's id. */
+export const SERVER_RECORD_PREFIXES: readonly string[] = [
+  ENTRY_HOLD,
+  'link:',
+  'shared-link:',
+  'derived:',
+  'clip:',
+  'picture-check:',
+  'untraced:',
+  'unconfirmed:',
+  'film:',
+  'file:',
+  'keep:',
+  'picture:',
+  'gone:',
+  'waited:',
+  'deleted:',
+];
+/** Does this entry id read as one of the server's own records? The app's own ids never do. */
+export function isServerRecordName(entryId: string): boolean {
+  const id = entryId.trim();
+  return SERVER_RECORD_PREFIXES.some(prefix => id.startsWith(prefix));
+}
+
+/** What an import adds when some of its Gallery entries can't be saved on the server ('' none). */
+export function serverNamedEntriesNote(entries: readonly { id?: string }[]): string {
+  const count = entries.filter(entry => entry?.id && isServerRecordName(entry.id)).length;
+  if (count === 0) return '';
+  const one = count === 1;
+  return (
+    ` ${count} Gallery picture${one ? ' has an id' : 's have ids'} the app keeps for its own ` +
+    `records: ${one ? 'it stays' : 'they stay'} in this browser and can't be saved on the server.`
+  );
+}
+
+/** The id an entry's hold is recorded under: its own, or one no server record has. */
+export function adultEntryHoldId(entryId: string): string {
+  return isServerRecordName(entryId) ? `${ENTRY_HOLD}${entryId}` : entryId;
+}
+
+/** The entry a hold is on (the way back from {@link adultEntryHoldId}). */
+export function entryIdOfHold(holdId: string): string {
+  return holdId.startsWith(ENTRY_HOLD) ? holdId.slice(ENTRY_HOLD.length) : holdId;
+}
+
+/** The keys an entry's hold names it by, when its record's id isn't the entry's own. */
+function entryHoldKeys(entry: { id?: string } & Parameters<typeof adultMediaKeys>[0]): string[] {
+  const named = entry.id && isServerRecordName(entry.id) ? [`e:${entry.id}`] : [];
+  return [...named, ...adultMediaKeys(entry)];
+}
+
+/**
+ * The job a hold is about, and its keys: a save never replaces the job. Another one has a key of
+ * its own (`p:`).
+ */
+export function heldJobs(
+  old: { p?: string; k: string[] } | undefined,
+  promptId: string | undefined,
+  keys: readonly string[]
+): { p?: string; k: string[] } {
+  const p = old?.p ?? promptId;
+  const further = promptId && p !== promptId ? [`p:${promptId}`] : [];
+  return { ...(p ? { p } : {}), k: [...new Set([...(old?.k ?? []), ...keys, ...further])] };
+}
 
 /** How strong a hold a pushed entry's record needs ('p': picture strength — set by the server). */
 export type AdultHoldStrength = (entry: AdultMarked) => 'p' | undefined;
 
 /** A pending hold with only the picture check's reason (no gate asked for): `classify`. */
-function classifyOnly(check: GalleryAdultCheck | null | undefined): boolean {
+export function onlyWaitsForPictureRead(check: GalleryAdultCheck | null | undefined): boolean {
   return check?.state === 'pending' && check.classify === true && !check.sweep;
 }
 
@@ -928,7 +1068,7 @@ export function nextAdultHeldRegisterWithAsks(
       };
     }
     // Held on the server: a push saying otherwise doesn't let what was made from it go.
-    const held = entries[id];
+    const held = entries[adultEntryHoldId(id)];
     if (held) {
       return {
         ...fresh,
@@ -970,7 +1110,7 @@ export function nextAdultHeldRegisterWithAsks(
   };
   /** Picture strength stays only while both the old record and this push allow it. */
   const strengthFor = (id: string, entry: AdultMarked): { n?: 'p' } => {
-    if (!classifyOnly(entry.adultCheck)) return {};
+    if (!onlyWaitsForPictureRead(entry.adultCheck)) return {};
     const old = entries[id];
     if (old && old.n !== 'p') return {};
     return strength(entry) === 'p' ? { n: 'p' } : {};
@@ -981,20 +1121,20 @@ export function nextAdultHeldRegisterWithAsks(
   let filmsStarted = false;
   for (const entry of ordered) {
     if (!entry.id) continue;
+    const holdId = adultEntryHoldId(entry.id);
     if (!filmsStarted && hasShots(entry)) {
       filmsStarted = true;
       heldBefore = adultHeldIndex({ v: 1, entries });
     }
     const shotHeld = heldShot(entry);
     if (shotHeld && adultEntryMayLeave(entry, parentOf)) {
-      const old = entries[entry.id];
-      entries[entry.id] = {
-        ...(entry.promptId ? { p: entry.promptId } : {}),
+      const old = entries[holdId];
+      entries[holdId] = {
+        ...heldJobs(old, entry.promptId, entryHoldKeys(entry)),
         // The content hash the hold was first recorded with: a push never moves it.
         ...heldHash(entry),
         ...(old?.h ? { h: old.h } : {}),
-        k: [...new Set([...(old?.k ?? []), ...adultMediaKeys(entry)])],
-        s: stricterState(entry.id, shotHeld.state),
+        s: stricterState(holdId, shotHeld.state),
         t: now,
       };
       continue;
@@ -1004,7 +1144,7 @@ export function nextAdultHeldRegisterWithAsks(
     if (entries[adultPictureCheckRecordId(entry.id)]) continue;
     if (adultEntryMayLeave(entry, parentOf)) {
       // The page's word only asks: the record (and what follows it) stays until the server lifts it.
-      if (entries[entry.id]) ask(entry.id, entry);
+      if (entries[holdId]) ask(holdId, entry);
       // Its clips the server held: asked about too, whatever pass it has (an inherited one
       // included, so a clip held only while its still was isn't stuck); the server checks the
       // clip's own frames before anything comes off.
@@ -1012,15 +1152,14 @@ export function nextAdultHeldRegisterWithAsks(
       continue;
     }
     const state = effectiveAdultCheck(entry, parentOf)?.state ?? 'withheld';
-    const old = entries[entry.id];
-    entries[entry.id] = {
-      ...(entry.promptId ? { p: entry.promptId } : old?.p ? { p: old.p } : {}),
+    const old = entries[holdId];
+    entries[holdId] = {
+      ...heldJobs(old, entry.promptId, entryHoldKeys(entry)),
       ...heldHash(entry),
       ...(old?.h ? { h: old.h } : {}),
       ...(old?.from ? { from: old.from } : {}),
-      ...strengthFor(entry.id, entry),
-      k: [...new Set([...(old?.k ?? []), ...adultMediaKeys(entry)])],
-      s: stricterState(entry.id, state === 'passed' ? 'withheld' : state),
+      ...strengthFor(holdId, entry),
+      s: stricterState(holdId, state === 'passed' ? 'withheld' : state),
       t: now,
     };
   }
@@ -1057,8 +1196,18 @@ export type AdultHeldIndex = {
   state(ref: AdultMediaRef): GalleryAdultCheckState | null;
   /** Every held take a reference names (owners included), for a per-user decision. */
   marks?(ref: AdultMediaRef): AdultHeldMark[];
+  /** Something asked about couldn't be read just now: nothing goes, and it can be tried again. */
+  unread?: true;
+  /** A file of something left out couldn't be read: another try can tell. */
+  unreadFile?: true;
+  /** Every mark recorded under one key (adultRefKeys, or `h:` a content hash). */
+  marksOf?(key: string): readonly AdultHeldMark[];
+  /** The content hashes a mark has for this very file key (empty: it knows the file by name only). */
+  hashesOf?(mark: AdultHeldMark, fileKey: string): readonly string[];
   /** Any content hash recorded (a route then hashes what it sends). */
   hashes?: number;
+  /** Whose lists have a content hash recorded, when the index knows whose they are. */
+  hashOwners?: ReadonlySet<string>;
   size: number;
   /**
    * The register could not be read (adultHoldAllIndex): everything is held, and a refusal says
@@ -1118,6 +1267,21 @@ export function adultRegisterUnreadableMessage(what = 'film'): string {
   );
 }
 
+/**
+ * A film, package or ZIP with something in it (`count`) that can't be read just now, so can't be
+ * checked. `noun` "file": not only shots (a film's overlays and logo too).
+ */
+export function adultUnreadShotMessage(what = 'film', noun = 'shot', count = 1): string {
+  const files =
+    noun === 'file'
+      ? `the file${count > 1 ? 's' : ''}`
+      : `the ${noun}${count > 1 ? "s' files" : "'s file"}`;
+  return (
+    `This ${what} can't leave the app just now: ${count > 1 ? `${count} ${noun}s` : `a ${noun}`} in it couldn't be checked. ` +
+    `Try again in a minute. If this keeps happening, ${files} may be gone from ComfyUI.`
+  );
+}
+
 /** Media the server would make from a picture (a master cut) while the register can't be read. */
 export function adultRegisterUnreadableNotMadeMessage(what = 'shot'): string {
   return (
@@ -1137,6 +1301,15 @@ export function adultRegisterUnreadableSaveMessage(what = 'Gallery', retried = t
   );
 }
 
+/** A deletion the server refused while the register can't be read: the page sends it again. */
+export function adultRegisterUnreadableDeleteMessage(): string {
+  return (
+    `The deletion wasn't saved on the server: ${ADULT_REGISTER_UNREADABLE}. ` +
+    'It stays deleted in this browser and will be tried again about once a minute; if it keeps ' +
+    'happening, the server log says why.'
+  );
+}
+
 /** "3 pictures left out — the adult check record could not be read." */
 export function adultRegisterUnreadableLeftOutMessage(count: number, noun = 'picture'): string {
   return `${count} ${noun}${count === 1 ? '' : 's'} left out — ${ADULT_REGISTER_UNREADABLE}.`;
@@ -1151,13 +1324,33 @@ const isOwned = (value: AdultHeldRegister | AdultOwnedRegister): value is AdultO
 export function adultHeldIndex(
   ...registers: ReadonlyArray<AdultHeldRegister | AdultOwnedRegister>
 ): AdultHeldIndex {
+  return adultHeldIndexOf(registers);
+}
+
+/** All the contents (sha256) that are the same picture, itself first (sqlite/picture-versions.ts). */
+export type AdultSameContents = (sha256: string) => readonly string[];
+const itself: AdultSameContents = sha256 => [sha256];
+/** A key, and for a content's those of the picture's other versions. */
+const sameKeys = (key: string, same: AdultSameContents): readonly string[] =>
+  key.startsWith('h:') ? same(key.slice(2)).map(sha256 => `h:${sha256}`) : [key];
+
+/** adultHeldIndex: a hold on a content holds the picture's other versions too, by `same`. */
+export function adultHeldIndexOf(
+  registers: ReadonlyArray<AdultHeldRegister | AdultOwnedRegister>,
+  same: AdultSameContents = itself
+): AdultHeldIndex {
   const keys = new Map<string, AdultHeldMark[]>();
   let hashes = 0;
+  const hashOwners = new Set<string>();
   const add = (key: string, mark: AdultHeldMark) => {
     const list = keys.get(key);
     if (list) list.push(mark);
     else keys.set(key, [mark]);
   };
+  /** The bytes the server read under each of a mark's file names (adultReadLinkId). */
+  const readUnder = new Map<AdultHeldMark, Map<string, Set<string>>>();
+  /** Marks that name one file, so that their own hash is that file's. */
+  const oneFile = new Set<AdultHeldMark>();
   // A link's mark says why its source is held when it says nothing itself (its source may be in
   // another of these registers: a kept copy's link, and the shared hold on the file it copies).
   const whyOf = new Map<string, string>();
@@ -1170,6 +1363,7 @@ export function adultHeldIndex(
   for (const item of registers) {
     const register = isOwned(item) ? item.register : item;
     const owner = isOwned(item) ? item.owner : undefined;
+    const reads = adultReadsOf(register);
     for (const [id, record] of Object.entries(register.entries)) {
       const why = record.r ?? (record.from ? whyOf.get(record.from) : undefined);
       const mark: AdultHeldMark = {
@@ -1179,24 +1373,40 @@ export function adultHeldIndex(
         ...(record.h ? { h: record.h } : {}),
         ...(why ? { why } : {}),
       };
+      const read = reads.get(id);
+      if (read) readUnder.set(mark, read);
+      if (record.k.filter(key => key.startsWith('f:')).length === 1) oneFile.add(mark);
       add(`e:${id}`, mark);
       if (record.p) add(`p:${record.p}`, mark);
       for (const key of record.k) add(key, mark);
-      if (record.h) {
-        add(`h:${record.h}`, mark);
+      if (record.h) add(`h:${record.h}`, mark);
+      // Its own content hash, or a linked one (a take's further pictures).
+      if (record.h || record.k.some(key => key.startsWith('h:'))) {
         hashes += 1;
+        if (owner !== undefined) hashOwners.add(owner);
       }
     }
   }
+  const marksOf = (key: string): readonly AdultHeldMark[] => {
+    const all = sameKeys(key, same);
+    if (all.length === 1) return keys.get(key) ?? [];
+    // (Itself first. Of another version, only what keeps it in: a pass is for its own content.)
+    const found = all.flatMap(each =>
+      (keys.get(each) ?? []).filter(mark => each === all[0] || mark.state !== 'passed')
+    );
+    return [...new Set(found)];
+  };
   const marks = (ref: AdultMediaRef): AdultHeldMark[] => {
     if (keys.size === 0) return [];
     const sha = normalizeAdultSha256(ref.sha256);
     const found: AdultHeldMark[] = [];
     for (const key of [...adultRefKeys(ref), ...(sha ? [`h:${sha}`] : [])]) {
-      for (const mark of keys.get(key) ?? []) {
+      for (const mark of marksOf(key)) {
         // Recorded under this name for other bytes: a new picture now carries the name — that
-        // mark is not about it (it goes through the gate as new).
-        if (key.startsWith('f:') && sha && mark.h && mark.h !== sha) continue;
+        // mark is not about it (it goes through the gate as new). Only when the server read this
+        // very file for the hold.
+        const read = key.startsWith('f:') && sha ? readUnder.get(mark)?.get(key) : undefined;
+        if (read && !same(sha!).some(each => read.has(each))) continue;
         if (!found.includes(mark)) found.push(mark);
       }
     }
@@ -1212,10 +1422,17 @@ export function adultHeldIndex(
   return {
     size: keys.size,
     hashes,
+    hashOwners,
     held: ref => heldBy(ref) !== null,
     heldBy,
     state: ref => heldBy(ref)?.state ?? null,
     marks,
+    marksOf,
+    hashesOf: (mark, fileKey) =>
+      [
+        ...(mark.h && oneFile.has(mark) ? [mark.h] : []),
+        ...(readUnder.get(mark)?.get(fileKey) ?? []),
+      ].flatMap(same),
   };
 }
 
@@ -1315,6 +1532,7 @@ function normalizeAdultLinkSources(raw: unknown): AdultLinkSource[] {
 }
 export type AdultDerivedLinks = { v: 1; links: Record<string, AdultDerivedLink> };
 
+/** Past this many links the log says so. */
 export const ADULT_DERIVED_LINKS_MAX = 50_000;
 
 const LINK_KEY = /^[epfh]:\S{1,300}$/;
@@ -1352,19 +1570,18 @@ export function normalizeAdultDerivedLinks(raw: unknown): AdultDerivedLinks {
   return links;
 }
 
-/** The links with one added or replaced; the oldest go past the cap. */
+/** The links with one added or replaced. Past the limit it is said in the log; none is dropped. */
 export function withAdultDerivedLink(
   links: AdultDerivedLinks,
   id: string,
   link: AdultDerivedLink
 ): AdultDerivedLinks {
   const next = { ...links.links, [id]: link };
-  const ids = Object.keys(next);
-  if (ids.length > ADULT_DERIVED_LINKS_MAX) {
-    ids
-      .sort((a, b) => next[a]!.t - next[b]!.t)
-      .slice(0, ids.length - ADULT_DERIVED_LINKS_MAX)
-      .forEach(old => delete next[old]);
+  const count = Object.keys(next).length;
+  if (count > ADULT_DERIVED_LINKS_MAX) {
+    console.warn(
+      `[adult-held] a list holds ${count} links (past ${ADULT_DERIVED_LINKS_MAX}); none is dropped`
+    );
   }
   return { v: 1, links: next };
 }
@@ -1379,13 +1596,34 @@ export function adultFilmLink(
   const src = new Set<string>();
   for (const shot of shots) {
     if (!shot) continue;
-    for (const key of adultRefKeys({ url: shot.url, entryId: shot.entryId })) src.add(key);
-    if (shot.pipUrl) for (const key of adultRefKeys({ url: shot.pipUrl })) src.add(key);
+    // Its id may be a job's (a Scene's take), as adultShotRefs asks.
+    for (const key of adultRefKeys({
+      url: shot.url,
+      entryId: shot.entryId,
+      promptId: shot.entryId,
+    })) {
+      src.add(key);
+    }
+    for (const url of [shot.pipUrl, shot.narrationUrl]) {
+      if (url) for (const key of adultRefKeys({ url })) src.add(key);
+    }
     const still = shot.stillEntryId?.trim();
     if (still) {
       src.add(`p:${still}`);
       src.add(`e:${still}`);
     }
+  }
+  // The sounds under it (adult/film-sounds.ts filmSoundRefs): one with no record holds nothing.
+  const under = entry.cutRecipe as {
+    audioBedUrl?: string | null;
+    sound?: { ambienceUrl?: string; effects?: readonly { url?: string }[] } | null;
+  };
+  for (const url of [
+    under.audioBedUrl,
+    under.sound?.ambienceUrl,
+    ...(under.sound?.effects ?? []).map(effect => effect?.url),
+  ]) {
+    if (url) for (const key of adultRefKeys({ url })) src.add(key);
   }
   const k = [
     `e:${entry.id}`,
@@ -1430,6 +1668,33 @@ export function withAdultDerivedEntryKeys(
 export const LINK_RECORD = 'link:';
 
 /**
+ * The link that says which bytes a hold's file has, as the server itself read them from that file
+ * for the hold (sqlite/adult-held.ts linkAdultFileReads). Its one key is the content's hash, its
+ * one source the hold.
+ */
+export function adultReadLinkId(holdId: string, fileKey: string, sha256: string): string {
+  return `read:${holdId}:${fileKey}:${sha256}`;
+}
+
+const READ_LINK_RECORD = /^link:read:([^]*):(f:[0-9a-f]{16}):([0-9a-f]{64})$/;
+
+/** What the server read of each hold's files, in one register: by the hold's id, then file key. */
+function adultReadsOf(register: AdultHeldRegister): Map<string, Map<string, Set<string>>> {
+  const reads = new Map<string, Map<string, Set<string>>>();
+  for (const [id, record] of Object.entries(register.entries)) {
+    if (!id.startsWith('link:read:')) continue;
+    const [, holdId, fileKey, sha256] = READ_LINK_RECORD.exec(id) ?? [];
+    if (!holdId || !fileKey || !sha256) continue;
+    // Only as the server writes it.
+    if (!record.from || record.k.length !== 1 || record.k[0] !== `h:${sha256}`) continue;
+    const files = reads.get(holdId) ?? new Map<string, Set<string>>();
+    files.set(fileKey, (files.get(fileKey) ?? new Set()).add(sha256));
+    reads.set(holdId, files);
+  }
+  return reads;
+}
+
+/**
  * The stricter of two marks. Level: one that isn't only waiting for the picture check of a file no
  * one could be traced to, so "only waiting" is never said of media held for more than that.
  */
@@ -1445,15 +1710,18 @@ function stricterMark(
  * The register with every link applied: each linked media held exactly while a source is, with
  * the strictest source mark (a chain — a film of a clip of a still — followed to the end). Records
  * of links whose sources all may leave are taken off. Returns `register` when nothing changed.
+ * `same`: what follows a content follows the picture's other versions too.
  */
 export function withAdultDerivedLinks(
   register: AdultHeldRegister,
-  links: AdultDerivedLinks
+  links: AdultDerivedLinks,
+  same: AdultSameContents = itself
 ): AdultHeldRegister {
   const ids = Object.keys(links.links);
   const base: Record<string, AdultHeldRecord> = {};
   for (const [id, record] of Object.entries(register.entries)) {
-    if (!id.startsWith(LINK_RECORD)) base[id] = record;
+    // Only what a link itself put here is worked out again: that always says what it follows.
+    if (!id.startsWith(LINK_RECORD) || !record.from) base[id] = record;
   }
   if (ids.length === 0 && Object.keys(base).length === Object.keys(register.entries).length) {
     return register;
@@ -1475,30 +1743,42 @@ export function withAdultDerivedLinks(
   };
   for (const [id, record] of Object.entries(base)) noteRecord(id, record);
   const entries = { ...base };
-  let pending = ids;
-  for (let round = 0; round < ADULT_ANCESTOR_DEPTH && pending.length; round += 1) {
-    const later: string[] = [];
-    let added = false;
-    for (const id of pending) {
-      const link = links.links[id]!;
-      let held: { id: string; state: GalleryAdultCheckState } | null = null;
-      for (const key of link.src) {
-        const mark = strictest.get(key);
-        if (mark && (!held || stricterMark(mark, held))) {
-          held = mark;
-        }
-      }
-      if (!held) {
-        later.push(id);
-        continue;
-      }
-      const record: AdultHeldRecord = { k: link.k, s: held.state, t: link.t, from: held.id };
-      entries[`${LINK_RECORD}${id}`] = record;
-      noteRecord(`${LINK_RECORD}${id}`, record);
-      added = true;
+  /** Holds a link as its strictest source is; false when that changes nothing. */
+  const follow = (id: string): boolean => {
+    const link = links.links[id]!;
+    let held: { id: string; state: GalleryAdultCheckState } | null = null;
+    for (const key of link.src.flatMap(each => sameKeys(each, same))) {
+      const mark = strictest.get(key);
+      if (mark && (!held || stricterMark(mark, held))) held = mark;
     }
-    if (!added) break;
-    pending = later;
+    if (!held) return false;
+    const old = entries[`${LINK_RECORD}${id}`];
+    if (old && !stricterMark(held, { id: old.from!, state: old.s })) return false;
+    const record: AdultHeldRecord = { k: link.k, s: held.state, t: link.t, from: held.id };
+    entries[`${LINK_RECORD}${id}`] = record;
+    noteRecord(`${LINK_RECORD}${id}`, record);
+    return true;
+  };
+  // A source is usually stored before what was made from it: one pass follows a whole chain. What
+  // a second pass still changes is followed link by link, until nothing changes: a chain has no
+  // length limit, and a loop ends, since a mark only ever gets stricter.
+  for (const id of ids) follow(id);
+  const changed = ids.filter(follow);
+  if (changed.length > 0) {
+    const madeFrom = new Map<string, string[]>();
+    for (const id of ids) {
+      for (const key of links.links[id]!.src) {
+        const made = madeFrom.get(key);
+        if (made) made.push(id);
+        else madeFrom.set(key, [id]);
+      }
+    }
+    for (let id = changed.pop(); id !== undefined; id = changed.pop()) {
+      const names = links.links[id]!.k.flatMap(each => sameKeys(each, same));
+      for (const key of [`e:${LINK_RECORD}${id}`, ...names]) {
+        for (const made of madeFrom.get(key) ?? []) if (follow(made)) changed.push(made);
+      }
+    }
   }
   const next = { v: 1 as const, entries };
   return JSON.stringify(next.entries) === JSON.stringify(register.entries) ? register : next;
@@ -1510,6 +1790,8 @@ export type AdultShotLike = {
   entryId?: string | null;
   promptId?: string | null;
   title?: string | null;
+  /** What a framed still was cut from (`url` is then the crop's own bytes). */
+  cutFrom?: string | null;
   /** A picture-in-picture or cutaway over it. */
   pipUrl?: string | null;
   /**
@@ -1518,63 +1800,152 @@ export type AdultShotLike = {
    * own to inherit the still's mark from).
    */
   stillEntryId?: string | null;
+  /** The line laid over it (a sound): asked about by its record alone, never checked as a picture. */
+  narrationUrl?: string | null;
 };
+
+/**
+ * One item of a film's kept list: a shot, or with `sound` (isAdultFilmSound) a line or another sound
+ * under them. Only the server sets it, as it writes the list.
+ */
+export type AdultFilmItem = AdultShotLike & { sound?: true };
 
 /**
  * What a finished film was made of, kept with it (a film job, a Cut render) so its download can be
  * checked again: a shot withheld after the encode holds the film.
  */
 export type AdultFilmRefs = {
-  shots: AdultShotLike[];
+  shots: AdultFilmItem[];
   /** The logo over the film, when it had one. */
   logo?: string;
+  /**
+   * sha256 of each picture, clip and sound the film holds that was sent inside the request. None in
+   * a list written by an earlier version.
+   */
+  contents?: string[];
 };
 
-const refText = (value: unknown, max = 4000): string | undefined =>
+const REF_TEXT_MAX = 4000;
+const refText = (value: unknown, max = REF_TEXT_MAX): string | undefined =>
   typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
 
-/** A film's shots and logo, as kept for the check at download. */
+/** A long picture sent inside the request: it is asked about before the film is made. */
+export const isAdultRefCutShort = (url: string | null | undefined): boolean =>
+  /^data:/i.test(url ?? '') && (url ?? '').length >= REF_TEXT_MAX;
+
+/** Is this a list written by an earlier version, by which the film can't be checked? */
+export const adultRefsCutShort = (refs: AdultFilmRefs): boolean =>
+  !refs.contents &&
+  [...refs.shots.flatMap(shot => [shot.url, shot.pipUrl]), refs.logo].some(isAdultRefCutShort);
+
+/** Why such a film stays, as it is about to be downloaded or kept. */
+export const adultCutShortFilmMessage = (how: 'downloaded' | 'kept'): string =>
+  `This film can’t be checked before it is ${how}: it was made by an earlier version. ` +
+  `Cut it again to ${how === 'kept' ? 'keep' : 'download'} it.`;
+
+/** Why a finished film or package stays: something sent with it needs a check, and none runs. */
+export const adultSentItemUncheckedMessage = (kind: 'film' | 'editor package'): string =>
+  `This ${kind} can’t be downloaded yet: something sent with it still needs the adult check. ` +
+  `${kind === 'film' ? 'Cut the film' : 'Make the package'} again to have it checked.`;
+
+/** A sound's address, as kept beside a film's shots; an inline one names no file. */
+const soundItem = (url: unknown, title?: string): AdultFilmItem[] => {
+  const address = refText(url);
+  return address && !address.startsWith('data:')
+    ? [{ url: address, ...(title ? { title } : {}), sound: true }]
+    : [];
+};
+
+/**
+ * Is this item of a kept list a sound? By the server's mark alone, and only on an address with at
+ * most a title: anything that names an entry, a job or a picture over it is a shot.
+ */
+export const isAdultFilmSound = (item: AdultFilmItem): boolean =>
+  item.sound === true &&
+  Boolean(refText(item.url)) &&
+  !item.entryId &&
+  !item.promptId &&
+  !item.stillEntryId &&
+  !item.pipUrl &&
+  !item.cutFrom &&
+  !item.narrationUrl;
+
+/**
+ * A film's shots and logo, as kept for the check at download. A sound is kept as one more item in
+ * `shots`, which every version asks about, marked `sound`: a shot's line right after it, the film's
+ * own (`sounds`) last, with no title (adult/film-sounds.ts reads them back apart). Of the shots only
+ * the fields named here are kept.
+ */
 export function adultFilmRefsOf(
   shots: readonly AdultShotLike[],
-  logo?: string | null
+  logo?: string | null,
+  sounds: readonly AdultMediaRef[] = [],
+  contents: readonly string[] = []
 ): AdultFilmRefs {
-  return {
-    shots: shots.map(shot => {
-      const url = refText(shot.url);
-      const entryId = refText(shot.entryId, 200);
-      const promptId = refText(shot.promptId, 200);
-      const stillEntryId = refText(shot.stillEntryId, 200);
-      const pipUrl = refText(shot.pipUrl);
-      const title = refText(shot.title, 200);
-      return {
+  const kept = shots.flatMap(shot => {
+    // What an inline picture was cut from is asked about too.
+    const inline = shot.url?.trim().startsWith('data:');
+    const url = (inline ? refText(shot.cutFrom) : undefined) ?? refText(shot.url);
+    const entryId = refText(shot.entryId, 200);
+    const promptId = refText(shot.promptId, 200);
+    const stillEntryId = refText(shot.stillEntryId, 200);
+    const pipUrl = refText(shot.pipUrl);
+    const title = refText(shot.title, 200);
+    return [
+      {
         ...(url ? { url } : {}),
         ...(entryId ? { entryId } : {}),
         ...(promptId ? { promptId } : {}),
         ...(stillEntryId ? { stillEntryId } : {}),
         ...(pipUrl ? { pipUrl } : {}),
         ...(title ? { title } : {}),
-      };
-    }),
+      },
+      ...soundItem(shot.narrationUrl, title),
+    ];
+  });
+  return {
+    shots: [...kept, ...sounds.flatMap(sound => soundItem(sound.url))],
     ...(refText(logo) ? { logo: refText(logo) } : {}),
+    ...(contents.length > 0 ? { contents: [...new Set(contents)] } : {}),
   };
 }
 
 /** Kept refs, read back; null when there are none to check (then the film may not leave). */
 export function normalizeAdultFilmRefs(value: unknown): AdultFilmRefs | null {
   if (!value || typeof value !== 'object') return null;
-  const raw = value as { shots?: unknown; logo?: unknown };
+  const raw = value as { shots?: unknown; logo?: unknown; contents?: unknown };
   if (!Array.isArray(raw.shots) || raw.shots.length === 0) return null;
   if (!raw.shots.every(shot => shot && typeof shot === 'object')) return null;
-  return adultFilmRefsOf(raw.shots as AdultShotLike[], refText(raw.logo));
+  const items = raw.shots as AdultFilmItem[];
+  // One that isn't a list of hashes can't be checked.
+  const contents = raw.contents ?? [];
+  if (!Array.isArray(contents) || !contents.every(each => /^[0-9a-f]{64}$/.test(String(each)))) {
+    return null;
+  }
+  return {
+    ...adultFilmRefsOf([], refText(raw.logo), [], contents as string[]),
+    // The mark is read back here, from the server's own list only.
+    shots: items.flatMap(item =>
+      isAdultFilmSound(item)
+        ? soundItem(item.url, refText(item.title, 200))
+        : adultFilmRefsOf([item]).shots
+    ),
+  };
 }
 
-/** Everything a shot is made of, as the held list is asked about it. */
+/**
+ * Everything a shot is made of, as the held list is asked about it. Its id is an entry's or a job's
+ * (a Scene's take), and may name another entry than its address does: every name is asked.
+ */
 export function adultShotRefs(shot: AdultShotLike): AdultMediaRef[] {
   const still = shot.stillEntryId?.trim();
   return [
-    { url: shot.url, entryId: shot.entryId, promptId: shot.promptId },
+    { url: shot.url, entryId: shot.entryId, promptId: shot.promptId || shot.entryId },
+    ...(shot.promptId && shot.entryId ? [{ promptId: shot.entryId }] : []),
+    ...(shot.cutFrom ? [{ url: shot.cutFrom }] : []),
     ...(shot.pipUrl ? [{ url: shot.pipUrl }] : []),
     ...(still ? [{ promptId: still, entryId: still }] : []),
+    ...(shot.narrationUrl ? [{ url: shot.narrationUrl }] : []),
   ];
 }
 
@@ -1603,19 +1974,36 @@ export function adultHeldIndexFromEntries(entries: readonly AdultMarked[]): Adul
 /* ---- films whose clips the server can't follow ---- */
 
 /**
- * What the exits say of a film the server can't check from its clips (2026-12-09), by kind and
- * cause. Only a true stitch is told to re-stitch.
+ * What the exits say of a film the server can't check from its clips, by cause: only what is so,
+ * with no word on what would let it go.
  */
 export const ADULT_COMPUTED_HOLD_REASONS = {
-  /** An "Assembled film" with no clip list, or one naming a clip no longer in the Gallery. */
-  filmClipsGone: 'its clips are no longer in the Gallery; cut it again to send it out',
-  /** A stitch with no clip list, or one naming a clip no longer in the Gallery. */
-  stitchClipsGone: 'its clips are no longer in the Gallery; re-stitch to send it out',
+  /** It names a clip that is no longer in the Gallery. */
+  clipsGone:
+    'some of its clips are no longer in the Gallery, so the film can’t be checked from them',
+  /** It was kept with no clip list (made by an earlier version). */
+  noClipList: 'it was kept without a list of its clips, so the film can’t be checked from them',
   /** A stitch with a clip no check ever marked. */
-  stitchClipUnchecked: 'a clip in it has no check of its own; re-stitch to send it out',
+  stitchClipUnchecked:
+    'a clip in it has no check of its own, so the film can’t be checked from its clips',
+  /** clipsGone, and the server checks its files and the film itself (adult/film-own-check-server.ts). */
+  filmChecking:
+    'some of its clips are no longer in the Gallery, so the film itself is being checked: try again in a few minutes',
+  /** The same, while that check has given no answer it could go by, or can't run. */
+  filmNoAnswer:
+    'some of its clips are no longer in the Gallery, and the adult check has no answer about the film itself yet: try again later',
+  /** The same, for a file larger than the app can read. */
+  filmTooLarge:
+    'some of its clips are no longer in the Gallery, and the film is too large to be checked itself',
 } as const;
 
 const COMPUTED_HOLD_REASONS = new Set<string>(Object.values(ADULT_COMPUTED_HOLD_REASONS));
+
+/** Of those, the ones the film only waits with: the server's own check of it decides. */
+export const ADULT_FILM_WAITS_REASONS: ReadonlySet<string | undefined> = new Set([
+  ADULT_COMPUTED_HOLD_REASONS.filmChecking,
+  ADULT_COMPUTED_HOLD_REASONS.filmNoAnswer,
+]);
 
 /** What the legacy-film rule reads of a Gallery row (the server's copy). */
 export type AdultLegacyFilmRow = AdultMarked & {
@@ -1661,12 +2049,8 @@ export function adultLegacyFilmHeld(
   if (own?.state === 'passed' && !own.inherited) return null;
   // Held already by its own mark (the register has it): nothing to add.
   if (isGalleryEntryHidden(film)) return null;
-  const gone =
-    kind === 'stitch'
-      ? ADULT_COMPUTED_HOLD_REASONS.stitchClipsGone
-      : ADULT_COMPUTED_HOLD_REASONS.filmClipsGone;
   const shots = (film.cutRecipe?.shots ?? []) as readonly AdultShotLike[];
-  if (shots.length === 0) return gone;
+  if (shots.length === 0) return ADULT_COMPUTED_HOLD_REASONS.noClipList;
   for (const shot of shots) {
     const entryId = shot?.entryId?.trim();
     const keys = [
@@ -1680,7 +2064,7 @@ export function adultLegacyFilmHeld(
         if (kind === 'stitch') return ADULT_COMPUTED_HOLD_REASONS.stitchClipUnchecked;
         continue;
       }
-      return gone;
+      return ADULT_COMPUTED_HOLD_REASONS.clipsGone;
     }
     if (kind === 'stitch' && !clip.adultCheck)
       return ADULT_COMPUTED_HOLD_REASONS.stitchClipUnchecked;
@@ -1760,12 +2144,26 @@ export function adultLegacyFilmNote(index: AdultHeldIndex, refs: readonly AdultM
   return adultComputedHoldNote(adultComputedHoldCounts(index, refs));
 }
 
+/** A reason said of several films. */
+const computedReasonForMany = (why: string): string =>
+  why
+    .replace('it was kept', 'they were kept')
+    .replace('a clip in it has no check of its own', 'a clip in each has no check of its own')
+    .replace(/\bits clips\b/g, 'their clips')
+    .replace('the film can’t', 'the films can’t')
+    .replace('the film itself is', 'the films themselves are')
+    .replace('about the film itself', 'about the films themselves')
+    .replace(
+      'the film is too large to be checked itself',
+      'the films are too large to be checked themselves'
+    );
+
 /** adultLegacyFilmNote's sentence(s) from counts by reason (a page has the server's reasons). */
 export function adultComputedHoldNote(counts: ReadonlyMap<string, number>): string {
   return [...counts]
     .map(
       ([why, count]) =>
-        `${plural(count, 'film')}: ${why.replace('send it out', `send ${count === 1 ? 'it' : 'them'} out`)}.`
+        `${plural(count, 'film')}: ${count === 1 ? why : computedReasonForMany(why)}.`
     )
     .join(' ');
 }
@@ -1777,6 +2175,15 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 /** "2 withheld pictures left out" — the note a route that skips held takes sends back. */
 export function adultHeldLeftOutMessage(count: number, noun = 'picture'): string {
   return `${plural(count, `withheld ${noun}`)} left out — the adult check hasn't passed ${count === 1 ? 'it' : 'them'}.`;
+}
+
+/**
+ * What a backup or an export was made without because it couldn't be told; '' for none. `again`: a
+ * file couldn't be read, so another try can help.
+ */
+export function couldNotCheckLeftOutMessage(count: number, again = false, noun = ''): string {
+  if (count <= 0) return '';
+  return `${noun ? plural(count, noun) : count} could not be checked, so ${count === 1 ? 'it was' : 'they were'} left out.${again ? ' Try again later.' : ''}`;
 }
 
 /**

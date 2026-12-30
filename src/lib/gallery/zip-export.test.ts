@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { readZipTextEntries } from '../storage/zip-read';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
-import { UNTRACED_WAITING_WHY } from '../adult/untraced-waiting';
+import { PICTURE_CHECK_NOT_READY_NOTE, UNTRACED_WAITING_WHY } from '../adult/untraced-waiting';
 import { downloadGalleryZipBundle } from './zip-export';
 
 function entry(id: string, files: string[], overrides: Partial<ComfyGalleryEntry> = {}) {
@@ -110,7 +110,7 @@ describe('Gallery ZIP built in the page (zip-export.ts)', () => {
       fetcher: fetcher(urls =>
         Response.json({
           held: urls.filter(url => url.includes('w.png')).map(url => ({ url, why: UNTRACED_WAITING_WHY })),
-          pictureCheckNotReady: true,
+          checkNote: PICTURE_CHECK_NOT_READY_NOTE,
         })
       ),
     });

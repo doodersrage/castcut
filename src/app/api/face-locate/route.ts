@@ -1,5 +1,6 @@
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { locateFaceInComfy } from '@/lib/face/locate-server';
+import { postedPictureFrom } from '@/lib/adult/named-source-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
 
 export const runtime = 'nodejs';
@@ -44,9 +45,12 @@ async function handlePost(request: Request) {
   }
   const comfyUrl = form.get('comfyUrl');
   try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
     return apiJson(
       await locateFaceInComfy({
-        bytes: new Uint8Array(await file.arrayBuffer()),
+        bytes,
+        // Often a picture the app has already: recorded with it.
+        madeFrom: await postedPictureFrom(request, form, bytes),
         mimeType: file.type || undefined,
         width,
         height,

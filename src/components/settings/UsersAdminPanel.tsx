@@ -72,6 +72,7 @@ export default function UsersAdminPanel() {
         groups={admin.groups}
         userForm={admin.userForm}
         setUserForm={admin.setUserForm}
+        userFormError={admin.userFormError}
         onSaveUser={admin.saveUser}
         onInviteUser={admin.inviteUser}
         onDeleteUser={admin.deleteUser}

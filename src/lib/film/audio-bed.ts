@@ -72,7 +72,13 @@ export async function resolveFilmAudioBedFromFile(file: File): Promise<{
   }
   const label = (file.name || 'audio-bed').trim() || 'audio-bed';
   const entryId = crypto.randomUUID();
-  const persisted = await persistGalleryOriginal(entryId, file);
+  let refused = '';
+  const persisted = await persistGalleryOriginal(entryId, file, {
+    onRefused: message => {
+      refused = message;
+    },
+  });
+  if (refused) throw new Error(refused);
   if (persisted && !persisted.skipped && persisted.originalUrl) {
     return { url: persisted.originalUrl, label };
   }

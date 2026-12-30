@@ -15,13 +15,15 @@ export function serverPassesEveryAsk(): () => void {
   onAdultReleaseAsked(
     (owner, asks) => {
       // A clip the server's own run withheld keeps its hold: its withheld verdict sticks.
-      const entries = readAdultHeldRegister(owner || null).entries;
+      const register = readAdultHeldRegister(owner || null);
+      const entries = register.entries;
       const granted = asks.filter(
         ask => !(ask.id.startsWith('clip:') && entries[ask.id]?.s === 'withheld')
       );
       liftAdultHolds(
         owner,
-        granted.map(ask => ask.id)
+        granted.map(ask => ask.id),
+        register
       );
       serverConfirmed(owner, ...new Set(granted.map(ask => ask.entryId)));
     },

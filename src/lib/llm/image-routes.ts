@@ -1,5 +1,5 @@
 import 'server-only';
-import { arriveEngineUpload } from '@/lib/media/arrival-upload-server';
+import { arriveEngineUpload, engineUploadFailed } from '@/lib/media/arrival-upload-server';
 
 import { NextResponse } from 'next/server';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
@@ -380,10 +380,7 @@ export function llmImageUploadHandlers(engineId: LlmImageEngineId) {
           comfyUrl: option.host,
         });
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : `${option.shortLabel} upload failed.`;
-        const status = /required|empty|must be|too large|12mb|invalid/i.test(message) ? 400 : 502;
-        return apiError(message, status);
+        return engineUploadFailed(error, `${option.shortLabel} upload failed.`);
       }
     },
     OPTIONS() {

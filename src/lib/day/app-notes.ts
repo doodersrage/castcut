@@ -49,6 +49,11 @@ export function isAppWrittenDayNote(notes: string): boolean {
   );
 }
 
+/** Whether `notes` is the starter Look's own text (never replaces Short's own starter note). */
+export function isStarterLookNote(notes: unknown): boolean {
+  return typeof notes === 'string' && STARTER_LOOK_NOTES.includes(notes.trim());
+}
+
 /** Any note the app wrote, in today's wording or an old one, or the starter Look's text. */
 export function isAppTextNote(notes: unknown): boolean {
   if (typeof notes !== 'string') return false;

@@ -739,9 +739,9 @@ export function intimateTextImpliesAct(text: string | null | undefined): boolean
   }
   return (
     INTIMATE_ACT_CUE.test(sample) ||
-    /\b(sex|fuck|nude\s+sex|vagina|penis|throat|elevator)\b/i.test(sample) ||
-    // A bare "collarbone" is no act: a mouth close to it in the same sentence is, or a second person.
-    /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b[^.!?\n]{0,32}\bcollarbone\b|\bcollarbone\b[^.!?\n]{0,32}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
+    /\b(sex|fuck|nude\s+sex|vagina|penis|elevator)\b/i.test(sample) ||
+    // Bare "collarbone" / "throat" is no act: a mouth/cup close to it in the same sentence is, or a second person.
+    /\b(tongue|lick(?:s|ing)?|laps?|lips|mouth|cups?)\b[^.!?\n]{0,32}\b(?:collarbone|throat)\b|\b(?:collarbone|throat)\b[^.!?\n]{0,32}\b(tongue|lick(?:s|ing)?|laps?|lips|mouth)\b/i.test(
       sample
     ) ||
     (/\bcollarbone\b/i.test(sample) &&
@@ -1537,8 +1537,18 @@ export function reinforceIntimateStillPrompt(
   }
   // Compact wall/chaise/chair/doggy recipes already carry headcount / pose / contact — don't re-stack locks.
   if (!compactRecipe) {
-    if (
+    // Only stamp duo headcount / cross-person touch locks when the prompt actually mentions a
+    // second person — a solo Story beat without "alone"/"solo" otherwise got "Two adults: ...
+    // no self-grab, no role-reversed hands" under a one-skeleton pose map.
+    const affirmativeNext = stripNegatedClauses(next);
+    const duoPrompt =
       !solo &&
+      (DUO_BEAT_RE.test(affirmativeNext) ||
+        /\b(?:you|your|yours)\b/i.test(affirmativeNext) ||
+        (/\b(?:he|his|him)\b/i.test(affirmativeNext) &&
+          /\b(?:she|her|hers)\b/i.test(affirmativeNext)));
+    if (
+      duoPrompt &&
       !/never twins|Two adults: Cast lead|no twin people|Exactly TWO adults|Exactly two adults/i.test(
         next
       )
@@ -1552,7 +1562,7 @@ export function reinforceIntimateStillPrompt(
     ) {
       next = `${next} ${INTIMATE_POSE_LOCK}`;
     }
-    if (!solo && !/Cross-person touch|two separate bodies|no floating third hand/i.test(next)) {
+    if (duoPrompt && !/Cross-person touch|two separate bodies|no floating third hand/i.test(next)) {
       next = `${next} ${INTIMATE_CONTACT_LOCK}`;
     }
   }

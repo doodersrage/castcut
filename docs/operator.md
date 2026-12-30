@@ -195,6 +195,8 @@ Also stored there when configured:
 
 Copy or snapshot `PROMPT_DATA_DIR` as part of host backups. Settings → Advanced can pull/push namespaces when storage is enabled.
 
+**If a notice says an adult check record is damaged:** administrators are told which account's it is (or that it is a deleted account's, with its id). Until it is repaired, films, backups and exports wait for everyone; no picture or film is changed or removed. Stop the app and copy the whole `PROMPT_DATA_DIR` folder before anything is repaired: that copy doesn't depend on the record.
+
 ## Upgrading {#upgrading}
 
 An upgrade keeps your data: the new version reads what the old one wrote. Still, take a way
@@ -244,6 +246,12 @@ desktop or `npm` install, the same backups and checks apply around installing th
 
    _Nothing went down_ and exit code 0 is the pass. Then open a shot with takes, Cut (the shots
    play, **Versions** lists yours), Film Director and Queue.
+
+After an upgrade, older pictures and clips that have no check of their own are read by the picture
+check in the background, while the app is idle and ComfyUI can be reached. **Heal & ready** says how
+far it is (_Pictures checked since the update: N of M_) and how many couldn't be read. Those are
+tried again without a restart. One that needs the adult check gets it when it is about to leave the
+app, so keep the vision model available for that. Everything stays visible meanwhile.
 
 **Rolling back**, when a count went down or something is wrong:
 
@@ -300,6 +308,15 @@ Settings → Users → **+ New user** → username + email → **Invite by email
 Forgot password on `/login` uses the same mailer and token store.
 
 Users can opt out of batch or security mail on their profile. Invites always send when SMTP is configured.
+
+### A user lost their authenticator
+
+An administrator can help a user who has 2FA on and no longer has the phone:
+
+1. Settings → Users: select the user, type a new password, **Save user**.
+2. Select the user again and choose **Impersonate**.
+3. On Profile, under **Two-factor authentication**, type that new password and choose **Disable TOTP**.
+4. Choose **Exit impersonation** in the menu, and give the user the new password. They change it on Profile, and can set up a new authenticator there.
 
 ---
 

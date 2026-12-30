@@ -1,3 +1,4 @@
+import { queueRatingOf } from '@/lib/adult/queue-rating';
 import type { MutableRefObject } from 'react';
 import type { ComfyImageModel } from '@/lib/comfy-models/client';
 import type { WorkflowParamValues } from '@/lib/comfyui/config';
@@ -57,7 +58,7 @@ export async function postQueueSinglePrompt(input: {
   vramGuard: { downgraded: boolean };
   tracker: Pick<ComfyUiTrackerApi, 'setComfyUiStatus' | 'setComfyUiJob' | 'trackComfyUiJob'>;
   identityRelocateAttemptRef: MutableRefObject<boolean>;
-}): Promise<string> {
+}): Promise<string | undefined> {
   const {
     engineAdapter,
     preparedPrompt,
@@ -87,6 +88,11 @@ export async function postQueueSinglePrompt(input: {
   const nativeExtend = clipMode === 'extend' && cloudNativeExtendEngines(engineAdapter.id);
   const usesInitImage = Boolean(inputImageFilename) && clipMode !== 't2v' && !nativeExtend;
 
+  if (options?.stillWanted?.() === false) {
+    setComfyUiStatus(null);
+    return undefined;
+  }
+  const rating = queueRatingOf({ rating: options?.rating, tool: input.pageTool ?? effectiveTool });
   const queued = await engineAdapter.postPrompt({
     prompt: preparedPrompt,
     negativePrompt,
@@ -98,6 +104,8 @@ export async function postQueueSinglePrompt(input: {
       : queueModel,
     params: queueParams,
     front: true,
+    ...(rating ? { rating } : {}),
+    ...(options?.repeatOf?.trim() ? { repeatOf: options.repeatOf.trim() } : {}),
     ...(cloudEngine
       ? {
           ...resolveCloudQueueExtras(engineAdapter.id, {
@@ -246,6 +254,7 @@ export async function postQueueSinglePrompt(input: {
         options?.sessionActiveLoraIds ?? resolveSharedEffectiveSessionLoraIds(queueModel),
       sessionLoraStrengthOverrides: resolveSharedEffectiveSessionLoraStrengthOverrides(queueModel),
       engineId: actualEngineId,
+      mood: options?.rating,
       ...(options?.adultGate
         ? {
             adultCheck: {

@@ -8,7 +8,8 @@ const LOOK_INTERVAL_MS = 15_000;
 
 /**
  * "Checking 120 imported pictures — 40 done" while imported pictures wait for their checks
- * (gallery/import-check-progress.ts); null when none do. Says so when they wait for a run.
+ * (gallery/import-check-progress.ts); else how far the check of the older
+ * pictures has got (the server's words); null when none is. Says so when they wait for a run.
  */
 export function useImportCheckProgressLine(): string | null {
   const [line, setLine] = useState<string | null>(null);
@@ -22,17 +23,13 @@ export function useImportCheckProgressLine(): string | null {
           import('@/lib/gallery/auto-vision-tags'),
         ]);
         const now = progress.trackImportCheckProgress(loadComfyGallery());
-        let waitingForRun = false;
-        if (now) {
-          waitingForRun = sceneRunGoing();
-          if (!waitingForRun) {
-            const response = await fetch('/api/adult-check', { credentials: 'same-origin' });
-            if (response.ok) {
-              waitingForRun = ((await response.json()) as { runGoing?: boolean }).runGoing === true;
-            }
-          }
-        }
-        if (!cancelled) setLine(progress.importCheckProgressLine(now, { waitingForRun }));
+        const response = await fetch('/api/adult-check', { credentials: 'same-origin' });
+        const server = response.ok ? await response.json() : {};
+        const waitingForRun = sceneRunGoing() || server.runGoing === true;
+        if (!cancelled)
+          setLine(
+            progress.importCheckProgressLine(now, { waitingForRun }) ?? server.olderPictures ?? null
+          );
       } catch {
         // The next update.
       }

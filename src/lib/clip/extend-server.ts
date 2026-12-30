@@ -4,7 +4,9 @@
  * a ComfyUI input. In-memory jobs, polled by the client.
  */
 
-import { linkToolOutput } from '@/lib/adult/tool-output-server';
+import { linkToolJobOutput, type ToolOutputSource } from '@/lib/adult/tool-output-server';
+import { isAuthEnabled } from '@/lib/auth/store';
+import { runAsComfyOwner } from '@/lib/comfyui/file-owner-server';
 import { renderSeed } from '../comfyui/test-seed';
 import { promises as fs } from 'node:fs';
 import { writeClipSource } from './clip-source-server';
@@ -18,7 +20,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { uploadComfyInputContent, type UploadMadeFrom } from '../comfyui/comfy-input-upload-server';
+import { readComfyInputCopy } from '../comfyui/input-store-server';
 import {
   extendDoneNoticeBody,
   EXTEND_OTHER_VOICE,
@@ -93,6 +96,7 @@ import {
   extendRestoreSkippedNote,
   type ExtendRestoreSkip,
   type ExtendRestoreReport,
+  type WordlessPartNote,
 } from './extend';
 import {
   hearSoundLine,
@@ -137,7 +141,12 @@ import {
   patchH3ReplayGraph,
 } from '../engine/h3-renderer';
 import { chatCompletion, visionCompletion } from '../llm/client';
-import { voiceAnchorClip, type VoiceAnchor } from '../cast/voice-anchor-server';
+import {
+  voiceAnchorClip,
+  VoiceClipNotRecordedError,
+  type VoiceAnchor,
+} from '../cast/voice-anchor-server';
+import { VOICE_CLIP_NOT_RECORDED } from '../cast/voice-words';
 import {
   resolveRequestLlmEnabled,
   resolveRequestLlmEndpoint,
@@ -432,7 +441,9 @@ async function pictureChanged(a: Buffer, b: Buffer): Promise<number> {
 
 async function keyframeEditor(
   baseUrl: string,
-  llm?: LlmRequestOptions
+  llm: LlmRequestOptions | undefined,
+  /** What the frames it is given are made from by then. */
+  madeFrom: () => UploadMadeFrom
 ): Promise<{
   edit: (
     png: Buffer,
@@ -476,6 +487,7 @@ async function keyframeEditor(
         bytes: new Uint8Array(png),
         filename: 'castcut-extend-keyframe-from.png',
         mimeType: 'image/png',
+        madeFrom: madeFrom(),
       });
       const their = lead === 'man' ? 'his' : 'her';
       const setting = place?.trim().replace(/[.\s]+$/, '');
@@ -541,6 +553,17 @@ async function keyframeEditor(
           () => null
         );
         const counts = counted?.available ? counted.counts : null;
+        const countUnchecked = !counted
+          ? 'faces and hands not checked (the detector did not answer)'
+          : !counted.available
+            ? `faces and hands not checked (${counted.reason?.trim() || 'the detector failed'})`
+            : counts && counts.faces == null && counts.hands == null
+              ? 'faces and hands not checked (the detector did not answer)'
+              : counts && counts.faces == null
+                ? 'faces not checked (the detector did not answer)'
+                : counts && counts.hands == null
+                  ? 'hands not checked (the detector did not answer)'
+                  : null;
         // A new place, not a new pose (a beat that "glanced around the room" moved her indoors):
         // most of the picture changed — a redraw, ranked last.
         const moved = await pictureChanged(png, drawn);
@@ -565,6 +588,7 @@ async function keyframeEditor(
           personChanged: changed,
           faceOff,
           handsOver,
+          countUnchecked,
           moved,
         });
         if (betterKeyframeDraft(score, best?.score ?? null)) {
@@ -633,6 +657,8 @@ export async function seedVrInstalled(
 
 /** The parts restoreStartFrame calls, swapped in tests (#373). */
 export type StartFrameRestoreDeps = {
+  /** What the frame is made from: without it, it isn't sent to be restored. */
+  madeFrom?: UploadMadeFrom;
   check?: (baseUrl: string) => Promise<SeedVrCheck>;
   restore?: (baseUrl: string, png: Buffer, width: number, height: number) => Promise<Buffer | null>;
 };
@@ -665,7 +691,13 @@ export async function restoreStartFrame(
     if (check !== 'installed') {
       return { skipped: check === 'missing' ? 'not-installed' : 'unchecked' };
     }
-    const restored = await (deps.restore ?? seedVrRestore)(baseUrl, png, meta.width, meta.height);
+    const restore: NonNullable<StartFrameRestoreDeps['restore']> =
+      deps.restore ??
+      ((url, frame, width, height) => {
+        if (!deps.madeFrom) throw new Error('A start frame must name what it was made from.');
+        return seedVrRestore(url, frame, width, height, deps.madeFrom);
+      });
+    const restored = await restore(baseUrl, png, meta.width, meta.height);
     return restored ?? { skipped: 'failed' };
   } catch (error) {
     rethrowIfAbandoned(error);
@@ -682,7 +714,8 @@ async function seedVrRestore(
   baseUrl: string,
   png: Buffer,
   width: number,
-  height: number
+  height: number,
+  madeFrom: UploadMadeFrom
 ): Promise<Buffer | null> {
   const sharp = (await import('sharp')).default;
   const scale = Math.min(2, RESTORE_LONG_SIDE / Math.max(width, height));
@@ -693,6 +726,7 @@ async function seedVrRestore(
     bytes: new Uint8Array(png),
     filename: 'castcut-extend-restore.png',
     mimeType: 'image/png',
+    madeFrom: madeFrom,
   });
   const graph = buildStillUpscaleGraph({
     image: uploaded.name,
@@ -856,6 +890,7 @@ async function faceAnchorFrame(input: {
   comfyUrl?: string;
   at: (name: string) => string;
   tag: string;
+  madeFrom: UploadMadeFrom;
 }): Promise<{ index: number; similarity: number | null } | null> {
   const { measureFaceMatchInComfy, FaceMatchNoFaceError } = await import('../face/match-server');
   const last = input.frames - 1;
@@ -883,6 +918,7 @@ async function faceAnchorFrame(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ file)),
       filename: 'castcut-extend-anchor.png',
       mimeType: 'image/png',
+      madeFrom: input.madeFrom,
     });
     const result = await measureFaceMatchInComfy({
       referenceUrl: input.referenceUrl,
@@ -951,7 +987,8 @@ export class DuoFacesUnfoundError extends Error {
  */
 async function duoFacePictures(
   baseUrl: string,
-  framePath: string
+  framePath: string,
+  madeFrom: UploadMadeFrom
 ): Promise<{ pictures: Array<{ image: string; shows: string }>; look: string } | null> {
   // Its parts pin their frames with the guide node (withH3Speakers).
   if (!(await h3ReferenceModelReady(baseUrl, { guide: true }))) return null;
@@ -962,6 +999,7 @@ async function duoFacePictures(
     bytes: new Uint8Array(frame),
     filename: 'castcut-extend-faces.png',
     mimeType: 'image/png',
+    madeFrom: madeFrom,
   });
   const { locateFacesInComfy } = await import('../face/locate-server');
   // The check waits for the job ComfyUI is running (a long render: minutes). On a 60 s limit it
@@ -997,6 +1035,7 @@ async function duoFacePictures(
       bytes: new Uint8Array(crop),
       filename: 'castcut-extend-face.png',
       mimeType: 'image/png',
+      madeFrom: madeFrom,
     });
     pictures.push({
       image: uploaded.name,
@@ -1026,7 +1065,8 @@ async function duoReferenceVideos(
   previous: string,
   firstClip: string,
   at: (name: string) => string,
-  k: number
+  k: number,
+  madeFrom: UploadMadeFrom
 ): Promise<Array<{ video: string; tells: string }>> {
   const cut = async (from: string, tail: boolean, name: string) => {
     await run(ffmpeg, [
@@ -1053,6 +1093,7 @@ async function duoReferenceVideos(
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ at(name))),
         filename: 'castcut-extend-ref.mp4',
         mimeType: 'video/mp4',
+        madeFrom: madeFrom,
       })
     ).name;
   };
@@ -1139,6 +1180,49 @@ async function h3ReferenceModelReady(
   );
 }
 
+/**
+ * A voice clip Make longer was given (a ComfyUI input), read before anything is rendered: what a
+ * part speaking in it makes is held while the clip the voice came from is. ComfyUI's, else the
+ * app's own copy.
+ */
+async function givenVoice(baseUrl: string, name: string): Promise<ToolOutputSource> {
+  const file = { filename: name, subfolder: '', type: 'input' };
+  const params = new URLSearchParams({ filename: name, type: 'input' });
+  const response = await fetch(`${baseUrl}/view?${params.toString()}`, {
+    signal: AbortSignal.timeout(60_000),
+  }).catch(() => null);
+  // The limit can run out while the body is read, too.
+  const read = response?.ok ? await response.arrayBuffer().catch(() => null) : null;
+  const bytes = read ? new Uint8Array(read) : readComfyInputCopy(file);
+  if (!bytes) throw new Error('That voice is gone from ComfyUI — keep a voice again.');
+  return { url: `/api/comfyui/view?${params.toString()}`, bytes, readFrom: null };
+}
+
+/**
+ * The longer clip, kept in ComfyUI's input folder and held while anything it was made from is: the
+ * first clip, the pictures its parts were given and the voice clips they spoke in
+ * (adult/tool-output-server.ts).
+ */
+export async function keepExtendedClip(input: {
+  baseUrl: string;
+  userId?: string | null;
+  bytes: Uint8Array;
+  clip: ToolOutputSource;
+  gathered: H3ReferenceGathered | null;
+  voices?: readonly ToolOutputSource[];
+}): Promise<Awaited<ReturnType<typeof uploadComfyInputContent>>> {
+  return uploadComfyInputContent({
+    baseUrl: input.baseUrl,
+    bytes: input.bytes,
+    filename: 'castcut-extended.mp4',
+    mimeType: 'video/mp4',
+    madeFrom: {
+      owner: input.userId ?? null,
+      sources: [input.clip, ...(input.gathered?.sources ?? []), ...(input.voices ?? [])],
+    },
+  });
+}
+
 async function h3ReferencePictures(
   baseUrl: string,
   input: ClipExtendInput
@@ -1149,12 +1233,13 @@ async function h3ReferencePictures(
       const { fetchFilmShotBytes } = await import('../video/shot-fetch');
       return fetchFilmShotBytes({ url, requestOrigin: input.requestOrigin, userId: input.userId });
     },
-    upload: (bytes, mimeType) =>
+    upload: (source, mimeType) =>
       uploadComfyInputContent({
         baseUrl,
-        bytes,
+        bytes: source.bytes,
         filename: 'castcut-extend-reference.png',
         mimeType,
+        madeFrom: { sources: source },
       }),
   });
 }
@@ -1255,6 +1340,9 @@ async function soundLongParts(
     heat?: SpokenLineHeat;
     lead?: 'woman' | 'man';
     comfyUrl?: string;
+    userId?: string | null;
+    /** What the clip was made from: its sound's copies of it follow them. */
+    madeFrom: readonly ToolOutputSource[];
   }
 ): Promise<string> {
   const SOUND_FADE = 0.4;
@@ -1271,6 +1359,8 @@ async function soundLongParts(
           : 'clean',
       lead: input.lead,
       comfyUrl: input.comfyUrl,
+      userId: input.userId,
+      alsoFrom: input.madeFrom,
     });
     const view = await fetch(
       `${comfyBaseUrl(input.comfyUrl)}${url.replace(/^\/api\/comfyui/, '')}`,
@@ -1320,17 +1410,24 @@ export type PartHearing = { heard: string } | { unheard: string };
  * What a rendered part (a local MP4) says, transcribed on ComfyUI by CastcutTranscribe; why not
  * when the node is missing or the hearing fails.
  */
-export async function hearPart(baseUrl: string, file: string): Promise<PartHearing> {
+export async function hearPart(
+  baseUrl: string,
+  file: string,
+  /** What the part is made from; null: not said, so it isn't sent. */
+  madeFrom: UploadMadeFrom | null
+): Promise<PartHearing> {
   const transcriber = await checkComfyNode(baseUrl, [COMFY_TRANSCRIBE_NODE]);
   if (transcriber.state !== 'found') {
     // Unknown (ComfyUI slow or down) is "couldn't be heard" too — never a pass (#294).
     return { unheard: transcribeNodeWhy(transcriber) };
   }
+  if (!madeFrom) return { unheard: 'what its part is made from isn’t known' };
   const uploaded = await uploadComfyInputContent({
     baseUrl,
     bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ file)),
     filename: 'castcut-extend-hear.mp4',
     mimeType: 'video/mp4',
+    madeFrom: madeFrom,
   }).catch(() => null);
   if (!uploaded) return { unheard: 'its part couldn’t be sent to ComfyUI' };
   const transcript = await transcribeInComfy(baseUrl, uploaded.name);
@@ -1368,7 +1465,8 @@ export async function partHeardWrong(
   line: string,
   /** What was heard and the verdict, for the server log (#240). */
   note: (heard: string, wrong: boolean) => void = () => undefined,
-  hear: (baseUrl: string, file: string) => Promise<PartHearing> = hearPart,
+  hear: (baseUrl: string, file: string) => Promise<PartHearing> = (url, part) =>
+    hearPart(url, part, null),
   /** A sound-only line's level (fileSoundLevel); null when its sound can't be read. */
   readLevel: (ffmpeg: string, file: string) => Promise<SoundLevel | null> = fileSoundLevel,
   /**
@@ -1405,9 +1503,15 @@ export async function partHeardWrong(
     return { wrong };
   }
   // Loudness first: a quiet part holds no voice, and needs no ComfyUI call.
-  // (No sound read at all is no voice: quiet, as before.)
   const loudest = await loudestDb(ffmpeg, file);
-  if (loudest === null || !(loudest > WORDLESS_SPEECH_DB)) return { wrong: false };
+  if (loudest === null) {
+    // No sound track holds no voice; one that couldn't be read wasn't checked (#391).
+    const read = await probe(ffmpeg, file).catch(() => null);
+    return read && !read.audio
+      ? { wrong: false }
+      : { wrong: false, unheard: 'its sound couldn’t be read' };
+  }
+  if (!(loudest > WORDLESS_SPEECH_DB)) return { wrong: false };
   const hearing = await heardOrWhy();
   if ('unheard' in hearing) return { wrong: false, unheard: hearing.unheard };
   const wrong = wordlessSpeaks(hearing.heard, loudest);
@@ -1907,8 +2011,9 @@ export async function planClipExtend(input: ClipExtendInput): Promise<{
 
 /**
  * A job as the journal keeps it (sqlite/server-jobs.ts): its stored shape, without the live
- * answer's linesHeardWrong and linesUnheard (#240), shotUnread (#417), engineFallback (#389),
- * voiceFallback (#418) and the restore counts (#373), so no stored job record gains a field.
+ * answer's linesHeardWrong and linesUnheard (#240), wordlessParts (#391), shotUnread (#417),
+ * engineFallback (#389), voiceFallback (#418) and the restore counts (#373), so no stored job
+ * record gains a field.
  */
 export function storedExtendJob(
   job: ClipExtendJob
@@ -1916,6 +2021,7 @@ export function storedExtendJob(
   ClipExtendJob,
   | 'linesHeardWrong'
   | 'linesUnheard'
+  | 'wordlessParts'
   | 'partsHardCut'
   | 'shotUnread'
   | 'engineFallback'
@@ -1926,6 +2032,7 @@ export function storedExtendJob(
   const {
     linesHeardWrong: _heard,
     linesUnheard: _unheard,
+    wordlessParts: _wordless,
     partsHardCut: _hardCut,
     shotUnread: _shot,
     engineFallback: _engine,
@@ -1952,13 +2059,13 @@ export function extendJobNotice(job: ClipExtendJob): {
       tone: 'danger',
     };
   }
-  if (job.linesHeardWrong?.length || job.linesUnheard?.length) {
+  if (job.linesHeardWrong?.length || job.linesUnheard?.length || job.wordlessParts?.length) {
     return {
       // Never said as if it passed (#240): which part still says something else, or couldn't
       // be heard.
       title: 'Your longer clip is ready — check what it says',
       body: [
-        extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard),
+        extendLinesHeardWrongNote(job.linesHeardWrong, job.linesUnheard, job.wordlessParts),
         extendPartsHardCutNote(job.partsHardCut),
         job.shotUnread?.trim() ?? '',
         job.engineFallback?.trim() ?? '',
@@ -1993,8 +2100,15 @@ export function extendJobNotice(job: ClipExtendJob): {
   };
 }
 
-/** Start a job; returns at once. Poll with {@link getClipExtendJob}. */
-export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
+/**
+ * Start a job; returns at once. Poll with {@link getClipExtendJob}. The whole job runs as
+ * `comfyOwner` (comfyOwnerOfRequest, taken as it starts; else the input's account): the request may
+ * be over by the time a file is sent.
+ */
+export function startClipExtendJob(
+  input: ClipExtendInput,
+  comfyOwner: string | null = input.userId?.trim() || (isAuthEnabled() ? null : '')
+): ClipExtendJob {
   const job: ClipExtendJob = { id: randomUUID(), status: 'running', done: 0, total: 0 };
   const owner = input.userId?.trim() || null;
   const record = () =>
@@ -2010,7 +2124,8 @@ export function startClipExtendJob(input: ClipExtendInput): ClipExtendJob {
       owners.delete(id);
     }
   }
-  void extendClip(input, progress => Object.assign(job, progress))
+  const begin = () => extendClip(input, progress => Object.assign(job, progress));
+  void (comfyOwner === null ? begin() : runAsComfyOwner(comfyOwner, begin))
     .then(result => Object.assign(job, { status: 'completed', ...result }))
     .catch(error =>
       Object.assign(job, {
@@ -2046,6 +2161,7 @@ export async function extendClip(
   linesHeardWrong?: string[];
   partsHardCut?: number[];
   linesUnheard?: string[];
+  wordlessParts?: WordlessPartNote[];
   shotUnread?: string;
   engineFallback?: string;
   faceDropped?: string;
@@ -2153,6 +2269,54 @@ export async function extendClip(
             partner: Boolean(input.speakers?.includes('partner')),
           })
         : '';
+    // The voice clips (or the plain sample) given, each read once, and those a part has been sent so far: what is made
+    // from such a part follows them too.
+    const givenVoices = new Map<string, ToolOutputSource>();
+    if (talks && voiceModel) {
+      for (const name of [input.voiceClip?.trim(), input.partnerVoiceClip?.trim()])
+        if (name && !givenVoices.has(name)) givenVoices.set(name, await givenVoice(baseUrl, name));
+    }
+    // The plain sample is spoken from only without a voice clip, and not by every line: one that
+    // can't be read stops the job only when a part is about to be sent it.
+    const sample = input.voiceClip?.trim() ? '' : (input.voiceSample?.trim() ?? '');
+    let sampleUnread: unknown = null;
+    if (talks && voiceModel && sample && !givenVoices.has(sample)) {
+      try {
+        givenVoices.set(sample, await givenVoice(baseUrl, sample));
+      } catch (error) {
+        sampleUnread = error;
+      }
+    }
+    const voicesUsed = new Set<ToolOutputSource>();
+    // What anything cut from the clip or its parts so far is made from: the first clip, the
+    // pictures the parts were given and the voice clips they spoke in. Each file the job sends to
+    // ComfyUI is recorded as made from them before it is sent, under the job's owner.
+    const madeOf = (): ToolOutputSource[] => [
+      {
+        url: input.clipUrl,
+        ...(input.clipPromptId ? { entryId: input.clipPromptId } : {}),
+        bytes: fetched.buffer,
+        readFrom: fetched.readFrom,
+      },
+      ...(gathered?.sources ?? []),
+      ...voicesUsed,
+    ];
+    const madeFrom = (): UploadMadeFrom => ({ sources: madeOf() });
+    // A voice clip cut from the first clip or a part made from it, held while either is. One that
+    // can't be recorded isn't kept: the parts go on without it, and the job says so.
+    let voiceNotRecorded = false;
+    const cutVoice = (clip: string, out: string): Promise<VoiceAnchor | null> =>
+      voiceAnchorClip({
+        ffmpeg,
+        baseUrl,
+        clip,
+        out,
+        userId: input.userId ?? null,
+        madeFrom: madeOf(),
+      }).catch(error => {
+        if (error instanceof VoiceClipNotRecordedError) voiceNotRecorded = true;
+        return null;
+      });
     let voiceAnchor: VoiceAnchor | null =
       h3 && voiceModel && input.lines?.some(line => line?.trim())
         ? (input.voiceClip?.trim()
@@ -2162,12 +2326,7 @@ export async function extendClip(
               }
             : null) ||
           (firstSpeaks && !firstConversation && !input.voiceSample?.trim()
-            ? await voiceAnchorClip({
-                ffmpeg,
-                baseUrl,
-                clip: at('piece0.mp4'),
-                out: at('voice.mp4'),
-              }).catch(() => null)
+            ? await cutVoice(at('piece0.mp4'), at('voice.mp4'))
             : null)
         : null;
     // Wordless H3 parts render long (M11 T13): their beats as timed blocks, up to 15 s a part —
@@ -2193,7 +2352,7 @@ export async function extendClip(
     // Two people: each part on H3's reference model given both faces, no keyframes (duoFacePictures).
     const duoFaces =
       h3 && (shot.people ?? 1) >= 2
-        ? await duoFacePictures(baseUrl, at('reference.png')).catch(error => {
+        ? await duoFacePictures(baseUrl, at('reference.png'), madeFrom()).catch(error => {
             // A face check that failed stops the clip; anything else keeps the one-person path.
             if (error instanceof DuoFacesUnfoundError) throw error;
             return null;
@@ -2225,7 +2384,7 @@ export async function extendClip(
     }
     const keyframes =
       h3 && !duoFaces && process.env.CASTCUT_EXTEND_KEYFRAMES !== 'off'
-        ? await keyframeEditor(baseUrl, input.llm)
+        ? await keyframeEditor(baseUrl, input.llm, madeFrom)
         : null;
     const groups =
       h3 && !keyframes && !input.lines?.some(line => line?.trim())
@@ -2264,6 +2423,7 @@ export async function extendClip(
         bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ at('reference.png'))),
         filename: 'castcut-extend-face.png',
         mimeType: 'image/png',
+        madeFrom: madeFrom(),
       });
       faceReference = `/api/comfyui/view?${new URLSearchParams({ filename: uploaded.name, type: 'input' }).toString()}`;
       facesImage = uploaded.name;
@@ -2276,6 +2436,8 @@ export async function extendClip(
     const partsHardCut: number[] = [];
     // Parts that couldn't be heard at all, and why (#240): listed like linesHeardWrong.
     const linesUnheard: string[] = [];
+    // Parts with no line that spoke, or couldn't be checked for speech (#391).
+    const wordlessParts: WordlessPartNote[] = [];
     // Parts kept from a redo made without the face picture (#443), and whether each says its line.
     const withoutFace: Array<{ part: number; lineRight: boolean }> = [];
     const keyframeMisses: string[] = [];
@@ -2313,6 +2475,7 @@ export async function extendClip(
           comfyUrl: input.comfyUrl,
           at,
           tag: String(k),
+          madeFrom: madeFrom(),
         }).catch(() => null);
         if (!anchor) {
           faceReference = null;
@@ -2366,13 +2529,16 @@ export async function extendClip(
       // softened ones, waxy. Their parts see the first clip's own look instead (DUO_LOOK_VIDEO).
       const startBytes =
         (wan || h3) && !(keyframes && k > 0) && !duoFaces
-          ? await extendStartFrame(baseUrl, matched, referenceDetail, restore)
+          ? await extendStartFrame(baseUrl, matched, referenceDetail, restore, {
+              madeFrom: madeFrom(),
+            })
           : matched;
       const lastFrame = await uploadComfyInputContent({
         baseUrl,
         bytes: new Uint8Array(startBytes),
         filename: 'castcut-extend-frame.png',
         mimeType: 'image/png',
+        madeFrom: madeFrom(),
       });
       const prefix = 'Castcut-extend';
       let prompt: Record<string, unknown>;
@@ -2414,6 +2580,7 @@ export async function extendClip(
             bytes: new Uint8Array(png),
             filename: 'castcut-extend-keyframe.png',
             mimeType: 'image/png',
+            madeFrom: madeFrom(),
           })
         ).name;
       }
@@ -2525,7 +2692,15 @@ export async function extendClip(
         // their faces (a talking part's <Video 1> is its voice: none there).
         const videos =
           duoFaces && !anchored && !endFrame
-            ? await duoReferenceVideos(ffmpeg, baseUrl, previous, at('piece0.mp4'), at, k)
+            ? await duoReferenceVideos(
+                ffmpeg,
+                baseUrl,
+                previous,
+                at('piece0.mp4'),
+                at,
+                k,
+                madeFrom()
+              )
             : undefined;
         prompt = anchored
           ? anchored
@@ -2592,6 +2767,7 @@ export async function extendClip(
           bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ at(`tail${k}.mp4`))),
           filename: 'castcut-extend-tail.mp4',
           mimeType: 'video/mp4',
+          madeFrom: madeFrom(),
         });
         prompt = buildLtx25ExtendGraph({
           lastFrame: lastFrame.name,
@@ -2609,8 +2785,19 @@ export async function extendClip(
         });
         saveNode = LTX25_EXTEND_SAVE_NODE;
       }
+      const sent = JSON.stringify([prompt, faceFreePrompt]);
+      if (sampleUnread && sent.includes(JSON.stringify(sample))) throw sampleUnread;
+      for (const [name, voice] of givenVoices) {
+        if (sent.includes(JSON.stringify(name))) voicesUsed.add(voice);
+      }
       let tailFiles: ComfyImageRef[] | undefined;
+      // A rendered part and its last frames, recorded as soon as the job has them: the job's own
+      // record leaves out a sound it loaded (graphJobSources), such as the plain voice sample.
+      let partJob = '';
+      const linkPart = (part: ComfyImageRef, tails: readonly ComfyImageRef[] = []) =>
+        linkToolJobOutput(input.userId, partJob, madeOf(), [part, ...tails]);
       const rendered = await runComfyUtilityGraph<ComfyImageRef>({
+        onQueued: id => (partJob = id),
         baseUrl,
         label: 'clip-extend',
         // A part waits its turn: six of them must not hold up renders already queued. The timeout
@@ -2631,6 +2818,7 @@ export async function extendClip(
             ? "the part's video wasn't saved"
             : 'A segment finished without a clip — check the ComfyUI log.'
         );
+      linkPart(rendered.result, tailFiles);
       await download(baseUrl, rendered.result, at(`seg${k}.bin`));
       // H3 can cut to a new shot mid-part (a wide of the sea between two close keyframes, live), or
       // say more than its line (about 1 in 10 voice-anchored parts, M11 T19 — heard by Castcut's
@@ -2697,7 +2885,7 @@ export async function extendClip(
                   );
                 },
                 async (url, clip) => {
-                  const result = await hearPart(url, clip);
+                  const result = await hearPart(url, clip, madeFrom());
                   if ('heard' in result) words = result.heard;
                   return result;
                 },
@@ -2705,6 +2893,11 @@ export async function extendClip(
                 { voiceClipWords: partClipWords, lines: partLines, promptText: partPromptText }
               ).catch((): PartHearingVerdict => ({ wrong: false, unheard: 'the hearing failed' }))
             : null;
+        if (hearing?.unheard) {
+          console.info(
+            `[extend] part ${k + 1}/${renders}, render ${render}/${CUT_RETRIES + 1}: couldn’t be heard (${hearing.unheard}) — line ${JSON.stringify(partLine.slice(0, 160))}`
+          );
+        }
         // Its words and its voice, apart: a part wrong only for the voice is said as that.
         const wordsWrong = Boolean(!cut && hearing?.wrong);
         const otherVoice =
@@ -2732,6 +2925,7 @@ export async function extendClip(
         if (wordsWrong && faceFreePrompt) renderWithoutFace = true;
         let againTails: ComfyImageRef[] | undefined;
         const again = await runComfyUtilityGraph<ComfyImageRef>({
+          onQueued: id => (partJob = id),
           baseUrl,
           label: 'clip-extend',
           priority: 'queue',
@@ -2749,6 +2943,7 @@ export async function extendClip(
         });
         // Finished without a file: the best of the tries so far.
         if (!again.result) break;
+        linkPart(again.result, againTails);
         file = at(`seg${k}-${render + 1}.bin`);
         await download(baseUrl, again.result, file);
         tailFiles = againTails;
@@ -2786,14 +2981,21 @@ export async function extendClip(
         if (keptTry.cut) {
           partsHardCut.push(extendPartNumber(k));
         }
-        if (unheard) {
+        if (wordlessPart) {
+          // One that spoke is said below, with whether turning it down worked. A cut one was never
+          // listened to.
+          const why = unheard || (keptTry.cut ? 'it still has a hard cut' : '');
+          if (!lineWrong && why) {
+            wordlessParts.push({ part: extendPartNumber(k), state: 'unchecked', why });
+          }
+        } else if (unheard) {
           linesUnheard.push(`part ${extendPartNumber(k)}: couldn’t be heard — ${unheard}`);
         }
       }
       // A wordless part still speaking after its retries: turned down to the room, so it says
       // nothing you can hear instead of garble (its sounds go down with it).
       if (wordlessPart && lineWrong) {
-        await run(ffmpeg, [
+        const lowered = await run(ffmpeg, [
           '-y',
           '-v',
           'error',
@@ -2814,7 +3016,20 @@ export async function extendClip(
           at(`seg${k}-quiet.bin`),
         ])
           .then(() => fs.rename(at(`seg${k}-quiet.bin`), at(`seg${k}.bin`)))
-          .catch(() => undefined);
+          .then(() => true)
+          .catch((error: unknown) => {
+            console.warn(`[extend] part ${k + 1}/${renders}: turning it down failed`, error);
+            return false;
+          });
+        if (lowered) {
+          console.info(`[extend] part ${k + 1}/${renders}: no line but it spoke, turned down`);
+        }
+        const said = keptTry?.wordsWrong ? keptTry.heard.trim().slice(0, 120) : '';
+        wordlessParts.push({
+          part: extendPartNumber(k),
+          state: lowered ? 'lowered' : 'loud',
+          ...(said ? { heard: said } : {}),
+        });
       }
       // The segment's colours matched at the seam: its first frame shows what the frame it started
       // from shows (WAN / H3: that frame; LTX: the tail's first frame), so the difference is only
@@ -2870,12 +3085,7 @@ export async function extendClip(
         !group &&
         input.lines?.[k]?.trim()
       ) {
-        voiceAnchor = await voiceAnchorClip({
-          ffmpeg,
-          baseUrl,
-          clip: at(`piece${k + 1}.mp4`),
-          out: at(`voice${k + 1}.mp4`),
-        }).catch(() => null);
+        voiceAnchor = await cutVoice(at(`piece${k + 1}.mp4`), at(`voice${k + 1}.mp4`));
       }
       // The partner's, likewise, from the first part they speak in.
       if (
@@ -2888,12 +3098,7 @@ export async function extendClip(
         !group &&
         input.lines?.[k]?.trim()
       ) {
-        partnerAnchor = await voiceAnchorClip({
-          ffmpeg,
-          baseUrl,
-          clip: at(`piece${k + 1}.mp4`),
-          out: at(`partner-voice${k + 1}.mp4`),
-        }).catch(() => null);
+        partnerAnchor = await cutVoice(at(`piece${k + 1}.mp4`), at(`partner-voice${k + 1}.mp4`));
       }
       pieces.push(at(`piece${k + 1}.mp4`));
       // Piece frame i is the segment's frame i + 1 (its first is dropped).
@@ -2943,30 +3148,36 @@ export async function extendClip(
           heat: input.heat,
           lead: input.lead,
           comfyUrl: input.comfyUrl,
+          userId: input.userId,
+          madeFrom: madeOf(),
         })
       : at('extended.mp4');
     const done = await probe(ffmpeg, final);
-    const kept = await uploadComfyInputContent({
+    const kept = await keepExtendedClip({
       baseUrl,
+      userId: input.userId,
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ final)),
-      filename: 'castcut-extended.mp4',
-      mimeType: 'video/mp4',
+      clip: { url: input.clipUrl, bytes: fetched.buffer, readFrom: fetched.readFrom },
+      gathered,
+      voices: [...voicesUsed],
     });
-    // Held while its source is (adult/tool-output-server.ts).
-    linkToolOutput(input.userId, { url: input.clipUrl, bytes: fetched.buffer }, [
-      { ...kept, filename: kept.name },
-    ]);
     return {
       url: `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`,
       seconds: Math.round((done.frames / 24) * 10) / 10,
       ...(faces.length ? { faces } : {}),
       ...(gathered ? extendReferenceReport(gathered) : {}),
       ...(gathered?.modelMissing ? { referenceModelMissing: true } : {}),
-      ...(voiceFallback ? { voiceFallback } : {}),
+      ...(voiceFallback || voiceNotRecorded
+        ? {
+            voiceFallback:
+              voiceFallback || `Parts were made without a kept voice: ${VOICE_CLIP_NOT_RECORDED}.`,
+          }
+        : {}),
       ...(keyframeMisses.length ? { keyframeMisses } : {}),
       ...(linesHeardWrong.length ? { linesHeardWrong } : {}),
       ...(partsHardCut.length ? { partsHardCut } : {}),
       ...(linesUnheard.length ? { linesUnheard } : {}),
+      ...(wordlessParts.length ? { wordlessParts } : {}),
       ...(shotUnread ? { shotUnread } : {}),
       ...(engineFallback ? { engineFallback } : {}),
       ...(withoutFace.length ? { faceDropped: extendWithoutFaceNote(withoutFace) } : {}),

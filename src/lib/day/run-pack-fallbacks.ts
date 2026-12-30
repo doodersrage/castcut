@@ -4,11 +4,11 @@
  * What it did says so in one line, counted by kind. The line is the only record: a run picked up
  * after a restart reads its counts back from it once, and adds to them. Pure.
  */
+import { castcutNodesPath } from '../app/ui-labels';
 import { castcutKindLabel } from '../castcut/nodes-setup';
 
 const START = 'Castcut nodes failed during this run: ';
-const END =
-  '. The app tried the slower way each time, so those steps may have taken longer. Check the nodes in Settings → ComfyUI → Castcut nodes.';
+const END = `. The app tried the slower way each time, so those steps may have taken longer. Check the nodes in ${castcutNodesPath()}.`;
 
 const isLine = (note: string) => note.startsWith(START);
 

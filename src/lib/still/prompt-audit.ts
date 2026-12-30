@@ -301,6 +301,8 @@ export function repairStillPrompt(
   }
   if (has('duo-says-alone')) {
     next = next
+      .replace(/\bExplicit solo photo:\s*/gi, 'Explicit sex photo: ')
+      .replace(/\bsolo photo:\s*/gi, '')
       .replace(/,\s*one (?:wo)?man alone(?=,|\.|;|$)/gi, '')
       .replace(/\bOne (?:wo)?man alone[.,]?\s*/g, '');
   }

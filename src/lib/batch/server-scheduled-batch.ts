@@ -1,3 +1,4 @@
+import { queueRatingOf } from '../adult/queue-rating';
 import { renderSeed } from '../comfyui/test-seed';
 import { clampScheduledBatchConfig, type ScheduledBatchConfig } from './scheduled-batch';
 import {
@@ -167,9 +168,36 @@ export function serverBatchGalleryEntry(input: {
   };
 }
 
+type ServerScheduledBatchResult = { prompts: string[]; queued: number };
+
+/** The batches running in this server now (globalThis: the tick and the route load apart). */
+function runningBatches(): Set<Promise<ServerScheduledBatchResult>> {
+  const scope = globalThis as {
+    __castcutScheduledBatches?: Set<Promise<ServerScheduledBatchResult>>;
+  };
+  return (scope.__castcutScheduledBatches ??= new Set());
+}
+
+/** The batch running now, or null: a call to its route can give up (5 minutes) long before it ends. */
+export function runningServerScheduledBatch(): Promise<ServerScheduledBatchResult> | null {
+  return [...runningBatches()].at(-1) ?? null;
+}
+
 export async function runServerScheduledBatch(
   configInput?: Partial<ScheduledBatchConfig>
-): Promise<{ prompts: string[]; queued: number }> {
+): Promise<ServerScheduledBatchResult> {
+  const run = runBatch(configInput);
+  runningBatches().add(run);
+  try {
+    return await run;
+  } finally {
+    runningBatches().delete(run);
+  }
+}
+
+async function runBatch(
+  configInput?: Partial<ScheduledBatchConfig>
+): Promise<ServerScheduledBatchResult> {
   const profile = await loadServerScheduledBatchProfile();
   const baseConfig = await resolveServerScheduledBatchConfig(profile);
   const config = clampScheduledBatchConfig({
@@ -279,6 +307,7 @@ export async function runServerScheduledBatch(
           prompt,
           model,
           params: paramsPerPrompt[index],
+          rating: queueRatingOf({ tool: config.target }),
         }))
       )
     );
@@ -310,11 +339,24 @@ export async function runServerScheduledBatch(
     try {
       await appendServerGalleryEntries(entries);
     } catch (error) {
-      // Its Gallery rows are written; the adult check record can't be read, so it isn't
-      // (logged and noticed in sqlite/adult-held.ts — every take is held meanwhile). The run
-      // goes on and counts as run: thrown, it was queued again on the next tick.
+      // The adult check record can't be read (logged and noticed in sqlite/adult-held.ts). Its new
+      // Gallery rows are stored all the same; if they couldn't be, that is said here. The run goes on and counts as run: thrown, it was
+      // queued again on the next tick.
       const { isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
       if (!isAdultRegisterUnreadable(error)) throw error;
+      if (error.galleryRowsLost) {
+        const { addServerNotice } = await import('../sqlite/server-notices');
+        const one = entries.length === 1;
+        addServerNotice({
+          key: `scheduled-batch-not-in-gallery:${queuedAt}`,
+          title: `${entries.length} scheduled batch picture${one ? ' is' : 's are'} not in the Gallery`,
+          body:
+            `${one ? 'It was' : 'They were'} sent to ComfyUI, but could not be saved in the ` +
+            `Gallery. Look for ${one ? 'it' : 'them'} in ComfyUI's output folder. The server ` +
+            'log says why.',
+          tone: 'danger',
+        });
+      }
     }
 
     if (useVisionRank && queuedPromptIds.length > config.count) {
@@ -328,7 +370,14 @@ export async function runServerScheduledBatch(
         comfyUrl: batchComfyUrl,
       });
       if (cull.culledPromptIds.length > 0) {
-        await removeServerGalleryEntriesByPromptIds(cull.culledPromptIds);
+        try {
+          await removeServerGalleryEntriesByPromptIds(cull.culledPromptIds);
+        } catch (error) {
+          // Rows whose holds are still to be recorded stay until they can be (logged and noticed in
+          // sqlite/adult-held.ts). The run counts as run, as above.
+          const { isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
+          if (!isAdultRegisterUnreadable(error)) throw error;
+        }
       }
       finalPrompts = cull.keptCandidates.map(entry => entry.prompt);
     }
@@ -361,8 +410,43 @@ export async function shouldRunServerScheduledBatch(
   if (!configClamped.enabled) {
     return false;
   }
+  // Its last run is written when it ends: until then it would look due again (#668).
+  if (runningServerScheduledBatch()) {
+    return false;
+  }
   const stored = await loadStored();
   const intervalMs = configClamped.intervalMinutes * 60_000;
   const last = stored.lastRunAt ?? 0;
   return now - last >= intervalMs;
+}
+
+/**
+ * The server's tick: is a batch due? A schedule that can't be read throws, in words the
+ * administrator's notice shows (own-call-notice-server.ts).
+ */
+export async function serverScheduledBatchDue(): Promise<boolean> {
+  let damaged = false;
+  try {
+    if (await shouldRunServerScheduledBatch(await resolveServerScheduledBatchConfig())) return true;
+    damaged = await storedScheduleIsDamaged();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Castcut couldn’t read the batch schedule from its database, so it can’t tell whether a batch is due. It looks again every minute. If this comes back after a restart, check that the disk with the data folder works and isn’t full. (${detail})`
+    );
+  }
+  if (damaged) {
+    throw new Error(
+      'The saved batch schedule is damaged and can’t be read, so no batch will start. Open Settings → Automation → Scheduled batch, switch on “Enable headless server batch” again, and check the options there.'
+    );
+  }
+  return false;
+}
+
+/** The schedule's record is there but isn't JSON: read as no schedule at all (kv.ts readKv). */
+async function storedScheduleIsDamaged(): Promise<boolean> {
+  const { isServerStorageEnabled, readServerStorage } = await import('../storage/server-storage');
+  if (!isServerStorageEnabled() || readServerStorage('scheduled-batch') !== null) return false;
+  const { kvKeyExists, kvScopeForUser } = await import('../sqlite/kv');
+  return kvKeyExists(kvScopeForUser(), 'scheduled-batch');
 }

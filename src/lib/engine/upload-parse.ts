@@ -12,10 +12,10 @@ export type ParsedEngineUpload = {
   engineUrl?: string;
   kind?: 'image' | 'mask';
   originalRef?: ComfyUploadOriginalRef;
-  /** Upload under the given filename (overwriting) instead of a content-addressed name. */
-  keepName?: boolean;
   /** The gallery address the picture was read from (adult-held-server.ts checks it). */
   sourceUrl?: string;
+  /** The others a picture made from several was read from: each is asked about too. */
+  moreSourceUrls?: string[];
 };
 
 const MAX_JSON_IMAGE_CHARS = 35_000_000;
@@ -113,8 +113,7 @@ async function parseMultipartUpload(request: Request): Promise<ParsedEngineUploa
   const engineUrl = formData.get('engineUrl')?.toString().trim() || comfyUrl || undefined;
   const kind = formData.get('kind')?.toString().trim() === 'mask' ? 'mask' : undefined;
   const originalRef = parseOriginalRef(formData.get('originalRef')?.toString());
-  const keepName = formData.get('keepName')?.toString().trim() === 'true' || undefined;
-  const sourceUrl = formData.get('sourceUrl')?.toString().trim().slice(0, 4000) || undefined;
+  const sources = sourcesNamed(formData.getAll('sourceUrl'));
 
   return {
     file: image,
@@ -122,9 +121,18 @@ async function parseMultipartUpload(request: Request): Promise<ParsedEngineUploa
     engineUrl,
     kind,
     originalRef,
-    ...(keepName ? { keepName } : {}),
-    ...(sourceUrl ? { sourceUrl } : {}),
+    ...sources,
   };
+}
+
+/** The addresses an upload names: every one, whole, however many a picture was made from. */
+function sourcesNamed(
+  given: readonly unknown[]
+): Pick<ParsedEngineUpload, 'sourceUrl' | 'moreSourceUrls'> {
+  const [sourceUrl, ...more] = new Set(
+    given.map(each => (typeof each === 'string' ? each.trim() : '')).filter(Boolean)
+  );
+  return { ...(sourceUrl ? { sourceUrl } : {}), ...(more.length ? { moreSourceUrls: more } : {}) };
 }
 
 async function parseJsonUpload(request: Request): Promise<ParsedEngineUpload> {
@@ -136,8 +144,8 @@ async function parseJsonUpload(request: Request): Promise<ParsedEngineUpload> {
     engineUrl?: string;
     kind?: string;
     originalRef?: unknown;
-    keepName?: unknown;
     sourceUrl?: unknown;
+    moreSourceUrls?: unknown;
   };
 
   if (!body.image?.trim()) {
@@ -152,19 +160,17 @@ async function parseJsonUpload(request: Request): Promise<ParsedEngineUpload> {
   const engineUrl = body.engineUrl?.trim() || comfyUrl || undefined;
   const kind = body.kind?.trim() === 'mask' ? 'mask' : undefined;
   const originalRef = parseOriginalRef(body.originalRef);
-  const keepName = body.keepName === true || undefined;
-  const sourceUrl =
-    typeof body.sourceUrl === 'string'
-      ? body.sourceUrl.trim().slice(0, 4000) || undefined
-      : undefined;
+  const sources = sourcesNamed([
+    body.sourceUrl,
+    ...(Array.isArray(body.moreSourceUrls) ? body.moreSourceUrls : []),
+  ]);
   return {
     file,
     comfyUrl,
     engineUrl,
     kind,
     originalRef,
-    ...(keepName ? { keepName } : {}),
-    ...(sourceUrl ? { sourceUrl } : {}),
+    ...sources,
   };
 }
 

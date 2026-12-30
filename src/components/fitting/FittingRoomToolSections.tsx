@@ -1,5 +1,6 @@
 'use client';
 
+import { shownPlateUrl } from '@/lib/gallery/shared-plate';
 import OutfitLookbookButton from '@/components/fitting/OutfitLookbookButton';
 import { useEffect, useState } from 'react';
 import OutfitKitShelf from '@/components/fitting/OutfitKitShelf';
@@ -176,7 +177,7 @@ export default function FittingRoomToolSections({ description, ...vm }: Props) {
       variant="roleplay"
     />
   );
-  const platePicture = referencePreviewUrl || referenceImageUrl;
+  const platePicture = referencePreviewUrl || shownPlateUrl(referenceImageUrl);
   // Starred and recently tried kits, first above the picker (OutfitKitShelf).
   // Re-drawn when the packshot list has loaded (the shelf showed names before that).
   useWardrobeGarmentThumbManifestGeneration();

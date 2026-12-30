@@ -8,10 +8,8 @@
  * debounced push clears the mark when it lands.
  */
 
+import { fitsKeepalive } from '../storage/keepalive-size';
 import { settingsWithoutSecrets } from './secret-fields';
-
-/** keepalive request bodies are capped (~64 KB); larger settings fall back to the next sync. */
-const KEEPALIVE_BODY_LIMIT = 60_000;
 
 let dirty = false;
 /** A fresh profile's copy has no maps until the first sync — never flush it over the server's. */
@@ -33,7 +31,8 @@ function flush(): void {
       namespace: 'settings-cache',
       data: data && typeof data === 'object' ? settingsWithoutSecrets(data) : data,
     });
-    if (body.length > KEEPALIVE_BODY_LIMIT || typeof fetch !== 'function') {
+    // Larger settings go with the full push, or the next sync.
+    if (!fitsKeepalive(body) || typeof fetch !== 'function') {
       return;
     }
     void fetch('/api/storage', {

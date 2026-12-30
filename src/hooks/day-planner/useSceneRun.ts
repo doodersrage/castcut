@@ -1,5 +1,6 @@
 'use client';
 
+import { isOversizedRunBundleMessage } from '@/lib/day/run-bundle-size';
 import {
   claimRunLock,
   releaseRunLock,
@@ -8,11 +9,9 @@ import {
 } from '@/lib/day/run-lock';
 import {
   applyServerRunTakes,
-  appliedServerSeq,
   askServerRun,
-  fetchServerRunPatches,
-  markServerSeq,
-  sendRunBundle,
+  pullServerRunPatches,
+  sendRunBundleWithReason,
 } from '@/lib/day/run-patches-client';
 import {
   claimServerRunLease,
@@ -77,6 +76,7 @@ import {
   keptTakeToCheck,
   takeUncheckedReasons,
 } from '@/lib/day/episode-run';
+import { withRunHeldTakes, type TakesHeld } from '@/lib/day/keep-held';
 import { checkNotRun, type CheckNotRun } from '@/lib/gallery/play-checks';
 import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
 import { SCENE_TAKE_NOTE_MAX, takeClipRejected } from '@/lib/day/scenes';
@@ -223,6 +223,13 @@ async function until(ready: () => boolean, timeoutMs: number): Promise<boolean> 
  * close. Each lands on its own Scene (SavedScene.renderingTakeIds) and the run settles from the
  * Gallery; Cancel then takes the jobs not started yet out of ComfyUI's queue.
  */
+/**
+ * What the adult check's list says of a take here: not asked, so none is kept. Since 2026-12-03
+ * every run is rendered on the server, which asks right before keeping one (keep-held.ts); a page's
+ * run only hands takes over (Queue all) and never gets as far as keeping.
+ */
+const NOT_ASKED: TakesHeld = () => 'unread';
+
 /** A run set to resume by itself goes on this long after the reload (the page's queue is up). */
 const RESUME_AFTER_RELOAD_MS = 4000;
 
@@ -515,18 +522,28 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       const castScenes = pageRef.current.castScenes;
       const pick =
         active?.id === sceneId
-          ? bestSceneTake(active, id => checks.get(id) ?? undefined, undefined, castScenes)
+          ? bestSceneTake(
+              active,
+              id => checks.get(id) ?? undefined,
+              NOT_ASKED,
+              undefined,
+              castScenes
+            )
           : null;
       // The run can be missing for a moment — the page's settings reloaded under it (a sync, a
       // remount): wait for it to come back. (Reading it at once threw, which ended the loop and
       // left the 2026-11-06 episode "running" with nothing running it; a loop error now pauses.)
       await until(() => Boolean(runRef.current?.auto), OPEN_TIMEOUT_MS);
       if (!runRef.current?.auto) throw new Error('the run was not there to record the take');
-      let run = runRef.current;
+      const heldSaid =
+        active?.id === sceneId
+          ? withRunHeldTakes(runRef.current, active, NOT_ASKED, pick, Date.now())
+          : { run: runRef.current, noRedo: false };
+      let run = heldSaid.run;
       const auto = run.auto!;
       const tries = (run.attempts?.[sceneId] ?? 0) + 1;
       // A miss, or only takes made before the shot changed: rendered again within the take limit.
-      const why = episodeRedoWhy(pick, auto.redo, tries);
+      const why = heldSaid.noRedo ? null : episodeRedoWhy(pick, auto.redo, tries);
       if (why !== null && runTakesTaken(run) + 1 < run.maxTakes) {
         save(withRunRedo(run, sceneId, `${name}: ${why} — rendering it again`));
         return true;
@@ -934,6 +951,9 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
   const [serverTick, setServerTick] = useState(0);
   const serverRunId = page.run?.onServer ? page.run.id : '';
   const serverRunLive = Boolean(serverRunId) && serverRunNeedsPolling(page.run);
+  // The run whose last step couldn't be applied here (pullServerRunPatches): said on its controls.
+  const [notShownRun, setNotShownRun] = useState('');
+  const serverRunNotShown = serverRunLive && notShownRun === serverRunId;
   useEffect(() => {
     if (!serverRunId || !serverRunLive) return;
     let stopped = false;
@@ -942,17 +962,19 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       if (busy || stopped) return;
       busy = true;
       try {
-        const answer = await fetchServerRunPatches(serverRunId, appliedServerSeq(serverRunId));
-        for (const row of answer?.patches ?? []) {
-          if (stopped) return;
-          pageRef.current.applyServerPatch(row.patch);
-          if (row.patch.run) runRef.current = row.patch.run;
-          await applyServerRunTakes(row.patch.takes, row.patch.dressPlates, {
-            characterId: row.patch.run?.castId,
-          });
-          markServerSeq(serverRunId, row.seq);
-          if (row.patch.run?.state !== 'running') setStopping(null);
-        }
+        await pullServerRunPatches(serverRunId, {
+          file: patch =>
+            applyServerRunTakes(patch.takes, patch.dressPlates, {
+              characterId: patch.run?.castId,
+            }),
+          page: patch => {
+            pageRef.current.applyServerPatch(patch);
+            if (patch.run) runRef.current = patch.run;
+            if (patch.run?.state !== 'running') setStopping(null);
+          },
+          stopped: () => stopped,
+          failed: failed => setNotShownRun(failed ? serverRunId : ''),
+        });
       } finally {
         busy = false;
       }
@@ -1063,9 +1085,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
             // Changed while it waited (cancelled, paused, replaced): this Start is dropped.
             const latestRun = runRef.current;
             if (!latestRun || latestRun.id !== run.id || latestRun.state !== run.state) return;
-            refused = (await sendRunBundle(bundle))
-              ? await askServerRun(run.id, 'start')
-              : 'its inputs did not reach the server';
+            const sendError = await sendRunBundleWithReason(bundle);
+            refused = sendError ?? (await askServerRun(run.id, 'start'));
           } catch (error) {
             refused = error instanceof Error ? error.message : 'its inputs could not be captured';
           }
@@ -1089,7 +1110,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         );
         pushSystemTrayMessage({
           text: notStartedTrayText(run.label, refused, {
-            startRetries: refused !== PLATE_CUTOUT_DIDNT_FINISH,
+            startRetries:
+              refused !== PLATE_CUTOUT_DIDNT_FINISH && !isOversizedRunBundleMessage(refused),
           }),
           tone: 'warning',
         });
@@ -1206,7 +1228,17 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
     [save]
   );
 
-  return { looping, start, starting, waitingForCutout, waitingForAdult, queueAll, stop, stopping };
+  return {
+    looping,
+    start,
+    starting,
+    waitingForCutout,
+    waitingForAdult,
+    serverRunNotShown,
+    queueAll,
+    stop,
+    stopping,
+  };
 }
 
 /**

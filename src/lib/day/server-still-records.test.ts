@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  applyServerRunPatch,
   applyServerStillTake,
   outfitNotRecordedNote,
   type ServerStillGalleryIo,
@@ -45,6 +46,7 @@ function stand(castThere = true) {
     record: () => undefined,
     poll: () => undefined,
     adult: () => undefined,
+    adultNow: () => undefined,
     recordOutfit: (castId, input) => {
       if (!castThere) return false;
       done.outfits.push({ castId, input });
@@ -73,6 +75,42 @@ describe('a server run’s still records what the page’s take records (setting
       },
     ]);
     assert.equal(done.poses.length, 1);
+  });
+
+  for (const [now, sent, then] of [
+    [undefined, 'pending', 'pending'],
+    ['pending', 'pending', 'pending'],
+    ['passed', 'pending', 'passed'],
+    ['withheld', 'pending', 'withheld'],
+    ['passed', 'withheld', 'withheld'],
+  ] as const) {
+    it(`applied again: sent as ${sent}, ${now ?? 'no mark'} by now, it is ${then}`, () => {
+      const { io } = stand();
+      let mark: string | undefined = now;
+      Object.assign(io, {
+        adult: (_: string, check: { state: string }) => void (mark = check.state),
+        adultNow: () => (mark ? { state: mark } : undefined),
+      });
+      io.known.add('job-1');
+      applyServerStillTake(take({ adultCheck: { state: sent } as RunPatchTake['adultCheck'] }), {}, io);
+      assert.equal(mark, then);
+    });
+  }
+
+  it('a patch: its takes are in the Gallery before its Scene is applied; not applied once the page is left', async () => {
+    const done: string[] = [];
+    const patch = { takes: [take()] };
+    const io = (left: boolean) => ({
+      file: async () => {
+        await new Promise(resolve => setImmediate(resolve));
+        done.push('takes');
+      },
+      page: () => void done.push('Scene'),
+      stopped: () => left,
+    });
+    assert.deepEqual([await applyServerRunPatch(patch, io(false)), done], [true, ['takes', 'Scene']]);
+    done.length = 0;
+    assert.deepEqual([await applyServerRunPatch(patch, io(true)), done], [false, ['takes']]);
   });
 
   it('a take with nothing to record records nothing (an older server, or a nude still)', () => {

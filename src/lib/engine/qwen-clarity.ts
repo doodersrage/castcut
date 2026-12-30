@@ -307,12 +307,30 @@ export type SanitizeOptions = {
   soloSubject?: boolean;
 };
 
+/**
+ * Trim, pad and compact a draft for a model. Never empty while the draft has words: a draft with
+ * no closing full stop runs into the padding sentence, and the compaction then drops the two as
+ * one stock sentence (#651). Such a draft is used without padding.
+ */
 export function sanitizeQwenPrompt(
   raw: string,
   detail: DetailLevel = 'balanced',
   input = '',
   model: ComfyImageModel = DEFAULT_COMFY_MODEL,
   options: SanitizeOptions = {}
+): string {
+  const prompt = shapeQwenPrompt(raw, detail, input, model, options);
+  return prompt.trim() || options.enforceMinimum === false
+    ? prompt
+    : shapeQwenPrompt(raw, detail, input, model, { ...options, enforceMinimum: false });
+}
+
+function shapeQwenPrompt(
+  raw: string,
+  detail: DetailLevel,
+  input: string,
+  model: ComfyImageModel,
+  options: SanitizeOptions
 ): string {
   const profile = resolveProfile(model);
   const { maxSentences, maxChars } = getDetailLimits(detail, model);

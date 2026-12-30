@@ -40,9 +40,9 @@ function deps(over: {
         const failure = over.fetchFails?.[url];
         if (failure) throw failure;
         lastUrl = url;
-        return { buffer: new TextEncoder().encode(url), contentType: 'image/webp' };
+        return { buffer: new TextEncoder().encode(url), contentType: 'image/webp', readFrom: null };
       },
-      upload: async (bytes: Uint8Array, mimeType: string) => {
+      upload: async ({ bytes }: { bytes: Uint8Array }, mimeType: string) => {
         const failure = over.uploadFails?.[lastUrl];
         if (failure) throw failure;
         const name = `uploaded${new TextDecoder().decode(bytes)}`;

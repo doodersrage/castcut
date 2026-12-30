@@ -19,6 +19,7 @@ import { withStoryOutfitImageClothes, salvageJsonArrayObjects,
   normalizeRoleplayCharacterName,
   parseRoleplayBio,
   parseRoleplayBioFromText,
+  readPastedRoleplayBio,
   isRoleplayBioComplete,
   normalizeAvoidedRoleplayNames,
   pickFreshRoleplayName,
@@ -158,6 +159,185 @@ describe('roleplay parsers', () => {
 
     assert.equal(parseRoleplayBioFromText('just a name'), null);
     assert.equal(isRoleplayBioComplete({ name: 'Mara', look: 'a coat' }), false);
+  });
+
+  it('keeps every line of every field of a pasted bible (#646)', () => {
+    const fields = {
+      look: 'ink-stained coat\ngold-rim glasses\n\na satchel',
+      personality: 'First line.\n\nSecond paragraph.\nThird line.',
+      catchphrase: 'notes first\n\nthen tea',
+    };
+    const text = (['look', 'personality', 'catchphrase'] as const)
+      .map(key => `${key[0].toUpperCase()}${key.slice(1)}: ${fields[key]}`)
+      .join('\n');
+    const expected = { name: 'Mara Quill', ...fields };
+    assert.deepEqual(parseRoleplayBioFromText(`Name: Mara Quill\n${text}`), expected);
+    // Windows line breaks, and blank lines between the fields.
+    assert.deepEqual(
+      parseRoleplayBioFromText(`Name: Mara Quill\n${text}`.replace(/\n/g, '\r\n')),
+      expected
+    );
+    assert.deepEqual(
+      parseRoleplayBioFromText(
+        `Name: Mara Quill\n\nLook: ${fields.look}\n\nPersonality: ${fields.personality}`
+      ),
+      { name: 'Mara Quill', look: fields.look, personality: fields.personality }
+    );
+    // The name comes from the page when the paste has none.
+    assert.deepEqual(parseRoleplayBioFromText(text, 'Mara Quill'), expected);
+  });
+
+  it('keeps a long field whole (#646)', () => {
+    const personality = 'Dry and loyal. '.repeat(120).trim();
+    const bio = parseRoleplayBioFromText(`Name: Mara\nLook: a coat\nPersonality: ${personality}`);
+    assert.equal(bio?.personality, personality);
+  });
+
+  it("splits a model's bible into its fields, several lines each (#646)", () => {
+    const expected = {
+      name: 'Mara Quill',
+      look: 'ink-stained coat\ngold-rim glasses',
+      personality: 'Dry.\n\nLoyal, always late.',
+      catchphrase: 'notes first',
+    };
+    const written = [
+      'Here is the bible:\n\nName: Mara Quill\nAppearance: ink-stained coat\ngold-rim glasses\nBio: Dry.\n\nLoyal, always late.\nPhrase: notes first',
+      '**Name:** Mara Quill\n\n**Look:** ink-stained coat\ngold-rim glasses\n\n**Personality:** Dry.\n\nLoyal, always late.\n\n**Catchphrase:** notes first',
+      '## Name:\nMara Quill\n## Look:\nink-stained coat\ngold-rim glasses\n## Personality:\nDry.\n\nLoyal, always late.\n## Catchphrase:\nnotes first',
+      // Another order.
+      'Catchphrase: notes first\nPersonality: Dry.\n\nLoyal, always late.\nLook: ink-stained coat\ngold-rim glasses\nName: Mara Quill',
+    ];
+    for (const text of written) assert.deepEqual(parseRoleplayBioFromText(text), expected, text);
+    // The writer's own answer is JSON, and keeps its lines too.
+    assert.deepEqual(parseRoleplayBio(expected), expected);
+  });
+
+  it('two labels for one field, in either order, both keep their text there (#646)', () => {
+    const rest = { name: 'Mara', look: 'a coat', personality: 'Dry.', catchphrase: 'notes first' };
+    const pairs = [
+      ['look', 'Look', 'Appearance'],
+      ['personality', 'Personality', 'Bio'],
+      ['catchphrase', 'Catchphrase', 'Phrase'],
+    ] as const;
+    for (const [field, main, other] of pairs) {
+      const others = (['look', 'personality', 'catchphrase'] as const)
+        .filter(key => key !== field)
+        .map(key => `${key}: ${rest[key]}`)
+        .join('\n');
+      const read = (first: string, second: string) =>
+        parseRoleplayBioFromText(`Name: Mara\n${first}: one\n${others}\n${second}: two\nthree`);
+      assert.deepEqual(read(other, main), { ...rest, [field]: 'one\ntwo\nthree' });
+      assert.deepEqual(read(main, other), { ...rest, [field]: `one\n${other}: two\nthree` });
+    }
+  });
+
+  it('keeps the lines that have no field of their own, and says which it left out (#650)', () => {
+    const labelled = 'Look: a coat\nPersonality: Dry.\nLoyal.\nCatchphrase: notes first';
+    const read = (text: string) => readPastedRoleplayBio(text);
+    const bio = { name: 'Mara', look: 'a coat', catchphrase: 'notes first' };
+    // Under the name, and before it.
+    for (const text of [`Name: Mara\nAge: 32\n---\n${labelled}`, `Age: 32\nName: Mara\n${labelled}`]) {
+      assert.deepEqual(read(text), {
+        bio: { ...bio, personality: 'Dry.\nLoyal.\nAge: 32' },
+        leftOut: [],
+      });
+    }
+    // A writer's opening words aren't the character.
+    assert.deepEqual(read(`Sure! Here it is.\n\n---\n# Mara\nName: Mara\n${labelled}`), {
+      bio: { ...bio, personality: 'Dry.\nLoyal.' },
+      leftOut: ['Sure! Here it is.', '# Mara'],
+    });
+    // "Name:" inside a text, when the name came from "Character:".
+    assert.deepEqual(
+      read('Character: Mara\nLook: a coat\nPersonality: Dry.\nName: she hates hers.\nLoyal.'),
+      {
+        bio: { name: 'Mara', look: 'a coat', personality: 'Dry.\nName: she hates hers.\nLoyal.' },
+        leftOut: [],
+      }
+    );
+    assert.deepEqual(read('Character: the lead\nName: Mara\nLook: a coat\nBio: dry'), {
+      bio: { name: 'Mara', look: 'a coat', personality: 'dry\nCharacter: the lead' },
+      leftOut: [],
+    });
+    // Longer than a name can be.
+    const long = 'Mara Quill of the Northern Harbour Office, Archivist';
+    const cut = read(`Name: ${long}\n${labelled}`)!;
+    assert.equal(cut.bio.name.length, 40);
+    // Whole, not the end of a word.
+    assert.deepEqual(cut.leftOut, [long]);
+    // No labels at all: nothing is an opening, and the order stays.
+    assert.deepEqual(read('Mara\na coat\nDry.\nHere is where she lives:\nthe harbour'), {
+      bio: {
+        name: 'Mara',
+        look: 'a coat',
+        personality: 'Dry.\nHere is where she lives:\nthe harbour',
+      },
+      leftOut: [],
+    });
+  });
+
+  it('reads labels in lists, italics and bold lines, without their marks (#650)', () => {
+    const expected = { name: 'Mara', look: 'a *red* coat', personality: 'Dry.' };
+    for (const mark of [
+      (label: string, text: string) => `- ${label}: ${text}`,
+      (label: string, text: string) => `1. ${label}: ${text}`,
+      (label: string, text: string) => `2) **${label}:** ${text}`,
+      (label: string, text: string) => `• ${label}: ${text}`,
+      (label: string, text: string) => `*${label}:* ${text}`,
+      (label: string, text: string) => `* _${label}_: ${text}`,
+      (label: string, text: string) => `**${label}: ${text}**`,
+      (label: string, text: string) => `### ${label}:\n${text}`,
+    ]) {
+      const text = [
+        mark('Name', expected.name),
+        mark('Look', expected.look),
+        mark('Personality', expected.personality),
+      ].join('\n');
+      assert.deepEqual(readPastedRoleplayBio(text), { bio: expected, leftOut: [] }, text);
+    }
+    // Marks in the text itself stay.
+    assert.equal(
+      parseRoleplayBioFromText('Name: Mara\nLook: *red* coat\nPersonality: dry')?.look,
+      '*red* coat'
+    );
+  });
+
+  it('a label written a second time is text, not a new field (#646)', () => {
+    const bio = parseRoleplayBioFromText(
+      'Name: Mara\nLook: a coat\nPersonality: Dry.\nLook: at me when I talk.\nBio: none of your business.'
+    );
+    assert.equal(bio?.look, 'a coat');
+    assert.equal(
+      bio?.personality,
+      'Dry.\nLook: at me when I talk.\nBio: none of your business.'
+    );
+    assert.equal(
+      parseRoleplayBioFromText('Character: the lead\nName: Mara\nLook: a coat\nBio: dry')?.name,
+      'Mara'
+    );
+  });
+
+  it('keeps the lines of a bible pasted without labels (#646)', () => {
+    assert.deepEqual(
+      parseRoleplayBioFromText('Mara\n\na coat\ngold glasses\n\nDry.\n\nLoyal.\nLate.'),
+      { name: 'Mara', look: 'a coat\ngold glasses', personality: 'Dry.\n\nLoyal.\nLate.' }
+    );
+    assert.deepEqual(parseRoleplayBioFromText('Mara\na coat\nDry.\n\nLoyal.'), {
+      name: 'Mara',
+      look: 'a coat',
+      personality: 'Dry.\n\nLoyal.',
+    });
+    assert.deepEqual(parseRoleplayBioFromText('Name: Mara\na coat\nDry.\nLoyal.'), {
+      name: 'Mara',
+      look: 'a coat',
+      personality: 'Dry.\nLoyal.',
+    });
+    // Only the personality has no label.
+    assert.deepEqual(parseRoleplayBioFromText('Name: Mara\nLook: a coat\nDry.\nLoyal.'), {
+      name: 'Mara',
+      look: 'a coat',
+      personality: 'Dry.\nLoyal.',
+    });
   });
 
   it('reads scene arrays from a wrapper object', () => {

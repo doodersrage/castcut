@@ -1,5 +1,6 @@
 'use client';
 
+import { plateUrl, shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { storyCompanionRating, storyPoseForcePeople } from '@/lib/story/scene-people';
 import { composedPoseForScene } from '@/lib/pose/compose';
 import { useMemo } from 'react';
@@ -68,7 +69,10 @@ export default function StoryBeatPosePreview({
   // People → Solo on an adult story draws one figure, as the queue does.
   const soloStory = adult && roleplayCache?.intimateMix === 'solo';
   // Her picture behind the figure in the editor: the story's reference image.
-  const backdropUrl = roleplayCache?.referenceImageUrl?.trim() || undefined;
+  const backdropUrl =
+    shownPlateUrl(
+      plateUrl(roleplayCache?.referenceImageUrl, roleplayCache?.referenceImageFilename)
+    ) || undefined;
   const rawSceneText = useMemo(
     () =>
       sceneTextFromStoryPoseInput({

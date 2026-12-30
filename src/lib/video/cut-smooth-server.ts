@@ -8,7 +8,7 @@ import 'server-only';
 
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
-import { uploadComfyInputContent } from '../comfyui/comfy-input-upload-server';
+import { uploadComfyInputContent, type UploadedFile } from '../comfyui/comfy-input-upload-server';
 import {
   comfyBaseUrl,
   resolveComfyNode,
@@ -16,6 +16,7 @@ import {
   type ComfyHistoryEntry,
   type ComfyImageRef,
 } from '../comfyui/comfy-utility-graph-server';
+import { markAdultFileFullCheck, recordAdultHeldDerived } from '../sqlite/adult-held';
 import { FILM_FPS } from './film-fps';
 
 export const RIFE_MODEL = 'rife_v4.26.safetensors';
@@ -78,24 +79,96 @@ function savedVideo(entry: ComfyHistoryEntry): ComfyImageRef | undefined {
   );
 }
 
+/** The shot a clip to smooth was read from. */
+export type SmoothSource = {
+  url: string;
+  entryId?: string;
+  /** The hash of its file as it was read, before any conversion. */
+  sha256: string;
+  /** Whose render it is. */
+  owner: string | null;
+  /** Its picture check let it go; false: that can't be told. */
+  passed: boolean;
+};
+
+/**
+ * May this shot's clip be sent to be smoothed? 'waiting': not while its picture check hasn't let it
+ * go (or its adult check withholds it); 'unknown': that can't be told now.
+ */
+export async function smoothSourceState(
+  shot: { url: string; entryId?: string },
+  who: { userId: string | null; requestOrigin?: string }
+): Promise<'passed' | 'waiting' | 'unknown'> {
+  const { untracedWaitingAddresses } = await import('../adult/untraced-egress-server');
+  const { keptMediaOf } = await import('../adult/kept-media-address');
+  const { isAppMediaViewAddress } = await import('./shot-fetch');
+  const url = shot.url.trim();
+  const entryId = shot.entryId?.trim();
+  const staying = await untracedWaitingAddresses(
+    [url, ...(entryId ? [`/api/gallery/media/${encodeURIComponent(entryId)}`] : [])],
+    { userId: who.userId }
+  );
+  const answers = [...staying.values()];
+  if (answers.some(answer => answer !== 'unread')) return 'waiting';
+  // An address that is none of the app's own pictures has no check to ask about.
+  const known =
+    Boolean(entryId) ||
+    /^data:/i.test(url) ||
+    keptMediaOf(url) !== null ||
+    isAppMediaViewAddress(url, who.requestOrigin);
+  return known && answers.length === 0 ? 'passed' : 'unknown';
+}
+
+/**
+ * The staged clip follows the shot it was read from: held while that is, by its address, its Gallery
+ * entry or its content. Throws when that can't be written: the clip is then not sent.
+ */
+function tieToShot(
+  source: SmoothSource,
+  staged: { filename: string; subfolder?: string; type?: string }
+): void {
+  const { url, entryId, sha256, owner } = source;
+  try {
+    if (!source.passed) markAdultFileFullCheck(staged);
+    recordAdultHeldDerived(
+      owner,
+      [{ url, sha256, ...(entryId ? { entryId } : {}) }],
+      [staged],
+      [url]
+    );
+  } catch (error) {
+    try {
+      markAdultFileFullCheck(staged);
+    } catch {
+      // Nothing can be written now: it still gets its own picture check before it leaves.
+    }
+    throw error;
+  }
+}
+
 /**
  * The clip at `file` (an MP4) smoothed to twice its frames, written to `out`; false when it
- * already runs at the film's rate or more (nothing written).
+ * already runs at the film's rate or more (nothing written). What ComfyUI gets and what it makes
+ * follow `source`, the shot the clip was read from.
  */
 export async function smoothClipFile(input: {
   ffmpeg: string;
   file: string;
   out: string;
+  source: () => Promise<SmoothSource>;
   comfyUrl?: string;
 }): Promise<boolean> {
   const fps = await clipFps(input.ffmpeg, input.file);
   if (!fps || fps >= SMOOTH_ENOUGH_FPS) return false;
   const baseUrl = comfyBaseUrl(input.comfyUrl);
+  const source = await input.source();
   const staged = await uploadComfyInputContent({
     baseUrl,
     bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ input.file)),
     filename: 'castcut-smooth-in.mp4',
     mimeType: 'video/mp4',
+    // Under its final name, before anything is sent.
+    madeFrom: { link: (file: UploadedFile) => tieToShot(source, file) },
   });
   const rendered = await runComfyUtilityGraph<ComfyImageRef>({
     baseUrl,
@@ -106,7 +179,12 @@ export async function smoothClipFile(input: {
       file: staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name,
       fps,
     }),
-    read: savedVideo,
+    read: entry => {
+      const made = savedVideo(entry);
+      // Before it is recorded as the owner's.
+      if (made && !source.passed) markAdultFileFullCheck(made);
+      return made;
+    },
   });
   if (!rendered.result) throw new Error('Smoothing a clip finished without a video.');
   const view = new URLSearchParams({

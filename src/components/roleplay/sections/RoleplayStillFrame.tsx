@@ -25,6 +25,7 @@ import {
   clipLabel,
   isBusyStatus,
   ROLEPLAY_OVERLAY_BTN_CLASS,
+  stillIsBeingChecked,
   stillLabel,
 } from '@/components/roleplay/roleplay-story-helpers';
 import { useGalleryJobEntry } from '@/hooks/useGalleryJobEntry';
@@ -33,6 +34,7 @@ import { daySlotJobProgress } from '@/lib/day/slot-progress';
 export function RoleplayStillFrame({
   beat,
   liveUrl,
+  clipHeld = null,
   onOpen,
   onRetry,
   onRetryClip,
@@ -41,6 +43,8 @@ export function RoleplayStillFrame({
 }: {
   beat: RoleplayStoryBeat;
   liveUrl: string | null;
+  /** Why its clip isn't in `beat` (shown-takes.ts): the still is drawn, the clips still page. */
+  clipHeld?: string | null;
   onOpen?: () => void;
   onRetry?: () => void;
   onRetryClip?: () => void;
@@ -73,11 +77,14 @@ export function RoleplayStillFrame({
   const busy = isBusyStatus(beat.stillStatus) || clipBusy || Boolean(liveUrl && !completedUrl);
   // Queue position / render % from the job's gallery entry (clip first while it's the busy one).
   const jobEntry = useGalleryJobEntry(clipBusy ? beat.clipPromptId : beat.promptId);
-  const job = daySlotJobProgress({
-    stillStatus: clipBusy ? beat.clipStatus : beat.stillStatus,
-    entry: jobEntry,
-    livePreview: Boolean(liveUrl),
-  });
+  const checking = !clipBusy && stillIsBeingChecked(beat);
+  const job = checking
+    ? null
+    : daySlotJobProgress({
+        stillStatus: clipBusy ? beat.clipStatus : beat.stillStatus,
+        entry: jobEntry,
+        livePreview: Boolean(liveUrl),
+      });
   const jobLabel = job
     ? clipBusy && job.phase === 'rendering'
       ? job.percent === null
@@ -86,12 +93,17 @@ export function RoleplayStillFrame({
       : job.label
     : null;
   const motionLabel = clipLabel(beat);
-  const label = jobLabel || motionLabel || stillLabel(beat, liveUrl);
+  const label =
+    jobLabel ||
+    motionLabel ||
+    (clipHeld && !beat.stillStatus ? clipHeld : stillLabel(beat, liveUrl));
   const clickable = Boolean(openableUrl && onOpen);
   const canRetry = Boolean(!motionClip && onRetry && canRetryRoleplayStill(beat));
   const canRetryClip = Boolean(onRetryClip && canRetryRoleplayClip(beat));
-  const canPageClips = Boolean(motionClip && onSelectClipTake && clipTakes.length > 1);
-  const canPageStills = Boolean(!motionClip && onSelectTake && takes.length > 1);
+  const canPageClips = Boolean(
+    (motionClip || clipHeld) && onSelectClipTake && clipTakes.length > 1
+  );
+  const canPageStills = Boolean(!motionClip && !canPageClips && onSelectTake && takes.length > 1);
   const pageIndex = canPageClips ? clipTakeIndex : takeIndex;
   const pageCount = canPageClips ? clipTakes.length : takes.length;
   const canPage = canPageClips || canPageStills;

@@ -1,24 +1,32 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { chooseAction, confirmAction } from '@/components/ui/ConfirmDialog';
 import FilmReviewShare from '@/components/character/FilmReviewShare';
 import { cutRecipeSummary, isCutRecipe } from '@/lib/video/cut-recipe';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { recipeShapeAndSize, recutFilm } from '@/lib/film/recut';
+import { NLE_MISSING_SOUNDS_LINE, nlePackageMessage } from '@/lib/film/nle-export';
+import { recutQuestion } from '@/lib/film/recut-left-out';
 import { FILM_SHAPES, normalizeFilmShape, type FilmShape } from '@/lib/video/resolution';
 
 /**
  * Under a film on the Cast page: what's in it (its shots, from the cut recipe) and Re-cut —
- * the same cut in another shape or size, saved as a new film.
+ * its shots in another shape or size, saved as a new film.
  */
 export default function FilmRecutPanel({
   entry,
   characterName,
+  inCut = false,
 }: {
   entry: ComfyGalleryEntry;
   characterName: string;
+  /** Shown on Cut itself: nothing to open. */
+  inCut?: boolean;
 }) {
+  const router = useRouter();
   const recipe = isCutRecipe(entry.cutRecipe) ? entry.cutRecipe : null;
   const start = recipeShapeAndSize(recipe?.resolution);
   const [shape, setShape] = useState<FilmShape>(start.shape === 'wide' ? 'vertical' : 'wide');
@@ -38,7 +46,24 @@ export default function FilmRecutPanel({
     );
   }
 
+  /** What Re-cut leaves out is said first (#780); true for "Re-cut anyway". */
+  const askFirst = async () => {
+    const question = { ...recutQuestion(recipe, { inCut }), testId: 'film-recut-ask' };
+    if (inCut) return confirmAction({ ...question, confirmLabel: 'Re-cut anyway' });
+    const answer = await chooseAction({
+      ...question,
+      confirmLabel: 'Open Cut',
+      alternateLabel: 'Re-cut anyway',
+    });
+    if (answer === 'confirm') {
+      const castId = entry.characterId?.trim();
+      router.push(castId ? `/cut?character=${encodeURIComponent(castId)}` : '/cut');
+    }
+    return answer === 'alternate';
+  };
+
   const run = async () => {
+    if (!(await askFirst())) return;
     setBusy(true);
     setStatus('Re-cutting…');
     try {
@@ -75,6 +100,7 @@ export default function FilmRecutPanel({
         url?: string;
         shots?: number;
         skipped?: number;
+        musicLeftOut?: boolean;
         error?: string;
       };
       if (!response.ok || !body.url) throw new Error(body.error ?? `HTTP ${response.status}`);
@@ -83,10 +109,7 @@ export default function FilmRecutPanel({
       document.body.appendChild(link);
       link.click();
       link.remove();
-      setStatus(
-        `Downloading ${body.shots} shots with the timeline (FCPXML for Resolve, Premiere, Final Cut; EDL; subtitles).` +
-          (body.skipped ? ` ${body.skipped} shot(s) could not be fetched — see README.txt.` : '')
-      );
+      setStatus(nlePackageMessage(body));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not export this film.');
     } finally {
@@ -163,11 +186,17 @@ export default function FilmRecutPanel({
           variant="ghost"
           disabled={busy}
           data-testid="film-export-editor"
-          title="A zip with the shots and a timeline for DaVinci Resolve, Premiere Pro or Final Cut, plus subtitles"
+          title={`A zip with the shots, music, timeline (DaVinci Resolve, Premiere Pro or Final Cut), and subtitles. ${NLE_MISSING_SOUNDS_LINE}`}
           onClick={() => void exportForEditor()}
         >
           Export for an editor
         </Button>
+        <p
+          className="type-caption text-[var(--text-muted)]"
+          data-testid="film-export-missing-sounds"
+        >
+          {NLE_MISSING_SOUNDS_LINE}
+        </p>
       </div>
       {status ? (
         <p

@@ -7,6 +7,7 @@
  * on the run's own queue, and the clip queued on the same queue as the takes. Run-loop-server.ts
  * waits for it and files it on the still and its take.
  */
+import { copyToInputs } from '@/lib/media/picture-io';
 import sharp from 'sharp';
 import {
   runDayAnimate,
@@ -154,7 +155,7 @@ export async function runServerAnimate(
   const scene = state.sceneTool.scenes?.find(entry => entry.id === sceneId);
   if (!scene) return { endPoseNote: '', error: 'The Shot is gone.' };
   // The kept take on the card (as the page opens a Scene): the still the clip starts from.
-  const working = sceneWorkingPatch(scene, state.sceneTool);
+  const working = sceneWorkingPatch(scene, state.sceneTool, 'all');
   state.sceneTool = { ...state.sceneTool, ...working, activeSceneId: sceneId };
   state.patches.push({ ...working, activeSceneId: sceneId });
   const slot = sceneSlotOf(state.sceneTool.slots);
@@ -265,13 +266,8 @@ export async function runServerAnimate(
         videoTool: () => video,
         nodeTypes: () =>
           fetchComfyObjectInfoNodeTypes({ apiUrl: deps.comfyUrl } as never).catch(() => null),
-        uploadInput: async ({ imageUrl: url, filename }) => {
-          const blob = await io.loadBlob([url]);
-          const uploaded = await io.upload(
-            new File([blob], filename, { type: blob.type || 'image/png' })
-          );
-          return uploaded?.filename;
-        },
+        uploadInput: async ({ imageUrl: url, filename }) =>
+          (await copyToInputs(io, url, filename))?.filename,
         framing: url => talkingStillFramingOnServer(framingSteps, url),
         framedStill: async url => {
           const filename = await framedTalkingStillOnServer(framingSteps, url);

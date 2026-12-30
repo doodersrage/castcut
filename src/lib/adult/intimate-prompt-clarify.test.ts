@@ -145,6 +145,16 @@ describe('intimate-prompt-clarify', () => {
     assert.match(out, /CLOTHING LOCK CRITICAL|suggestive heat/i);
   });
 
+  it('does not stamp duo or cross-person contact locks when no partner is mentioned', () => {
+    const out = reinforceIntimateStillPrompt(
+      'She grips the window frame with both hands, arching back as dawn spills across the glass, robe slipping to her thighs.'
+    );
+    assert.doesNotMatch(
+      out,
+      /Two adults: Cast lead|Cross-person touch|no self-grab|no role-reversed/i
+    );
+  });
+
   it('locks adult Day stills against invented book/reading props', () => {
     const out = reinforceIntimateStillPrompt(
       'MOOD: intimate duo sex still\nPARTNERS: Exactly TWO adults\nbeat: missionary on a rumpled bed with afternoon light through blinds'
@@ -361,6 +371,32 @@ describe('a one-person scene gets no two-person locks', () => {
     assert.match(out, /Two adults/i);
   });
 
+  it('a solo candle-pillar beat mentioning collarbone and wet lips stays one person', () => {
+    // Live 2026-12-22 (Castcut_16802 / 16804): bare "collarbone" triggered the whole duo clarify block.
+    const solo =
+      'Malinda leans back against a velvet-draped pillar, holding a lit candle near her collarbone. ' +
+      'The firelight highlights her wet lips as she looks toward the camera.';
+    const out = reinforceIntimateStillPrompt(solo);
+    assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person|Mouths stay apart/i);
+  });
+
+  it('a solo throat-touch beat does not get two-person locks', () => {
+    // Live 2026-12-23 (c0e57144): bare "throat" triggered the whole duo clarify block.
+    const solo =
+      "Malinda's fingers slide up her own neck, thumb pressing lightly against the base of her throat, " +
+      'eyes drifting shut in anticipation.';
+    const out = reinforceIntimateStillPrompt(solo);
+    assert.doesNotMatch(out, /Two adults|partner|sex act|Cross-person/i);
+  });
+
+  it('does not add "Mouths stay apart" when lips are on an ear and collarbone is elsewhere', () => {
+    // Live 2026-12-22 (Castcut_16798): "lips brushing your ear" + "collarbone catching the light".
+    const duo =
+      'Malinda guides your hips onto the silk bench, lips brushing your ear as her thighs press into your waist, ' +
+      'her collarbone catching the candlelight.';
+    const out = reinforceIntimateStillPrompt(duo);
+    assert.doesNotMatch(out, /Mouths stay apart/i);
+  });
   describe('the wall stance', () => {
     const WARNING =
       'DUO VISIBLE: partner head and torso share the frame mid-contact with Cast — never omit or crop the partner; never a solo nude pin-up with one leg against the wall and nobody else in frame.';

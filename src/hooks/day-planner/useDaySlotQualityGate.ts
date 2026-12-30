@@ -92,7 +92,7 @@ export function useDaySlotQualityGate(
   }
 ) {
   const { autoReviewStills, busy, mounted, queueSlot, rerollNudgeRef, shared, slots, stills } = ctx;
-  const { poseGuideExpectRef, poseVariantRef, wordsOnlyRedoRef } = ctx;
+  const { poseGuideExpectRef, poseVariantRef, pressBoard, wordsOnlyRedoRef } = ctx;
   const { plate, toolSettings, wardrobeLabelFor, stillsRef, updateToolSettings } = ctx;
   const { leadNoun, poseMissRedo } = ctx;
 
@@ -223,6 +223,7 @@ export function useDaySlotQualityGate(
     // lock failed. Solo only: with a companion in frame the reviewer cannot say which face to match.
     const referenceUrl = companionsPossible ? '' : plate?.imageUrl?.trim() || '';
 
+    const board = pressBoard(true);
     void (async () => {
       try {
         setQualityStatus(`Reviewing ${target.label}…`);
@@ -264,6 +265,12 @@ export function useDaySlotQualityGate(
           label: target.label,
         };
         const review = await reviewStill(reviewInput, PAGE_REVIEW_CHECKS);
+        // Another Cast, Short or shot is open: the redo would be made there.
+        if (!board.same()) {
+          recordGalleryPlayChecks(targetStill.promptId, review.checks);
+          setQualityStatus(null);
+          return;
+        }
         if (review.poseCheckOff) {
           poseCheckOffRef.current = review.poseCheckOff;
           setPoseCheckOff(review.poseCheckOff);
@@ -424,7 +431,7 @@ export function useDaySlotQualityGate(
                 )
               : `Requeueing ${target.label}: ${decision.reasons.join(', ')}.`
           );
-          await queueSlot(target);
+          await queueSlot(target, { redo: true });
         }
       } catch (error) {
         // Stop for a while so a missing vision model doesn't error on every slot; then try again.
@@ -459,6 +466,7 @@ export function useDaySlotQualityGate(
     poseGuideExpectRef,
     poseVariantRef,
     wordsOnlyRedoRef,
+    pressBoard,
     queueSlot,
     rerollNudgeRef,
     shared,

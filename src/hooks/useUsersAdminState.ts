@@ -53,6 +53,47 @@ const EMPTY_GROUP_FORM: GroupFormState = {
   quotaMaxPerMinute: '',
 };
 
+/** The form as it is filled from a stored account. */
+const userFormOf = (user: AuthUserPublic): UserFormState => ({
+  username: user.username,
+  password: '',
+  role: user.role,
+  groupIds: user.groupIds,
+  blockedFeatures: user.blockedFeatures,
+  enabled: user.enabled,
+  quotaMaxPerMinute: user.quotaMaxPerMinute ? String(user.quotaMaxPerMinute) : '',
+  exportEnabled: Boolean(user.exportEnabled),
+  email: user.email ?? '',
+  emailNotifyBatch: user.emailNotifyBatch !== false,
+  emailNotifySecurity: user.emailNotifySecurity !== false,
+});
+
+const groupFormOf = (group: AuthGroup): GroupFormState => ({
+  name: group.name,
+  description: group.description ?? '',
+  blockedFeatures: group.blockedFeatures,
+  quotaMaxPerMinute: group.quotaMaxPerMinute ? String(group.quotaMaxPerMinute) : '',
+});
+
+/**
+ * What a form sends: all of it for a new record, else only what was edited since it was filled.
+ * The page may be older than the record.
+ */
+function editsOf<T extends { quotaMaxPerMinute: string }>(form: T, filled: T | null) {
+  const plain = (value: unknown) =>
+    JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
+  const edited: Record<string, unknown> = Object.fromEntries(
+    Object.entries(form).filter(
+      ([key, value]) => !filled || plain(value) !== plain(filled[key as keyof T])
+    )
+  );
+  if ('quotaMaxPerMinute' in edited) {
+    // (Null, not left out: an emptied quota is removed.)
+    edited.quotaMaxPerMinute = form.quotaMaxPerMinute ? Number(form.quotaMaxPerMinute) : null;
+  }
+  return edited;
+}
+
 export function useUsersAdminState() {
   const [users, setUsers] = useState<AuthUserPublic[]>([]);
   const [groups, setGroups] = useState<AuthGroup[]>([]);
@@ -74,7 +115,13 @@ export function useUsersAdminState() {
     groupIds: [] as string[],
   });
   const [status, setStatus] = useState<string | null>(null);
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  /** Why the open user form was not saved: shown beside its buttons, a page away from `status`. */
+  const [userFormError, setUserFormError] = useState<string | null>(null);
+  const [selectedUserId, setUserId] = useState<string | null>(null);
+  const setSelectedUserId = useCallback((id: string | null) => {
+    setUserFormError(null);
+    setUserId(id);
+  }, []);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [userForm, setUserForm] = useState<UserFormState>(EMPTY_USER_FORM);
   const [groupForm, setGroupForm] = useState<GroupFormState>(EMPTY_GROUP_FORM);
@@ -154,21 +201,7 @@ export function useUsersAdminState() {
         setUserForm(EMPTY_USER_FORM);
         return;
       }
-      setUserForm({
-        username: selectedUser.username,
-        password: '',
-        role: selectedUser.role,
-        groupIds: selectedUser.groupIds,
-        blockedFeatures: selectedUser.blockedFeatures,
-        enabled: selectedUser.enabled,
-        quotaMaxPerMinute: selectedUser.quotaMaxPerMinute
-          ? String(selectedUser.quotaMaxPerMinute)
-          : '',
-        exportEnabled: Boolean(selectedUser.exportEnabled),
-        email: selectedUser.email ?? '',
-        emailNotifyBatch: selectedUser.emailNotifyBatch !== false,
-        emailNotifySecurity: selectedUser.emailNotifySecurity !== false,
-      });
+      setUserForm(userFormOf(selectedUser));
     });
   }, [selectedUser]);
 
@@ -178,63 +211,53 @@ export function useUsersAdminState() {
         setGroupForm(EMPTY_GROUP_FORM);
         return;
       }
-      setGroupForm({
-        name: selectedGroup.name,
-        description: selectedGroup.description ?? '',
-        blockedFeatures: selectedGroup.blockedFeatures,
-        quotaMaxPerMinute: selectedGroup.quotaMaxPerMinute
-          ? String(selectedGroup.quotaMaxPerMinute)
-          : '',
-      });
+      setGroupForm(groupFormOf(selectedGroup));
     });
   }, [selectedGroup]);
 
   async function inviteUser() {
     setStatus(null);
+    setUserFormError(null);
     const response = await fetch('/api/auth/invite', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: selectedUser?.id,
         username: userForm.username,
-        role: userForm.role,
-        groupIds: userForm.groupIds,
-        blockedFeatures: userForm.blockedFeatures,
-        enabled: userForm.enabled,
-        quotaMaxPerMinute: userForm.quotaMaxPerMinute
-          ? Number(userForm.quotaMaxPerMinute)
-          : undefined,
-        exportEnabled: userForm.exportEnabled,
-        email: userForm.email,
-        emailNotifyBatch: userForm.emailNotifyBatch,
-        emailNotifySecurity: userForm.emailNotifySecurity,
+        ...editsOf(userForm, selectedUser && userFormOf(selectedUser)),
       }),
     });
-    const data = (await response.json()) as { error?: string; message?: string };
+    const data = (await response.json()) as {
+      error?: string;
+      message?: string;
+      user?: AuthUserPublic;
+    };
     if (!response.ok) {
-      setStatus(data.error ?? 'Failed to send invite.');
-      return;
+      setUserFormError(data.error ?? 'Failed to send invite.');
+      if (!data.user) return;
+    } else {
+      setStatus(data.message ?? 'Invite sent.');
     }
-    setStatus(data.message ?? 'Invite sent.');
     await refresh();
+    // The account exists now, even when only its mail failed: the next press is about that one.
+    if (data.user) setUserId(data.user.id);
   }
 
   async function saveUser() {
     setStatus(null);
+    setUserFormError(null);
     const response = await fetch('/api/auth/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: selectedUser?.id,
-        ...userForm,
-        quotaMaxPerMinute: userForm.quotaMaxPerMinute
-          ? Number(userForm.quotaMaxPerMinute)
-          : undefined,
+        username: userForm.username,
+        ...editsOf(userForm, selectedUser && userFormOf(selectedUser)),
       }),
     });
     const data = (await response.json()) as { error?: string };
     if (!response.ok) {
-      setStatus(data.error ?? 'Failed to save user.');
+      setUserFormError(data.error ?? 'Failed to save user.');
       return;
     }
     setStatus('User saved.');
@@ -249,10 +272,8 @@ export function useUsersAdminState() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: selectedGroup?.id,
-        ...groupForm,
-        quotaMaxPerMinute: groupForm.quotaMaxPerMinute
-          ? Number(groupForm.quotaMaxPerMinute)
-          : undefined,
+        name: groupForm.name,
+        ...editsOf(groupForm, selectedGroup && groupFormOf(selectedGroup)),
       }),
     });
     const data = (await response.json()) as { error?: string };
@@ -429,6 +450,7 @@ export function useUsersAdminState() {
     selectedUserAnalytics,
     userForm,
     setUserForm,
+    userFormError,
     groupForm,
     setGroupForm,
     inviteUser,

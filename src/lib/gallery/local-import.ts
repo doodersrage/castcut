@@ -2,6 +2,7 @@ import { importedEntryAdultMark } from './picture-check';
 import { addComfyGalleryEntry } from './comfyui-gallery';
 import { persistGalleryOriginal } from './media-client';
 import { ownSavePromptId } from './own-saves';
+import { sanitizeGalleryUploadFilename } from './upload-filename';
 import { loadComfyUiSettings } from '../comfyui/settings';
 import { buildEngineViewPath } from '../engine/view-paths';
 
@@ -25,15 +26,6 @@ export function isGalleryImportImageFile(file: {
     return true;
   }
   return IMAGE_EXTENSION.test(file.name ?? '');
-}
-
-export function sanitizeGalleryUploadFilename(name: string): string {
-  const base = name.trim().split(/[/\\]/).pop() || 'upload.png';
-  const cleaned = base
-    .replace(/[^\w.\- ()[\]]+/g, '_')
-    .slice(0, 180)
-    .trim();
-  return cleaned || 'upload.png';
 }
 
 export function galleryUploadPromptFallback(filename: string): string {

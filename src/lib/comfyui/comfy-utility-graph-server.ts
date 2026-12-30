@@ -15,12 +15,7 @@ import {
   qwenEditEncoderCapNotes,
 } from '@/lib/workflow/lightning-qwen-edit-queue';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
-import {
-  castcutPngPrompt,
-  castcutRoutes,
-  castcutStageAsInput,
-  recordCastcutFallback,
-} from '@/lib/castcut/routes-server';
+import { castcutPngPrompt } from '@/lib/castcut/routes-server';
 import { checkQueueNumber } from '@/lib/comfyui/comfy-model-batch';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
@@ -36,6 +31,7 @@ import { parseTextChunks } from '@/lib/history/png-metadata';
 import { RequestAbandonedError, throwIfAbandoned } from '@/lib/server/request-abort';
 import { honoursTargetedInterrupt, readComfyVersion } from '@/lib/comfyui/targeted-interrupt';
 import { COMFY_RUN_READ_MS } from '@/lib/comfyui/read-limits';
+import { noteToolJob } from '@/lib/sqlite/tool-jobs';
 
 type NodeInputSpec = [unknown, Record<string, unknown>?];
 
@@ -284,7 +280,11 @@ export function parseComfyViewRef(imageUrl: string): ComfyImageRef | null {
   }
 }
 
-/** LoadImage only reads the input folder: copy an output/temp image there first. */
+/**
+ * LoadImage only reads the input folder: copy an output/temp image there first. The copy follows
+ * the picture (held while that is), recorded before it is sent: so it is read and uploaded here,
+ * not copied by ComfyUI, whose name for it is known only afterwards.
+ */
 export async function stageComfyImageAsInput(
   baseUrl: string,
   ref: ComfyImageRef,
@@ -292,15 +292,6 @@ export async function stageComfyImageAsInput(
 ): Promise<string> {
   if (ref.type === 'input') {
     return ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename;
-  }
-  // With the Castcut pack's routes ComfyUI copies the file itself, under the same content name.
-  if ((await castcutRoutes(baseUrl))?.routes.includes('stage')) {
-    try {
-      return await castcutStageAsInput(baseUrl, ref, prefix);
-    } catch (error) {
-      console.warn('Castcut stage failed; staging through /view instead:', error);
-      recordCastcutFallback('stage');
-    }
   }
   const params = new URLSearchParams({
     filename: ref.filename,
@@ -323,6 +314,9 @@ export async function stageComfyImageAsInput(
       filename: `${prefix}${extension}`,
       mimeType: view.headers.get('content-type') || undefined,
       timeoutMs: 30000,
+      madeFrom: {
+        sources: { url: `/api/comfyui/view?${params.toString()}`, bytes, readFrom: null },
+      },
     });
     return staged.subfolder ? `${staged.subfolder}/${staged.name}` : staged.name;
   } catch (error) {
@@ -433,6 +427,7 @@ export async function runComfyUtilityGraph<T>(input: {
   const jobSources = await prepareGraphJobSources(input.prompt, {
     comfyUrl: baseUrl,
     reader: await currentComfyReader(),
+    sounds: true,
   });
   const sentId = randomUUID();
   try {
@@ -495,6 +490,13 @@ export async function runComfyUtilityGraph<T>(input: {
     const payload = (await response.json().catch(() => ({}))) as Record<string, ComfyHistoryEntry>;
     return payload[promptId];
   };
+  const noteOutputs = (entry: ComfyHistoryEntry) => {
+    const files = extractImagesFromOutputs(entry.outputs as Record<string, unknown> | undefined);
+    // Only for a result that is kept: a check's preview, or its words alone, needs no row, and each
+    // row has what files need worked out again (sqlite/db-changes.ts).
+    if (sourcesKept && files.some(file => file.type !== 'temp')) noteToolJob(promptId);
+    noteComfyJobOutputs(promptId, files);
+  };
   /** After the cancel: what ComfyUI wrote anyway, read once (or waited for, if still queued). */
   const resultAfterCancel = async (stillQueued: boolean): Promise<{ result: T } | null> => {
     do {
@@ -502,10 +504,7 @@ export async function runComfyUtilityGraph<T>(input: {
       if (entry) {
         const result = entry.status?.status_str === 'error' ? undefined : input.read(entry);
         if (result !== undefined) {
-          noteComfyJobOutputs(
-            promptId,
-            extractImagesFromOutputs(entry.outputs as Record<string, unknown> | undefined)
-          );
+          noteOutputs(entry);
         }
         return result !== undefined ? { result } : null;
       }
@@ -552,10 +551,7 @@ export async function runComfyUtilityGraph<T>(input: {
       }
       const result = input.read(entry);
       if (result !== undefined || entry.status?.completed) {
-        noteComfyJobOutputs(
-          promptId,
-          extractImagesFromOutputs(entry.outputs as Record<string, unknown> | undefined)
-        );
+        noteOutputs(entry);
       }
       if (result !== undefined) {
         return { result };

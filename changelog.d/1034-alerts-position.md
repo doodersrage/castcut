@@ -1,0 +1,1 @@
+- Alerts: the list now opens inside the screen instead of being cut off past the left edge (#1034).

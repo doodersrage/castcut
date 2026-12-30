@@ -40,6 +40,18 @@ async function checkedUpload(
   );
 }
 
+/** A kept picture with no Gallery entry, passed by the full check already (else it waits for it). */
+async function checkedKept(owner: string, entryId: string, bytes: string) {
+  const { adultFileKey } = await import('../gallery/adult-check');
+  const { sha256Hex } = await import('../gallery/adult-seal-server');
+  const { gateKeyOf, writeGateVerdict } = await import('../adult/server-verdict-server');
+  const subfolder = `gallery-media/${owner}/${entryId}`;
+  const key = adultFileKey({ filename: 'original-0', subfolder, type: 'kept' })!;
+  const sha256 = sha256Hex(new TextEncoder().encode(bytes));
+  writeComfyFileCheck(key, sha256, 'clear', 'passed');
+  writeGateVerdict(gateKeyOf(key), sha256, 'clear', ['age', 'bare'], 'passed');
+}
+
 let dir = '';
 const savedDataDir = process.env.PROMPT_DATA_DIR;
 
@@ -92,6 +104,7 @@ describe('media-backup-server', () => {
   it('backs up one owner and restores into another, with ComfyUI pictures', async () => {
     write('gallery-media/user-admin-default/e1/original', 'ORIGINAL');
     write('gallery-media/user-admin-default/e1/thumb.webp', 'THUMB');
+    await checkedKept('user-admin-default', 'e1', 'ORIGINAL');
     write('gallery-media/someone-else/e9/original', 'NOT MINE');
     write('identity/user-admin-default/lock', 'LOCK');
     // Saved with its source recorded, as the app saves it (kept-copy.test.ts: one without waits).
@@ -179,6 +192,7 @@ describe('media-backup-server', () => {
 
   it('fails a truncated upload instead of half-restoring silently', async () => {
     write('gallery-media/_global/e1/original', 'x'.repeat(5000));
+    await checkedKept('_global', 'e1', 'x'.repeat(5000));
     const tar = await collect(
       mediaBackupTar({ owner: '_global', comfyUrl: 'http://c', comfyFiles: [], reader: { kind: 'local' } })
     );
@@ -190,6 +204,7 @@ describe('media-backup-server', () => {
 
   it('a Cast bundle carries its data file and only its entries, and reports what was missing', async () => {
     write('gallery-media/u/film-1/original', 'FILM');
+    await checkedKept('u', 'film-1', 'FILM');
     write('gallery-media/u/other/original', 'OTHER');
     write('identity/u/lock', 'LOCK');
     const comfy = new Map<string, Uint8Array>([['input//plate.png', new TextEncoder().encode('P')]]);
@@ -225,6 +240,122 @@ describe('media-backup-server', () => {
     assert.equal(job.comfyUploaded, 1);
     assert.ok(fs.existsSync(path.join(dir, 'gallery-media/v/film-1/original')));
     assert.equal(fs.existsSync(path.join(dir, 'gallery-media/v/other')), false);
+  });
+
+  it('a kept copy that is empty, unreadable, breaks off or changes meanwhile is not counted as saved', async t => {
+    if (process.getuid?.() === 0) return t.skip('root reads everything');
+    const big = 'B'.repeat(3 * 1024 * 1024);
+    write('gallery-media/u/whole/original', 'WHOLE');
+    write('gallery-media/u/empty/original', '');
+    write('gallery-media/u/locked/original', 'LOCKED');
+    write('gallery-media/u/locked/thumb.webp', 'SMALL');
+    write('gallery-media/u/broken/original', big);
+    write('gallery-media/u/changed/original', big);
+    for (const [id, bytes] of [['whole', 'WHOLE'], ['empty', ''], ['locked', 'LOCKED'], ['broken', big], ['changed', big],]) {
+      await checkedKept('u', id!, bytes!);
+    }
+    const { mediaBackupResultMessage } = await import('./media-backup-server');
+    let said = '';
+    let manifestCounts: unknown;
+    const parts: Uint8Array[] = [];
+    let cutOff = false;
+    let changed = false;
+    for await (const part of mediaBackupTar({
+      owner: 'u',
+      reader: { kind: 'local' },
+      comfyUrl: 'http://old:8188',
+      comfyFiles: [],
+      fetchImpl: fakeComfy(new Map()),
+      report: made => {
+        said = mediaBackupResultMessage(made);
+        manifestCounts = made.counts;
+      },
+    })) {
+      parts.push(part);
+      // Its header promised the whole of it; then the file is cut off. The other can't be opened.
+      if (!cutOff && Buffer.from(part.subarray(0, 100)).includes('broken/original')) {
+        cutOff = true;
+        fs.truncateSync(path.join(dir, 'gallery-media/u/broken/original'), 1000);
+      }
+      // The same size, written over in place.
+      if (!changed && Buffer.from(part.subarray(0, 100)).includes('changed/original')) {
+        changed = true;
+        fs.writeFileSync(path.join(dir, 'gallery-media/u/changed/original'), big.toLowerCase());
+      }
+      fs.chmodSync(path.join(dir, 'gallery-media/u/locked/thumb.webp'), 0);
+    }
+    assert.ok(cutOff && changed);
+    const tar = Buffer.concat(parts).toString('latin1');
+    assert.match(tar, /gallery-media\/whole\/original/);
+    assert.doesNotMatch(tar, /gallery-media\/(?:empty\/|locked\/thumb)/);
+    assert.deepEqual(manifestCounts, {
+      galleryFiles: 2,
+      identityFiles: 0,
+      comfyFiles: 0,
+      comfyMissing: 0,
+      withoutGalleryEntry: 5,
+    });
+    assert.match(said, /with 0 ComfyUI pictures, 2 Gallery files in it\./);
+    assert.match(said, / 2 files kept on this server are not in it: empty, or couldn’t be read\./);
+    assert.match(said, / 2 files kept on this server broke off or changed while being read: their copies in the backup are damaged\./);
+    assert.doesNotMatch(said, /gone/);
+  });
+
+  it('a kept picture here is never replaced by another one of its name', async () => {
+    const kept = 'gallery-media/_global/session-plate-story/original';
+    write(kept, 'NORA');
+    await checkedKept('_global', 'session-plate-story', 'NORA');
+    const tar = await collect(
+      mediaBackupTar({
+        owner: '_global',
+        reader: { kind: 'local' },
+        comfyUrl: 'http://old:8188',
+        comfyFiles: [],
+        galleryEntryIds: ['session-plate-story'],
+        castData: '{}',
+        fetchImpl: fakeComfy(new Map()),
+      })
+    );
+    assert.equal(tar.includes('NORA'), true);
+    write(kept, 'MARA');
+    const id = startMediaRestoreUpload();
+    appendMediaRestoreChunk(id, 0, tar);
+    const job = await runMediaRestore({
+      ...{ uploadId: id, owner: '_global', comfyUrl: 'http://new:8188' },
+      fetchImpl: fakeComfy(new Map()),
+    });
+    assert.deepEqual([job.state, job.galleryFiles], ['done', 0]);
+    assert.equal(fs.readFileSync(path.join(dir, kept), 'utf8'), 'MARA');
+  });
+
+  it('a restore says how many pictures the backup lacked, and nothing when it has no such number', async () => {
+    const restored = async (counts: unknown) => {
+      const { TAR_BLOCK, tarEnd, tarFileHeader, tarPadding } = await import('./tar-format');
+      const list = new TextEncoder().encode(
+        JSON.stringify({ app: 'castcut', kind: 'media-backup', version: 1, ...(counts ? { counts } : {}) })
+      );
+      assert.ok(TAR_BLOCK);
+      const id = startMediaRestoreUpload();
+      const tar = [
+        tarFileHeader('castcut-media-backup.json', list.length, 1),
+        list,
+        tarPadding(list.length),
+        tarEnd(),
+      ];
+      appendMediaRestoreChunk(id, 0, Buffer.concat(tar));
+      const job = await runMediaRestore({ uploadId: id, owner: 'v', comfyUrl: 'http://new:8188' });
+      assert.equal(job.state, 'done', job.message);
+      return job.leftOutAtExport;
+    };
+    const many =
+      '301 ComfyUI pictures are not in this backup: they were not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made.';
+    assert.equal(await restored({ comfyFiles: 3, comfyMissing: 301 }), many);
+    assert.match((await restored({ comfyMissing: 1 }))!, /^1 ComfyUI picture is not in this backup: it was not found in ComfyUI for this account, empty, or couldn’t be read when the backup was made\.$/);
+    const both = await restored({ comfyMissing: 301, adultHeldLeftOut: 2 });
+    assert.ok(both!.startsWith(`${many} 2 withheld items were left out`));
+    for (const none of [undefined, {}, { comfyMissing: 0 }, { comfyMissing: '3' }, { comfyFiles: 3 }]) {
+      assert.equal(await restored(none), undefined);
+    }
   });
 
   it('rejects a chunk that skips ahead', () => {

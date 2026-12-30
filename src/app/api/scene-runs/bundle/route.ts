@@ -7,7 +7,8 @@ import { isAuthEnabled } from '@/lib/auth/store';
 import { normalizeRunBundle } from '@/lib/day/run-bundle';
 import { withConfiguredRunComfy } from '@/lib/day/run-comfy-address-server';
 import { kvScopeForUser } from '@/lib/sqlite/kv';
-import { writeRunBundle } from '@/lib/sqlite/scene-run-bundles';
+import { describeOversizedRunBundle } from '@/lib/day/run-bundle-size';
+import { RUN_BUNDLE_JSON_MAX, writeRunBundle } from '@/lib/sqlite/scene-run-bundles';
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { resolveStorageUser } from '@/lib/storage/storage-user';
 
@@ -38,5 +39,5 @@ export async function POST(request: Request) {
       return apiJson({ ok: true, queueSettings: 'too large' });
     }
   }
-  return apiError('That run bundle is too large.', 413);
+  return apiError(describeOversizedRunBundle(bundle, RUN_BUNDLE_JSON_MAX), 413);
 }

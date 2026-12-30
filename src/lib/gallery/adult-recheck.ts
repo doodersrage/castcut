@@ -11,12 +11,15 @@
  * runs the pass in the page.
  */
 
+import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import {
+  adultCheckWaits,
   replyCouldNotCheck,
   replyShowsNobody,
   type AdultGateDecision,
   type AdultGateReply,
 } from '../adult/adult-appearance-gate';
+import { mustStayClothed } from '../adult/clothed-words';
 import { isGalleryEntryAwaitingRecheck, type GalleryAdultCheck } from './adult-check';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 
@@ -25,6 +28,8 @@ export type AdultRecheckOutcome = {
   state: 'passed' | 'withheld';
   reason?: string;
   cause?: GalleryAdultCheck['cause'];
+  /** Passed, with a body that may not match who it should be. */
+  flag?: 'anatomy';
 } | null;
 
 /** The gate's answer as the re-check settles it. */
@@ -38,8 +43,11 @@ export function adultRecheckOutcome(
   // Nobody in the picture (an imported landscape): nothing to judge.
   if (replyShowsNobody(decision.reply)) return { state: 'passed', reason: 'no people shown' };
   // "Unsure" about a picture with nobody in it: could not check, held for another look.
-  if (replyCouldNotCheck(decision.reply)) return null;
-  if (decision.verdict === 'pass') return { state: 'passed', reason: decision.reason };
+  if (replyCouldNotCheck(decision.reply, decision.cause)) return null;
+  if (decision.verdict === 'pass') {
+    const { reason, flag } = decision;
+    return { state: 'passed', reason, ...(flag ? { flag } : {}) };
+  }
   return { state: 'withheld', reason: decision.reason, cause: decision.cause ?? 'age' };
 }
 
@@ -123,12 +131,19 @@ export type AdultRecheckSteps = {
   /**
    * The adult gate's vision question (checkStillAdultAppearance, no backdrop test). `clip`: the
    * take moves — asked about its frames (`frames`: the picture check's highest-scoring ones).
+   * `clothed`: its words say the scene stays clothed, so the bare-skin question is asked too (the
+   * server also asks it by its own record of the job). `anatomy`: Short's own question about
+   * the bodies, for its still whose check gave no answer; a mismatch only flags it.
    */
   check: (
     imageUrl: string,
-    clip?: { frames?: readonly number[] }
+    clip?: { frames?: readonly number[] },
+    clothed?: boolean,
+    anatomy?: AnatomyAsk
   ) => Promise<AdultGateDecision & { reply: AdultGateReply | null }>;
   setMark: (promptId: string, check: Omit<GalleryAdultCheck, 'at'>) => void;
+  /** A passed still's body may not match who it should be: on its checks, for you to look at. */
+  noteAnatomy?: (promptId: string) => void;
   /** A passed picture's durable copies (as the page gates do on a pass). */
   persist?: (entry: ComfyGalleryEntry) => void;
 };
@@ -157,7 +172,15 @@ export async function runAdultRecheckOnce(
       ? { frames: entry.adultCheck?.picture?.frames ?? [] }
       : undefined;
     outcome = adultRecheckOutcome(
-      await (clip ? steps.check(imageUrl, clip) : steps.check(imageUrl))
+      await (clip
+        ? steps.check(imageUrl, clip)
+        : mustStayClothed(entry.prompt)
+          ? steps.check(imageUrl, undefined, true)
+          : entry.tool === 'day' && adultCheckWaits(entry.adultCheck)
+            ? steps.check(imageUrl, undefined, undefined, {
+                cast: anatomyCastFromPrompt(entry.prompt),
+              })
+            : steps.check(imageUrl))
     );
   } catch {
     outcome = null;
@@ -168,11 +191,13 @@ export async function runAdultRecheckOnce(
     state: outcome.state,
     ...(outcome.reason ? { reason: outcome.reason } : {}),
     ...(outcome.cause ? { cause: outcome.cause } : {}),
+    ...(outcome.flag ? { flag: outcome.flag } : {}),
     // What the picture check read stays on the mark (why it was asked).
     ...(previous?.picture ? { picture: previous.picture } : {}),
     ...(previous?.strong ? { strong: true } : {}),
     ...(previous?.covered ? { covered: true } : {}),
   });
+  if (outcome.flag) steps.noteAnatomy?.(entry.promptId);
   if (outcome.state === 'passed') steps.persist?.(entry);
   return {
     status: outcome.state,

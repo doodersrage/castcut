@@ -7,7 +7,6 @@ import {
   loadComfyGallery,
   saveComfyGallery,
   updateComfyGalleryByPromptId,
-  updateComfyGalleryEntryById,
   type ComfyGalleryEntry,
   type ComfyGalleryJobStatus,
 } from './comfyui-gallery';
@@ -33,7 +32,7 @@ import {
   isGalleryEntryHidden,
   sweepAdultCheck,
 } from './adult-check';
-import { adultCheckSignals } from '../adult/adult-check-needed';
+import { adultCheckSignals, isAdultMoodSignal } from '../adult/adult-check-needed';
 import { importedEntryAdultMark } from './picture-check';
 import { backfillHistoryGalleryLink } from '../prompt/lineage';
 import { mapWithConcurrency } from '../queue/concurrency';
@@ -125,6 +124,8 @@ export type RegisterComfyGalleryJobInput = {
   adultCheck?: ComfyGalleryEntry['adultCheck'];
   /** Made for the Adult generator (a scheduled batch's target): held for the adult check. */
   adultTarget?: boolean;
+  /** The rating or mood of its scene, for a job no page gate asked for: an adult one holds it. */
+  mood?: string;
 };
 
 export type PollComfyGalleryJobOptions = {
@@ -235,7 +236,8 @@ export function inheritGallerySessionFields(
 /**
  * Best-effort: pull every output in this job (image or video, any engine) into durable storage
  * so the gallery still has it once the source engine cleans up its own output history. Also run
- * when the adult-appearance gate passes a held still (it is not copied while held).
+ * when the adult-appearance gate passes a held still (it is not copied while held). The copies
+ * wait their turn (kept-copies.ts).
  */
 export async function persistCompletedGalleryMedia(entry: ComfyGalleryEntry): Promise<void> {
   // Settings → ComfyUI → Gallery backups (on unless turned off).
@@ -243,24 +245,8 @@ export async function persistCompletedGalleryMedia(entry: ComfyGalleryEntry): Pr
   if (loadSettingsCache().shared.galleryBackupCopies === false) {
     return;
   }
-  const { persistGalleryMedia } = await import('./media-client');
-  const result = await persistGalleryMedia(entry);
-  if (!result) {
-    return;
-  }
-  const patch: Partial<ComfyGalleryEntry> = {
-    durableThumbPaths: result.thumbPaths,
-    durableOriginalPaths: result.originalPaths,
-  };
-  // Legacy single-value fields always mirror index 0 — several single-image call sites
-  // (uploads, film assembly, requeue-from) still read these directly instead of the arrays.
-  if (result.thumbPaths[0]) {
-    patch.durableThumbPath = result.thumbPaths[0];
-  }
-  if (result.originalPaths[0]) {
-    patch.durableOriginalPath = result.originalPaths[0];
-  }
-  updateComfyGalleryEntryById(entry.id, patch);
+  const { keepGalleryCopies } = await import('./kept-copies');
+  keepGalleryCopies(entry);
 }
 
 /** Landed while held only for the picture check: tagged, copied and announced when let go. */
@@ -276,7 +262,7 @@ function shareLandedGalleryEntry(entry: ComfyGalleryEntry, mayLeave: boolean): v
   // Best-effort: pull every output in this job (image or video, any engine)
   // into durable storage — including every frame of a multi-image batch,
   // not just the first — so the gallery still has it once the source
-  // engine cleans up its own output history. See gallery-media-client.ts.
+  // engine cleans up its own output history. See kept-copies.ts.
   void persistCompletedGalleryMedia(entry);
   if (mayLeave)
     void dispatchWebhook({
@@ -397,20 +383,22 @@ export function registerComfyGalleryJob(input: RegisterComfyGalleryJobInput): Co
 export function registeredJobAdultCheck(
   input: Pick<
     RegisterComfyGalleryJobInput,
-    'prompt' | 'workflowJson' | 'tool' | 'adultTarget' | 'derivedKind'
+    'prompt' | 'workflowJson' | 'tool' | 'adultTarget' | 'mood' | 'derivedKind'
   >,
   parent?: Pick<ComfyGalleryEntry, 'adultCheck'> | null,
   now = Date.now()
 ): ComfyGalleryEntry['adultCheck'] {
   // A job made from a picture (a clip, an upscale, an edit) takes its parent's mark instead
-  // (inheritedAdultCheck); a variation is a fresh render.
-  if (input.derivedKind && input.derivedKind !== 'variation') return undefined;
+  // (inheritedAdultCheck); a variation is a fresh render, and an adult scene is a reason of its own.
+  const ownReason = input.adultTarget === true || isAdultMoodSignal(input.mood);
+  if (input.derivedKind && input.derivedKind !== 'variation' && !ownReason) return undefined;
   return sweepAdultCheck(
     adultCheckSignals({
       prompt: input.prompt,
       graph: input.workflowJson,
       tool: input.tool,
       adultTarget: input.adultTarget === true,
+      mood: input.mood,
       parent: parent ?? null,
       external: input.tool === 'comfyui-import',
     }),

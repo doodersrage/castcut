@@ -9,12 +9,14 @@
  *
  * Rows belong to an owner (the signed-in user; '' without sign-in). A signed-in user also gets
  * the rows no one owns (kept before sign-in, or by a job without one). Newest kept, at most
- * {@link SERVER_READ_LINES_MAX} an owner. Without server storage nothing is kept or found.
+ * {@link SERVER_READ_LINES_MAX} an owner; a talking clip's speech span is never dropped and not
+ * counted (#511: measured again, an old "no speech" could shorten a shot of a cut already made).
+ * Without server storage nothing is kept or found.
  */
 import { isServerStorageEnabled } from '@/lib/storage/server-storage';
 import { getStudioDb } from './studio-db';
 
-/** How many lines an owner keeps (the browser keeps 4000). */
+/** How many lines an owner keeps, speech spans aside (the browser keeps 4000). */
 export const SERVER_READ_LINES_MAX = 20000;
 /** The longest key or value kept (a key holds the line's words and how it's said). */
 export const READ_LINE_KEY_MAX = 8000;
@@ -93,11 +95,13 @@ export function readServerLinesKeptSince(
 
 /** A talking clip's speech span, as Cut keeps it (film/read-lines.ts): `line-span-v4:<clip url>`. */
 export const LINE_SPAN_KEY_PREFIX = 'line-span-v4:';
+/** A row that is a speech span; binds {@link LINE_SPAN_KEY_PREFIX}. */
+const IS_SPAN = `substr(key, 1, ${LINE_SPAN_KEY_PREFIX.length}) = ?`;
 
 /**
  * How many clips are kept as "no speech" (`line-span-v4:<url>` = `'none'`) for this owner — their
  * own row first, then the row no one owns, exactly as {@link readServerLines} picks — and how many
- * rows the owner holds against {@link SERVER_READ_LINES_MAX}. Counts only, no addresses: the page
+ * rows the owner holds against {@link SERVER_READ_LINES_MAX} (no spans). Counts only, no addresses: the page
  * learns a clip's value only by asking for an address it already has (POST /api/film/read-lines).
  * `available: false` without server storage. A database error is thrown, never read as zero
  * (speech-recheck count, #514 review).
@@ -114,15 +118,15 @@ export function serverNoSpeechCount(owner: string | null | undefined): {
   const value = new Map<string, string>();
   for (const from of owners) {
     const rows = db
-      .prepare(
-        `SELECT key, value FROM read_lines WHERE owner = ? AND substr(key, 1, ${LINE_SPAN_KEY_PREFIX.length}) = ?`
-      )
+      .prepare(`SELECT key, value FROM read_lines WHERE owner = ? AND ${IS_SPAN}`)
       .all(from, LINE_SPAN_KEY_PREFIX) as { key: string; value: string }[];
     for (const row of rows) if (!value.has(row.key)) value.set(row.key, row.value);
   }
   const noSpeech = [...value.values()].filter(kept => kept === 'none').length;
   const rows = (
-    db.prepare('SELECT COUNT(*) AS n FROM read_lines WHERE owner = ?').get(who) as { n: number }
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM read_lines WHERE owner = ? AND NOT ${IS_SPAN}`)
+      .get(who, LINE_SPAN_KEY_PREFIX) as { n: number }
   ).n;
   return { available: true, noSpeech, rows };
 }
@@ -164,7 +168,7 @@ export function keepServerLines(
   }
 }
 
-/** Drop this owner's oldest lines past `max`. */
+/** Drop this owner's oldest lines past `max`; speech spans stay, and don't count. */
 export function pruneServerLines(
   owner: string | null | undefined,
   max = SERVER_READ_LINES_MAX
@@ -172,11 +176,12 @@ export function pruneServerLines(
   const who = ownerKey(owner);
   getStudioDb()
     .prepare(
-      `DELETE FROM read_lines WHERE owner = ? AND rowid NOT IN (
-         SELECT rowid FROM read_lines WHERE owner = ? ORDER BY at DESC, rowid DESC LIMIT ?
+      `DELETE FROM read_lines WHERE owner = ? AND NOT ${IS_SPAN} AND rowid NOT IN (
+         SELECT rowid FROM read_lines WHERE owner = ? AND NOT ${IS_SPAN}
+         ORDER BY at DESC, rowid DESC LIMIT ?
        )`
     )
-    .run(who, who, max);
+    .run(who, LINE_SPAN_KEY_PREFIX, who, LINE_SPAN_KEY_PREFIX, max);
 }
 
 /** Test hook: prune on the next write. */

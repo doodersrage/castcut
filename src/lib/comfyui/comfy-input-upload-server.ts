@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { contentAddressedInputName } from './comfy-input-name';
 import { keepComfyInputCopy } from './input-store-server';
-import { noteComfyUpload } from './file-owner-server';
+import { adultListOwner, currentComfyOwner, noteComfyUpload } from './file-owner-server';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { forgetComfyInputSha, noteComfyInputSha } from '@/lib/sqlite/comfy-file-owners';
 import { arrivePicture, pictureKey, type ArrivalReport } from '../media/arrival-server';
+import { recordPictureVersions } from '../sqlite/picture-versions';
 import { recordArrival } from '../media/arrival-record-server';
 
 /**
@@ -137,10 +138,45 @@ export async function comfyInputExists(
   }
 }
 
+export type UploadedFile = { filename: string; subfolder: string; type: string };
+type PictureSource = import('@/lib/adult/tool-output-server').ToolOutputSource;
+
+/** What an uploaded file is made from (uploadComfyInputContent). */
+export type UploadMadeFrom =
+  /**
+   * Every picture or clip its pixels come from: it is held while any one is. `owner`: whose work
+   * it is (unset: the work's owner, as the job that loads it is recorded: file-owner-server.ts).
+   */
+  | {
+      sources: PictureSource | readonly PictureSource[];
+      owner?: string | null;
+      /** Records more of what it is made from, after those. Throws when it can't. */
+      link?: (file: UploadedFile) => void | Promise<void>;
+    }
+  /** The caller records it itself, under the name it is given. Throws when it can't. */
+  | {
+      link: (file: UploadedFile) => void | Promise<void>;
+    }
+  | 'sound only'
+  | "the user's own upload"
+  /** Nothing the app holds a picture of: why. */
+  | { noPicture: string };
+
+/** Record `madeFrom` for a file about to be sent. Throws when it can't be. */
+async function recordMadeFrom(madeFrom: UploadMadeFrom, file: UploadedFile): Promise<void> {
+  if (typeof madeFrom === 'string' || 'noPicture' in madeFrom) return;
+  if (!('sources' in madeFrom)) return madeFrom.link(file);
+  const owner = madeFrom.owner === undefined ? await currentComfyOwner() : madeFrom.owner;
+  const { linkToolOutput } = await import('@/lib/adult/tool-output-server');
+  linkToolOutput(adultListOwner(owner) || null, madeFrom.sources, [file]);
+  await madeFrom.link?.(file);
+}
+
 /**
  * Upload `bytes` to ComfyUI's input folder under a content-addressed name, or reuse the copy
  * ComfyUI already has. `keepName` sends the file under `filename` exactly (overwrite on), for a
- * caller that needs a fixed name.
+ * server caller that needs a fixed name: never set from a request, and not with a source
+ * (`madeFrom`).
  */
 export async function uploadComfyInputContent(input: {
   baseUrl: string;
@@ -164,11 +200,26 @@ export async function uploadComfyInputContent(input: {
    * file, so the original is judged for this reader first (mask-original-server.ts) — required.
    */
   maskOriginalReader?: import('./file-access-server').ComfyReader;
+  /**
+   * What the file is made from: recorded under its final name before anything is sent or reused.
+   * Not recorded: it throws and nothing is sent. Recorded again if ComfyUI saves the file under
+   * another name.
+   */
+  madeFrom: UploadMadeFrom;
 }): Promise<ComfyInputUploadResult> {
+  if (
+    input.keepName &&
+    typeof input.madeFrom === 'object' &&
+    ('sources' in input.madeFrom || 'link' in input.madeFrom)
+  ) {
+    throw new Error('A file sent under a fixed name cannot name what it is made from.');
+  }
   // A picture arrives upright and in sRGB, its original kept beside it (arrival-server.ts);
   // a mask, audio or video passes through untouched.
   if (input.kind !== 'mask' && input.kind !== 'arrived') {
     const arrived = await arrivePicture(input.bytes);
+    // What a check says of the one holds for the other. Not recorded: it throws, nothing is sent.
+    if (arrived.changed) recordPictureVersions(pictureKey(input.bytes), pictureKey(arrived.bytes));
     if (arrived.changed || arrived.report.unconvertedProfile) {
       await recordArrival([pictureKey(input.bytes), pictureKey(arrived.bytes)], arrived.report);
     }
@@ -242,17 +293,24 @@ export async function uploadComfyInputContent(input: {
   // Whose file this is (the owner rule: comfy-file-owners.ts) — a second user sending the same
   // picture owns it too.
   const owned = async (result: ComfyInputUploadResult): Promise<ComfyInputUploadResult> => {
-    const made = { filename: result.name, subfolder: result.subfolder, type: result.type };
-    await noteComfyUpload(made);
-    // A mask copy carries its original's pixels: held while the original is (a link that can't
-    // be written throws, and the upload fails rather than answering).
+    await noteComfyUpload({
+      filename: result.name,
+      subfolder: result.subfolder,
+      type: result.type,
+    });
+    return result;
+  };
+
+  const link = async (file: UploadedFile) => {
+    // A mask copy carries its original's pixels: held while the original is.
     if (maskSource) {
       const reader = input.maskOriginalReader;
       const { linkToolOutput } = await import('@/lib/adult/tool-output-server');
-      linkToolOutput(reader?.kind === 'user' ? reader.id : null, maskSource, [made]);
+      linkToolOutput(reader?.kind === 'user' ? reader.id : null, maskSource, [file]);
     }
-    return result;
+    await recordMadeFrom(input.madeFrom, file);
   };
+  await link({ filename: name, subfolder: '', type: 'input' });
 
   if (!input.keepName) {
     if (isKnownInput(baseUrl, name)) {
@@ -298,14 +356,23 @@ export async function uploadComfyInputContent(input: {
     throw new Error('ComfyUI upload did not return a filename.');
   }
   const subfolder = data.subfolder?.trim() || '';
+  const type = data.type?.trim() || 'input';
+  if (savedName !== name || subfolder || type !== 'input') {
+    try {
+      await link({ filename: savedName, subfolder, type });
+    } catch (error) {
+      console.error('[upload] ComfyUI saved a file under another name, not recorded:', error);
+      throw error;
+    }
+  }
   if (!subfolder && !input.keepName) {
     rememberInput(baseUrl, savedName);
   }
-  keepAppCopy(savedName, subfolder, data.type?.trim() || 'input');
+  keepAppCopy(savedName, subfolder, type);
   noteWrittenSha(
-    { filename: savedName, subfolder, type: data.type?.trim() || 'input' },
+    { filename: savedName, subfolder, type },
     // An image is stored byte for byte; a mask's file is made by ComfyUI, so its bytes aren't known.
     isMask ? null : createHash('sha256').update(input.bytes).digest('hex')
   );
-  return owned({ name: savedName, subfolder, type: data.type?.trim() || 'input', reused: false });
+  return owned({ name: savedName, subfolder, type, reused: false });
 }

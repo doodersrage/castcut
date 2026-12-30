@@ -151,6 +151,11 @@ export async function prepareCutShots(
   return { shots: next, notes };
 }
 
+/** A still replaced by its crop, saying what it was cut from (the leave check asks about both). */
+export function framedStill(shot: FilmPlaylistShot, crop: string): FilmPlaylistShot {
+  return { ...shot, url: crop, ...(shot.url.startsWith('data:') ? {} : { cutFrom: shot.url }) };
+}
+
 /**
  * Stills with a closer framing (waist up / chest up) become a crop around the face, as a JPEG
  * data URL both encoders read. A still whose face can't be found, or that is already that close,
@@ -175,7 +180,7 @@ export async function frameCutStills(
     if (framed === 'already') {
       out.push(shot);
     } else if (framed) {
-      out.push({ ...shot, url: framed });
+      out.push(framedStill(shot, framed));
     } else {
       notes.push(`${shot.title}: no face found — kept as shot`);
       out.push(shot);

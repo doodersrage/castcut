@@ -1,3 +1,4 @@
+import { madeFrom } from '@/lib/media/file-source';
 import { MAX_COMPOSE_FIGURES } from '@/lib/prompt/compose-prompt';
 
 export type FigureSlot = {
@@ -44,8 +45,9 @@ export async function fileFromPreviewUrl(previewUrl: string, filename: string): 
     throw new Error('Could not load Image 1 to isolate.');
   }
   const blob = await response.blob();
-  return new File([blob], filename, {
+  const file = new File([blob], filename, {
     type: blob.type || 'image/png',
     lastModified: Date.now(),
   });
+  return madeFrom(file, previewUrl);
 }

@@ -3,6 +3,8 @@
  * The last answer is kept, for the callers that can't wait for one.
  */
 
+import { ADULT_NO_MODEL_NOTE, adultModelMissing } from './adult-check-model-server';
+import { olderPicturesStatus } from './older-pictures-check-server';
 import { PICTURE_CHECK_NOT_READY_NOTE } from './untraced-waiting';
 
 let notReady = false;
@@ -33,5 +35,16 @@ export function pictureCheckNotReady(): boolean {
 
 /** `message`, with why nothing is being checked when the check can't run. */
 export function withPictureCheckState(message: string): string {
-  return message && notReady ? `${message} ${PICTURE_CHECK_NOT_READY_NOTE}` : message;
+  const note = checkStateNote();
+  return message && note ? `${message} ${note}` : message;
+}
+
+/** Why what waits isn't checked now, or only later; '' for nothing to say. */
+export function checkStateNote(): string {
+  if (notReady) return PICTURE_CHECK_NOT_READY_NOTE;
+  if (adultModelMissing()) return ADULT_NO_MODEL_NOTE;
+  const { state, checked, total } = olderPicturesStatus();
+  if (state === 'off' || state === 'done' || checked >= total) return '';
+  const [done, all] = [checked, total].map(count => count.toLocaleString('en-US'));
+  return `Older pictures are being checked while ComfyUI is idle: ${done} of ${all} so far.`;
 }
