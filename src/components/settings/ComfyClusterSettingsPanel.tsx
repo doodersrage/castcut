@@ -160,7 +160,11 @@ export default function ComfyClusterSettingsPanel({
                 {probingUrl === url ? 'Probing…' : 'Test'}
               </CardAction>
               <DangerAction
-                confirm={null}
+                confirm={{
+                  what: 'Remove',
+                  lost: [`ComfyUI host ${url}`],
+                  confirmLabel: 'Remove',
+                }}
                 disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
                 onClick={() =>
                   updateSharedSettings({
