@@ -1027,6 +1027,7 @@ export type MediaRestoreJob = {
   notChecked?: number;
   /** What the exporting install left out of the backup, how many and why (its manifest). */
   leftOutAtExport?: string;
+  missingCountAtExport?: number;
   /** What else of it isn't written here, or can't be checked, each apart (media-restore-notes.ts). */
   leftNote?: string;
 };
@@ -1218,6 +1219,8 @@ async function readArchive(
           .filter(Boolean)
           .join(' ');
         if (leftOut) job.leftOutAtExport = leftOut;
+        const missingCount = countOf(manifest.counts, 'comfyMissing');
+        if (missingCount > 0) job.missingCountAtExport = missingCount;
         if (Array.isArray(manifest.missing)) {
           job.missingAtExport = manifest.missing.filter(
             (entry): entry is string => typeof entry === 'string'
