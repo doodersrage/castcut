@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChipButton } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import { settingsTabHref } from '@/lib/settings/nav';
@@ -337,16 +338,15 @@ export default function LlmProviderPanel({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
+          <StepButton
             size="sm"
             loading={catalogLoading}
             loadingLabel="Loading models"
-            disabled={!sharedMounted}
+            disabledReason={!sharedMounted ? 'Wait for settings to load.' : undefined}
             onClick={onReloadCatalog}
           >
             Reload model list
-          </Button>
+          </StepButton>
           {sessionProvider === 'openrouter' && catalogEntriesCount > 0 ? (
             <ChipButton
               active={!showOpenRouterAll}

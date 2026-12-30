@@ -176,7 +176,13 @@ export default function SettingsAutomationTab({
             </select>
           </label>
           <DangerAction
-            confirm={null}
+            confirm={{
+              what: 'Clear',
+              lost: [
+                `${webhookLog.length} webhook log entr${webhookLog.length === 1 ? 'y' : 'ies'}`,
+              ],
+              confirmLabel: 'Clear log',
+            }}
             disabledReason={webhookLog.length === 0 ? 'Webhook log is empty.' : undefined}
             onClick={() => {
               clearWebhookLog();
