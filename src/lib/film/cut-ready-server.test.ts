@@ -242,4 +242,36 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
     assert.equal(getCutReadyMark(user('u2'), 'run-1'), null);
     assert.equal(clearCutReady(user('u2'), { castId: 'mara', scriptId: 'ep' }), 0);
   });
+
+  it('read-ahead refused for the account: one danger notice to the administrator with the reason (#997)', async () => {
+    const prevAuth = process.env.PROMPT_AUTH_ENABLED;
+    process.env.PROMPT_AUTH_ENABLED = 'true';
+    try {
+      await startCutReady({ scope: 'global', run: run() });
+      const notices = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices;
+      assert.equal(notices.length, 1, 'exactly one notice');
+      assert.equal(notices[0]!.tone, 'danger');
+      assert.match(notices[0]!.body ?? '', /no account is recorded/);
+    } finally {
+      if (prevAuth === undefined) delete process.env.PROMPT_AUTH_ENABLED;
+      else process.env.PROMPT_AUTH_ENABLED = prevAuth;
+    }
+  });
+
+  it('read-ahead technical failure (all lines fail, not refused): ready notice goes to the run’s account with reason (#997)', async () => {
+    setLineReaderForTest(async () => {
+      throw new Error('voice engine offline');
+    });
+    seed('user:u1');
+    await startCutReady({ scope: 'user:u1', run: run() });
+    const ownerNotices = readServerNotices({ owner: 'u1', sinceAt: 0 }).notices;
+    assert.equal(ownerNotices.length, 1, 'ready notice goes to the run owner');
+    assert.equal(ownerNotices[0]!.tone, 'success');
+    assert.match(ownerNotices[0]!.body ?? '', /0 of 4 lines/);
+    assert.match(ownerNotices[0]!.body ?? '', /voice engine offline/);
+    const adminOnly = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices.filter(
+      n => n.tone === 'danger'
+    );
+    assert.equal(adminOnly.length, 0, 'no refusal notice to admin on technical failure');
+  });
 });

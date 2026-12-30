@@ -19,7 +19,7 @@ import {
   listInterruptedServerJobs,
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
-import { jobOwnerRefusal } from '../auth/run-owner-server';
+import { jobOwnerRefusalWithRetry } from '../auth/run-owner-server';
 import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
 import { keepServerLines, readServerLinesKeptSince, READ_LINE_KEY_MAX } from '../sqlite/read-lines';
@@ -47,6 +47,8 @@ export type LineReadJob = {
   failed: number;
   /** What each line read was kept as (key → value; its length under its secsKey). */
   read: Record<string, string>;
+  /** Set only when the account itself was refused (distinct from a technical failure). */
+  refused?: 'all' | 'partway';
   error?: string;
   startedAt: number;
   updatedAt: number;
@@ -190,17 +192,22 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
 
 /** Its account may not have its lines read: the rest are left, and the administrator is told. */
 function refuse(job: Entry, why: string): void {
+  const readAny = Object.keys(job.read).length > 0;
+  job.refused = readAny ? 'partway' : 'all';
   job.failed += job.total - job.done;
   job.done = job.total;
   job.status = 'error';
-  job.error = `Not read: ${why}. The cut itself is unchanged.`;
+  job.error = `${readAny ? 'The rest were not read' : 'Not read'}: ${why}. The cut itself is unchanged.`;
   job.updatedAt = Date.now();
   record(job);
+  if (job.quiet) return;
   addServerNotice({
     key: `lines:${job.id}`,
     // No one's: with sign-in on the administrators read it (server-notices.ts).
     owner: null,
-    title: `Lines for ${job.label} were not read`,
+    title: readAny
+      ? `The rest of the lines for ${job.label} were not read`
+      : `Lines for ${job.label} were not read`,
     body: job.error,
     href: '/cut',
     tone: 'danger',
@@ -212,7 +219,8 @@ function run(job: Entry): void {
   for (const line of job.lines.slice(job.done)) {
     lineQueue.chain = lineQueue.chain.then(async () => {
       if (refused || jobs.get(job.id) !== job) return;
-      const why = jobOwnerRefusal(job.owner, 'asked for them');
+      const checked = jobOwnerRefusalWithRetry(job.owner, 'asked for them');
+      const why = typeof checked === 'object' && checked ? await checked : checked;
       if (why) {
         refused = true;
         refuse(job, why);
