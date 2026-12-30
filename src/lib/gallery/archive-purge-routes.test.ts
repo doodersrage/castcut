@@ -12,9 +12,23 @@ import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import type { ComfyGalleryEntry } from './comfyui-gallery-entry';
 import { adultFileKey } from './adult-check';
+import { stillPassed } from '../adult/clean-stills-harness';
 
 /** The stand-in engine's files, by `subfolder/filename`. One not here can't be read. */
 let engineFiles: Record<string, string> = {};
+let engineAway = false;
+
+const COMFY = 'http://127.0.0.1:8188';
+/** ComfyUI's own answer for one of them, as a finished ZIP's pictures are asked about. */
+async function engineView(url: string): Promise<Response> {
+  if (engineAway) throw new TypeError('fetch failed');
+  const at = new URL(url);
+  const name = `${at.searchParams.get('subfolder') ?? ''}/${at.searchParams.get('filename')}`;
+  const bytes = at.pathname === '/view' ? engineFiles[name] : undefined;
+  return bytes === undefined
+    ? new Response('', { status: 404 })
+    : new Response(bytes, { headers: { 'content-type': 'image/png' } });
+}
 
 type Modules = {
   db: typeof import('../sqlite/studio-db');
@@ -24,6 +38,7 @@ type Modules = {
   session: typeof import('../auth/session');
   media: typeof import('./media-store');
   owners: typeof import('../sqlite/comfy-file-owners');
+  gallery: typeof import('../sqlite/gallery');
   job: typeof import('./archive-job');
   client: typeof import('./archive-purge');
   describeEntry: typeof import('./archive-job-client');
@@ -52,6 +67,7 @@ before(async () => {
     session: await import('../auth/session'),
     media: await import('./media-store'),
     owners: await import('../sqlite/comfy-file-owners'),
+    gallery: await import('../sqlite/gallery'),
     job: await import('./archive-job'),
     client: await import('./archive-purge'),
     describeEntry: await import('./archive-job-client'),
@@ -107,6 +123,7 @@ beforeEach(() => {
   process.env.PROMPT_SESSION_SECRET = 'a-test-secret-that-is-long-enough-0123456789';
   process.env.PROMPT_AUTH_ENABLED = 'false';
   engineFiles = {};
+  engineAway = false;
   cookies = {};
   cookie = undefined;
   tabStorage.clear();
@@ -118,7 +135,8 @@ beforeEach(() => {
       removeItem: (key: string) => void tabStorage.delete(key),
     },
   });
-  globalThis.fetch = ((url: string, init?: RequestInit) => route(url, init)) as typeof fetch;
+  globalThis.fetch = ((url: string | URL, init?: RequestInit) =>
+    String(url).startsWith(COMFY) ? engineView(String(url)) : route(String(url), init)) as typeof fetch;
   resetStores();
 });
 
@@ -161,7 +179,18 @@ function signIn(...names: string[]) {
 
 const picture = (filename: string, subfolder = '') => ({ filename, subfolder, type: 'output' });
 
-/** A finished take whose pictures the engine has. */
+const sha256Of = (bytes: string) => createHash('sha256').update(Buffer.from(bytes)).digest('hex');
+const pageOwner = () => (cookie && cookie === cookies.alice ? 'alice' : '');
+
+/** The engine has this picture, of a job on record, and it passed its check. */
+function engineHas(image: { filename: string; subfolder: string }, promptId: string, bytes: string) {
+  engineFiles[`${image.subfolder}/${image.filename}`] = bytes;
+  const file = { ...image, type: 'output' };
+  m.owners.recordComfyFileOwner(file, pageOwner(), 'output', { promptId });
+  stillPassed(m.owners, adultFileKey(file)!, sha256Of(bytes));
+}
+
+/** A finished take in the Gallery whose pictures the engine has. */
 function take(id: string, over: Partial<ComfyGalleryEntry> = {}): ComfyGalleryEntry {
   const entry: ComfyGalleryEntry = {
     id,
@@ -169,13 +198,15 @@ function take(id: string, over: Partial<ComfyGalleryEntry> = {}): ComfyGalleryEn
     queuedAt: 1,
     prompt: 'a lighthouse at dusk',
     status: 'completed',
-    comfyUrl: 'http://127.0.0.1:1',
+    comfyUrl: COMFY,
     images: [picture(`${id}.png`)],
     ...over,
   };
   for (const image of entry.images ?? []) {
-    engineFiles[`${image.subfolder}/${image.filename}`] = `bytes of ${image.subfolder}/${image.filename}`;
+    const { filename = '', subfolder = '' } = image;
+    engineHas({ filename, subfolder }, entry.promptId, `bytes of ${subfolder}/${filename}`);
   }
+  if (entry.promptId) m.gallery.upsertGalleryEntries(pageOwner(), [entry]);
   return entry;
 }
 
@@ -186,16 +217,12 @@ function keepPicture(owner: string | null, entry: ComfyGalleryEntry, bytes: stri
     entryId: entry.id,
     buffer: Buffer.from(bytes),
   });
+  m.gallery.upsertGalleryEntries(owner ?? '', [entry]);
   m.owners.recordComfyFileOwner(entry.images![0]!, owner ?? '', 'output');
   // P3 item 5: a job's output gets the server's picture check before it first leaves. These
   // tests are about what the ZIP carries: that check stands in as already passed for the kept
   // copy's own bytes (checked as its source file).
-  m.owners.writeComfyFileCheck(
-    adultFileKey(entry.images![0]!)!,
-    createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
-    'clear',
-    'its own picture check passed'
-  );
+  stillPassed(m.owners, adultFileKey(entry.images![0]!)!,     createHash('sha256').update(Buffer.from(bytes)).digest('hex'), 'its own picture check passed');
 }
 
 const unreadable = (filename: string) => void delete engineFiles[`/${filename}`];
@@ -324,15 +351,15 @@ for (const signedIn of [false, true]) {
       // Its own check already passed (else it waits for that, said as waiting).
       const { adultFileKey } = await import('./adult-check');
       const { sha256Hex } = await import('./adult-seal-server');
-      const { writeComfyFileCheck } = await import('../sqlite/comfy-file-owners');
       const subfolder = `gallery-media/${owner || '_global'}/more`;
-      writeComfyFileCheck(
+      stillPassed(
+        m.owners,
         adultFileKey({ filename: 'original-1.png', subfolder, type: 'kept' })!,
-        sha256Hex(Buffer.from('the second picture')),
-        'clear',
-        'passed'
+        sha256Hex(Buffer.from('the second picture'))
       );
-      const { removed, result } = await press([take('whole'), take('more')]);
+      const more = take('more');
+      m.gallery.upsertGalleryEntries(owner ?? '', [more]);
+      const { removed, result } = await press([take('whole'), more]);
       assert.deepEqual(removed, ['whole']);
       assert.match(result.message, /1 take kept in the Gallery: not all of its pictures/);
     });
@@ -566,7 +593,7 @@ describe(`what happens after the ZIP is made: the page’s own download, questio
   /** Larger than one read of the file, so it can stop partway. */
   function bigTake(id: string) {
     const entry = take(id);
-    engineFiles[`/${id}.png`] = 'x'.repeat(2_000_000);
+    engineHas(picture(`${id}.png`), entry.promptId, 'x'.repeat(2_000_000));
     return entry;
   }
   const onlyJob = () => {
@@ -610,6 +637,28 @@ describe(`what happens after the ZIP is made: the page’s own download, questio
     await resume();
     assert.deepEqual(removed, ['big']);
     assert.equal(asked.length, 1);
+  });
+
+  it('one that can’t be checked just now: the page says so at once, and it works later', async () => {
+    gallery = [take('one')];
+    const jobId = await startJob(gallery);
+    await settled(jobId);
+    m.client.writePendingArchivePurge({
+      jobId,
+      purgeIds: ['one'],
+      keptCount: 0,
+      downloadName: 'zip',
+      startedAt: Date.now(),
+    });
+    engineAway = true;
+    const result = await resume();
+    assert.match(result?.message ?? '', /couldn't be reached.*The ZIP is kept for about an hour\. Nothing more was removed\.$/);
+    assert.deepEqual([removed, asked], [[], []]);
+    assert.equal(onlyJob().status, 'ready');
+
+    engineAway = false;
+    await resume();
+    assert.deepEqual(removed, ['one']);
   });
 
   it('carried on with an old finished download and a new one that breaks: nothing is removed', async () => {

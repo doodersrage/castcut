@@ -13,6 +13,11 @@ first, the next one you open in the same browser makes the rest. If some can't b
 says how many, with **Try again**. You can turn the copies off in **Settings** under **Gallery
 backups**.
 
+ComfyUI can use a file name again, for example after its output folder was emptied, or when two films
+share a name. A take or film that already has its copy keeps it: the other file is not saved over it,
+and one notice says how many takes this was. A film without a copy is not saved with another film's
+file.
+
 ## Where a file is used {#where-used}
 
 A file in the Gallery is often part of the film: a take on a Shot, the kept take Cut plays, a
@@ -64,6 +69,10 @@ their files.
 Gallery when a picture couldn't be read, when the server keeps a picture the Gallery entry doesn't
 list, when it has pictures but didn't finish, or when the app has no record of the job that made
 it. The message at the end says how many were kept and why.
+
+A ZIP is made without the takes the adult check holds, those still waiting for their check, and
+those that can't be checked just then. It says how many. They stay in the Gallery, and **Archive &
+purge** doesn't remove them. If no take is left for it, no ZIP is made, and it says why.
 
 Nothing is removed until the whole ZIP has downloaded and you've said it's saved. Castcut then asks
 **Is the ZIP saved?** Check that the ZIP is in your downloads and opens, then choose **Remove**, or

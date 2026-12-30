@@ -1,6 +1,9 @@
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
-import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import {
+  uploadComfyInputContent,
+  type UploadedFile,
+} from '@/lib/comfyui/comfy-input-upload-server';
 import { parseEngineUploadRequest } from '@/lib/engine/upload-parse';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { comfyReaderOf } from '@/lib/comfyui/file-read-server';
@@ -10,7 +13,7 @@ import {
 } from '@/lib/comfyui/mask-original-server';
 import { ADULT_REGISTER_UNREADABLE } from '@/lib/gallery/adult-check';
 import {
-  linkNamedSource,
+  linkNamedSources,
   namedSourceOf,
   namedSourceRefusal,
   type NamedSource,
@@ -39,11 +42,14 @@ export async function POST(request: Request) {
     }
 
     // A mask names its own source (its original, judged below).
-    const source: NamedSource =
-      incoming.kind === 'mask'
-        ? { kind: 'none' }
-        : await namedSourceOf(request, incoming.sourceUrl);
-    if (source.kind === 'refused') return namedSourceRefusal(source.why);
+    const sources: Exclude<NamedSource, { kind: 'refused' }>[] = [];
+    if (incoming.kind !== 'mask') {
+      for (const url of [incoming.sourceUrl, ...(incoming.moreSourceUrls ?? [])]) {
+        const source = await namedSourceOf(request, url);
+        if (source.kind === 'refused') return namedSourceRefusal(source.why);
+        sources.push(source);
+      }
+    }
 
     let uploaded;
     try {
@@ -55,29 +61,23 @@ export async function POST(request: Request) {
         mimeType: image.type,
         kind: incoming.kind,
         originalRef: incoming.originalRef,
-        keepName: incoming.keepName,
         // Saved data points at these (clothing, Cast plates): the app keeps its own copy.
         keepCopy: true,
         // A mask's original is copied by ComfyUI: judged for this reader first.
         maskOriginalReader: comfyReaderOf(request),
+        madeFrom: {
+          link: (file: UploadedFile) => {
+            if (!linkNamedSources(sources, file)) throw new SourceNotTied();
+          },
+        },
       });
     } catch (error) {
+      if (error instanceof SourceNotTied) return namedSourceRefusal('unchecked');
       if (isMaskOriginalRefused(error)) return maskOriginalRefusal(error);
       if (typeof (error as { status?: unknown }).status === 'number') {
         return apiError((error as Error).message, 502);
       }
       throw error;
-    }
-
-    if (
-      source.kind !== 'none' &&
-      !linkNamedSource(source, {
-        filename: uploaded.name,
-        subfolder: uploaded.subfolder,
-        type: uploaded.type,
-      })
-    ) {
-      return namedSourceRefusal('unchecked');
     }
 
     return apiJson({
@@ -98,6 +98,9 @@ export async function POST(request: Request) {
     return apiError(message, status);
   }
 }
+
+/** What an upload was made from could not be recorded: it was not sent. */
+class SourceNotTied extends Error {}
 
 /** A mask's original that may not be copied: why, and that nothing was copied. */
 function maskOriginalRefusal(error: MaskOriginalRefused): Response {

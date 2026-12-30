@@ -1,3 +1,4 @@
+import { queueRatingOf } from '../adult/queue-rating';
 import { renderSeed } from '../comfyui/test-seed';
 import { clampScheduledBatchConfig, type ScheduledBatchConfig } from './scheduled-batch';
 import {
@@ -306,6 +307,7 @@ async function runBatch(
           prompt,
           model,
           params: paramsPerPrompt[index],
+          rating: queueRatingOf({ tool: config.target }),
         }))
       )
     );
@@ -337,11 +339,24 @@ async function runBatch(
     try {
       await appendServerGalleryEntries(entries);
     } catch (error) {
-      // Its Gallery rows are written; the adult check record can't be read, so it isn't
-      // (logged and noticed in sqlite/adult-held.ts — every take is held meanwhile). The run
-      // goes on and counts as run: thrown, it was queued again on the next tick.
+      // The adult check record can't be read (logged and noticed in sqlite/adult-held.ts). Its new
+      // Gallery rows are stored all the same; if they couldn't be, that is said here. The run goes on and counts as run: thrown, it was
+      // queued again on the next tick.
       const { isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
       if (!isAdultRegisterUnreadable(error)) throw error;
+      if (error.galleryRowsLost) {
+        const { addServerNotice } = await import('../sqlite/server-notices');
+        const one = entries.length === 1;
+        addServerNotice({
+          key: `scheduled-batch-not-in-gallery:${queuedAt}`,
+          title: `${entries.length} scheduled batch picture${one ? ' is' : 's are'} not in the Gallery`,
+          body:
+            `${one ? 'It was' : 'They were'} sent to ComfyUI, but could not be saved in the ` +
+            `Gallery. Look for ${one ? 'it' : 'them'} in ComfyUI's output folder. The server ` +
+            'log says why.',
+          tone: 'danger',
+        });
+      }
     }
 
     if (useVisionRank && queuedPromptIds.length > config.count) {
@@ -355,7 +370,14 @@ async function runBatch(
         comfyUrl: batchComfyUrl,
       });
       if (cull.culledPromptIds.length > 0) {
-        await removeServerGalleryEntriesByPromptIds(cull.culledPromptIds);
+        try {
+          await removeServerGalleryEntriesByPromptIds(cull.culledPromptIds);
+        } catch (error) {
+          // Rows whose holds are still to be recorded stay until they can be (logged and noticed in
+          // sqlite/adult-held.ts). The run counts as run, as above.
+          const { isAdultRegisterUnreadable } = await import('../sqlite/adult-held');
+          if (!isAdultRegisterUnreadable(error)) throw error;
+        }
       }
       finalPrompts = cull.keptCandidates.map(entry => entry.prompt);
     }

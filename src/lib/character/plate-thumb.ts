@@ -4,6 +4,7 @@ import { looksOf, type CharacterLook, type CharacterRecord } from '@/lib/charact
 import type { PortraitTile } from '@/components/ui/PortraitTileStrip';
 import { getCachedClothingLabel, humanizeClothingId } from '@/lib/wardrobe/clothing-catalog-client';
 import { resolveFittingPlateFromCharacter, resolveLookPlate } from '@/lib/character/plate';
+import { shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { cacheBustIdentityMediaUrl, isIdentityMediaUrl } from '@/lib/gallery/media-client';
 
 /** Look plate URL for a Cast, or '' — look plates only, never the face-lock IP fallback. */
@@ -19,7 +20,7 @@ export function castPlateThumbUrl(character: CharacterRecord): string {
   if (!hasLookPlate) {
     return '';
   }
-  const url = plate?.imageUrl?.trim();
+  const url = shownPlateUrl(plate?.imageUrl?.trim() ?? '');
   return url ? cacheBustIdentityMediaUrl(url) : '';
 }
 

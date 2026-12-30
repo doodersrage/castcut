@@ -3,12 +3,23 @@
  * /view (else the app's kept copy, as /api/comfyui/view answers) or the app's own origin, uploaded
  * as /api/comfyui/upload does (named by content, a copy kept), looked for with HEAD /view.
  */
+import {
+  isComfyInputUrl,
+  PLATE_FILE_GONE,
+  PLATE_NOT_LET_THROUGH,
+  PlateNotFound,
+  refuseSharedPlate,
+} from '@/lib/gallery/shared-plate';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { configuredEngineAddresses } from '@/lib/server/engine-addresses';
 import { pinnedFetch } from '@/lib/server/url-safety-server';
 import { ownPathUrl } from '@/lib/server/own-origin';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
-import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
+import {
+  sha256Hex,
+  uploadComfyInputContent,
+  type UploadedFile,
+} from '@/lib/comfyui/comfy-input-upload-server';
 import { orientedImageSize } from '@/lib/media/image-size-server';
 import { uprightStill } from '@/lib/media/arrival-server';
 import { readGalleryMediaVariant } from '@/lib/gallery/media-store';
@@ -20,11 +31,16 @@ import {
   sanitizeComfyViewFilename,
   sanitizeComfyViewSubfolder,
 } from '@/lib/server/url-safety';
+import { markAdultFileFullCheck, recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
+import { readFromOf, savedFaceFrom, type ReadFrom } from '@/lib/adult/read-from-server';
+import { sourceRefs, type HashedSource } from '@/lib/adult/tool-output-server';
+import { madeFrom, sourcesOf } from './file-source';
 import type { PictureIo } from './picture-io';
 import {
   comfyFileReadableBy,
   comfyReaderFor,
   isComfyUiOrigin,
+  isComfyFileRefused,
   readComfyFileFor,
 } from '@/lib/comfyui/file-read-server';
 import { lastModifiedMs } from '@/lib/gallery/adult-seal-server';
@@ -84,6 +100,7 @@ export async function loadPictureAsStored(
   const fetchImpl = options.fetchImpl ?? fetch;
   const trimmed = url.trim();
   if (!trimmed) return null;
+  refuseSharedPlate(trimmed);
   if (/^data:/i.test(trimmed)) {
     const response = await fetchImpl(trimmed).catch(() => null);
     return response?.ok ? response.blob() : null;
@@ -199,11 +216,62 @@ export async function loadPictureOnServer(
   url: string,
   options: PictureOptions = {}
 ): Promise<Blob | null> {
-  const blob = await loadPictureAsStored(url, options);
-  if (!blob) return null;
-  const bytes = Buffer.from(await blob.arrayBuffer());
+  return (await readPictureOnServer(url, options))?.blob ?? null;
+}
+
+/** loadPictureOnServer, with what the picture was as stored: for what is made from it. */
+export async function readPictureOnServer(
+  url: string,
+  options: PictureOptions = {}
+): Promise<{ blob: Blob; bytes: Uint8Array; readFrom: ReadFrom | null } | null> {
+  const before = await savedFaceFrom(url, options.userId);
+  const stored = await loadPictureAsStored(url, options);
+  if (!stored?.size) return null;
+  const savedFrom = [...before, ...(await savedFaceFrom(url, options.userId))];
+  const asStored = new Uint8Array(await stored.arrayBuffer());
+  const blob = await uprightPicture(stored, asStored);
+  const turned = blob !== stored;
+  return {
+    blob,
+    bytes: turned ? new Uint8Array(await blob.arrayBuffer()) : asStored,
+    readFrom: readFromOf(turned ? asStored : null, savedFrom),
+  };
+}
+
+async function uprightPicture(blob: Blob, stored: Uint8Array): Promise<Blob> {
+  const bytes = Buffer.from(stored);
   const upright = await uprightStill(bytes).catch(() => bytes);
   return upright === bytes ? blob : new Blob([new Uint8Array(upright)], { type: blob.type });
+}
+
+/**
+ * A run's own upload follows the pictures it was read from or made from, as one from the page does
+ * (adult/named-source-server.ts): held while any one is. One that names none is judged by itself
+ * before it leaves. A tie that can't be written throws: the copy is not sent.
+ */
+function tieToSources(
+  owner: string | null,
+  from: readonly string[],
+  read: ReadonlyMap<string, HashedSource>,
+  uploaded: { filename: string; subfolder?: string; type?: string }
+): void {
+  if (from.length === 0) return;
+  const sources: { url?: string; sha256?: string }[] = from.flatMap(url =>
+    read.has(url) ? sourceRefs([read.get(url)!]) : [{ url }]
+  );
+  try {
+    // One whose content isn't known here: the copy gets the full check too.
+    if (sources.some(each => !each.sha256)) markAdultFileFullCheck(uploaded);
+    const addresses = sources.flatMap(each => (each.url ? [each.url] : []));
+    recordAdultHeldDerived(owner, sources, [uploaded], addresses);
+  } catch (error) {
+    try {
+      markAdultFileFullCheck(uploaded);
+    } catch {
+      // Nothing can be written now: it still gets its own picture check before it leaves.
+    }
+    throw error;
+  }
 }
 
 /**
@@ -243,12 +311,27 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
   const fetchImpl = options.fetchImpl ?? fetch;
   const base = () =>
     getComfyUiBaseUrl(stripEmptyComfyUiRuntime({ apiUrl: options.comfyUrl })).replace(/\/+$/, '');
+  /** What each address read here was: a copy is tied to its content as well. */
+  const readHere = new Map<string, HashedSource>();
   return {
     loadBlob: async urls => {
+      let withheld = false;
       for (const url of urls) {
-        const blob = await loadPictureOnServer(url, options).catch(() => null);
-        if (blob && blob.size > 0) return blob;
+        refuseSharedPlate(url);
+        const read = await readPictureOnServer(url, options).catch(error => {
+          // Anything else (another account's file, one that waits) is said to be unreadable, no more.
+          withheld ||= isComfyFileRefused(error) && error.reason === 'adult';
+          return null;
+        });
+        if (!read?.blob.size) continue;
+        madeFrom(read.blob, url);
+        const sha256 = sha256Hex(read.bytes);
+        for (const from of sourcesOf(read.blob))
+          readHere.set(from, { url: from, sha256, readFrom: read.readFrom });
+        return read.blob;
       }
+      if (urls.length === 1 && isComfyInputUrl(urls[0]!))
+        throw new PlateNotFound(withheld ? PLATE_NOT_LET_THROUGH : PLATE_FILE_GONE);
       throw new Error('Could not load the picture.');
     },
     upload: async file => {
@@ -260,6 +343,10 @@ export function serverPictureIo(options: PictureOptions = {}): PictureIo {
         mimeType: file.type,
         keepCopy: true,
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl as never } : {}),
+        madeFrom: {
+          link: (made: UploadedFile) =>
+            tieToSources(options.userId ?? null, sourcesOf(file), readHere, made),
+        },
       });
       const size = await orientedImageSize(bytes);
       return { filename: uploaded.name, ...(size ?? {}) };

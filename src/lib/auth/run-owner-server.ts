@@ -33,3 +33,25 @@ export function runOwnerRefusal(scope: string): string | null {
   }
   return null;
 }
+
+/**
+ * Why a job kept on the server (a queued render, a line read) may not go on for the account that
+ * asked for it, or null when it may; `did`: what the account did ("lined it up"). Asked just before
+ * the job starts, in its own words for whoever reads it. With sign-in off always null. With sign-in
+ * on the account must exist and be enabled, nothing more; one that can't be told or looked up may
+ * not.
+ */
+export function jobOwnerRefusal(owner: string | null | undefined, did: string): string | null {
+  try {
+    if (!isAuthEnabled()) return null;
+    const id = owner?.trim() ?? '';
+    if (!id)
+      return 'sign-in is on and no account is recorded (as when it was asked for with sign-in off)';
+    const account = findUserById(id);
+    if (!account) return `the account that ${did} no longer exists`;
+    return account.enabled ? null : `the account that ${did} is disabled`;
+  } catch (error) {
+    console.error('[run-owner] a job’s account could not be looked up:', error);
+    return `the account that ${did} could not be looked up`;
+  }
+}

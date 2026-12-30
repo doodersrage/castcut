@@ -3,6 +3,8 @@
  * try-on, wait for it and stage the result as a ComfyUI input image.
  */
 
+import { madeFrom } from '@/lib/media/file-source';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
 import {
@@ -206,7 +208,10 @@ async function fixDressPlateFeet(
     const blob = await ioOf(deps).loadBlob([imageUrl]);
     const name = `day-dress-plate-feet-${Date.now()}.png`;
     const staged = await ioOf(deps).upload(
-      new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+      madeFrom(
+        new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+        blob
+      ),
       passModel
     );
     const stagedName = staged?.filename?.trim();
@@ -222,6 +227,7 @@ async function fixDressPlateFeet(
         });
         shoeImage = alone?.filename ?? null;
       } catch (error) {
+        if (error instanceof UploadSourceRefused) throw error;
         console.warn('Dress plate shoe pass: the shoe picture could not be attached:', error);
       }
     }
@@ -255,6 +261,7 @@ async function fixDressPlateFeet(
     if (!passUrl) throw new Error('the shoe pass did not finish');
     return { ...kept, imageUrl: passUrl, passed: true };
   } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     console.warn('Dress plate shoe pass skipped:', error);
     return kept;
   }
@@ -325,6 +332,7 @@ async function renderDayDressPlate(
         footwearImage = reference.combined ? 'combined' : 'alone';
       }
     } catch (error) {
+      if (error instanceof UploadSourceRefused) throw error;
       // The shoes still go out in words.
       console.warn('Dress plate: the shoe picture could not be attached:', error);
     }
@@ -390,7 +398,10 @@ async function finishDressPlateJob(
   const blob = await ioOf(deps).loadBlob([feet.imageUrl]);
   const name = `day-dress-plate-${Date.now()}.png`;
   const uploaded = await ioOf(deps).upload(
-    new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+    madeFrom(
+      new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+      blob
+    ),
     request.model
   );
   const filename = uploaded?.filename?.trim();
@@ -443,7 +454,10 @@ async function recheckStoredPlateFeet(
     const blob = await ioOf(deps).loadBlob([feet.imageUrl]);
     const name = `day-dress-plate-${Date.now()}.png`;
     const uploaded = await ioOf(deps).upload(
-      new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+      madeFrom(
+        new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+        blob
+      ),
       request.model
     );
     const filename = uploaded?.filename?.trim();
@@ -457,7 +471,8 @@ async function recheckStoredPlateFeet(
       ...(cached.engine ? { engine: cached.engine } : {}),
       ...shoeMark(feet),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     return marked;
   }
 }
@@ -515,7 +530,8 @@ export async function ensureDayDressPlate(
 /**
  * Outfit → Keep: the kept try-on is a dressed plate. Stage it as an input image and store it
  * under the same key Day and Story look up, so they start from it instead of rendering their own.
- * Best-effort: a failure only means the plate is rendered when a tool first needs it.
+ * Best-effort: a failure only means the plate is rendered when a tool first needs it. Refused
+ * because of the picture itself: thrown, for the caller to say.
  */
 export async function registerDressPlateFromImage(
   request: { key: string; model: string },
@@ -529,7 +545,10 @@ export async function registerDressPlateFromImage(
     const name = `day-dress-plate-${Date.now()}.png`;
     const uploaded = await resolveQueueInputImage({
       tool: 'day',
-      file: new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+      file: madeFrom(
+        new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+        blob
+      ),
       filename: name,
       model: request.model,
     });
@@ -546,6 +565,7 @@ export async function registerDressPlateFromImage(
     saveDressPlate(entry);
     return entry;
   } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     console.warn('Kept try-on could not be stored as the dressed plate:', error);
     return null;
   }

@@ -1,3 +1,11 @@
+import {
+  isComfyInputUrl,
+  isSharedPlateUrl,
+  pictureNotRead,
+  plateUrl,
+  refuseSharedPlate,
+} from '../gallery/shared-plate';
+import { appendUploadSources, madeFrom, uploadSources } from '../media/file-source';
 import { IDENTITY_MEDIA_URL } from '../gallery/media-client';
 import { stampedUploadName } from '../storage/upload-name';
 import { notePageRead } from '../media/page-read-source';
@@ -96,6 +104,10 @@ export function collectIsolateSourceUrls(input: {
     }
     urls.push(trimmed);
   };
+  if (isSharedPlateUrl(input.imageUrl)) {
+    // Its own file, and nothing else of that name.
+    return [plateUrl(input.imageUrl, input.filename, input.comfyUrl)];
+  }
   push(input.imageUrl);
   const filename = input.filename?.trim();
   const foldered = filename ? viewInSubfolder(input.imageUrl, filename) : null;
@@ -128,10 +140,14 @@ export async function loadImageBlobFromUrls(
     if (!trimmed) {
       continue;
     }
+    refuseSharedPlate(trimmed);
     try {
       const response = await fetch(trimmed);
       if (!response.ok) {
-        lastError = new Error(`Could not load that photo to isolate (HTTP ${response.status}).`);
+        lastError =
+          urls.length === 1 && isComfyInputUrl(trimmed)
+            ? await pictureNotRead(response)
+            : new Error(`Could not load that photo to isolate (HTTP ${response.status}).`);
         continue;
       }
       const blob = await response.blob();
@@ -140,12 +156,21 @@ export async function loadImageBlobFromUrls(
       }
       onLoaded?.(trimmed);
       notePageRead(trimmed);
-      return blob;
+      return madeFrom(blob, trimmed);
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('Could not load that photo to isolate.');
     }
   }
   throw lastError ?? new Error('Could not load that photo to isolate.');
+}
+
+/** A picture of the app as a file under a new name, known to be made from it. */
+export async function loadPictureFile(url: string, name: string): Promise<File> {
+  const blob = await loadImageBlobFromUrls([url]);
+  return madeFrom(
+    new File([blob], name, { type: blob.type || 'image/png', lastModified: Date.now() }),
+    blob
+  );
 }
 
 /** Default on; only an explicit falsey flag turns isolation off. */
@@ -225,6 +250,8 @@ export async function isolateSubjectOnFill(
   const body = new FormData();
   const uploadName = filename.trim() || 'isolate.png';
   body.append('image', source, uploadName);
+  // What it was read from: its copy in ComfyUI follows that.
+  appendUploadSources(body, uploadSources(undefined, source));
   body.append('fill', `${fill.r},${fill.g},${fill.b}`);
   // The server mattes in ComfyUI (BiRefNet) when it can — on the ComfyUI the player set up.
   const { loadComfyUiSettings } = await import('../comfyui/settings');
@@ -253,8 +280,9 @@ export async function isolateSubjectOnFill(
   if (blob.size === 0) {
     throw new Error('Could not isolate the subject.');
   }
-  return new File([blob], cutoutFilename(uploadName), {
+  const cutout = new File([blob], cutoutFilename(uploadName), {
     type: 'image/png',
     lastModified: Date.now(),
   });
+  return madeFrom(cutout, source);
 }

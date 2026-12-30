@@ -3,7 +3,7 @@
  * its first server verdict — read only while no server run renders and the LLM is free; the
  * classifier only, no vision model. The server starts it itself after start, in its own process
  * (instrumentation-node.ts). POST: start it if none is going.
- * GET: how far it has got (`{ state, checked, total }`). Idempotent.
+ * GET: how far it has got (`{ state, checked, total, unread? }`). Idempotent.
  */
 import { apiError, apiJson } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';

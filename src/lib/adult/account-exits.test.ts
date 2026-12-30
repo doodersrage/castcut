@@ -3,8 +3,10 @@
  * and what isn't goes as before.
  */
 
+import { stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,6 +129,7 @@ type Read = { flag: 'clean' } | { flag: 'adult' } | { flag: 'unknown' };
 /** The picture check's reads: held open until answered, or answered at once with `answer`. */
 let waitingReads: Array<(read: Read) => void> = [];
 let answer: Read | null = null;
+const YES = { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'no' };
 let gateSays: 'passes' | 'fails' | 'cannot run' = 'cannot run';
 
 function standIns() {
@@ -145,7 +148,7 @@ function standIns() {
     ask: async () =>
       (gateSays === 'cannot run'
         ? { available: false, reply: null }
-        : { available: true, reply: { answer: gateSays === 'passes' ? 'yes' : 'no' } }) as never,
+        : { available: true, reply: gateSays === 'passes' ? { ...YES } : { answer: 'no' } }) as never,
     askClip: async () => null,
     passes: () => gateSays === 'passes',
     log: () => {},
@@ -165,7 +168,11 @@ async function checkAnswers(read: Read) {
   await m.untraced.untracedChecksIdle();
   refresh();
 }
-const checkPasses = () => checkAnswers({ flag: 'clean' });
+/** The picture check reads it as clean, and the vision model says yes where it is asked. */
+const checkPasses = () => {
+  gateSays = 'passes';
+  return checkAnswers({ flag: 'clean' });
+};
 
 function resetStores() {
   m.db.closeStudioDb();
@@ -327,12 +334,32 @@ async function startBackup(who: Who, comfyFilesAsked: unknown[] = []) {
   return { body, names, counts };
 }
 
+/** What couldn't be told is counted apart, never as withheld, and not whose record it is. */
+function saysNotChecked(
+  body: Record<string, unknown>,
+  counts: Record<string, unknown>,
+  expected: boolean
+) {
+  assert.equal(body.couldNotCheckLeftOut, expected ? 1 : undefined);
+  assert.equal(counts.couldNotCheckLeftOut, expected ? 1 : undefined);
+  if (!expected) return;
+  assert.equal(body.adultHeldLeftOut, undefined);
+  // Known by its name only: another try may never help, so none is promised.
+  assert.match(String(body.message), /^1 could not be checked, so it was left out\.(?! Try again)/);
+  assert.equal(/alice/.test(JSON.stringify(body)), false);
+}
+
 /** The finished ZIP's job; null: refused before it was made. */
-async function zipOf(who: Who, entry: Record<string, unknown>) {
+async function zipOf(who: Who, ...entries: Record<string, unknown>[]) {
   refresh();
   const started = await m.archive.POST(
     req('/api/gallery/archive', who.headers, {
-      entries: [{ promptId: `job-${String(entry.id)}`, status: 'completed', comfyUrl: COMFY, ...entry }],
+      entries: entries.map(entry => ({
+        promptId: `job-${String(entry.id)}`,
+        status: 'completed',
+        comfyUrl: COMFY,
+        ...entry,
+      })),
     })
   );
   const body = await bodyOf(started);
@@ -370,19 +397,40 @@ function sharedFile(filename = SHARED, buffer: Buffer = PICTURE) {
   passedCheck(filename, buffer);
 }
 const passedCheck = (filename: string, buffer: Buffer) =>
-  m.owners.writeComfyFileCheck(
+  stillPassed(m.owners,
     m.check.adultFileKey(output(filename))!,
-    m.seal.sha256Hex(buffer),
-    'clear',
-    'passed'
-  );
+    m.seal.sha256Hex(buffer));
 type Mark = 'pending' | 'withheld';
 function mark(owner: string, state: Mark | null, sha256?: string, filename = SHARED) {
   m.held.recordAdultHeldFile(owner, `take-of-${owner}`, { file: output(filename), sha256 }, state);
   refresh();
 }
+const OLDER = () => m.seal.sha256Hex(Buffer.from('an older picture'));
+/** A hold on other content of the shared name (`read`: with what the server read). */
+function markOlder(owner: string, read = true) {
+  mark(owner, 'withheld', OLDER());
+  if (!read) return;
+  const [fileKey] = m.held.readAdultHeldRegister(owner).entries[`take-of-${owner}`]!.k;
+  m.held.linkAdultFileReads(owner, `take-of-${owner}`, [
+    { fileKey: fileKey!, sha256: OLDER() },
+  ]);
+  refresh();
+}
+/** The list reads again: as it was. */
+let whole: { json: string } | undefined;
+function mendList(owner: string) {
+  m.db
+    .getStudioDb()
+    .prepare("UPDATE kv SET json = ? WHERE key = 'adult-held-register' AND scope = ?")
+    .run(whole!.json, `user:${owner}`);
+  refresh();
+}
 /** A list that doesn't read. */
 function breakList(owner: string) {
+  whole = m.db
+    .getStudioDb()
+    .prepare("SELECT json FROM kv WHERE key = 'adult-held-register' AND scope = ?")
+    .get(`user:${owner}`) as { json: string } | undefined;
   m.db
     .getStudioDb()
     .prepare("UPDATE kv SET json = '{no' WHERE key = 'adult-held-register' AND scope = ?")
@@ -524,6 +572,21 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     await filmJobsDone();
   });
 
+  it('editor package: a shot is listed as a shot', async () => {
+    const bob = people.bob!;
+    const shots = [{ ...film().shots[0]!, title: 'Mine', sound: true }];
+    const made = await m.filmExport.POST(
+      req('/api/film/export', bob.headers, { recipe: { version: 1, shots }, name: 'x' })
+    );
+    assert.equal(made.status, 200, await made.clone().text());
+    const { url } = await bodyOf(made);
+    mark('alice', 'withheld');
+    const held = await m.filmExport.GET(req(String(url), bob.headers));
+    assert.equal(held.status, 409);
+    const says = String((await bodyOf(held)).error);
+    assert.ok(says.includes('1 shot (Mine)'), says);
+  });
+
   for (const { name, make } of DOWNLOADS) {
     for (const state of ['pending', 'withheld'] as const) {
       it(`${name}: held (${state}), it stays`, async () => {
@@ -549,8 +612,13 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     });
     it(`${name}: a hold on other content of that name, it goes`, async () => {
       const get = await make(people.bob!);
-      mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+      markOlder('alice');
       assert.equal((await get()).status, 200);
+    });
+    it(`${name}: a hold known by its name, it stays`, async () => {
+      const get = await make(people.bob!);
+      markOlder('alice', false);
+      assert.equal((await get()).status, 409);
     });
     it(`${name}: a hold on this very content, it stays`, async () => {
       const get = await make(people.bob!);
@@ -567,7 +635,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
       assert.equal((await ask(people.bob!)).status, ok);
     });
     it(`${name}: nothing in it held, it is made`, async () => {
-      mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+      markOlder('alice');
       assert.equal((await ask(people.bob!)).status, ok);
       sharedFile('clean.png');
       assert.equal((await ask(people.bob!, 'clean.png')).status, ok);
@@ -600,6 +668,8 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     });
     m.held.recordAdultHeldFile('alice', 'take-1', { file: output(SHARED) }, 'pending');
     refresh();
+    // Only its picture was read so far.
+    m.db.getStudioDb().prepare("DELETE FROM comfy_file_checks WHERE file_key LIKE 'gate:%'").run();
     answer = { flag: 'clean' };
     let asks = 0;
     m.verdicts.setServerGateAskForTests(async () => {
@@ -626,7 +696,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     for (const name of ['film job, film', 'editor package']) {
       sharedFile();
       const get = await DOWNLOADS.find(each => each.name === name)!.make(people.bob!);
-      mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+      markOlder('alice');
       delete comfyFiles[SHARED];
       assert.equal((await get()).status, 503, name);
       sharedFile();
@@ -699,7 +769,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     mark('alice', 'withheld');
     assert.equal((await get()).status, 409);
     // A hold on other content of the source's name.
-    mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+    markOlder('alice');
     assert.equal((await get()).status, 200);
   });
 
@@ -723,11 +793,16 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     assert.notEqual((await share()).status, 200);
   });
 
-  it('a backup while a list can’t be read leaves the film out', async () => {
+  it('a backup and a list that can’t be read', async () => {
     await keptFilm(people.bob!);
     mark('alice', 'pending', undefined, 'another.png');
     breakList('alice');
-    assert.ok(!(await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
+    const ordered = await m.backupRoute.POST(
+      req('/api/storage/media-backup', people.bob!.headers, { comfyFiles: [] })
+    );
+    assert.equal(ordered.status, 503);
+    mendList('alice');
+    assert.ok((await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
   });
 
   it('the ask a page makes before it packs a file', async () => {
@@ -811,6 +886,35 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     }
   }
 
+  // A film kept earlier, and another account's record.
+  for (const [said, record, now, goes] of [
+    ['other content, by its content', 'other', 'there', true],
+    ['this content, and no shot', 'same', 'gone', false],
+    ['its name, and no shot', 'name', 'gone', false],
+    ['its name, and the shot', 'name', 'there', false],
+    ['its name, and another file', 'name', 'used again', false],
+  ] as const) {
+    it(`a kept film and another account’s record: ${said}`, async () => {
+      const bob = people.bob!;
+      await keptFilm(bob);
+      if (record === 'other') markOlder('alice');
+      else mark('alice', 'withheld', record === 'same' ? m.seal.sha256Hex(PICTURE) : undefined);
+      if (now === 'gone') delete comfyFiles[SHARED];
+      if (now === 'used again') sharedFile(SHARED, Buffer.concat([PICTURE, Buffer.from('new')]));
+      refresh();
+      const { names, body, counts } = await startBackup(bob);
+      assert.equal(names.some(name => name.includes('film-9/')), goes);
+      saysNotChecked(body, counts, record === 'name');
+    });
+  }
+
+  it('a kept film and a shot on record under another name', async () => {
+    // Two accounts have the same picture.
+    await keptFilm(people.bob!);
+    mark('alice', 'withheld', m.seal.sha256Hex(PICTURE), 'another.png');
+    assert.ok(!(await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
+  });
+
   it('a kept film with nothing held is shared and backed up', async () => {
     await keptFilm(people.bob!);
     mark('alice', 'withheld', undefined, 'another.png');
@@ -820,7 +924,7 @@ describe('exits with several accounts', { skip: !ffmpeg && 'no ffmpeg' }, () => 
     assert.equal(share.status, 200);
     assert.ok((await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
     // A hold on other content of that name.
-    mark('alice', 'withheld', m.seal.sha256Hex(Buffer.from('an older picture')));
+    markOlder('alice');
     assert.ok((await startBackup(people.bob!)).names.some(name => name.includes('film-9/')));
   });
 });
@@ -841,6 +945,11 @@ function keep(
   });
   if (options.entry) {
     row(who, entryId, { promptId: `upload-${entryId}`, images: [output(filename)] });
+    // Saved before the owner record began: its job and its file are known from then.
+    m.owners.recordComfyJobOwner(`upload-${entryId}`, who.userId, { origin: 'before' });
+    m.owners.recordComfyFileOwner(output(filename), who.userId, 'before');
+    // The server confirmed the entry then: its row speaks for the file.
+    m.verdicts.markEntryConfirmed(who.userId, entryId, m.seal.sha256Hex(buffer));
   }
 }
 const leaving = (who: Who, entryId: string) => {
@@ -857,8 +966,221 @@ const upload = (who: Who, bytes: Buffer = PICTURE) =>
 const sha = () => m.seal.sha256Hex(PICTURE);
 const OTHER = 'held-elsewhere.png';
 
+describe('what is laid over a film, at its download', { skip: !ffmpeg && 'no ffmpeg' }, () => {
+  afterEach(async () => {
+    await filmJobsDone();
+  });
+  /** Makes this film both ways it can be made; each one's download, and what is said of it. */
+  const MAKES: Record<
+    string,
+    (who: Who, request: object) => Promise<{ get: () => Promise<Response>; said: string }>
+  > = {
+    'in the page': async (who, request) => {
+      const made = await m.assemble.POST(req('/api/film/assemble', who.headers, request));
+      assert.ok(made.ok, await made.clone().text());
+      const id = String(((await bodyOf(made)).job as { id: string }).id);
+      await filmJobsDone();
+      const ask = (more = '') =>
+        m.assemble.GET(req(`/api/film/assemble?jobId=${id}${more}`, who.headers));
+      const job = (await bodyOf(await ask())).job as { leftOutNote?: string };
+      return { get: () => ask('&download=1'), said: job.leftOutNote ?? '' };
+    },
+    'in the render queue': async (who, request) => {
+      const made = await m.renders.POST(
+        req('/api/cut/renders', who.headers, { request, filename: 'x' })
+      );
+      assert.equal(made.status, 202, await made.clone().text());
+      const id = String(((await bodyOf(made)).render as { id: string }).id);
+      let entry: { id: string; status: string; progress: string } | undefined;
+      for (let tries = 0; tries < 1500 && entry?.status !== 'done'; tries += 1) {
+        const list = (await bodyOf(await m.renders.GET(req('/api/cut/renders', who.headers))))
+          .renders as Array<{ id: string; status: string; progress: string }>;
+        entry = list.find(item => item.id === id);
+        assert.notEqual(entry?.status, 'error');
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return {
+        get: () => m.renders.GET(req(`/api/cut/renders?id=${id}&download=film`, who.headers)),
+        said: entry?.progress ?? '',
+      };
+    },
+  };
+  for (const who of ['bob', 'off'] as const)
+    for (const [how, make] of Object.entries(MAKES)) {
+      const begin = () => {
+        if (who === 'bob') signIn();
+        const by: Who = who === 'bob' ? people.bob! : { headers: {}, userId: '' };
+        comfyFiles['shown.png'] = PICTURE;
+        m.owners.recordComfyFileOwner(output('shown.png'), by.userId, 'output');
+        passedCheck('shown.png', PICTURE);
+        return by;
+      };
+      it(`a film made ${how} without a gone overlay and logo goes, and says so (${who})`, async () => {
+        const by = begin();
+        for (const name of ['pip-gone.png', 'logo-gone.png']) {
+          m.owners.recordComfyFileOwner(output(name), by.userId, 'before');
+        }
+        const request = {
+          ...film('shown.png'),
+          shots: [{ ...shot(viewOf('shown.png')), pipUrl: viewOf('pip-gone.png') }],
+          logo: { url: viewOf('logo-gone.png') },
+        };
+        const { get, said } = await make(by, request);
+        assert.equal(said, 'left out an overlay and the logo (couldn’t be read)');
+        const got = await get();
+        assert.equal(got.status, 200);
+        assert.equal(got.headers.get('content-type'), 'video/mp4');
+      });
+      it(`a film made ${how} with a picked logo goes (${who})`, async () => {
+        const by = begin();
+        const sharp = (await import('sharp')).default;
+        const noise = await sharp(randomBytes(64 * 64 * 3), {
+          raw: { width: 64, height: 64, channels: 3 },
+        })
+          .png()
+          .toBuffer();
+        const url = `data:image/png;base64,${noise.toString('base64')}`;
+        const request = { ...film('shown.png'), logo: { url } };
+        await checkPasses();
+        const { get, said } = await make(by, request);
+        assert.doesNotMatch(said, /left out/);
+        // Nothing not read by now could be: only the logo's own answer lets it go.
+        await checkAnswers({ flag: 'unknown' });
+        const got = await get();
+        assert.equal(got.status, 200);
+        assert.equal(got.headers.get('content-type'), 'video/mp4');
+      });
+    }
+});
+
 describe('kept pictures with several accounts', () => {
   beforeEach(() => signIn());
+
+  // Another account's record, by its file's name or its content.
+  for (const [said, record, now, goes] of [
+    ['other content, by its content', 'other', 'gone', true],
+    ['this content, and no file', 'same', 'gone', false],
+    ['its name, and no file', 'name', 'gone', false],
+    ['its name, and the file', 'name', 'there', false],
+    ['its name, and another file', 'name', 'used again', false],
+  ] as const) {
+    it(`Pictures backup, a kept picture and another account’s record: ${said}`, async () => {
+      const bob = people.bob!;
+      keep(bob, 'kept-1', { entry: true });
+      await startBackup(bob);
+      await checkPasses();
+      assert.ok((await startBackup(bob)).names.some(name => name.includes('kept-1/')));
+      const sha256 = { other: OLDER(), same: sha(), name: undefined }[record];
+      mark('alice', 'withheld', sha256, 'original-0.png');
+      if (now === 'there') sharedFile('original-0.png');
+      if (now === 'used again') {
+        sharedFile('original-0.png', Buffer.concat([PICTURE, Buffer.from('new')]));
+        refresh();
+      }
+      const { names, body, counts } = await startBackup(bob);
+      assert.equal(names.some(name => name.includes('kept-1/')), goes);
+      saysNotChecked(body, counts, record === 'name');
+    });
+  }
+
+  describe('a ZIP of kept pictures whose names are on two records', () => {
+    const NAMES = { 'kept-1': 'one.png', 'kept-2': 'two.png' } as const;
+    type Id = keyof typeof NAMES;
+    const ids = Object.keys(NAMES) as Id[];
+    /** Both kept and passed; the record is of other content, so only ComfyUI's file tells. */
+    async function kept(onRecord: readonly Id[]) {
+      const bob = people.bob!;
+      for (const id of ids) {
+        keep(bob, id, { entry: true, filename: NAMES[id] });
+        sharedFile(NAMES[id]);
+      }
+      await startBackup(bob);
+      await checkPasses();
+      for (const id of onRecord) {
+        m.held.recordAdultHeldFile(
+          'alice',
+          `take-of-${id}`,
+          { file: output(NAMES[id]), sha256: OLDER() },
+          'withheld'
+        );
+        const [fileKey] = m.held.readAdultHeldRegister('alice').entries[`take-of-${id}`]!.k;
+        m.held.linkAdultFileReads('alice', `take-of-${id}`, [
+          { fileKey: fileKey!, sha256: OLDER() },
+        ]);
+      }
+      refresh();
+      return bob;
+    }
+    const zip = (who: Who) =>
+      zipOf(who, ...ids.map(id => ({ id, promptId: `upload-${id}`, images: [output(NAMES[id])] })));
+    const download = async (who: Who, id: string) => {
+      refresh();
+      const response = await m.archiveDownload.GET(
+        req(`/api/gallery/archive/${id}/download`, who.headers),
+        { params: Promise.resolve({ jobId: id }) }
+      );
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return { status: response.status, has: ids.map(each => bytes.includes(NAMES[each])) };
+    };
+    const zipFiles = (id: string) =>
+      fs.existsSync(path.join(process.env.PROMPT_DATA_DIR!, 'gallery-archive-jobs', id, 'archive.zip'));
+
+    it('ComfyUI’s file is there, and is another picture: both are in it', async () => {
+      const bob = await kept(ids);
+      const job = await zip(bob);
+      assert.equal(job?.status, 'ready', job?.error);
+      assert.equal(job?.leftOut === undefined, true);
+      assert.deepEqual(await download(bob, job!.id), { status: 200, has: [true, true] });
+    });
+
+    it('one file is gone: that take is left out, said and not purged, and the ZIP downloads', async () => {
+      const bob = await kept(['kept-1']);
+      delete comfyFiles['one.png'];
+      const job = await zip(bob);
+      assert.equal(job?.status, 'ready', job?.error);
+      assert.deepEqual(job?.leftOut?.ids, ['kept-1']);
+      assert.match(job!.leftOut!.message, /^1 take could not be checked, so it was left out\. /);
+      assert.deepEqual(job?.purgeEntryIds, ['kept-2']);
+      assert.equal(job?.imageCount, 1);
+      assert.match(job!.message, /^Ready — 1 entries \(1 image\)/);
+      assert.deepEqual(await download(bob, job!.id), { status: 200, has: [false, true] });
+    });
+
+    it('every file is gone: no ZIP is made, and it says why', async () => {
+      const bob = await kept(ids);
+      for (const id of ids) delete comfyFiles[NAMES[id]];
+      const job = await zip(bob);
+      assert.equal(job?.status, 'error');
+      assert.match(job!.error!, /^2 takes could not be checked, so they were left out\. /);
+      assert.match(job!.error!, /Nothing was archived or deleted\.$/);
+      assert.deepEqual(job?.purgeEntryIds, []);
+      assert.equal(zipFiles(job!.id), false);
+    });
+
+    it('a file goes after the ZIP is made: it isn’t downloaded until the file is back', async () => {
+      const bob = await kept(ids);
+      const job = await zip(bob);
+      assert.equal(job?.status, 'ready', job?.error);
+      const bytes = comfyFiles['two.png']!;
+      delete comfyFiles['two.png'];
+      assert.equal((await download(bob, job!.id)).status, 503);
+      comfyFiles['two.png'] = bytes;
+      assert.equal((await download(bob, job!.id)).status, 200);
+    });
+  });
+
+  it('Pictures backup, a ComfyUI file that can’t be read', async () => {
+    const bob = people.bob!;
+    sharedFile();
+    mark('alice', 'withheld');
+    delete comfyFiles[SHARED];
+    const { body, counts } = await startBackup(bob, [output(SHARED)]);
+    assert.equal(counts.couldNotCheckLeftOut, 1);
+    assert.match(
+      String(body.message),
+      /^1 could not be checked, so it was left out\. Try again later\./
+    );
+  });
 
   for (const entry of [false, true]) {
     const kind = entry ? 'with an entry' : 'with no entry';
@@ -911,6 +1233,7 @@ describe('kept pictures with several accounts', () => {
     assert.equal(await upload(bob), 'go');
     mark('alice', 'withheld', sha(), OTHER);
     assert.equal(await upload(bob), 'adult');
+    mark('alice', null, sha(), OTHER);
     mark('alice', 'pending', sha(), OTHER);
     assert.equal(await upload(bob), 'waiting');
     assert.equal(await upload(bob, Buffer.concat([PICTURE, Buffer.from('other')])), 'go');
@@ -1052,6 +1375,10 @@ describe('a kept take whose content is on a list its own account asks', () => {
     keep(who, 'take-1', { filename: file.filename });
     row(who, 'take-1', { images: [file] });
     if (origin === 'before') {
+      // Its row and its job were in the saved data too, and the server confirmed it.
+      m.verdicts.markEntryConfirmed(who.userId, 'take-1', m.seal.sha256Hex(PICTURE));
+      passedCheck(file.filename, PICTURE);
+      m.owners.recordComfyJobOwner('job-take-1', who.userId, { origin: 'before' });
       m.owners.recordComfyFileOwner(file, who.userId, 'before');
       assert.deepEqual(
         m.owners.comfyFileOwners(file).map(each => each.origin),
@@ -1121,7 +1448,7 @@ describe('a kept take whose content is on a list its own account asks', () => {
   });
 
   for (const mode of ['sign-in on', 'sign-in off'] as const) {
-    it(`${mode}: with no content hash on any list, no kept file is read`, async () => {
+    it(`${mode}: with no content hash on any list, a kept file is read once, to compare it`, async () => {
       const who = person(mode);
       take(who, 'before');
       const reads = async () => {
@@ -1138,11 +1465,11 @@ describe('a kept take whose content is on a list its own account asks', () => {
         }
         return count;
       };
-      // Held by name only: nothing to compare content with.
+      // Held by name only: no list has a content. (Compared with what the server confirmed.)
       mark(who.userId, 'withheld', undefined, OTHER);
-      assert.equal(await reads(), 0);
-      mark(who.userId, 'withheld', m.seal.sha256Hex(Buffer.from('an older one')), OTHER);
       assert.equal(await reads(), 1);
+      mark(who.userId, 'withheld', m.seal.sha256Hex(Buffer.from('an older one')), OTHER);
+      assert.equal(await reads(), 2);
     });
   }
 });

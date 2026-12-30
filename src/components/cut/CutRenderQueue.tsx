@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import {
   cutRenderDownloadUrl,
   cutRenderKeptUntil,
+  cutRenderLeftOutNote,
   cutRenderSoundNote,
   type CutRender,
 } from '@/lib/film/cut-render-queue';
@@ -140,13 +141,22 @@ export default function CutRenderQueue({
                         ? `${entry.extension === 'mov' ? 'MOV' : 'MP4'}${size(entry.byteLength)} · kept until ${day(cutRenderKeptUntil(entry, keepMs) ?? entry.createdAt)}`
                         : entry.progress || 'Waiting'}
                 </span>
+                {cutRenderLeftOutNote(entry) ? (
+                  <span
+                    className="block text-[var(--text-muted)]"
+                    data-testid="cut-queue-left-out-note"
+                  >
+                    This film {cutRenderLeftOutNote(entry)}
+                  </span>
+                ) : null}
                 {cutRenderSoundNote(entry) ? (
-                  // The sound-only raise's counts, as an in-page render says them in Cut's status.
+                  // What the render has to say (the sound-only raise's counts, clips Smooth motion left as
+                  // made), as an in-page render says it in Cut's status.
                   <span
                     className="block text-[var(--text-muted)]"
                     data-testid="cut-queue-sound-note"
                   >
-                    Sound: {cutRenderSoundNote(entry)}
+                    Note: {cutRenderSoundNote(entry)}
                   </span>
                 ) : null}
               </span>

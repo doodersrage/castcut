@@ -4,6 +4,7 @@
  * declaration merging (CharacterFeatureFields, character-os.ts); docs/architecture-boundaries.md.
  */
 
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import type { CharacterFilmCut } from '../film/character-film';
 import type { LookPack } from '../look/pack';
 import type { RoleplayLibrarySession } from '../story/roleplay-library';
@@ -188,6 +189,10 @@ export function castNameKeptNote(characterId: string): string {
   return ` “${wanted}” is another Cast’s name, so this Cast is still called “${character.name}”.`;
 }
 
+/** The new Cast gets the photo's own address, not one that all Casts' photos had. */
+const photoUrl = (url: string | undefined, filename: string | undefined) =>
+  plateUrl(url, filename) || undefined;
+
 export function characterFromRoleplaySession(
   session: RoleplayLibrarySession
 ): CharacterRecord | null {
@@ -205,9 +210,9 @@ export function characterFromRoleplaySession(
     descriptor: snapshot.bio?.look?.trim() || undefined,
     bio: snapshot.bio,
     reference: {
-      originalUrl: snapshot.referenceOriginalUrl,
+      originalUrl: photoUrl(snapshot.referenceOriginalUrl, snapshot.referenceOriginalFilename),
       originalFilename: snapshot.referenceOriginalFilename,
-      isolatedUrl: snapshot.referenceImageUrl,
+      isolatedUrl: photoUrl(snapshot.referenceImageUrl, snapshot.referenceImageFilename),
       isolatedFilename: snapshot.referenceImageFilename,
       isolated: snapshot.referenceIsolated,
       isolateSubject: snapshot.isolateSubject,
@@ -215,7 +220,7 @@ export function characterFromRoleplaySession(
     ipAdapter: snapshot.referenceImageFilename
       ? {
           imageFilename: snapshot.referenceImageFilename,
-          imageUrl: snapshot.referenceImageUrl,
+          imageUrl: photoUrl(snapshot.referenceImageUrl, snapshot.referenceImageFilename),
         }
       : undefined,
     personaId: snapshot.personaId,

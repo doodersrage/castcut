@@ -28,6 +28,12 @@ export function dayMoodFlavor(
   return stored as DayMoodSetting;
 }
 
+/** Day settings as a page reads them from the store: the mood as its flavor. */
+export function withMoodFlavor<T extends DayMoodFields>(stored: T): T {
+  const flavor = dayMoodFlavor(stored);
+  return flavor === stored.dayMood ? stored : { ...stored, dayMood: flavor };
+}
+
 /** Picker mood + Playful → the flavor id (`'raunchy'` for Intimate · Playful). */
 export function dayMoodWithPlayful(mood: DayMoodSetting, playful: boolean): DayMoodSetting {
   if (mood === 'raunchy') return 'raunchy';

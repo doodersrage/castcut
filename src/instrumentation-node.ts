@@ -159,6 +159,20 @@ export async function registerNode(
     picturePassTimer.unref?.();
   }
 
+  // The adult check asked beforehand about the older pictures, while ComfyUI is idle (adult/
+  // older-pictures-check-server.ts).
+  if (process.env.PROMPT_DATA_DIR?.trim()) {
+    const olderTimer = setTimeout(() => {
+      void (async () => {
+        const { startOlderPicturesAtStartup } =
+          await import('@/lib/adult/older-pictures-check-server');
+        const { noticeOwnCallFailed } = await import('@/lib/server/own-call-notice-server');
+        await startOlderPicturesAtStartup(noticeOwnCallFailed);
+      })().catch(error => console.warn('[older-pictures] start failed', error));
+    }, 180_000);
+    olderTimer.unref?.();
+  }
+
   // The built-in LLM's hooks (llm-local.ts): LLM calls find it, start it on demand.
   await import('@/lib/llm/local-server');
 

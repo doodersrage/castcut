@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { hashPassword } from './password';
-import { findUserByUsername, saveUsers, ensureAuthStore } from './store';
+import { findUserByUsername, saveUsers, ensureAuthStore, freshAuthStore } from './store';
 import { loadPasswordResetTokens, savePasswordResetTokens } from '@/lib/sqlite/tables';
 
 // Reset tokens are already high-entropy random values (32 bytes from randomBytes),
@@ -46,7 +46,7 @@ export function consumePasswordResetToken(
   }
 
   const { userId } = tokens[index]!;
-  const { users } = ensureAuthStore();
+  const { users } = freshAuthStore();
   const userIndex = users.users.findIndex(user => user.id === userId);
   if (userIndex < 0) {
     return { ok: false, error: 'User not found.' };

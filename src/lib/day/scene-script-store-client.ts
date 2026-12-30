@@ -276,6 +276,32 @@ export async function restoreArchivedSceneScript(
   }
 }
 
+/**
+ * One script the server keeps, brought here when this browser lacks it. False: the server has it
+ * no more, or archived (storage off: this browser's copy is the only one). Null: no answer in 10 s.
+ * Deleted in this browser: gone, without asking.
+ */
+export async function bringSceneScript(id: string): Promise<boolean | null> {
+  if (loadSceneScriptStore().removedAt[id] !== undefined) return false;
+  try {
+    const signal = AbortSignal.timeout(10_000);
+    const response = await fetch(`/api/scene-scripts?id=${encodeURIComponent(id)}`, { signal });
+    const body = (await response.json()) as { script?: unknown; error?: string };
+    if (!response.ok) {
+      const off = body.error?.startsWith('Server storage disabled');
+      return response.status === 404 || off ? false : null;
+    }
+    const script = normalizeSavedScript(body.script);
+    if (!script) return null;
+    if (script.archivedAt) return false;
+    const mine = loadSceneScriptStore();
+    saveSceneScriptStore(mergeSceneScriptStores(mine, { scripts: [script], removedAt: {} }));
+    return loadSceneScriptStore().scripts.some(entry => entry.id === id);
+  } catch {
+    return null;
+  }
+}
+
 /** The scripts here were compared with the server's in this page load, or are being so now. */
 let compared = false;
 let comparing = false;

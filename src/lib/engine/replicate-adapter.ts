@@ -1,3 +1,5 @@
+import { cloudUploadFailure } from '@/lib/comfyui/image-upload';
+import { appendUploadSources } from '@/lib/media/file-source';
 import { loadEngineSettings } from '@/lib/engine/settings';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { createComfyUiClientId } from '@/lib/comfyui/websocket';
@@ -144,7 +146,7 @@ export const replicateEngineAdapter: EngineAdapter = {
     const formData = new FormData();
     formData.append('image', prepared, prepared.name);
     // The gallery address it came from: the server refuses a take that may not leave (adult-check.ts).
-    if (input.sourceUrl) formData.append('sourceUrl', input.sourceUrl);
+    appendUploadSources(formData, input);
     const response = await fetch('/api/replicate/upload', {
       method: 'POST',
       body: formData,
@@ -156,7 +158,7 @@ export const replicateEngineAdapter: EngineAdapter = {
       error?: string;
     };
     if (!response.ok || !data.name?.trim()) {
-      throw new Error(data.error ?? 'Replicate image upload failed.');
+      throw cloudUploadFailure(response.status, data.error ?? 'Replicate image upload failed.');
     }
     return {
       name: data.name.trim(),

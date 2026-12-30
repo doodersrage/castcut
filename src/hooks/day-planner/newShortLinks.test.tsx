@@ -34,6 +34,10 @@ let health: Promise<void> | undefined;
 let held = false;
 /** The films Short cut by itself: the pictures of each. */
 let films: string[][] = [];
+/** The encoder makes the film, but it isn't kept yet. */
+let makes = false;
+/** The cut each film was saved to the Cast with: its pictures, in order. */
+let savedWith: (string[] | undefined)[] = [];
 /** The same one on every draw, as Next's is. */
 const router = {
   push() {},
@@ -61,7 +65,14 @@ mock.module('../../lib/film/character-film-assemble-lazy', {
     ...realAssemble,
     assembleAndStampFilm: async ({ shots }: { shots: { url: string }[] }) => {
       films.push(shots.map(shot => shot.url));
-      throw new Error('Not made in this test.');
+      if (!makes) throw new Error('Not made in this test.');
+      const cutRecipe = { version: 1, shots: shots.map(shot => ({ ...shot })) };
+      return { blob: new Blob(['a film']), filename: 'a.mp4', persisted: false, cutNotes: [], cutRecipe };
+    },
+    downloadFilmBlob: () => {},
+    stampAssembledFilm: async ({ cutRecipe }: { cutRecipe?: { shots: { url: string }[] } }) => {
+      savedWith.push(cutRecipe?.shots.map(shot => shot.url));
+      return { persisted: true, entryId: 'saved' };
     },
   },
 });
@@ -85,8 +96,16 @@ function ShortPage() {
   });
   return null;
 }
-const wait = (ms: number) =>
-  act(async () => void (await new Promise(done => setTimeout(done, ms))));
+const waitOnce = (ms: number) =>
+  act(async () => {
+    await new Promise(done => setTimeout(done, ms));
+  });
+/** In short steps: the page draws what a timer set only at the end of each. */
+const wait = async (ms: number) => {
+  const until = Date.now() + ms;
+  do await waitOnce(Math.min(200, Math.max(1, until - Date.now())));
+  while (Date.now() < until);
+};
 /** What the page is doing, by what it shows and what its address still asks for: null when nothing. */
 const shortWorks = (search: string) => {
   if (!short.character) return 'loading its Cast';
@@ -176,6 +195,8 @@ before(async () => {
     return new Response(JSON.stringify({ comfyui: { ok: comfyUp } }));
   }) as typeof fetch;
   await import('../../lib/play/features');
+  // No server to start from: the start is over.
+  (await import('../../lib/storage/sync-status')).noteStartupPull(true);
   ({ createRoot } = await import('react-dom/client'));
   useShort = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
 });
@@ -192,6 +213,8 @@ beforeEach(async () => {
   resetBrowserStorageCache();
   sent = 0;
   films = [];
+  makes = false;
+  savedWith = [];
   comfyUp = false;
   health = undefined;
   held = false;
@@ -296,6 +319,19 @@ for (const path of ['/day', '/m/day']) {
         assert.equal(films.length, 1);
         assert.deepEqual(query(), { character: 'ada' });
       });
+
+    it('Save film to Cast: with the shots it was cut from, though the board changed since', async () => {
+      makes = true;
+      await open(`${path}?character=ada&autocut=1`);
+      await done();
+      const cut = ['/old-morning.png', '/old-night.png'];
+      assert.deepEqual(films, [cut]);
+      const stills = MOMENTS.map(slotId => ({ slotId, status: 'completed' as const, promptId: `new-${slotId}`, imageUrl: `/new-${slotId}.png` }));
+      await act(async () => short.updateToolSettings({ stills, stillsCharacterId: 'ada' }));
+      await act(async () => short.saveFilmToCast());
+      await done();
+      assert.deepEqual(savedWith, [cut]);
+    });
 
     it('Same look, new short: its film is cut once its stills are there, and not again', async () => {
       await open(link('remix=1'));
@@ -509,4 +545,86 @@ describe('A link’s stills are for the Short it opened', () => {
         [MOMENTS.map(id => `old ${id}`), MOMENTS.map(id => `/old-${id}.png`)]
       );
     });
+});
+
+describe('A link that opens another Cast with an outfit or a look', () => {
+  const LOOK = {
+    ...{ version: 1, source: 'moodboard', characterId: 'bea', savedAt: Date.now() },
+    ...{ locationNotes: 'cafe', moodNotes: 'dreamy', wardrobeId: 'kit-red' },
+  };
+  for (const ask of ['wardrobe=kit-red', 'from=look', 'from=look&wardrobe=kit-red'])
+    for (const after of [0, SYNCED])
+      it(`${ask}: each Cast’s cards stay their own${after ? ', written into their scripts too' : ''}`, async () => {
+        beasShort();
+        const session = window.sessionStorage as { getItem: (key: string) => string | null };
+        const before = session.getItem;
+        session.getItem = key => (/look/i.test(key) ? JSON.stringify(LOOK) : null);
+        try {
+          await open(`/day?character=bea&${ask}`);
+          await wait(200 + after);
+        } finally {
+          session.getItem = before;
+        }
+        const cards = (board: { slots?: { sceneHints?: string; location?: string }[] } | undefined) =>
+          board?.slots?.flatMap(slot => (slot.sceneHints ? [[slot.sceneHints, slot.location]] : []));
+        assert.deepEqual(shows(), BEAS_BOARD);
+        assert.deepEqual(cards(day()), BEAS.map(slot => [slot.sceneHints, slot.location]));
+        assert.deepEqual(cards(day().parkedDays?.ada), MOMENTS.map(id => [`old ${id}`, 'kitchen']));
+        // What the link brings is there: the outfit, and the look's notes.
+        assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'kit-red');
+        if (ask.includes('look')) assert.match(day().notes ?? '', /dreamy/);
+      });
+
+  // The opened Cast's cards: one outfit picked by hand, and one the app picked or none at all.
+  const HAND = { wardrobeId: 'kit-hand', outfitByHand: true };
+  const KEEP = 'Moments with clothes of their own keep them.';
+  const openDressed = async (href: string, look: object, night: object, oldNotice: boolean) => {
+    const cards = BEAS.map((slot, at) => ({ ...slot, ...(at ? night : HAND) }));
+    beasShort();
+    saveToolSettings('day', {
+      slots: MOMENTS.map(id => ({ id, label: id, location: 'kitchen', sceneHints: `old ${id}`, ...HAND })),
+      // The notice is about Ada's cards.
+      ...(oldNotice ? { outfitHandoffKept: { slotIds: [...MOMENTS], at: 1 } } : {}),
+      parkedDays: { bea: { ...day().parkedDays!.bea!, slots: cards } },
+    } as never);
+    const session = window.sessionStorage as { getItem: (key: string) => string | null };
+    const before = session.getItem;
+    session.getItem = key => (/look/i.test(key) ? JSON.stringify({ ...LOOK, ...look }) : null);
+    let said: string | null;
+    try {
+      await open(href);
+      said = short.filmStatus;
+      await wait(SYNCED);
+    } finally {
+      session.getItem = before;
+    }
+    const worn = (slots: { sceneHints?: string; wardrobeId?: string }[]) =>
+      slots.map(slot => [slot.sceneHints, slot.wardrobeId]);
+    for (const slots of [short.slots, day().slots!]) assert.deepEqual(worn(slots), worn(cards));
+    return said;
+  };
+  const AUTO = { wardrobeId: 'kit-auto', wardrobeAuto: true };
+  for (const path of ['/day', '/m/day']) {
+    const link = `${path}?character=bea&`;
+    for (const ask of ['wardrobe=kit-red', 'from=look'])
+      it(`${link}${ask}: their outfits stay, and the notice about the last Cast’s cards goes`, async () => {
+        await openDressed(link + ask, {}, AUTO, true);
+        assert.deepEqual(short.differingSlotIds, [...MOMENTS]);
+        assert.deepEqual([short.handoffKeptSlotIds, day().outfitHandoffKept], [[], undefined]);
+      });
+    for (const [look, status] of [
+      [{}, 'Outfit and notes set.'],
+      [{ wardrobeId: undefined }, 'Notes set.'],
+      [{ locationNotes: '', moodNotes: '' }, 'Outfit set.'],
+    ] as const)
+      it(`${link}from=look: their outfits stay, and it says “${status}”`, async () => {
+        assert.equal(await openDressed(`${link}from=look`, look, AUTO, false), `${status} ${KEEP}`);
+      });
+    for (const ask of ['wardrobe=kit-red', 'from=look'])
+      it(`${link}${ask}: a card with no outfit of its own wears the one brought`, async () => {
+        await openDressed(link + ask, {}, {}, false);
+        assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'kit-red');
+        assert.deepEqual(short.differingSlotIds, ['morning']);
+      });
+  }
 });

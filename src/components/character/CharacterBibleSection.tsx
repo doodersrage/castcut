@@ -1,5 +1,6 @@
 'use client';
 
+import { shownPictures } from '@/lib/gallery/shared-plate';
 import { UI_LABELS } from '@/lib/app/ui-labels';
 import CastMoodBoard from '@/components/character/CastMoodBoard';
 import { FILM_STYLES, normalizeFilmStyle } from '@/lib/character/film-style';
@@ -66,6 +67,7 @@ type CharacterBibleSectionProps = {
 /** The Cast's own picture: its face lock, else its reference photo. */
 function castReferenceImage(character: CharacterRecord): { filename: string; imageUrl: string } {
   const look = activeLook(character);
+  const [shown, own] = [shownPictures(look), shownPictures(character)];
   return {
     filename:
       look.ipAdapter?.imageFilename?.trim() ||
@@ -75,14 +77,7 @@ function castReferenceImage(character: CharacterRecord): { filename: string; ima
       character.reference?.isolatedFilename?.trim() ||
       character.reference?.originalFilename?.trim() ||
       '',
-    imageUrl:
-      look.ipAdapter?.imageUrl?.trim() ||
-      character.ipAdapter?.imageUrl?.trim() ||
-      look.reference?.isolatedUrl?.trim() ||
-      look.reference?.originalUrl?.trim() ||
-      character.reference?.isolatedUrl?.trim() ||
-      character.reference?.originalUrl?.trim() ||
-      '',
+    imageUrl: shown.face || own.face || shown.plate || own.plate,
   };
 }
 

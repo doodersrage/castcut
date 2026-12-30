@@ -33,7 +33,29 @@ export type HeldMaxGenerateJob = {
   tool?: string;
   params?: WorkflowParamValues;
   comfy?: ComfyUiRuntimeConfig;
+  /**
+   * The rating (Story) or mood (Short) of its scene, as it was when the job was held; '' for none.
+   * Always written: a job without it was held by a version that didn't keep it.
+   */
+  rating?: string;
+  /**
+   * The page asked for the full adult check of it: for its scene's words, or the Adult generator.
+   */
+  fullCheck?: boolean;
+  /** Made for the Adult generator: only a scheduled batch says so, never worked out from others. */
+  adultGenerator?: boolean;
+  /** The Gallery take it is made from, whose adult mark it takes over. */
+  parentGalleryEntryId?: string;
+  derivedKind?: ComfyGalleryEntry['derivedKind'];
+  /** The job it repeats: the server looks that one up itself when this is sent. */
+  repeatOf?: string;
 };
+
+/** What a held job keeps for the adult check, beside what it is sent with. */
+type HeldJobSource = Pick<
+  HeldMaxGenerateJob,
+  'rating' | 'fullCheck' | 'adultGenerator' | 'parentGalleryEntryId' | 'derivedKind' | 'repeatOf'
+>;
 
 export type HeldMaxJob = HeldMaxGalleryJob | HeldMaxGenerateJob;
 
@@ -119,7 +141,7 @@ function appendHeldMaxGenerateJob(
     params?: WorkflowParamValues;
     comfy?: ComfyUiRuntimeConfig;
     qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
-  },
+  } & HeldJobSource,
   notify: boolean
 ): HeldMaxGenerateJob | null {
   const existing = readJobs();
@@ -139,20 +161,28 @@ function appendHeldMaxGenerateJob(
     tool: input.tool,
     params: input.params,
     comfy: input.comfy,
+    rating: input.rating?.trim() ?? '',
+    ...(input.fullCheck ? { fullCheck: true } : {}),
+    ...(input.adultGenerator ? { adultGenerator: true } : {}),
+    ...(input.parentGalleryEntryId ? { parentGalleryEntryId: input.parentGalleryEntryId } : {}),
+    ...(input.derivedKind ? { derivedKind: input.derivedKind } : {}),
+    ...(input.repeatOf?.trim() ? { repeatOf: input.repeatOf.trim() } : {}),
   };
   writeJobs([...existing, job]);
   return job;
 }
 
-export function holdMaxGenerateJob(input: {
-  prompt: string;
-  negativePrompt?: string;
-  model: string;
-  tool?: string;
-  params?: WorkflowParamValues;
-  comfy?: ComfyUiRuntimeConfig;
-  qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
-}): HeldMaxGenerateJob | null {
+export function holdMaxGenerateJob(
+  input: {
+    prompt: string;
+    negativePrompt?: string;
+    model: string;
+    tool?: string;
+    params?: WorkflowParamValues;
+    comfy?: ComfyUiRuntimeConfig;
+    qualityProfile?: Extract<QueueQualityProfile, 'final' | 'max'>;
+  } & HeldJobSource
+): HeldMaxGenerateJob | null {
   return appendHeldMaxGenerateJob(input, true);
 }
 
@@ -162,14 +192,16 @@ export function holdMaxGenerateJob(input: {
  */
 export async function maybeHoldMaxGenerateJobs(input: {
   profile?: QueueQualityProfile;
-  jobs: Array<{
-    prompt: string;
-    negativePrompt?: string;
-    model: string;
-    tool?: string;
-    params?: WorkflowParamValues;
-    comfy?: ComfyUiRuntimeConfig;
-  }>;
+  jobs: Array<
+    {
+      prompt: string;
+      negativePrompt?: string;
+      model: string;
+      tool?: string;
+      params?: WorkflowParamValues;
+      comfy?: ComfyUiRuntimeConfig;
+    } & HeldJobSource
+  >;
 }): Promise<{ held: boolean; count: number; skipped?: number }> {
   if (normalizeQueueQualityProfile(input.profile) !== 'max') {
     return { held: false, count: 0 };
@@ -276,4 +308,40 @@ export async function shouldHoldMaxUntilIdle(): Promise<boolean> {
     return false;
   }
   return (await fetchComfyQueueIdle()) !== true;
+}
+
+/**
+ * What the Gallery is told of a held job once it is sent: what the page asked for, its scene's rating, and the take it is made from. The full check
+ * when that can't be told: the job was held before these were kept, or the take is gone.
+ */
+export function heldJobRegistration(
+  job: HeldMaxGenerateJob,
+  inGallery: (entryId: string) => boolean
+): {
+  prompt: string;
+  tool: string;
+  mood?: string;
+  adultTarget?: true;
+  workflowJson?: string;
+  parentGalleryEntryId?: string;
+  derivedKind?: ComfyGalleryEntry['derivedKind'];
+} {
+  const parent = job.parentGalleryEntryId;
+  const full =
+    job.fullCheck === true ||
+    job.adultGenerator === true ||
+    typeof job.rating !== 'string' ||
+    (parent !== undefined && !inGallery(parent));
+  return {
+    prompt: job.prompt,
+    tool: job.tool ?? 'held-max',
+    ...(job.rating ? { mood: job.rating } : {}),
+    ...(parent ? { parentGalleryEntryId: parent } : {}),
+    ...(job.derivedKind ? { derivedKind: job.derivedKind } : {}),
+    // An Adult generator batch is held for the full check either way: the record of one sent at once.
+    ...(job.comfy?.workflowJson && !job.adultGenerator
+      ? { workflowJson: job.comfy.workflowJson }
+      : {}),
+    ...(full ? { adultTarget: true as const } : {}),
+  };
 }

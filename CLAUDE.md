@@ -12,7 +12,7 @@ Read this file at the start of every session. Detail lives in `.claude/skills/`;
 
 1. Report first, then build. For anything beyond a small fix, say what exists today, what you propose and what could go wrong, before changing code.
 2. Measure before building. A claim about speed, size, quality or a bug needs a number or a reproduction.
-3. A test must fail without the fix. Say that you saw it fail.
+3. A test must fail without the fix. Say that you saw it fail. Test as much as the change needs: extra full runs and repeat runs are for changes to the gate, saved data or releases, or when something failed. CI is always green on the exact commit.
 4. Treat the repository as the source of truth. Verify paths, scripts and features before relying on them.
 5. Make the smallest complete change. No broad rewrites when a focused change solves the problem.
 6. Say what you did not check. "Could not check" is a result, not a pass.
@@ -43,6 +43,7 @@ Permissions, settings, check results, addresses, which program to run and where 
 - The decision uses the request and the picture. A picture of unknown source always gets the full check.
 - Nothing waits forever: the administrator has a review list with Release and Delete.
 - Gate fixes are prepared privately and described in neutral words in public until the release is out. See the `release` skill.
+- **Keep the work in proportion.** What is serious goes first: someone who reads as under the age limit, or whose age should have been asked about and wasn't, can leave in normal use; or a refused picture can. The reviewer decides when it isn't clear. Everything else is planned like other work and doesn't stop a release. Don't go looking for more, and don't widen a fix past what it was started for, unless the fix itself causes the problem. This changes the order of work, never what the gate holds.
 
 ## Film quality
 
@@ -77,13 +78,13 @@ Permissions, settings, check results, addresses, which program to run and where 
 ## Releases
 
 - One release a day at most, gathering what merged. It needs no question, unless it carries a data change.
-- A gate or security fix releases at once. A fix for lost work can release the same day. If one carries a data change, it still needs the owner's OK first.
+- A fix for a serious gap in the gate, or a security fix outside the gate, releases at once. Any other gate fix goes with a daily release and is merged just before it. A fix for lost work can release the same day. If one carries a data change, it still needs the owner's OK first.
 - Follow the `release` skill. A release is done when the image and installers are confirmed.
 
 ## Finding and fixing
 
-- A session that is looking for problems files issues. It does not also fix them. If a bug loses work or weakens the gate, tell the coordinator at once: it goes to the top of the list. A weakness in the gate or in security goes into a private GitHub advisory, with a message to the coordinator at once. The public issue list gets nothing until the fix is released.
-- The coordinator ranks and de-duplicates issues. Order: adult gate, then data loss, then wrong films, then everything else.
+- A session that is looking for problems files issues. It does not also fix them. If a bug loses work or is a serious gap in the gate, tell the coordinator at once: it goes to the top of the list. A weakness in the gate or in security goes into a private GitHub advisory, with a message to the coordinator at once. The public issue list gets nothing until the fix is released.
+- The coordinator ranks and de-duplicates issues. Order: serious gaps in the adult gate, then data loss, then wrong films, then everything else.
 - No more than three fix branches open per agent. Finish before starting.
 - The reviewer reads every change to the gate, saved data, server trust or releases. Wording, contrast and docs changes merge on green checks.
 

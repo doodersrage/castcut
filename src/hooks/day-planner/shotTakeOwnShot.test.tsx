@@ -31,6 +31,7 @@ import { applySceneScriptsPatch, loadSceneScriptStore } from '../../lib/day/scen
 import { addScriptPatch, removeScriptPatch, type SavedScript } from '../../lib/day/scene-scripts';
 import { openScenePatch, type SavedScene, type SceneToolCache } from '../../lib/day/scenes';
 import { loadComfyGallery, saveComfyGallery } from '../../lib/gallery/comfyui-gallery';
+import * as galleryStore from '../../lib/gallery/db-store';
 import {
   DEFAULT_DAY_TOOL_CACHE,
   DEFAULT_SCENE_TOOL_CACHE,
@@ -198,6 +199,8 @@ type Engine = ReturnType<
 >;
 type Page = ReturnType<typeof import('./useScenePage').useScenePage>;
 let useEngine: typeof import('../useDayPlannerToolOrchestration').useDayPlannerToolOrchestration;
+/** How much of the Gallery is read. */
+let galleryRead: 'part' | 'all' = 'all';
 let usePage: typeof import('./useScenePage').useScenePage;
 let createRoot: typeof import('react-dom/client').createRoot;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -300,11 +303,19 @@ before(async () => {
       await made;
       return Response.json({ lines: IDS_OF_DUB.map(id => `dubbed ${id}`) });
     }
+    // The scripts that are gone here are gone on the server too.
+    if (String(url).includes('/api/scene-scripts?id='))
+      return Response.json({ error: 'No such script.' }, { status: 404 });
     if (!String(url).includes('type=clothing-options')) return new Response('{}');
     await catalogLoads.promise;
     return Response.json({ options: KITS });
   }) as typeof fetch;
+  mock.module('@/lib/gallery/db-store', {
+    namedExports: { ...galleryStore, galleryReadState: () => galleryRead },
+  });
   await import('../../lib/play/features');
+  // No server to start from: the start is over.
+  (await import('../../lib/storage/sync-status')).noteStartupPull(true);
   ({ createRoot } = await import('react-dom/client'));
   useEngine = (await import('../useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
   usePage = (await import('./useScenePage')).useScenePage;
@@ -386,7 +397,7 @@ const queued = async (index = 0) => {
   await act(async () => sent[index]!.take());
   await settle();
 };
-const rendered = async (index = 0) => {
+const rendered = async (index = 0, more: object = {}) => {
   const id = sent[index]!.id;
   await act(async () => {
     saveComfyGallery([
@@ -399,6 +410,7 @@ const rendered = async (index = 0) => {
         createdAt: Date.now(),
         images: [{ filename: `${id}.png`, subfolder: '', type: 'output' }],
         imageUrls: [`/${id}.png`],
+        ...more,
       },
     ] as never);
     window.dispatchEvent(new Event('comfyui-gallery-updated'));
@@ -1873,9 +1885,9 @@ describe('another Cast opened while a take or clip is prepared', () => {
     await open(Page);
     assert.deepEqual([linkedTo(), scriptIds()], ['gone', []]);
   };
-  /** Short makes the board a script, 1.5 s after a change to it. */
+  /** Short makes the board a script, 1.5 s after a change and as long after "gone". */
   const newScript = async (old = 'gone') => {
-    for (let tries = 0; tries < 60 && [old, undefined].includes(linkedTo()); tries += 1)
+    for (let tries = 0; tries < 160 && [old, undefined].includes(linkedTo()); tries += 1)
       await wait(50);
     assert.notEqual(linkedTo(), old);
     assert.deepEqual(scriptIds(), [linkedTo()], 'a new script, of this board');
@@ -2078,5 +2090,108 @@ describe('another Cast opened while a take or clip is prepared', () => {
           now = board(words, link);
           assert.equal(pressed.same(), same);
         });
+  });
+});
+
+describe('a take whose adult check gave no answer', () => {
+  /** The first take asked for, as the Gallery has it now. */
+  const checked = async (adultCheck: object) => {
+    const { id } = sent[0]!;
+    await act(async () => {
+      saveComfyGallery(
+        loadComfyGallery().map(entry =>
+          entry.promptId === id ? { ...entry, adultCheck: { at: 1, ...adultCheck } } : entry
+        ) as never
+      );
+      window.dispatchEvent(new Event('comfyui-gallery-updated'));
+    });
+    await settle();
+    await settle();
+  };
+  const waits = async () => {
+    catalogLoads.resolve();
+    await start(shotOf('a'), shotOf('b'));
+    await ask();
+    await queued();
+    const reason = 'the adult check could not run (no vision model found)';
+    await rendered(0, { adultCheck: { state: 'pending', sweep: true, reason, at: 1 } });
+    await settle();
+  };
+  const onCard = () => {
+    const still = stored().stills?.find(one => one.promptId);
+    return [still?.promptId, still?.status, still?.adultHold, still?.imageUrl];
+  };
+  /** Shot a's list: its takes, the kept one, those at the check. */
+  const listed = () => {
+    const shot = saved('a')!;
+    return [takes('a'), shot.keptTakeId, shot.checkingTakeIds];
+  };
+
+  it('waits off the card and is not kept, whatever Shot is opened', async () => {
+    await waits();
+    assert.deepEqual(onCard(), [job(1), 'error', 'checking', undefined]);
+    assert.deepEqual(listed(), [['take-a'], 'take-a', [job(1)]]);
+    await go('b');
+    assert.deepEqual(onCard().slice(0, 3), ['take-b', 'completed', undefined]);
+    assert.deepEqual(listed(), [['take-a'], 'take-a', [job(1)]]);
+    await go('a');
+    assert.deepEqual(onCard().slice(0, 3), ['take-a', 'completed', undefined]);
+    assert.deepEqual(listed(), [['take-a'], 'take-a', [job(1)]]);
+  });
+  for (const at of ['its card', 'another Shot', 'its Shot, opened again'] as const) {
+    it(`a later yes, with ${at} open: it is among the takes, not kept, not placed`, async () => {
+      await waits();
+      if (at !== 'its card') await go('b');
+      if (at === 'its Shot, opened again') await go('a');
+      // The picture by its file: a row left by an earlier test gives it another address.
+      const shown = () => {
+        const [id, status, hold, url] = onCard();
+        return [id, status, hold, /[\w-]+\.png/.exec(url ?? '')?.[0]];
+      };
+      const before = shown();
+      await checked({ state: 'passed' });
+      assert.deepEqual(listed(), [['take-a', job(1)], 'take-a', undefined]);
+      assert.deepEqual(shown(), before);
+      if (at !== 'its card') return;
+      await act(async () => engine.showWaitedTake(engine.slots[0]!.id));
+      await settle();
+      assert.deepEqual(onCard().slice(0, 3), [job(1), 'completed', undefined]);
+      assert.equal(onCard()[3]?.includes(job(1)), true);
+      assert.deepEqual(listed(), [['take-a', job(1)], 'take-a', undefined]);
+    });
+  }
+  it('its row not read yet: it stays on its list, and is there once it has passed', async () => {
+    await waits();
+    await go('b');
+    const all = loadComfyGallery();
+    galleryRead = 'part';
+    const show = async (rows: unknown[]) => {
+      await act(async () => {
+        saveComfyGallery(rows as never);
+        window.dispatchEvent(new Event('comfyui-gallery-updated'));
+      });
+      await settle();
+    };
+    await show(all.filter(entry => entry.promptId !== sent[0]!.id));
+    assert.deepEqual(listed(), [['take-a'], 'take-a', [job(1)]]);
+    galleryRead = 'all';
+    await show(all);
+    await checked({ state: 'passed' });
+    assert.deepEqual(listed(), [['take-a', job(1)], 'take-a', undefined]);
+  });
+  it('a later no: it is on no list, and its card says so', async () => {
+    await waits();
+    await checked({ state: 'withheld', cause: 'age' });
+    assert.deepEqual(listed(), [['take-a'], 'take-a', undefined]);
+    assert.deepEqual(onCard(), [job(1), 'error', 'withheld', undefined]);
+  });
+  it('made again by hand meanwhile: the new take has the card, and the first still waits', async () => {
+    await waits();
+    await ask();
+    await queued(1);
+    assert.deepEqual(card(), [job(2)]);
+    assert.deepEqual(listed(), [['take-a'], 'take-a', [job(1)]]);
+    await checked({ state: 'passed' });
+    assert.deepEqual([card(), listed()], [[job(2)], [['take-a', job(1)], 'take-a', undefined]]);
   });
 });

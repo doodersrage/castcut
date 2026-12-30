@@ -137,6 +137,7 @@ export function useGalleryPanelRecovery({
                 exactGraph,
                 parentGalleryEntryId: entry.id,
                 derivedKind: 'variation' as const,
+                repeatOf: entry.promptId,
               };
             }),
             setRequeueStatus

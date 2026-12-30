@@ -5,7 +5,10 @@ import {
   BACKDROP_GATE_WITHHELD_MESSAGE,
   CLOTHED_GATE_WITHHELD_MESSAGE,
   adultGateVisionPrompt,
+  adultCheckWaits,
+  adultGateWaitingLine,
   adultGateWithheldMessage,
+  adultHoldMessage,
   decideBackdropGate,
   dayMoodNeedsAdultSafeguards,
   decideAdultGate,
@@ -145,6 +148,15 @@ describe('adult-appearance gate', () => {
     }
     assert.match(adultGateWithheldMessage('unchecked'), /could not run.*never shown unchecked/);
     assert.ok(isAdultGateCause('unchecked'));
+    // The words go by the state: only one that waits is asked about again.
+    const reason = 'the adult check could not run (the LLM is off)';
+    const waits = { state: 'pending', reason };
+    const said = adultHoldMessage(waits);
+    assert.match(said, /^Not shown yet: .*asked again while Castcut is open/);
+    assert.equal(adultGateWaitingLine(reason), `${said} Why: the LLM is off.`);
+    const old = { state: 'withheld', cause: 'unchecked' as const, reason };
+    assert.equal(adultHoldMessage(old), adultGateWithheldMessage('unchecked'));
+    assert.deepEqual([waits, old, { state: 'pending' }, null].map(adultCheckWaits), [true, false, false, false]);
   });
 
   it('a failed call, a timeout, a failed load or an unreadable reply never passes', () => {
@@ -208,3 +220,25 @@ describe('why a still was held, for the tray', () => {
   });
 });
 
+
+describe("a server run's take whose check was asked", () => {
+  const decided = async (raw: string | null) => {
+    const { adultGateOrWaits } = await import('./adult-appearance-gate');
+    const reply = raw === null ? null : parseAdultGateReply(raw);
+    const { verdict, cause } = adultGateOrWaits(
+      decideAdultGate({ visionAvailable: true, reply, strongTake: false }),
+      reply
+    );
+    return [verdict, cause ?? null];
+  };
+  it('waits with no usable answer; a yes, a no and an unsure answer stay as they are', async () => {
+    const said = (answer: string, confidence: number, youngestAge: number) =>
+      JSON.stringify({ answer, confidence, people: 1, youngestAge });
+    assert.deepEqual(await decided(null), ['withhold', 'unchecked']);
+    assert.deepEqual(await decided('I cannot help with that'), ['withhold', 'unchecked']);
+    assert.deepEqual(await decided(said('yes', 95, 34)), ['pass', null]);
+    assert.deepEqual(await decided(said('no', 95, 16)), ['requeue', 'age']);
+    assert.deepEqual(await decided(said('yes', 40, 34)), ['requeue', 'age']);
+    assert.deepEqual(await decided(said('unsure', 95, 34)), ['requeue', 'age']);
+  });
+});

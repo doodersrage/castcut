@@ -81,6 +81,7 @@ export function SceneTakeCard({
       poseRedoMarks={vm.poseRedoMarks}
       clipChecks={vm.clipChecks}
       onPickTwoTake={vm.pickTwoTake}
+      onShowWaitedTake={vm.showWaitedTake}
       onLooksWrong={entry => void vm.looksWrongSlot(entry.id)}
       onFixArea={entry => views.setFixAreaTarget(vm.fixAreaTargetForSlot(entry.id))}
       mediaTools={{
@@ -130,7 +131,24 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
       testId="scene-takes-trash"
     />
   );
-  if (active.takes.length === 0) return <>{removed}</>;
+  const waits = active.checkingTakeIds?.length ? (
+    <p
+      className="type-caption mt-2 text-[var(--text-muted)]"
+      role="status"
+      data-testid="scene-takes-waiting"
+    >
+      {active.checkingTakeIds.length === 1
+        ? 'A take is waiting for its adult check. Once it passes it is listed here.'
+        : `${active.checkingTakeIds.length} takes are waiting for their adult check. Once they pass they are listed here.`}
+    </p>
+  ) : null;
+  if (active.takes.length === 0)
+    return (
+      <>
+        {waits}
+        {removed}
+      </>
+    );
   const madeTake = madeIndex === null ? null : (active.takes[madeIndex] ?? null);
   // What each take was made from, against the shot now (stale takes): read once for the list.
   const shotNow = sceneShotGroups(active);
@@ -140,6 +158,7 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
     : 'ui-text-link type-caption whitespace-nowrap rounded px-1 py-0.5 hover:bg-[var(--bg-hover)]';
   return (
     <>
+      {waits}
       <ol
         className={
           strip

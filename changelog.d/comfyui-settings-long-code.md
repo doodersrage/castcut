@@ -1,0 +1,1 @@
+- Settings → ComfyUI: the suggested `LLM_API_BASE_URL` line now wraps on narrow screens instead of making the page scroll sideways.

@@ -7,6 +7,7 @@ import type { AutoSyncResult } from '@/lib/storage/auto-storage-sync';
 import type { StorageNamespace } from '@/lib/storage/namespaces';
 import type { MergeChoice } from '@/lib/storage/merge';
 import { suggestMergeChoice } from '@/lib/storage/merge';
+import { noteStartupPull } from '@/lib/storage/sync-status';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 
 const StorageSyncConflictModal = dynamic(() => import('@/components/StorageSyncConflictModal'), {
@@ -60,6 +61,7 @@ export default function AutoStorageSyncInit() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    if (startupSyncOff()) noteStartupPull(true);
     if (!auth || auth.loading || startupSyncOff()) {
       return;
     }

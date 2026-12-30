@@ -71,6 +71,63 @@ export type AdultCheckInput = {
 const GRAPH_TEXT_KEY =
   /^(?:text|text_[a-z0-9_]+|prompt|positive|caption|string|value|t5xxl|clip_l)$/i;
 
+type GraphNode = { class_type?: unknown; inputs?: Record<string, unknown> };
+
+/** A field or a link of a node's negative side ("negative", "text_neg", "neg_prompt"). */
+const NEGATIVE_KEY = /negative|(?:^|_)neg(?:_|$)/i;
+
+/** A node's words worth reading. */
+function nodeTexts(node: GraphNode | undefined): string[] {
+  return Object.entries(node?.inputs ?? {}).flatMap(([key, value]) =>
+    typeof value === 'string' && value.trim() && GRAPH_TEXT_KEY.test(key) ? [value] : []
+  );
+}
+
+/**
+ * The words that feed the positive side of the picture: from each sampler's (or guider's) positive
+ * input back to the text nodes. A node that passes both sides on (a ControlNet) is followed on
+ * the side it is read from; one node holding both prompts gives only its positive one. Words of the
+ * negative side only, words nothing samples, and a graph
+ * whose sides can't be read ("a prompt node with no sampler") are left out. Never throws.
+ */
+export function adultGraphPositiveText(graph: Record<string, unknown>): string {
+  const nodes = graph as Record<string, GraphNode | undefined>;
+  const isLink = (value: unknown): value is [string | number, number] =>
+    Array.isArray(value) && value.length === 2 && typeof value[1] === 'number';
+  const texts: string[] = [];
+  const seen = new Set<string>();
+  const follow: unknown[] = [];
+  for (const node of Object.values(nodes)) {
+    const inputs = node?.inputs;
+    if (!inputs || typeof inputs !== 'object') continue;
+    const guider = /guider/i.test(String(node?.class_type));
+    if (!guider && !('latent_image' in inputs)) continue;
+    follow.push(inputs.positive);
+    if (guider) follow.push(inputs.conditioning, inputs.cond1, inputs.cond2);
+  }
+  while (follow.length > 0) {
+    const link = follow.pop();
+    if (!isLink(link)) continue;
+    const [id, slot] = link;
+    const node = nodes[String(id)];
+    const inputs = node?.inputs;
+    if (!inputs || typeof inputs !== 'object' || seen.has(`${id}:${slot}`)) continue;
+    seen.add(`${id}:${slot}`);
+    // What a zeroed conditioning said is gone.
+    if (node?.class_type === 'ConditioningZeroOut') continue;
+    if (isLink(inputs.positive) && isLink(inputs.negative)) {
+      follow.push(slot === 0 ? inputs.positive : slot === 1 ? inputs.negative : undefined);
+      continue;
+    }
+    const side = Object.fromEntries(
+      Object.entries(inputs).filter(([key]) => !NEGATIVE_KEY.test(key))
+    );
+    texts.push(...nodeTexts({ inputs: side }));
+    follow.push(...Object.values(side));
+  }
+  return texts.join('\n');
+}
+
 /** The graph's text inputs joined, for the adult-word check. Never throws. */
 export function adultGraphText(graph: AdultCheckInput['graph']): string {
   let parsed: unknown = graph;
@@ -83,17 +140,9 @@ export function adultGraphText(graph: AdultCheckInput['graph']): string {
     }
   }
   if (!parsed || typeof parsed !== 'object') return '';
-  const texts: string[] = [];
-  for (const node of Object.values(parsed as Record<string, unknown>)) {
-    const inputs = (node as { inputs?: unknown } | null)?.inputs;
-    if (!inputs || typeof inputs !== 'object') continue;
-    for (const [key, value] of Object.entries(inputs as Record<string, unknown>)) {
-      if (typeof value === 'string' && value.trim() && GRAPH_TEXT_KEY.test(key)) {
-        texts.push(value);
-      }
-    }
-  }
-  return texts.join('\n');
+  return Object.values(parsed as Record<string, GraphNode | undefined>)
+    .flatMap(node => nodeTexts(node))
+    .join('\n');
 }
 
 /** A prompt that is only a placeholder ("Host job 1a2b3c4d", "Imported …") says nothing. */

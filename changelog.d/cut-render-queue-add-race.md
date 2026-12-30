@@ -1,1 +1,0 @@
-- Cut: adding renders at the same moment or while another render finishes no longer drops a queued render or resets a finished render to rendering.

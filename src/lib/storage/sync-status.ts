@@ -22,6 +22,8 @@ export type SyncStatus = {
    * (#402), so changes stay in this browser. Per page, like `pending`.
    */
   pullFailedAt?: number;
+  /** This page's first start is over: done, failed, or there was none to make. Per page. */
+  startOver?: boolean;
   /**
    * This page's start took the server's copy first and replaced changes this browser hadn't sent
    * (#411): their names (held-edits.ts), or `unknown` when it couldn't tell which (no list of held
@@ -43,7 +45,8 @@ function load(): SyncStatus {
     if (parsed && typeof parsed === 'object') {
       // A push scheduled by a page that has since closed is not waiting any more, and that
       // page's failed pull is not this page's.
-      status = { ...parsed, pending: false, pullFailedAt: undefined, replacedOnLoad: undefined };
+      status = { ...parsed, pending: false, startOver: undefined };
+      status = { ...status, pullFailedAt: undefined, replacedOnLoad: undefined };
     }
   } catch {
     // Unreadable storage: start empty.
@@ -105,8 +108,14 @@ export function noteSyncPull(ok: boolean, now = Date.now()): void {
 
 /** This page's startup pull from the server: done, or failed (nothing is pushed then). */
 export function noteStartupPull(ok: boolean, now = Date.now()): void {
-  if (ok ? load().pullFailedAt === undefined : load().pullFailedAt !== undefined) return;
-  update(current => ({ ...current, pullFailedAt: ok ? undefined : now }));
+  if (startPhase() === (ok ? 'done' : 'failed')) return;
+  update(current => ({ ...current, startOver: true, pullFailedAt: ok ? undefined : now }));
+}
+
+/** Where this page's start is: until it is over, what this browser holds may be no one's work. */
+export function startPhase(): 'waiting' | 'done' | 'failed' {
+  if (!load().startOver) return 'waiting';
+  return load().pullFailedAt === undefined ? 'done' : 'failed';
 }
 
 /** What this page's start replaced (#411); null: nothing. */
@@ -169,13 +178,22 @@ export function describeSyncStatus(
     };
   }
   if (current.failed?.unreadable?.length) {
-    const what = [
-      ...new Set(current.failed.unreadable.map(name => NAMESPACE_LABELS[name] ?? name)),
+    const { unreadable, at } = current.failed;
+    const saves = unreadable.filter(name => name !== 'gallery-deleted-ids');
+    const what = [...new Set(saves.map(name => NAMESPACE_LABELS[name] ?? name))];
+    const lines = [
+      ...(what.length
+        ? [
+            `The server couldn't save the ${what.join(', ')} ${ago(at, now)}: the adult check record could not be read — retrying about once a minute. Changes stay in this browser until then.`,
+          ]
+        : []),
+      ...(saves.length < unreadable.length
+        ? [
+            `A deletion in the Gallery wasn't saved on the server ${ago(at, now)}: the adult check record could not be read. It is tried again about once a minute; until then only this browser has it.`,
+          ]
+        : []),
     ];
-    return {
-      tone: 'error',
-      text: `The server couldn't save the ${what.join(', ')} ${ago(current.failed.at, now)}: the adult check record could not be read — retrying about once a minute. Changes stay in this browser until then.`,
-    };
+    return { tone: 'error', text: lines.join(' ') };
   }
   if (current.failed?.namespaces.length) {
     const what = [

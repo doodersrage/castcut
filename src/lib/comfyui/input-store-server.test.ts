@@ -72,7 +72,7 @@ describe('comfy input store', () => {
 
   it('an upload with keepCopy leaves a copy; without it, none', async () => {
     const comfy = fakeComfy();
-    const kept = await uploadComfyInputContent({
+    const kept = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: 'http://comfy',
       bytes: new Uint8Array([9, 9]),
       filename: 'fitting-garment-packshot.png',
@@ -81,7 +81,7 @@ describe('comfy input store', () => {
       storeRoot: root,
     });
     assert.ok(hasComfyInputCopy({ filename: kept.name }, root));
-    const scratch = await uploadComfyInputContent({
+    const scratch = await uploadComfyInputContent({ madeFrom: "the user's own upload", 
       baseUrl: 'http://comfy',
       bytes: new Uint8Array([7]),
       filename: 'check-sample.webp',

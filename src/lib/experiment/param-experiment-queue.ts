@@ -15,6 +15,7 @@ import { resolveQueueParams } from '../queue/params-settings';
 import { guardQueueQualityForVram } from '../queue/vram-queue-guard';
 import { maybeHoldMaxGenerateJobs } from '../queue/held-max-queue';
 import { prepareQueuePrompts } from '../queue/prompt-prep';
+import { experimentSource, type ExperimentSource } from './source-take';
 
 export type ParamExperimentAxis = 'seed' | 'cfg' | 'steps' | 'width';
 
@@ -24,6 +25,8 @@ function usesQwenOfficialSizes(model: string): boolean {
 
 export async function queueParamExperiment(input: {
   prompt: string;
+  /** The Gallery take it is run on. */
+  source?: ExperimentSource;
   model: ComfyImageModel | string;
   negativePrompt?: string;
   hints?: string;
@@ -38,6 +41,7 @@ export async function queueParamExperiment(input: {
   redirectedAxis?: ParamExperimentAxis;
 }> {
   const model = input.model as ComfyImageModel;
+  const source = experimentSource(input.source);
   let axis = input.axis ?? 'cfg';
   let redirectedAxis: ParamExperimentAxis | undefined;
 
@@ -116,6 +120,8 @@ export async function queueParamExperiment(input: {
           tool: 'param-experiment',
           params,
           comfy: runtime,
+          ...source.registered,
+          ...source.sent,
         },
       ],
     });
@@ -129,6 +135,7 @@ export async function queueParamExperiment(input: {
       negativePrompt,
       params,
       ...(runtime ? { comfy: runtime } : {}),
+      ...source.sent,
     });
 
     if (!queuedJob.ok || !queuedJob.promptId) {
@@ -147,6 +154,7 @@ export async function queueParamExperiment(input: {
       queueParams: params,
       projectId,
       queueQualityProfile: runtime.queueQualityProfile,
+      ...source.registered,
     });
     void scheduleComfyGalleryPoll(queuedJob.promptId, {
       comfyUrl: queuedJob.comfyUrl ?? 'http://127.0.0.1:8188',

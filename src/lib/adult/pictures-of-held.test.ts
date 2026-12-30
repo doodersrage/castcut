@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import type { GalleryAdultCheck } from '../gallery/adult-check';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
@@ -18,12 +19,16 @@ import {
   comfyFiles,
   failsOnce,
   fileTimes,
+  histories,
   holdHash,
   keepSmall,
+  leavesBy,
   letGo,
   picture,
   pictureCheckAnswers,
   setUpExits,
+  shown,
+  signIn,
   upload,
   userOf,
   view,
@@ -306,16 +311,23 @@ for (const mode of MODES) {
       ['gives no answer', 'pending', null],
     ] as const) {
       for (const gone of [false, true]) {
-        it(`the server's own check ${what}${gone ? ', the first one only kept in the Gallery' : ''}: copies of both stay, and go with the take`, async () => {
+        it(`the server's own check ${what}${gone ? ', the first one only kept in the Gallery' : ''}: the copies of both`, async () => {
           const { who, made } = await start(mode);
           const first = await madeFrom(who, TAKE);
+          const hashes = [TAKE, SECOND].map(name =>
+            createHash('sha256').update(comfyFiles.get(name)!).digest('hex')
+          );
           await landsClean(who, no, gone);
           assert.equal((await heldOf(who)).entries['the-take']?.s, says);
           assert.deepEqual(await waysOut(who, first), []);
           assert.deepEqual(await waysOut(who, made), []);
           letGo(who);
-          assert.deepEqual(await waysOut(who, first), EVERYWHERE, 'once the take is let go');
-          assert.deepEqual(await waysOut(who, made), EVERYWHERE, 'once the take is let go');
+          // The answers on record count too.
+          const refused = (await import('./server-verdict-server')).refusedContents();
+          assert.equal(refused.size > 0, Boolean(no));
+          const then = (hash: string) => (refused.has(hash) ? [] : EVERYWHERE);
+          assert.deepEqual(await waysOut(who, first), then(hashes[0]!), 'its first picture');
+          assert.deepEqual(await waysOut(who, made), then(hashes[1]!), 'its second picture');
         });
       }
     }
@@ -351,12 +363,125 @@ for (const mode of MODES) {
   });
 }
 
+/** ComfyUI ran the take's job, and its history says so. */
+async function ran(who: Who, files: readonly string[]): Promise<void> {
+  const { recordComfyJobOwner } = await import('../sqlite/comfy-file-owners');
+  recordComfyJobOwner('job-of-the-take', who.userId ?? '', { comfyUrl: COMFY });
+  histories.set('job-of-the-take', { files: [...files], endedAt: Date.now() - 3_600_000 });
+}
+/** How often each file is read from ComfyUI while this runs. */
+async function readsWhile(run: () => Promise<unknown>): Promise<Record<string, number>> {
+  const reads: Record<string, number> = {};
+  const base = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    if (url.pathname === '/view' && init?.method !== 'HEAD') {
+      const name = url.searchParams.get('filename')!;
+      reads[name] = (reads[name] ?? 0) + 1;
+    }
+    return base(input, init);
+  }) as typeof fetch;
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = base;
+  }
+  return reads;
+}
+const seen = async (who: Who, name = TAKE) => (await shown(who, view(name))).status;
+
+for (const mode of MODES) {
+  describe(`a take whose mark has a hash (${mode})`, () => {
+    for (const files of [[TAKE], [TAKE, SECOND]]) {
+      const start = async () => {
+        const who = userOf(mode);
+        await pictureCheckAnswers();
+        if (files.length > 1) addSecond(who, SECOND);
+        gallery = [entryOf('the-take', files, { state: 'withheld', sha256: HASH })];
+        await push(who);
+        return who;
+      };
+
+      it(`of ${files.length}: the server reads it`, async () => {
+        const who = await start();
+        await ran(who, files);
+        const was = structuredClone(mark());
+        const asked = new Map<string, number>();
+        assert.equal((await readsWhile(() => round(asked, pageOf(who))))[TAKE], 1);
+        assert.equal(asks.length, 1);
+        const again = await readsWhile(() => round(new Map(), pageOf(who)));
+        assert.equal(again[TAKE] ?? 0, 0, 'another page load: already kept, not read');
+        assert.equal(asks.length, 2);
+        asks.length = 1;
+        await round(asked, pageOf(who));
+        assert.equal(asks.length, 1, 'done: not asked again');
+        assert.deepEqual(mark(), was);
+        assert.equal(holdHash(who), HASH);
+
+        const old = comfyFiles.get(TAKE)!;
+        assert.equal(await seen(who), 404);
+        comfyFiles.set(TAKE, picture('a new picture'));
+        assert.equal(await seen(who), 200);
+        comfyFiles.set(TAKE, old);
+        assert.equal(await seen(who), 404);
+        assert.deepEqual(await leavesBy(who, view(TAKE)), []);
+      });
+
+      it(`of ${files.length}: its job is not in ComfyUI's history`, async () => {
+        const who = await start();
+        const asked = new Map<string, number>();
+        const reads = await readsWhile(async () => {
+          for (let i = 0; i < 6; i += 1) await round(asked, pageOf(who));
+        });
+        assert.equal(asks.length, files.length > 1 ? 1 : 4);
+        assert.equal(reads[TAKE] ?? 0, 0, 'not read: it could not be proven');
+        if (files.length > 1) assert.equal(reads[SECOND], 1);
+        const kept = Object.keys((await heldOf(who)).entries);
+        assert.equal(kept.some(id => id.startsWith('link:read:')), false);
+        comfyFiles.set(TAKE, picture('a new picture'));
+        assert.equal(await seen(who), 404);
+        assert.deepEqual(await leavesBy(who, view(TAKE)), []);
+      });
+
+      it(`of ${files.length}: its file is on record for another job`, async () => {
+        const who = await start();
+        await ran(who, files);
+        const { recordComfyFileOwner } = await import('../sqlite/comfy-file-owners');
+        recordComfyFileOwner(file(TAKE), who.userId ?? '', 'output', { promptId: 'a-later-job' });
+        const reads = await readsWhile(() => round(new Map(), pageOf(who)));
+        assert.equal(reads[TAKE] ?? 0, 0);
+        comfyFiles.set(TAKE, picture('a new picture'));
+        assert.equal(await seen(who), 404);
+      });
+    }
+  });
+}
+
+it("two accounts, one file name, once the server read the first", async () => {
+  const who = userOf('sign-in on');
+  await pictureCheckAnswers();
+  gallery = [entryOf('the-take', [TAKE], { state: 'withheld', sha256: HASH })];
+  await push(who);
+  await ran(who, [TAKE]);
+  await round(new Map(), pageOf(who));
+  const old = comfyFiles.get(TAKE)!;
+  const other: Who = { userId: 'another', cookie: signIn('another') };
+  comfyFiles.set(TAKE, picture('a new picture'));
+  const { recordComfyFileOwner } = await import('../sqlite/comfy-file-owners');
+  recordComfyFileOwner(file(TAKE), 'another', 'output', { promptId: 'another-job' });
+  await leavesBy(other, view(TAKE));
+  await pictureCheckAnswers();
+  assert.equal((await leavesBy(other, view(TAKE))).length, 7);
+  comfyFiles.set(TAKE, old);
+  assert.deepEqual(await leavesBy(other, view(TAKE)), []);
+});
+
 describe('what the page asks about', () => {
-  it('not a passed take, nor this one with one picture', async () => {
+  it('not a passed take, one with no mark, nor one still running', async () => {
     const who = userOf('sign-in off');
     gallery = [
       entryOf('passed', [TAKE, SECOND], { state: 'passed', sha256: HASH }),
-      entryOf('one-picture', [TAKE], { state: 'withheld', sha256: HASH }),
+      entryOf('passed-one', [TAKE], { state: 'passed', sha256: HASH }),
       entryOf('no-mark', [TAKE, SECOND]),
       {
         ...entryOf('running', [TAKE, SECOND], { state: 'pending', sha256: HASH }),
@@ -378,15 +503,18 @@ describe('what the page asks about', () => {
     await round(asked, pageOf(who));
     assert.deepEqual(
       asks.map(items => items.map(item => item.id)),
-      [many.map(entry => entry.id), ['two']]
+      // Then those with a hash, the ones that just got theirs included.
+      [many.map(entry => entry.id), ['two', ...many.slice(0, 24).map(entry => entry.id)]]
     );
   });
 
-  it('a take the server has no hold for: again three times, then no more', async () => {
-    const who = userOf('sign-in off');
-    gallery = [entryOf('the-take', [TAKE, SECOND], { state: 'withheld', sha256: HASH })];
-    const asked = new Map<string, number>();
-    for (let i = 0; i < 6; i += 1) await round(asked, pageOf(who));
-    assert.equal(asks.length, 4);
-  });
+  for (const files of [[TAKE, SECOND], [TAKE]]) {
+    it(`a take of ${files.length} the server has no hold for: again three times, then no more`, async () => {
+      const who = userOf('sign-in off');
+      gallery = [entryOf('the-take', files, { state: 'withheld', sha256: HASH })];
+      const asked = new Map<string, number>();
+      for (let i = 0; i < 6; i += 1) await round(asked, pageOf(who));
+      assert.equal(asks.length, 4);
+    });
+  }
 });

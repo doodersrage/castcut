@@ -58,9 +58,11 @@ import {
 
 const router = { push() {}, replace() {}, prefetch() {} };
 // There is no video element here to read a frame from.
+const aFrame = async () => new Blob(['frame'], { type: 'image/jpeg' });
+let lastFrame: () => Promise<Blob> = aFrame;
 mock.module('../video/last-frame', {
   namedExports: {
-    extractVideoLastFrame: async () => new Blob(['frame'], { type: 'image/jpeg' }),
+    extractVideoLastFrame: () => lastFrame(),
     extractVideoFirstFrame: async () => new Blob(['frame'], { type: 'image/jpeg' }),
   },
 });
@@ -884,6 +886,44 @@ for (const [name, page] of PAGES)
         assert.equal(Boolean(second().prompt?.includes('She reads, soft light.')), works);
         assert.equal(texts().filter(text => text.includes('was not sent')).length, works ? 1 : 0);
         assert.deepEqual(stills(second()), [OWN, made('upscale', second())]);
+      });
+
+    for (const left of [false, true])
+      it(`a clip that continues another scene's can't read its last frame${left ? ", another Cast's story opened meanwhile" : ''}: it isn't left waiting`, async () => {
+        await begun(page, { beas: ['the lamp', 'the stairs'] });
+        // A scene with a still only: it goes on from the clip there is.
+        const first = () => story!.story.find(beat => beat.id === `${CAST}-0`)!;
+        // The first page of a run may have begun its clip by itself, before the set-up turned that off.
+        await act(async () =>
+          story!.updateToolSettings({
+            story: story!.story.map(beat =>
+              beat.id === first().id
+                ? { ...beat, clipStatus: undefined, clipPromptId: undefined, clipUrl: undefined, clipTakes: undefined, clipTakeIndex: undefined }
+                : beat
+            ),
+          })
+        );
+        let fail: ((reason: Error) => void) | null = null;
+        lastFrame = () => new Promise((_, no) => (fail = no));
+        try {
+          await act(async () => story!.extendClip(first()));
+          await until(() => fail !== null, "the clip's frame is read");
+          assert.equal(first().clipStatus, 'writing');
+          await autosave();
+          if (left) await openLink(page, 'lead-1');
+          const beas = left ? structuredClone(story!.story) : null;
+          await act(async () => fail!(new Error('The clip has no last frame.')));
+          await autosave();
+          if (beas) assert.deepEqual(story!.story.map(brief), beas.map(brief), 'the open story');
+          const there = listed()!.snapshot.story!.find(beat => beat.id === `${CAST}-0`)!;
+          assert.equal(there.clipStatus, 'error', brief(there));
+          if (left) await openLink(page);
+          await autosave();
+          assert.equal(first().clipStatus, 'error', brief(first()));
+          assert.equal(second().clipStatus, 'completed', brief(second()));
+        } finally {
+          lastFrame = aFrame;
+        }
       });
 
     it('a job under way behind another still stays after a reload', async () => {

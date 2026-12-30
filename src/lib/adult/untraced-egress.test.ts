@@ -6,6 +6,7 @@
  * and uses them in the app. Each route out, with sign-in off and on.
  */
 
+import { cleanStillsPass, stillPassed } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -128,7 +129,7 @@ function letGo(flag: 'clean' | 'flagged') {
 function checkWaits() {
   released = false;
   waitingReads = [];
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: () =>
       new Promise(resolve => {
         const answer = (flag: 'clean' | 'flagged') =>
@@ -140,7 +141,7 @@ function checkWaits() {
     askClip: async () => null,
     passes: () => false,
     log: () => {},
-  });
+  }));
 }
 
 async function checkPasses() {
@@ -657,7 +658,7 @@ describe('a cloud engine’s file by an address with another type', () => {
 describe('fail closed', () => {
   it('a check that can’t run stays held and is counted for the administrator', async () => {
     signIn();
-    m.untraced.setUntracedCheckDepsForTests({
+    m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
       classify: async () => ({ flag: 'unknown', why: 'no model' }) as never,
       ask: async () => {
         throw new Error('no vision model');
@@ -665,7 +666,7 @@ describe('fail closed', () => {
       askClip: async () => null,
       passes: () => false,
       log: () => {},
-    });
+    }));
     engineFiles[OLD_CLIP] = 'old clip bytes';
     const cookie = signIn();
     await m.diffusersView.GET(req(OLD_URL, { cookie: cookie.alice! }));
@@ -903,7 +904,7 @@ describe('files built in the page (a Gallery or Story ZIP, a LoRA dataset) ask a
       engineFiles[OLD_CLIP] = 'old clip bytes';
       await m.diffusersView.GET(req(OLD_URL, who.headers));
       const answer = await m.pageHeld.askServerHeld([OLD_URL], { fetcher: pageFetch(who) });
-      assert.equal(answer.checkNotReady, true);
+      assert.match(answer.checkNote, /picture check can’t run yet/);
     });
   }
 
@@ -1041,6 +1042,13 @@ describe('the exports themselves, with the addresses they build, answered by the
       const who = as(mode);
       // Kept on the server, and its check passed; then ComfyUI stops answering for the file. The
       // server's ZIP packs the kept copy without reading the engine file: the page does too.
+      const kept = {
+        ...comfyTake,
+        id: 'take-kept',
+        promptId: 'p-take-kept',
+        durableOriginalPath: 'gallery-media/x/take-kept/original-0.png',
+      } as Entry;
+      m.gallery.upsertGalleryEntries(who.userId ?? '', [kept as never]);
       comfyFiles[COMFY_STILL] = 'untraced still';
       const persisted = await m.persist.POST(
         req('/api/gallery/media/persist', who.headers, {
@@ -1053,12 +1061,6 @@ describe('the exports themselves, with the addresses they build, answered by the
       assert.equal(persisted.status, 200, JSON.stringify(await bodyOf(persisted)));
       await checkPasses();
       delete comfyFiles[COMFY_STILL];
-      const kept = {
-        ...comfyTake,
-        id: 'take-kept',
-        promptId: 'p-take-kept',
-        durableOriginalPath: 'gallery-media/x/take-kept/original-0.png',
-      } as Entry;
       const net = pageNetwork(who);
       const undo = domStubs();
       try {
@@ -1157,12 +1159,9 @@ describe('single saves from the page ask the server too, and say why they are re
     comfyFiles[CLEAR.filename] = 'clear still';
     // P3 item 5: a job's output gets the server's picture check before it first leaves. The clear
     // picture here is the one that goes: its own check stands in as already passed for its bytes.
-    m.owners.writeComfyFileCheck(
+    stillPassed(m.owners,
       m.check.adultFileKey(CLEAR)!,
-      m.seal.sha256Hex(new TextEncoder().encode('clear still')),
-      'clear',
-      'its own picture check passed'
-    );
+      m.seal.sha256Hex(new TextEncoder().encode('clear still')));
     comfyFiles[COMFY_STILL] = 'untraced still';
     engineFiles[OLD_CLIP] = 'old clip bytes';
   }

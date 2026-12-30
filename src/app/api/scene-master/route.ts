@@ -2,6 +2,8 @@ import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { cutShotFromMaster } from '@/lib/day/scene-master-server';
+import type { ReadFrom } from '@/lib/adult/read-from-server';
+import { sourceRefs } from '@/lib/adult/tool-output-server';
 import {
   assertAdultRecordReadable,
   isAdultRegisterUnreadable,
@@ -69,13 +71,25 @@ async function handlePost(request: Request) {
     entryId: typeof body.masterEntryId === 'string' ? body.masterEntryId : undefined,
   };
   // A cut of a master the adult check holds or withheld is held as its master is (adult-check.ts):
-  // the server won't send it out either. Each picture ComfyUI writes is linked as it lands — the
-  // plain crop on the way to the detailed cut too — so a page gone mid-cut leaves none unlinked.
+  // the server won't send it out either. Each file is linked as it lands — the staged copies and
+  // the plain crop on the way to the detailed cut too — so a page gone mid-cut leaves none unlinked.
   const held: { recorded: ReturnType<typeof recordAdultHeldDerivedSafe> | null } = {
     recorded: null,
   };
-  const link = (image: { filename?: string; subfolder?: string; type?: string }) => {
-    held.recorded = recordAdultHeldDerivedSafe(user?.id ?? null, master, [image]);
+  let known: { sha256: string; readFrom: ReadFrom | null } | undefined;
+  const link = (
+    image: { filename?: string; subfolder?: string; type?: string },
+    read?: { sha256: string; readFrom: ReadFrom | null }
+  ) => {
+    known = read ?? known;
+    // By its content as stored too, when it was turned as it was read.
+    const from = known ? sourceRefs([{ ...master, ...known }]) : [master];
+    held.recorded = recordAdultHeldDerivedSafe(
+      user?.id ?? null,
+      from,
+      [image],
+      from.flatMap(each => (each.url ? [each.url] : []))
+    );
   };
   // A page gone before a cut was written: none is made (what was, is linked as it landed), and
   // stopsWithPage answers nobody's 499.

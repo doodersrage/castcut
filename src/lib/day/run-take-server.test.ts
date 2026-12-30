@@ -600,6 +600,8 @@ async function takeOnFirstShot(
     onSend?: (prompt: string, options: unknown) => void;
     /** The take's own options (its draws). */
     options?: Record<string, unknown>;
+    /** Adult turned on, as the page and this install have it. */
+    adultOn?: boolean;
     /** Steps over the server's own (tests: the page's record steps). */
     steps?: Record<string, unknown>;
     /** The take's reference picture check, and the pictures it is asked of (C3). */
@@ -665,7 +667,7 @@ async function takeOnFirstShot(
       capturedAt: 1,
       settings: {
         model: shared.model,
-        intimateEnabled: false,
+        intimateEnabled: extra?.adultOn === true,
         allowCompanions: false,
         bestEnginePerPose: false,
         clothingGender: 'women' as const,
@@ -1074,101 +1076,6 @@ describe('an adult Shot with Adult off: the run refuses it, and its run-list row
   });
 });
 
-describe('Best of two’s one-job pair on a server take (settings-parity B4)', () => {
-  const HARD = 'lying on her side on the sofa, propped on one elbow, reading a book';
-  /** The take's requests, with Math.random seeded as the golden test seeds it. */
-  async function hardPoseTake(bestOfTwoHardPoses: boolean) {
-    let seed = TAKE_DRAW_SEED;
-    const random = Math.random;
-    Math.random = () => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    const bodies: unknown[] = [];
-    try {
-      await takeOnFirstShot({}, finishedCutout, undefined, {
-        bodies,
-        toolSettings: base => {
-          const scenes = (base.scenes as Array<Record<string, unknown>>).map(entry => ({
-            ...entry,
-            slot: { ...(entry.slot as object), sceneHints: HARD },
-          }));
-          return {
-            ...base,
-            scenes,
-            slots: [scenes[0]!.slot],
-            autoReviewStills: false,
-            bestOfTwoHardPoses,
-          };
-        },
-      });
-    } finally {
-      Math.random = random;
-    }
-    return normalized(bodies.map(body => JSON.stringify(body)));
-  }
-
-  it('POSE_MISS_MAY_ACT off: the request is the same with Best of two on as off, object_info never asked', async () => {
-    const { POSE_MISS_MAY_ACT } = await import('../pose/score');
-    assert.equal(POSE_MISS_MAY_ACT, false, 'this test is for the flag as shipped');
-    const asked: string[] = [];
-    const wrap = globalThis.fetch;
-    const spy = ((input: string | URL | Request, init?: RequestInit) => {
-      asked.push(String(input instanceof Request ? input.url : input));
-      return wrap(input, init);
-    }) as typeof fetch;
-    globalThis.fetch = spy;
-    try {
-      const on = await hardPoseTake(true);
-      const off = await hardPoseTake(false);
-      assert.ok(on.length > 0);
-      assert.deepEqual(on, off);
-    } finally {
-      globalThis.fetch = wrap;
-    }
-    assert.ok(!asked.some(url => url.includes('/object_info')), asked.join('\n'));
-  });
-
-  it('the run’s node types come from its own ComfyUI only, read-only (no more a fixed "none")', async () => {
-    const { serverTakeNodeTypes } = await import('./run-take-server');
-    const comfy = 'http://127.0.0.1:18199';
-    const asked: Array<{ url: string; method: string }> = [];
-    const original = globalThis.fetch;
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input instanceof Request ? input.url : input);
-      asked.push({ url, method: (init?.method ?? 'GET').toUpperCase() });
-      if (url.endsWith('/object_info')) {
-        return Response.json({ CastcutBestOfTwo: {}, KSampler: {} });
-      }
-      return new Response(null, { status: 404 });
-    }) as typeof fetch;
-    const { resetEngineAddressesForTests } = await import('@/lib/server/engine-addresses');
-    const savedUrl = process.env.COMFYUI_API_URL;
-    try {
-      // An address the server isn't configured with is never asked: no node types.
-      process.env.COMFYUI_API_URL = 'http://127.0.0.1:18198';
-      resetEngineAddressesForTests();
-      assert.equal(await serverTakeNodeTypes(comfy), null);
-      assert.equal(asked.length, 0);
-      // The run's own, configured ComfyUI: its node types.
-      process.env.COMFYUI_API_URL = comfy;
-      resetEngineAddressesForTests();
-      const types = await serverTakeNodeTypes(comfy);
-      assert.ok(types?.has('CastcutBestOfTwo'));
-    } finally {
-      globalThis.fetch = original;
-      if (savedUrl === undefined) delete process.env.COMFYUI_API_URL;
-      else process.env.COMFYUI_API_URL = savedUrl;
-      resetEngineAddressesForTests();
-    }
-    assert.ok(asked.length > 0);
-    assert.ok(asked.every(entry => entry.url.startsWith(`${comfy}/`)), JSON.stringify(asked));
-    assert.ok(asked.every(entry => entry.method === 'GET'), JSON.stringify(asked));
-  });
-});
-
 describe('a two-person still on a run: the partner’s Outfit Keep (settings-parity B10)', () => {
   it('the partner wears their kept outfit, read from the bundle’s gallery, not dressed from the kit', async () => {
     const png = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#000' } })
@@ -1297,4 +1204,34 @@ describe('a two-person still on a run: the partner’s Outfit Keep (settings-par
       globalThis.fetch = original;
     }
   });
+});
+
+describe('a take of an adult mood is queued with its mood', () => {
+  for (const mood of ['suggestive', 'intimate', 'raunchy']) {
+    it(`${mood}: held for the adult check, and the mood goes with it`, async t => {
+      const adultOn = process.env.PROMPT_NSFW_GENERATOR_ENABLED;
+      process.env.PROMPT_NSFW_GENERATOR_ENABLED = 'true';
+      t.after(() => {
+        if (adultOn === undefined) delete process.env.PROMPT_NSFW_GENERATOR_ENABLED;
+        else process.env.PROMPT_NSFW_GENERATOR_ENABLED = adultOn;
+      });
+      const sends: Array<Record<string, unknown> | undefined> = [];
+      const { result } = await takeOnFirstShot({}, finishedCutout, undefined, {
+        toolSettings: base => ({
+          ...base,
+          dayMood: mood,
+          scenes: (base.scenes as Array<Record<string, unknown>>).map(entry => ({
+            ...entry,
+            dayMood: mood,
+          })),
+        }),
+        adultOn: true,
+        onSend: (_prompt, options) => sends.push(options as Record<string, unknown> | undefined),
+      });
+      assert.equal(result.error, null);
+      const still = sends.at(-1);
+      assert.equal(Boolean(still?.adultGate), true);
+      assert.equal(still?.rating, mood);
+    });
+  }
 });

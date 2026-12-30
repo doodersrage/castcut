@@ -149,6 +149,7 @@ async function harness(edit: (tool: ReturnType<typeof sceneTool>) => void = () =
     appOrigin: 'http://app',
     inventory: null,
     catalog: [],
+    stillHeld: () => null,
     dressPlateStore: { all: () => [], find: () => null, save: () => undefined },
     fetchImpl,
     sleep: async () => undefined,

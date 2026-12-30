@@ -73,6 +73,49 @@ describe('buildIntimateClipPrompt', () => {
     assert.doesNotMatch(prompt, /corset|garter/i);
     assert.match(prompt, /Both stay completely nude as in the first frame\./);
   });
+
+  it('strips inline "in the dark suit" phrases on nude duo clips without losing the subject', () => {
+    const prompt = buildIntimateClipPrompt(
+      'The man in the dark suit leans into the frame from behind her, hand brushing her shoulder',
+      4,
+      { nude: true }
+    );
+    assert.doesNotMatch(prompt, /dark suit|\bsuit\b/i);
+    assert.match(prompt, /Scene: The man leans into the frame from behind her, hand brushing her shoulder\./);
+  });
+
+  it('keeps clauses using tie, suit, or coat as verbs, and drops them as nouns', () => {
+    for (const verbClause of [
+      'his hands tie her hair back',
+      'the light suits her',
+      'sweat coats her skin',
+      'he moves to suit her',
+      'oil to coat her skin',
+    ]) {
+      const prompt = buildIntimateClipPrompt(`eyes locked on his, ${verbClause}`, 4, { nude: true });
+      assert.match(prompt, new RegExp(verbClause), `expected to keep verb clause: ${verbClause}`);
+    }
+
+    for (const nounClause of ['wearing a tie', 'he stands in a suit', 'his coat slips off']) {
+      const prompt = buildIntimateClipPrompt(`eyes locked on his, ${nounClause}`, 4, { nude: true });
+      assert.doesNotMatch(
+        prompt,
+        /\b(?:tie|suit|coat)\b/i,
+        `expected to drop noun clause: ${nounClause}`
+      );
+    }
+  });
+
+  it('avoids doubled or broken trailing punctuation in Scene line', () => {
+    assert.match(
+      buildIntimateClipPrompt('candlelight catching the oil on her inner thighs.'),
+      /Scene: candlelight catching the oil on her inner thighs\. /
+    );
+    assert.match(
+      buildIntimateClipPrompt('breath caught, ‘You’re not supposed to be here.’'),
+      /Scene: breath caught, ‘You’re not supposed to be here\.’ /
+    );
+  });
 });
 
 describe('clipFromNudeStill', () => {

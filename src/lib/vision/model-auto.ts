@@ -52,6 +52,11 @@ export async function resolveVisionModel(llm?: LlmRequestOptions): Promise<strin
   );
 }
 
+/** The server's vision model, only as its settings name it (or the built-in one): none is looked for. */
+export function namedVisionModel(): string | undefined {
+  return localLlmEndpoint()?.model ?? (process.env.LLM_VISION_MODEL?.trim() || undefined);
+}
+
 /** Forget the detected vision model (a model was just downloaded; also used by tests). */
 export function clearVisionModelCache(): void {
   cache.clear();

@@ -50,6 +50,7 @@ export async function upscaleStill(input: {
     bytes: new Uint8Array(still.buffer),
     filename: 'castcut-upscale.png',
     mimeType: still.contentType || 'image/png',
+    madeFrom: { sources: { url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom } },
   });
   input.job?.progress({ total: 2, done: 1, note: 'Upscaling on ComfyUI' });
   const result = await runHeavyComfyGraph<ComfyImageRef>({
@@ -75,7 +76,11 @@ export async function upscaleStill(input: {
   const image = result.result;
   if (!image) throw new Error('Upscale ended without a picture — check the ComfyUI log.');
   // Held while its source is (adult/tool-output-server.ts).
-  linkToolOutput(input.userId, { url: input.stillUrl, bytes: still.buffer }, [image]);
+  linkToolOutput(
+    input.userId,
+    { url: input.stillUrl, bytes: still.buffer, readFrom: still.readFrom },
+    [image]
+  );
   return `/api/comfyui/view?${new URLSearchParams({
     filename: image.filename,
     subfolder: image.subfolder ?? '',

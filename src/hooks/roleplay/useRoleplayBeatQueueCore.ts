@@ -1,5 +1,6 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import {
   noteStillWrittenHere,
   releaseInterruptedStoryWrites,
@@ -175,6 +176,12 @@ import { loadLocations } from '@/lib/location/records';
 const withForcedPeople = (people: 1 | 2 | undefined) => (people ? { forcePeople: people } : {});
 
 /** The Cast face pin must not be the underwear plate on a nude beat either. */
+/** No face crop: the scene goes on without it. Its picture refused: the step stops and says so. */
+function faceOrStop(error: unknown): null {
+  if (error instanceof UploadSourceRefused) throw error;
+  return null;
+}
+
 function nudeFaceIdentityParams(nudeFace: string | null): Record<string, unknown> {
   return nudeFace ? { ipAdapterImageFilename: nudeFace, ipAdapterImageFilenames: [nudeFace] } : {};
 }
@@ -440,7 +447,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         referenceUrl: referenceImageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-      }).catch(() => null);
+      }).catch(faceOrStop);
     },
     [
       adult,
@@ -479,7 +486,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         referenceUrl: referenceImageUrl,
         model: shared.model,
         comfyUrl: loadComfyUiSettings().apiUrl?.trim() || undefined,
-      }).catch(() => null);
+      }).catch(faceOrStop);
     },
     [playAs, referenceImageFilename, referenceImageUrl, shared.model, stampRoleplayCharacter]
   );
@@ -547,13 +554,18 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
         /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+you\b|\byour\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+yours\b/i.test(
           beat.blurb ?? ''
         ) ||
+        /\b(?:shadowed\s+figure|unseen\s+(?:guest|figure|stranger)|(?:his|their|the\s+(?:figure|stranger|partner|lover))['’]s\s+(?:hands?|fingers?|arms?|mouth|lips|body|hips|shoulder|chest|thighs))\b/i.test(
+          beat.blurb ?? ''
+        ) ||
         (!leadIsMan() &&
           /\b(?:drags?|pulls?|pins?|pushes?|lifts?|guides?|straddles?|mounts?|rides?)\s+him\b|\bhis\s+(?:cock|dick|penis|shaft|balls|ribs|throat|neck|spine|chest|hips|waist|torso|thighs|back|shoulder|ear|lips|body|collarbone|hands?|fingers?|arms?|legs?|face|eyes|mouth)\b|\b(?:eyes|gaze)\s+locked\s+on\s+his\b|\bwaits?\s+for\s+him\b/i.test(
             beat.blurb ?? ''
           ));
+      // Never send a solo recipe when the drawn pose guide has two skeletons.
       const isSoloBeat =
-        beatLayout === 'solo' ||
-        (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo'));
+        clothed?.people !== 2 &&
+        (beatLayout === 'solo' ||
+          (!beatHasPartner && (toolSettings.intimateMix === 'solo' || guideLayout === 'solo')));
       if (isSoloBeat) {
         const soloRecipe = buildStoryRapidSoloRecipe({
           model: queueModel,
@@ -1314,6 +1326,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                   },
                 }
               : {}),
+            rating: content,
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
             ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: {} }
@@ -1701,6 +1714,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
                   parentGalleryEntryId: parentEntry?.id,
                 }
               : {}),
+            rating: content,
             // Held until the adult-appearance gate passes it (useStoryAdultGate).
             ...(playAs === 'photo' && adultCheckNeeded({ mood: content, prompt: sentPrompt })
               ? { adultGate: { strong: options?.strongAgeLine === true } }

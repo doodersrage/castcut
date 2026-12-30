@@ -13,8 +13,6 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { uploadComfyInputContent } from '@/lib/comfyui/comfy-input-upload-server';
-import { recordAdultHeldDerived } from '@/lib/sqlite/adult-held';
-import { sha256Hex } from '@/lib/gallery/adult-seal-server';
 import { comfyBaseUrl } from '@/lib/comfyui/comfy-utility-graph-server';
 import { filmTempOsDir, resolveFfmpegBinary } from '@/lib/video/server-encode';
 import { writeClipSource } from './clip-source-server';
@@ -200,15 +198,14 @@ export async function clipEndFrameUrl(input: {
       bytes: new Uint8Array(await fs.readFile(/* turbopackIgnore: true */ frame.png)),
       filename: 'castcut-clip-last-frame.png',
       mimeType: 'image/png',
+      // The frame is held exactly while its clip is (the adult check's link, as a master's cut has
+      // it): a still taken from a held or withheld clip never leaves where the clip couldn't. Not
+      // recorded (the record can't be read or written): thrown, and no frame is sent.
+      madeFrom: {
+        owner: input.userId ?? null,
+        sources: { url: input.clipUrl, bytes: clip.buffer, readFrom: clip.readFrom },
+      },
     });
-    // The frame is held exactly while its clip is (the adult check's link, as a master's cut has
-    // it): a still taken from a held or withheld clip never leaves where the clip couldn't. Not
-    // recorded (the record can't be read or written): thrown, and the frame isn't handed out.
-    recordAdultHeldDerived(
-      input.userId ?? null,
-      { url: input.clipUrl, sha256: sha256Hex(clip.buffer) },
-      [{ filename: kept.name, subfolder: kept.subfolder, type: kept.type }]
-    );
     const url = `/api/comfyui/view?${new URLSearchParams({ filename: kept.name, type: 'input' }).toString()}`;
     return {
       url,

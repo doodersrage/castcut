@@ -10,13 +10,20 @@
  *
  * A render waits while another film encode runs (a Cut film, a reel), so two never fight over the
  * CPU. A restart starts a render that was running again from its snapshot.
+ *
+ * Each render runs for the account that lined it up. With sign-in on, one whose
+ * account is gone, disabled or not known isn't rendered.
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolvePromptDataDir } from '../prompt/data-paths';
+import { jobOwnerRefusal } from '../auth/run-owner-server';
+import { runAsComfyOwner } from '../comfyui/file-owner-server';
 import { addServerNotice } from '../sqlite/server-notices';
-import { adultFilmRefsOf } from '../gallery/adult-check';
+import { titledShots } from '../adult/film-sounds';
+import { filmAsAsked, filmContents } from '../adult/inline-sounds-server';
+import { adultFilmRefsOf, type AdultFilmRefs } from '../gallery/adult-check';
 import {
   filmAssembleBusy,
   forgetFilmAssembleJob,
@@ -25,6 +32,7 @@ import {
   startFilmAssembleJob,
   type FilmAssembleJob,
   type StartFilmAssembleInput,
+  filmAssembleJobAdultRefs,
 } from '../video/assemble-jobs';
 import {
   CUT_RENDER_KEEP_MS,
@@ -44,26 +52,52 @@ export type CutRenderQueueDeps = {
   start: (input: StartFilmAssembleInput) => Promise<{ id: string }>;
   job: (id: string) => FilmAssembleJob | null;
   stems: (id: string) => Buffer | null;
+  /** What the finished film is made of (without what its encode left out). */
+  refs: (id: string) => AdultFilmRefs | null;
   busy: () => boolean;
   forget: (id: string) => void;
   /** The data folder a job's outputRelativePath is under. */
   dataDir: () => string;
   pollMs: number;
   now: () => number;
+  /** Why a render may not run for the account that lined it up; null: it may (jobOwnerRefusal). */
+  refusal: (userId: string | null | undefined) => string | null;
   /** Say that a render ended (sqlite/server-notices.ts). */
   notify: (notice: Parameters<typeof addServerNotice>[0]) => void;
 };
 
+/**
+ * Start a render lined up earlier: its shots are asked about again, as when it was lined up
+ * (api/cut/renders). One that waits for its picture check by now stops the render, and it says so.
+ * Held ones are asked about by the encode itself (assemble-jobs.ts).
+ */
+async function startQueuedRender(input: StartFilmAssembleInput): Promise<{ id: string }> {
+  const { refuseUntracedWaitingShots } = await import('../adult/untraced-egress-server');
+  const waiting = await refuseUntracedWaitingShots(
+    [...input.shots, { pipUrl: input.logo?.url }],
+    { userId: input.userId ?? null, requestOrigin: input.requestOrigin },
+    // (A shot that can't be read just now doesn't fail the render: the finished film's download asks.)
+    'film'
+  );
+  if (waiting) {
+    const { error } = (await waiting.json()) as { error?: string };
+    throw new Error(error || 'A shot of this film waits for its picture check.');
+  }
+  return startFilmAssembleJob(input);
+}
+
 const defaultDeps: CutRenderQueueDeps = {
   dir: () => path.join(/* turbopackIgnore: true */ resolvePromptDataDir(), 'cut-renders'),
-  start: startFilmAssembleJob,
+  start: startQueuedRender,
   job: getFilmAssembleJob,
   stems: readFilmAssembleStems,
+  refs: filmAssembleJobAdultRefs,
   busy: filmAssembleBusy,
   forget: forgetFilmAssembleJob,
   dataDir: () => resolvePromptDataDir(),
   pollMs: 1000,
   now: () => Date.now(),
+  refusal: userId => jobOwnerRefusal(userId, 'lined it up'),
   notify: addServerNotice,
 };
 
@@ -172,16 +206,42 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
     const stems = deps.stems(job.id);
     if (stems) await fs.writeFile(file(`${entry.id}-stems.zip`), stems);
     const { size } = await fs.stat(target);
+    const adultRefs = deps.refs(job.id);
     patch(entry.id, {
       status: 'done',
       ratio: 1,
-      // What the sound-only raise did, as an in-page render says it (kept in progress: no new field).
-      progress: cutRenderDoneProgress(job.soundLineNote),
+      // What the sound-only raise did and what was left out, as an in-page render says them (kept
+      // in progress: no new field).
+      progress: cutRenderDoneProgress(job.soundLineNote, job.leftOutNote),
+      ...(adultRefs ? { adultRefs } : {}),
       finishedAt: deps.now(),
       extension,
       byteLength: size,
       ...(stems ? { hasStems: true } : {}),
     });
+  }
+
+  /** Its account may not have it rendered: said on the render, and to the administrator. */
+  async function refuse(entry: CutRender, why: string): Promise<void> {
+    const reason = `Not rendered: ${why}. The cut itself is unchanged.`;
+    patch(entry.id, {
+      status: 'error',
+      ratio: 0,
+      progress: 'Failed',
+      error: reason,
+      finishedAt: deps.now(),
+    });
+    deps.notify({
+      key: `render:${entry.id}`,
+      // No one's: with sign-in on the administrators read it (server-notices.ts).
+      owner: null,
+      title: `${entry.label} didn’t render`,
+      body: reason,
+      href: '/cut',
+      tone: 'danger',
+    });
+    await fs.rm(requestFile(entry.id), { force: true }).catch(() => undefined);
+    await save();
   }
 
   async function runOne(entry: CutRender): Promise<void> {
@@ -210,7 +270,7 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
             key: `render:${entry.id}`,
             owner: entry.userId,
             title: `${entry.label} is rendered`,
-            body: 'Download it from the render queue in Cut.',
+            body: `Download it from the render queue in Cut.${job.leftOutNote ? ` The film ${job.leftOutNote}.` : ''}`,
             href: '/cut',
             tone: 'success',
           });
@@ -262,7 +322,13 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
             await wait(deps.pollMs * 2);
             continue;
           }
-          await runOne(next);
+          const why = deps.refusal(next.userId);
+          if (why) {
+            await refuse(next, why);
+            continue;
+          }
+          // For its own account.
+          await runAsComfyOwner(next.userId, () => runOne(next));
         }
       } finally {
         pumping = null;
@@ -286,6 +352,8 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
       origin?: string;
     }): Promise<CutRender> {
       const current = await load();
+      const asked = await filmAsAsked(input.request, input.userId);
+      const contents = await filmContents(input.request, asked);
       const id = newCutRenderId(deps.now());
       await fs.mkdir(deps.dir(), { recursive: true });
       await fs.writeFile(requestFile(id), JSON.stringify(input.request));
@@ -299,7 +367,12 @@ export function createCutRenderQueue(deps: CutRenderQueueDeps = defaultDeps) {
         createdAt: deps.now(),
         userId: input.userId,
         ...(input.origin ? { origin: input.origin } : {}),
-        adultRefs: adultFilmRefsOf(input.request.shots, input.request.logo?.url),
+        adultRefs: adultFilmRefsOf(
+          titledShots(asked.shots),
+          input.request.logo?.url,
+          asked.sounds,
+          contents
+        ),
       };
       list = [...(list ?? current), entry];
       await save();

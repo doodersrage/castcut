@@ -1,5 +1,6 @@
 'use client';
 
+import { plateUrl } from '@/lib/gallery/shared-plate';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { getCharacter } from '@/lib/character/os';
 import { usePhoneStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
@@ -157,9 +158,15 @@ export function useMobilePlayToolOrchestrationCore() {
   );
   useStoryAutosave(mounted, toolSettings, saveStory);
 
-  const referenceImageUrl = toolSettings.referenceImageUrl?.trim() || '';
+  const referenceImageUrl = plateUrl(
+    toolSettings.referenceImageUrl,
+    toolSettings.referenceImageFilename
+  );
   const referenceImageFilename = toolSettings.referenceImageFilename?.trim() || '';
-  const referenceOriginalUrl = toolSettings.referenceOriginalUrl?.trim() || '';
+  const referenceOriginalUrl = plateUrl(
+    toolSettings.referenceOriginalUrl,
+    toolSettings.referenceOriginalFilename
+  );
   const referenceOriginalFilename = toolSettings.referenceOriginalFilename?.trim() || '';
   const hasReferenceImage = Boolean(referenceImageUrl || referenceImageFilename);
 
@@ -241,7 +248,8 @@ export function useMobilePlayToolOrchestrationCore() {
           throw new Error('Cut-out upload did not return a filename.');
         }
         const cutoutDurable = await persistOwnedPlateImage({
-          madeFrom: originalUrl,
+          // The address it was really read from: the first one may have been gone.
+          madeFrom: sourceUrl,
           mediaId: sessionPlateMediaId('story'),
           file: cutout,
           filename: cutoutFilename,

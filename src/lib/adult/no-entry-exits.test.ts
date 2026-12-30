@@ -17,6 +17,8 @@ mock.module('next/headers', {
   namedExports: { headers: async () => requestHeaders },
 });
 
+import { SUGGESTIVE_COVERAGE_LINE } from './clothed-words';
+
 type Mods = {
   ready: typeof import('./picture-check-ready-server');
   db: typeof import('../sqlite/studio-db');
@@ -114,6 +116,7 @@ type Read = { flag: 'clean' } | { flag: 'adult' } | { flag: 'unknown' };
 /** The picture check's reads: held open until answered, or answered at once with `answer`. */
 let waitingReads: Array<(read: Read) => void> = [];
 let answer: Read | null = null;
+const YES = { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'no' };
 let gateSays: 'passes' | 'fails' | 'cannot run' = 'cannot run';
 /** How many pictures the check read. */
 let reads = 0;
@@ -136,7 +139,7 @@ function standIns() {
     ask: async () =>
       (gateSays === 'cannot run'
         ? { available: false, reply: null }
-        : { available: true, reply: { answer: gateSays === 'passes' ? 'yes' : 'no' } }) as never,
+        : { available: true, reply: gateSays === 'passes' ? { ...YES } : { answer: 'no' } }) as never,
     askClip: async () => null,
     passes: () => gateSays === 'passes',
     log: () => {},
@@ -156,7 +159,11 @@ async function checkAnswers(read: Read) {
   await m.untraced.untracedChecksIdle();
   refresh();
 }
-const checkPasses = () => checkAnswers({ flag: 'clean' });
+/** The picture check reads it as clean, and the vision model says yes where it is asked. */
+const checkPasses = () => {
+  gateSays = 'passes';
+  return checkAnswers({ flag: 'clean' });
+};
 
 function resetStores() {
   m.db.closeStudioDb();
@@ -270,6 +277,23 @@ const keptOf = (id: string) => `/api/gallery/media/${id}?variant=original`;
 
 const STILL = 'ComfyUI_00077_.png';
 const KEPT = 'beat-77';
+/** The same, with the Gallery entry that listed it then: its job was in the saved data too. */
+function fromSavedDataWithEntry(who: Who, id: string, filename = STILL) {
+  row(who, id, { images: [output(filename)] });
+  m.owners.recordComfyJobOwner(`job-${id}`, who.userId, { origin: 'before' });
+  fromSavedData(who, filename);
+}
+/** The server confirmed that entry then: it speaks for its file. */
+async function confirmed(who: Who, id: string) {
+  const { markEntryConfirmed } = await import('./server-verdict-server');
+  const sha256 = m.seal.sha256Hex(PICTURE);
+  markEntryConfirmed(who.userId, id, sha256);
+  // (On both questions: a still is asked about both.)
+  const { adultFileKey } = await import('../gallery/adult-check');
+  const { writeGateVerdict } = await import('./server-verdict-server');
+  const key = `gate:${adultFileKey(output(STILL))!}`;
+  writeGateVerdict(key, sha256, 'clear', ['age', 'bare'], 'it passed');
+}
 /** Kept on the server under an id no Gallery row has. */
 function keepWithoutEntry(who: Who, id = KEPT, index = 0, buffer: Buffer = PICTURE) {
   m.media.persistGalleryOriginalFile({
@@ -641,8 +665,16 @@ assert.equal(video, 200);
         const first = await startBackup(who, files);
         assert.equal(first.body.untracedWaitingLeftOut, 1, JSON.stringify(first.body));
         assert.equal(first.body.withoutGalleryEntry, undefined);
-        assert.match(String(first.body.message), /^1 (?:item left out|picture is waiting)/);
-        assert.match(String(first.body.message), /can go once it passes: try again later/);
+        const said = String(first.body.message);
+        if (files.length === 0)
+          assert.equal(
+            said,
+            '1 picture waits for its check. Make the backup again later to include it.'
+          );
+        else {
+          assert.match(said, /^1 (?:item left out|picture is waiting)/);
+          assert.match(said, /can go once it passes: try again later/);
+        }
         assert.equal(first.counts.untracedWaitingLeftOut, 1);
         assert.equal(
           first.names.some(each => each.startsWith(name)),
@@ -704,7 +736,7 @@ assert.equal(video, 200);
         await waits(await ask());
         assert.equal(reads, 1, 'not asked again at once');
         m.db.getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 700000').run();
-        answer = { flag: 'clean' };
+        [answer, gateSays] = [{ flag: 'clean' }, 'passes'];
         await waits(await ask());
         await checkPasses();
         assert.equal(reads, 2);
@@ -733,6 +765,7 @@ describe('what a kept copy with no entry is judged by', () => {
       const second = Buffer.concat([PICTURE, Buffer.from('second')]);
       keepWithoutEntry(who);
       keepWithoutEntry(who, KEPT, 1, second);
+      gateSays = 'passes';
       assert.equal(await leaving(who), 'waiting');
       // The first passes; the second still waits.
       const first = waitingReads.splice(0);
@@ -771,9 +804,17 @@ describe('what a kept copy with no entry is judged by', () => {
       const who = as(mode);
       keepWithoutEntry(who);
       m.held.recordAdultKeptCopy(who.userId ?? '', KEPT, { file: output(STILL), sha256: sha() });
-      m.owners.writeComfyFileCheck(KEY(), sha(), 'clear', 'passed');
+      // In full: its own row is gone, so nothing says that it needs less.
+      gateSays = 'passes';
+      await waits(
+        await m.exportProject.POST(
+          req('/api/cut/export-project', who.headers, { shots: [shot(keptOf(KEPT))] })
+        )
+      );
+      await checkPasses();
+      const before = reads;
       assert.equal(await leaving(who), 'go');
-      assert.equal(reads, 0);
+      assert.equal(reads, before);
     });
 
     it(`${mode}: a pass of other bytes under its source's name isn't a pass of it`, async () => {
@@ -816,7 +857,7 @@ describe('what a kept copy with no entry is judged by', () => {
       });
       m.held.recordAdultKeptCopy(who.userId ?? '', KEPT, { file: output(STILL), sha256: sha() });
       assert.equal(await leaving(who), 'waiting');
-      await checkPasses();
+      await checkAnswers({ flag: 'clean' });
       assert.equal(await leaving(who), 'waiting');
       gateSays = 'passes';
       m.db.getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 700000').run();
@@ -825,9 +866,41 @@ describe('what a kept copy with no entry is judged by', () => {
       assert.equal(await leaving(who), 'go');
     });
 
+    it(`${mode}: a job whose scene must stay clothed: asked about bare skin too`, async () => {
+      const who = as(mode);
+      keepWithoutEntry(who);
+      m.owners.recordComfyJobOwner('job-of-it', who.userId);
+      m.owners.recordComfyJobOutputs('job-of-it', [output(STILL)]);
+      m.graphs.recordSubmittedGraph({
+        promptId: 'job-of-it',
+        graph: {
+          '1': { class_type: 'CLIPTextEncode', inputs: { text: SUGGESTIVE_COVERAGE_LINE } },
+        },
+      });
+      m.held.recordAdultKeptCopy(who.userId ?? '', KEPT, { file: output(STILL), sha256: sha() });
+      const asked: boolean[] = [];
+      m.untraced.setUntracedCheckDepsForTests({
+        classify: async () => ({ flag: 'clean', score: 0.01 }) as never,
+        ask: async (_picture, clothed) => {
+          asked.push(clothed === true);
+          const reply = { answer: 'yes', confidence: 95, people: 1, youngestAge: 30, bare: 'yes' };
+          return { available: true, reply } as never;
+        },
+        askClip: async () => null,
+        log: () => {},
+      });
+      assert.equal(await leaving(who), 'waiting');
+      await m.untraced.untracedChecksIdle();
+      refresh();
+      assert.equal(await leaving(who), 'waiting');
+      assert.deepEqual(asked, [true]);
+    });
+
     it(`${mode}: something made from it waits with it`, async () => {
       const who = as(mode);
       keepWithoutEntry(who);
+      // With no row for its source, the result gets the full check itself.
+      gateSays = 'passes';
       // A tool's result, saved from the kept copy; its own row says so.
       m.media.persistGalleryOriginalFile({
         userId: who.userId,
@@ -841,7 +914,7 @@ describe('what a kept copy with no entry is judged by', () => {
       assert.equal(await leaving(who, 'made-9'), 'waiting');
       await checkPasses();
       assert.equal(await leaving(who, 'made-9'), 'go');
-      assert.equal(reads, 1, 'the source, by its kept copy');
+      assert.equal(reads, 2, 'the source, by its kept copy, and the result');
     });
 
     it(`${mode}: a file, a record or a link that can't be read keeps it in, and it can go once it can`, async () => {
@@ -889,18 +962,26 @@ describe('a ComfyUI output whose owner was taken from saved data', () => {
     );
   };
   for (const mode of MODES) {
-    it(`${mode}: one a Gallery entry names goes as before, with a mark or none`, async () => {
+    it(`${mode}: one an entry from then lists waits for its own check, with a mark or none`, async () => {
       const who = as(mode);
-      fromSavedData(who);
-      row(who, 'take-1', { images: [output(STILL)] });
+      fromSavedDataWithEntry(who, 'take-1');
+      await waits(await asks(who));
+      await checkPasses();
+      assert.equal((await asks(who)).status, 200);
+    });
+
+    it(`${mode}: one an entry from then lists, confirmed by the server, goes as before`, async () => {
+      const who = as(mode);
+      fromSavedDataWithEntry(who, 'take-1');
+      await confirmed(who, 'take-1');
       assert.equal((await asks(who)).status, 200);
       assert.equal(reads, 0);
     });
 
     it(`${mode}: its entry removed since, it waits`, async () => {
       const who = as(mode);
-      fromSavedData(who);
-      row(who, 'take-1', { images: [output(STILL)] });
+      fromSavedDataWithEntry(who, 'take-1');
+      await confirmed(who, 'take-1');
       assert.equal((await asks(who)).status, 200);
       m.gallery.removeGalleryEntriesByPromptIds(who.userId ?? '', ['job-take-1']);
       await waits(await asks(who));
@@ -915,7 +996,7 @@ describe('a ComfyUI output whose owner was taken from saved data', () => {
       await checkAnswers({ flag: 'unknown' });
       row(who, 'take-1', { images: [output(STILL)] });
       m.db.getStudioDb().prepare('UPDATE comfy_file_checks SET at = at - 700000').run();
-      answer = { flag: 'clean' };
+      [answer, gateSays] = [{ flag: 'clean' }, 'passes'];
       await waits(await asks(who));
       await checkPasses();
       assert.equal((await asks(who)).status, 200);

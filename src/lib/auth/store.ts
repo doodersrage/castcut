@@ -188,6 +188,14 @@ export function ensureAuthStore(): { users: UsersDocument; groups: GroupsDocumen
   return { users, groups };
 }
 
+/**
+ * The accounts and groups as they are stored now. Every save starts here.
+ */
+export function freshAuthStore(): { users: UsersDocument; groups: GroupsDocument } {
+  invalidateAuthStoreCache();
+  return ensureAuthStore();
+}
+
 export function isAuthEnabled(): boolean {
   if (isAuthExplicitlyEnabled()) {
     ensureAuthStore();
@@ -269,16 +277,34 @@ export function saveGroups(groups: AuthGroup[]): void {
   saveGroupsTable(groups);
 }
 
+/** The name exists already: each account and each group has a name of its own. */
+export class NameTakenError extends Error {}
+
+const nameKey = (name: string) => name.trim().toLowerCase();
+
+/** A quota as it is stored: none for zero, less, or an emptied field. */
+const quotaOf = (quota: number | null) => (quota && quota > 0 ? Math.floor(quota) : undefined);
+
+/** The role a request sends: none keeps the stored one, and an unknown word is the plain user. */
+export function sentRole(role: unknown): AuthUser['role'] | undefined {
+  if (!role) return undefined;
+  return role === 'admin' || role === 'viewer' ? role : 'user';
+}
+
+/**
+ * Saves the account with this id; without one, makes a new account and never replaces another.
+ * A field that is not sent keeps its stored value; an empty text or quota removes it.
+ */
 export function upsertUser(input: {
   id?: string;
   username: string;
   password?: string;
-  role: AuthUser['role'];
-  groupIds: string[];
-  blockedFeatures: AppFeatureId[];
-  enabled: boolean;
+  role?: AuthUser['role'];
+  groupIds?: string[];
+  blockedFeatures?: AppFeatureId[];
+  enabled?: boolean;
   comfyUiUrl?: string;
-  quotaMaxPerMinute?: number;
+  quotaMaxPerMinute?: number | null;
   scheduledCampaign?: AuthUser['scheduledCampaign'];
   exportEnabled?: boolean;
   email?: string;
@@ -286,37 +312,48 @@ export function upsertUser(input: {
   emailNotifySecurity?: boolean;
   inviteWithoutPassword?: boolean;
 }): AuthUserPublic {
-  const { users } = ensureAuthStore();
+  const { users } = freshAuthStore();
   const now = Date.now();
-  const existingIndex = input.id
-    ? users.users.findIndex(user => user.id === input.id)
-    : users.users.findIndex(
-        user => user.username.trim().toLowerCase() === input.username.trim().toLowerCase()
-      );
-
+  const existingIndex = input.id ? users.users.findIndex(user => user.id === input.id) : -1;
   const existing = existingIndex >= 0 ? users.users[existingIndex] : null;
+  const name = nameKey(input.username);
+  // (An account that keeps its name is never refused for it.)
+  const holder =
+    existing && nameKey(existing.username) === name
+      ? undefined
+      : users.users.find(user => nameKey(user.username) === name);
+  if (holder) {
+    throw new NameTakenError(
+      `The username “${holder.username}” already exists. Choose another name, or select that user in the list to change the account.`
+    );
+  }
+  // The stored account first, whole: only what was sent goes over it.
   const next: AuthUser = {
-    id: input.id ?? randomUUID(),
+    ...(existing ?? {
+      id: input.id || randomUUID(),
+      passwordHash: hashPassword(input.password || randomUUID()),
+      role: 'user',
+      groupIds: [],
+      blockedFeatures: [],
+      enabled: true,
+      createdAt: now,
+    }),
     username: input.username.trim(),
-    passwordHash: existing?.passwordHash ?? hashPassword(input.password || randomUUID()),
-    envPasswordHash: existing?.envPasswordHash,
-    role: input.role,
-    groupIds: input.groupIds,
-    blockedFeatures: input.blockedFeatures,
-    enabled: input.enabled,
-    comfyUiUrl: input.comfyUiUrl?.trim() || undefined,
-    quotaMaxPerMinute:
-      input.quotaMaxPerMinute && input.quotaMaxPerMinute > 0
-        ? Math.floor(input.quotaMaxPerMinute)
-        : undefined,
-    scheduledCampaign: input.scheduledCampaign ?? existing?.scheduledCampaign,
-    exportEnabled: input.exportEnabled ?? existing?.exportEnabled,
-    email: input.email?.trim() || existing?.email,
-    emailNotifyBatch: input.emailNotifyBatch ?? existing?.emailNotifyBatch,
-    emailNotifySecurity: input.emailNotifySecurity ?? existing?.emailNotifySecurity,
-    createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
+  next.role = input.role ?? next.role;
+  next.groupIds = input.groupIds ?? next.groupIds;
+  next.blockedFeatures = input.blockedFeatures ?? next.blockedFeatures;
+  next.enabled = input.enabled ?? next.enabled;
+  next.scheduledCampaign = input.scheduledCampaign ?? next.scheduledCampaign;
+  next.exportEnabled = input.exportEnabled ?? next.exportEnabled;
+  next.emailNotifyBatch = input.emailNotifyBatch ?? next.emailNotifyBatch;
+  next.emailNotifySecurity = input.emailNotifySecurity ?? next.emailNotifySecurity;
+  if (input.comfyUiUrl !== undefined) next.comfyUiUrl = input.comfyUiUrl?.trim() || undefined;
+  if (input.email !== undefined) next.email = input.email?.trim() || undefined;
+  if (input.quotaMaxPerMinute !== undefined) {
+    next.quotaMaxPerMinute = quotaOf(input.quotaMaxPerMinute);
+  }
 
   if (input.password?.trim()) {
     next.passwordHash = hashPassword(input.password.trim());
@@ -346,7 +383,7 @@ export function upsertUser(input: {
 }
 
 export function deleteUser(userId: string): void {
-  const { users } = ensureAuthStore();
+  const { users } = freshAuthStore();
   const target = users.users.find(user => user.id === userId);
   if (!target) {
     throw new Error('User not found.');
@@ -360,33 +397,39 @@ export function deleteUser(userId: string): void {
   saveUsers(users.users.filter(user => user.id !== userId));
 }
 
+/** Saves a group by the rules of upsertUser. */
 export function upsertGroup(input: {
   id?: string;
   name: string;
   description?: string;
-  blockedFeatures: AppFeatureId[];
-  quotaMaxPerMinute?: number;
+  blockedFeatures?: AppFeatureId[];
+  quotaMaxPerMinute?: number | null;
 }): AuthGroup {
-  const { groups } = ensureAuthStore();
+  const { groups } = freshAuthStore();
   const now = Date.now();
-  const existingIndex = input.id
-    ? groups.groups.findIndex(group => group.id === input.id)
-    : groups.groups.findIndex(
-        group => group.name.trim().toLowerCase() === input.name.trim().toLowerCase()
-      );
+  const existingIndex = input.id ? groups.groups.findIndex(group => group.id === input.id) : -1;
+  const existing = existingIndex >= 0 ? groups.groups[existingIndex] : null;
+  const name = nameKey(input.name);
+  const holder =
+    existing && nameKey(existing.name) === name
+      ? undefined
+      : groups.groups.find(group => nameKey(group.name) === name);
+  if (holder) {
+    throw new NameTakenError(
+      `The group “${holder.name}” already exists. Choose another name, or select that group in the list to change it.`
+    );
+  }
 
   const next: AuthGroup = {
-    id: input.id ?? randomUUID(),
+    ...(existing ?? { id: input.id || randomUUID(), blockedFeatures: [], createdAt: now }),
     name: input.name.trim(),
-    description: input.description?.trim() || undefined,
-    blockedFeatures: input.blockedFeatures,
-    quotaMaxPerMinute:
-      input.quotaMaxPerMinute && input.quotaMaxPerMinute > 0
-        ? Math.floor(input.quotaMaxPerMinute)
-        : undefined,
-    createdAt: existingIndex >= 0 ? groups.groups[existingIndex].createdAt : now,
     updatedAt: now,
   };
+  next.blockedFeatures = input.blockedFeatures ?? next.blockedFeatures;
+  if (input.description !== undefined) next.description = input.description?.trim() || undefined;
+  if (input.quotaMaxPerMinute !== undefined) {
+    next.quotaMaxPerMinute = quotaOf(input.quotaMaxPerMinute);
+  }
 
   if (existingIndex >= 0) {
     groups.groups[existingIndex] = next;
@@ -399,7 +442,7 @@ export function upsertGroup(input: {
 }
 
 export function deleteGroup(groupId: string): void {
-  const { users, groups } = ensureAuthStore();
+  const { users, groups } = freshAuthStore();
   saveGroups(groups.groups.filter(group => group.id !== groupId));
 
   saveUsers(
@@ -467,7 +510,7 @@ export function updateUserProfile(
     emailNotifySecurity?: boolean;
   }
 ): AuthUserPublic {
-  const { users } = ensureAuthStore();
+  const { users } = freshAuthStore();
   const index = users.users.findIndex(user => user.id === userId);
   if (index < 0) {
     throw new Error('User not found.');
@@ -476,11 +519,24 @@ export function updateUserProfile(
   const current = users.users[index];
   const next: AuthUser = { ...current, updatedAt: Date.now() };
 
-  if (input.password?.trim()) {
-    if (input.currentPassword && !verifyPassword(input.currentPassword, current.passwordHash)) {
+  // Both need the current password.
+  const newPassword = input.password?.trim();
+  const newEmail =
+    input.email !== undefined && input.email.trim() !== (current.email?.trim() ?? '');
+  if (newPassword || newEmail) {
+    if (!input.currentPassword) {
+      throw new Error(
+        newPassword
+          ? 'Current password is required to set a new one.'
+          : 'Current password is required to change your email address.'
+      );
+    }
+    if (!verifyPassword(input.currentPassword, current.passwordHash)) {
       throw new Error('Current password is incorrect.');
     }
-    next.passwordHash = hashPassword(input.password.trim());
+  }
+  if (newPassword) {
+    next.passwordHash = hashPassword(newPassword);
   }
 
   if (input.comfyUiUrl !== undefined) {

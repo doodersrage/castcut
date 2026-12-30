@@ -7,6 +7,7 @@
  * sign-in off and on.
  */
 
+import { cleanStillsPass } from './clean-stills-harness';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -316,7 +317,7 @@ beforeEach(() => {
   // asked about stays waiting.
   checkAnswer = null;
   waitingReads = [];
-  m.untraced.setUntracedCheckDepsForTests({
+  m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
     classify: bytes =>
       new Promise(resolve => {
         const answer = () =>
@@ -338,7 +339,7 @@ beforeEach(() => {
     askClip: async () => null,
     passes: () => false,
     log: () => undefined,
-  });
+  }));
 });
 
 afterEach(async () => {
@@ -677,16 +678,19 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         })
       );
       assert.equal(saved.status, 200, await saved.clone().text());
+      // Kept under its content's name (gallery/files-without-a-row.ts plateNameByContent).
+      const { originalUrl } = (await saved.json()) as { originalUrl: string };
+      const entryId = /media\/(session-plate-day-[0-9a-f]{32})\?/.exec(originalUrl)![1]!;
       holdSource(who, STILL, 'withheld');
       const held = m.heldServer.adultHeldIndexFor(who.userId);
-      assert.equal(held.held({ entryId: 'session-plate-day' }), true);
-      assert.deepEqual(await exits('/api/gallery/media/session-plate-day?variant=original', who, false), ALL_STAY);
+      assert.equal(held.held({ entryId }), true);
+      assert.deepEqual(await exits(originalUrl, who, false), ALL_STAY);
       holdSource(who, STILL, 'pending');
       assert.equal(
-        m.heldServer.adultHeldIndexFor(who.userId).held({ entryId: 'session-plate-day' }),
+        m.heldServer.adultHeldIndexFor(who.userId).held({ entryId }),
         true
       );
-      assert.deepEqual(await exits('/api/gallery/media/session-plate-day?variant=original', who, false), ALL_STAY);
+      assert.deepEqual(await exits(originalUrl, who, false), ALL_STAY);
     });
   });
 }
@@ -1223,13 +1227,13 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
     it(`${mode}: when the check can't run, the upload is held (waiting, with why)`, async () => {
       const who = as(mode);
       // No classifier and no vision model: the read is 'unknown', the gate unavailable.
-      m.untraced.setUntracedCheckDepsForTests({
+      m.untraced.setUntracedCheckDepsForTests(cleanStillsPass({
         classify: async () => ({ flag: 'unknown', why: 'no model' }) as never,
         ask: async () => ({ available: false, why: 'no vision model' }) as never,
         askClip: async () => null,
         passes: () => false,
         log: () => undefined,
-      });
+      }));
       const before = m.held.adultPendingCountForUser(who.userId);
       const name = await uploadOwn(who, 'unchecked.png', withText(png, 'unchecked', 'upload'));
       const url = view(name, 'input');
@@ -1695,24 +1699,21 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       const first = await generate(who, graph, name);
       await allExits(first, who);
       await pictureCheckReads(() => false);
-      // The same name sent again as it is (keepName), with other bytes.
-      const { POST } = await import('../../app/api/comfyui/upload/route');
-      const form = new FormData();
+      // The same name sent again as it is (keepName, the server's own), with other bytes.
+      const { uploadComfyInputContent } = await import('../comfyui/comfy-input-upload-server');
       const other = withText(png, 'gen-swap', 'flagged');
-      form.append('image', new File([new Uint8Array(other)], name, { type: 'image/png' }));
-      form.append('comfyUrl', COMFY);
-      form.append('keepName', 'true');
-      const answer = await runAs(who, () =>
-        POST(
-          new Request('http://castcut.test/api/comfyui/upload', {
-            method: 'POST',
-            body: form,
-            ...(who.cookie ? { headers: { cookie: who.cookie } } : {}),
-          })
-        )
+      const sent = await runAs(who, () =>
+        uploadComfyInputContent({
+          madeFrom: "the user's own upload",
+          baseUrl: COMFY,
+          bytes: new Uint8Array(other),
+          filename: name,
+          mimeType: 'image/png',
+          keepName: true,
+          keepCopy: true,
+        })
       );
-      assert.equal(answer.status, 200, await answer.clone().text());
-      assert.equal(((await answer.json()) as { name?: string }).name, name);
+      assert.equal(sent.name, name);
       assert.equal(notedAtUpload.get(name), false, 'its old hash was dropped before the new bytes went');
       checkAnswer = null;
       const readsBefore = viewReads.get(name) ?? 0;
@@ -2136,7 +2137,8 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         ...(await pass.serverPictureCheckPassDeps(await pass.listPictureCheckWaiting())),
         classify: async () => ({ flag: 'unknown' as const, why: 'no model' }),
       };
-      assert.equal(await pass.runPictureCheckPass(deps), 'done');
+      assert.equal(await pass.runPictureCheckPass(deps), 'unread', 'tried again later');
+      assert.equal(pass.backgroundPictureCheckStatus().checked, 0, 'not counted as checked');
       m.held.resetAdultHeldRegisterCache();
       m.seal.resetAdultSealCaches();
       const first = await exits(url, who);
@@ -2446,7 +2448,7 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
         // Story and Short show the cut-out itself, Outfit its kept copy.
         assert.match(
           made.shows,
-          page !== 'outfit' ? /^blob:/ : /^\/api\/gallery\/media\/session-plate-fitting\?/
+          page !== 'outfit' ? /^blob:/ : /^\/api\/gallery\/media\/session-plate-fitting-[0-9a-f]{32}\?/
         );
         assert.deepEqual(made.keptFrom, [view(STILL)]);
         assert.deepEqual(made.uploadsFrom, [view(STILL), view(STILL)]);
@@ -2588,7 +2590,7 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       }
     });
 
-    it(`${mode}: the link can't be written: refused, and the file gets the full check`, async () => {
+    it(`${mode}: the link can't be written`, async () => {
       const who = user();
       m.db.getStudioDb().exec(
         `CREATE TRIGGER no_links BEFORE INSERT ON kv WHEN NEW.key = '${m.held.ADULT_LINKS_KEY}'
@@ -2599,8 +2601,7 @@ for (const mode of ['sign-in off', 'sign-in on'] as const) {
       assert.equal(answer.status, 503, JSON.stringify(answer.body));
       assert.equal(answer.body.sourceRefused, 'unchecked');
       assert.equal(answer.body.name, undefined);
-      const left = [...comfyFiles.keys()].find(name => name.startsWith('x-'))!;
-      assert.deepEqual(await exitsWhenItReadsClean(view(left, 'input'), who), EVERY_STAY);
+      assert.equal(answer.written, 0);
     });
 
     it(`${mode}: this user's take whose file is gone: taken, linked by its address, and a clean picture read alone doesn't let the copy or its still go`, async () => {

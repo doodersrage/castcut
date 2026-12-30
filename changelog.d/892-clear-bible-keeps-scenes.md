@@ -1,1 +1,1 @@
-- Clear bible on the Cast page now clears only the bible. The scenes stay in Story, and Undo puts back only the bible.
+- Clear bible on the Cast page now clears only the bible. The scenes and their summary stay in Story, and Undo puts back only the bible.

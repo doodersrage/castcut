@@ -66,6 +66,7 @@ type PersistResponse = {
   path?: string;
   originalPath?: string;
   error?: string;
+  copyRefused?: string;
 };
 
 async function readPersistResponse(response: Response): Promise<PersistResponse | null> {
@@ -86,11 +87,16 @@ export type GalleryMediaCopyResult =
   | { status: 'off' }
   /** Too many requests: after `retryAfterMs`, when the server named it. */
   | { status: 'refused'; retryAfterMs?: number }
+  /** ComfyUI used the file's name again: the film or take keeps the copy it had (its paths). */
+  | { status: 'copy-stays'; film: boolean; thumbPath: string | null; originalPath: string }
+  /** The file is another film's now, and this film has no copy: nothing was kept. */
+  | { status: 'film-taken' }
   /**
    * `again`: it may work later (ComfyUI or the server not answering, signed out, or a 404: with
    * sign-in on the server also says that for a moment, until the file's owner is recorded).
+   * `notYet`: the take has a copy, but of an older file: the server doesn't know the new one yet.
    */
-  | { status: 'failed'; again: boolean };
+  | { status: 'failed'; again: boolean; notYet?: boolean };
 
 /**
  * Pull one output of a take (image or video, any engine) into durable storage under
@@ -127,6 +133,19 @@ export async function postGalleryMediaCopy(
         ? { status: 'refused', retryAfterMs: seconds * 1000 }
         : { status: 'refused' };
     }
+    if (response.status === 409) {
+      const said = (await response.json().catch(() => null)) as PersistResponse | null;
+      const why = said?.copyRefused;
+      if ((why === 'film' || why === 'take') && said?.originalPath) {
+        const { path = null, originalPath } = said;
+        return { status: 'copy-stays', film: why === 'film', thumbPath: path, originalPath };
+      }
+      if (why === 'anothers') return { status: 'film-taken' };
+    }
+    if (response.status === 503) {
+      const said = (await response.json().catch(() => null)) as PersistResponse | null;
+      return { status: 'failed', again: true, notYet: said?.copyRefused === 'later' };
+    }
     if (!response.ok) {
       const { status } = response;
       return { status: 'failed', again: status >= 500 || status === 401 || status === 404 };
@@ -151,6 +170,8 @@ export async function persistGalleryOriginal(
     adultHold?: boolean;
     /** What it was made from (a tool's result, a poster): the server links it to both. */
     madeFrom?: { url?: string; entryId?: string };
+    /** The server won't keep this sound: why. Playing it from the page instead isn't an answer. */
+    onRefused?: (message: string) => void;
   } = {}
 ): Promise<{
   skipped?: boolean;
@@ -181,6 +202,15 @@ export async function persistGalleryOriginal(
       credentials: 'same-origin',
       body: form,
     });
+    if (response.status === 503) {
+      const said = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { error?: string; soundNotRecorded?: boolean } | null;
+      if (said?.soundNotRecorded) {
+        options.onRefused?.(said.error || 'The sound wasn’t kept. Try again.');
+      }
+    }
     const data = await readPersistResponse(response);
     if (!data) {
       return null;
@@ -249,7 +279,10 @@ export function castPlateMediaId(characterId: string, lookId?: string): string |
   return id;
 }
 
-/** Session plate for one tool. Separate from the face-lock file and from Cast plates. */
+/**
+ * A plate made in one tool, as it is sent: the server adds its content's hash to the name and
+ * answers with that address (files-without-a-row.ts plateNameByContent).
+ */
 export function sessionPlateMediaId(slot: 'fitting' | 'day' | 'story'): string {
   return `session-plate-${slot}`;
 }

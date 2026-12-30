@@ -45,6 +45,15 @@ export function serverJobComfyOwner(): string | undefined {
   return ownerStorage.getStore()?.owner;
 }
 
+/**
+ * Whose adult lists what `owner` made is recorded in ('' for the shared ones): the operator's work
+ * goes in the shared lists, which every reader asks. The file itself stays the operator's.
+ */
+export function adultListOwner(owner: string | null | undefined): string {
+  const who = normalizeOwner(owner);
+  return who === COMFY_OWNER_ADMIN ? COMFY_OWNER_SHARED : who;
+}
+
 function bearerToken(headers: Headers): string | undefined {
   const authorization = headers.get('authorization');
   if (authorization?.toLowerCase().startsWith('bearer ')) {
@@ -94,7 +103,12 @@ export async function noteQueuedComfyJob(
   if (!promptId?.trim()) return;
   try {
     const who = owner !== undefined ? owner : await currentComfyOwner();
-    if (who === null) return;
+    if (who === null) {
+      console.warn(
+        `[file-owner] no one can be told for job ${promptId}: its owner is not recorded`
+      );
+      return;
+    }
     recordComfyJobOwner(promptId, normalizeOwner(who), { comfyUrl: comfyUrl ?? null });
   } catch (error) {
     console.warn('[file-owner] job owner not recorded:', error);

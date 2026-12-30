@@ -5,6 +5,8 @@
  * stranger was a new face in every still — a date with five different people.
  */
 
+import { madeFrom } from '@/lib/media/file-source';
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import type { SendComfyUiOptions } from '@/hooks/prompt-result/comfy-ui-types';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { galleryEntryPrimaryViewUrl } from '@/lib/gallery/comfyui-gallery';
@@ -141,7 +143,7 @@ export async function renderDayPartnerStandIn(input: {
   // Head only: the portrait's T-shirt rode into every still as the partner's outfit.
   const name = `day-partner-${input.noun}-${Date.now()}.png`;
   const file = await cropPortraitFaceRegionFromBlob(blob, name, DAY_PARTNER_STAND_IN_CROP).catch(
-    () => new File([blob], name, { type: blob.type || 'image/png' })
+    () => madeFrom(new File([blob], name, { type: blob.type || 'image/png' }), blob)
   );
   const uploaded = input.steps?.io
     ? await input.steps.io.upload(file, input.model ?? undefined)
@@ -177,9 +179,10 @@ export async function uploadDayPartnerVlFace(input: {
   if (urls.length === 0) return null;
   try {
     const blob = input.io ? await input.io.loadBlob(urls) : await loadImageBlobFromUrls(urls);
-    const file = new File([blob], `day-partner-vl-${Date.now()}.png`, {
-      type: blob.type || 'image/png',
-    });
+    const file = madeFrom(
+      new File([blob], `day-partner-vl-${Date.now()}.png`, { type: blob.type || 'image/png' }),
+      blob
+    );
     const uploaded = input.io
       ? await input.io.upload(file, input.model ?? undefined)
       : await resolveQueueInputImage({
@@ -190,7 +193,8 @@ export async function uploadDayPartnerVlFace(input: {
           comfyUrl: input.comfyUrl,
         });
     return uploaded?.filename?.trim() || null;
-  } catch {
+  } catch (error) {
+    if (error instanceof UploadSourceRefused) throw error;
     return null;
   }
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { useCallback } from 'react';
 import type { AthleticSport } from '@/lib/scene/athletic-sport-profiles';
 import { resolveModelForQueueTool } from '@/lib/queue/tool-model';
@@ -167,11 +168,13 @@ export function usePromptResultComfyUiBatchQueue(
         const previewComfyUrlHint =
           runtime?.apiUrl?.trim() || loadComfyUiSettings().apiUrl?.trim() || undefined;
 
+        const rating = queueRatingOf({ tool: config.tool });
         const queued = await engineAdapter.postPrompt({
           prompts: prepared,
           negativePrompt,
           model: queueModel,
           paramsPerPrompt,
+          ...(rating ? { rating } : {}),
           ...(runtime ? { comfy: runtime } : {}),
         });
 

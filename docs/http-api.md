@@ -96,7 +96,9 @@ Allowlist miss: HTTP 400 `{ "error": "Host … is not on COMFYUI_ALLOWED_HOSTS�
 | `/api/settings/queue-export` | GET, POST | Queue sidecar directory overlay (admin) |
 | `/api/email/test` | POST | Send a test message (`{ to }` optional; required if auth is off) |
 | `/api/email/forgot-password` | POST | `{ username }` or `{ email }` — always generic success |
-| `/api/auth/invite` | POST | Admin: create/re-send invite email |
+| `/api/auth/invite` | POST | Admin: create an account and email its invite; with the account's `id`, send it again. A new account whose `username` exists is refused (409, `code: name_taken`) |
+| `/api/auth/users`, `/api/auth/groups` | GET, POST, DELETE | Admin: list, save, delete (`?id=`). POST with an `id` saves that record (404 if it is gone): fields left out keep their value, an empty text or a `null` quota removes it. POST without one makes a new record; a name that exists is refused (409) |
+| `/api/auth/profile` | GET, PATCH | The signed-in account's own settings: fields left out keep their value. A new `password`, and an `email` that differs from the stored one, need `currentPassword` |
 | `/api/auth/reset-password` | POST | `{ token, password }` |
 | `/api/storage` | GET, PUT | Namespaced server sync (`PROMPT_DATA_DIR` SQLite) |
 | `/api/storage/restore` | GET | Read-only pull of one namespace |

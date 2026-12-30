@@ -29,10 +29,11 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import { looksLikeMotionUrl } from '@/lib/story/roleplay-film';
+import { useGalleryJobEntry } from '@/hooks/useGalleryJobEntry';
 import { useTakeCastVoice } from '@/hooks/useTakeCastVoice';
 import PoseMissPanel from '@/components/pose/PoseMissPanel';
 import StillPromptCheckNote from '@/components/StillPromptCheckNote';
-import { ADULT_GATE_WITHHELD_MESSAGE } from '@/lib/adult/adult-appearance-gate';
+import { adultCheckWaits, adultHoldMessage } from '@/lib/adult/adult-appearance-gate';
 import OpenInComfyButton from '@/components/OpenInComfyButton';
 import StoryBeatSheet from '@/components/roleplay/sections/StoryBeatSheet';
 import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
@@ -53,6 +54,8 @@ import {
 import { STORY_MIN_FACE_MATCH, STORY_FACE_MATCH_WARN_BELOW } from '@/lib/face/match';
 import { DEFAULT_MIN_POSE_MATCH } from '@/lib/pose/score';
 import { pickedPostures } from '@/lib/pose/rig3d-posture-points';
+import { useTakeHolds } from '@/hooks/roleplay/useTakeHolds';
+import { shownBeat } from '@/lib/story/shown-takes';
 import {
   beatMotionUrl,
   beatPreviewUrl,
@@ -126,8 +129,18 @@ export function RoleplayStoryBeatCard({
   afterFrame = null,
   onPoseChange,
 }: Props) {
-  const takes = roleplayStillTakes(beat);
-  const withheld = takes[roleplayStillTakeIndex(beat)]?.adultHold === 'withheld';
+  // What is drawn: without what the adult check holds. `beat` is the saved scene, for every action.
+  const { beat: shown, still: stillHold, clip: clipHold } = shownBeat(beat, useTakeHolds());
+  const clipHeld = clipHold?.why ?? null;
+  const takes = roleplayStillTakes(shown);
+  const take = takes[roleplayStillTakeIndex(beat)];
+  const adultCheck = useGalleryJobEntry(take?.promptId)?.adultCheck;
+  // Withheld, or waiting because the check gave no answer.
+  const heldBack =
+    stillHold !== null ||
+    take?.adultHold === 'withheld' ||
+    (take?.adultHold === 'checking' && adultCheckWaits(adultCheck));
+  const shownLiveUrl = heldBack ? null : liveUrl;
   const edit = useStoryBeatEditActions();
   const [sheetOpen, setSheetOpen] = useState(false);
   const voice = useTakeCastVoice();
@@ -136,6 +149,8 @@ export function RoleplayStoryBeatCard({
   const [extendSheetOpen, setExtendSheetOpen] = useState(false);
   const [mediaSheet, setMediaSheet] = useState<SlotMediaSheetKind | null>(null);
   const [directing, setDirecting] = useState(false);
+  // Closed for good when its still becomes held: it doesn't open again by itself.
+  if (directing && stillHold) setDirecting(false);
   const [mediaNote, setMediaNote] = useState<string | null>(null);
   const jobProgress = useClipJobProgress('story');
   const [sketchOpen, setSketchOpen] = useState(false);
@@ -146,7 +161,7 @@ export function RoleplayStoryBeatCard({
     setMediaNote(null);
     void work.then(error => setMediaNote(error ?? done));
   };
-  const extendRequest = extendSheetOpen && edit ? edit.extendRequestFor(beat) : null;
+  const extendRequest = extendSheetOpen && edit && !clipHeld ? edit.extendRequestFor(beat) : null;
   const voiceKey = storyBeatKey(beat);
   const voiceNote = voice.noteFor(voiceKey);
   const takingVoice = voice.taking(voiceKey);
@@ -191,35 +206,42 @@ export function RoleplayStoryBeatCard({
     )
   );
   const canCopy = Boolean(beat.prompt && onCopy);
-  const canOpen = Boolean(beatPreviewUrl(beat, liveUrl));
+  const canOpen = Boolean(beatPreviewUrl(shown, shownLiveUrl));
   const clipBusy =
     beat.clipStatus === 'writing' || beat.clipStatus === 'queued' || beat.clipStatus === 'running';
   const canAnimateStill = Boolean(
     onAnimate &&
-    lastCompletedRoleplayStillUrl(beat) &&
-    beat.stillStatus === 'completed' &&
+    lastCompletedRoleplayStillUrl(shown) &&
+    shown.stillStatus === 'completed' &&
     !hasClipAttempt &&
     !clipBusy
   );
   const canAnimateT2v = Boolean(
-    onAnimate && beat.prompt?.trim() && !canAnimateStill && !hasClipAttempt && !clipBusy
+    onAnimate &&
+    !stillHold &&
+    beat.prompt?.trim() &&
+    !canAnimateStill &&
+    !hasClipAttempt &&
+    !clipBusy
   );
   const canAnimate = canAnimateStill || canAnimateT2v;
   const canExtend = Boolean(onExtend && beat.clipStatus === 'completed' && beat.clipUrl?.trim());
   // The frame used to carry these as overlay buttons; they live in the menu now.
-  const motionClip = Boolean(beatMotionUrl(beat) && looksLikeMotionUrl(beatMotionUrl(beat) ?? ''));
+  const motionClip = Boolean(
+    beatMotionUrl(shown) && looksLikeMotionUrl(beatMotionUrl(shown) ?? '')
+  );
   const canRetryStillAction = Boolean(!motionClip && onRetry && canRetryRoleplayStill(beat));
   const canRetryClipAction = Boolean(onRetryClip && canRetryRoleplayClip(beat));
   // The shown take's exact graph can go to ComfyUI's editor once it has rendered.
   const comfyPromptId =
-    beat.stillStatus === 'completed' && beat.promptId?.trim() ? beat.promptId.trim() : '';
+    shown.stillStatus === 'completed' && beat.promptId?.trim() ? beat.promptId.trim() : '';
   const waitToRemove = Boolean(edit?.atWork(beat) || closeUpsBusy);
   // Also the still behind a clip: with eight of them nothing else could make room.
   const canRemoveStill = Boolean(edit && takes.length > 0);
   const canRemoveClip = Boolean(edit && clipTakes.length > 0);
   const openSheet = () => setSheetOpen(true);
   const stillTools = Boolean(
-    media && beat.stillStatus === 'completed' && beat.imageUrl?.trim() && !withheld
+    media && shown.stillStatus === 'completed' && shown.imageUrl?.trim() && !heldBack
   );
 
   return (
@@ -233,8 +255,9 @@ export function RoleplayStoryBeatCard({
             the newest picture is whole as the page opens, not only once scrolled to. */}
         <div className="relative lg:mx-auto lg:max-w-[max(6rem,calc((100dvh-var(--story-stage-top,calc(var(--header-offset,4.35rem)+1.5rem))-var(--story-panel-rest,var(--sticky-bottom-height,0px))-var(--story-end-line,0px)-1rem)*0.8))]">
           <RoleplayStillFrame
-            beat={beat}
-            liveUrl={liveUrl}
+            beat={shown}
+            liveUrl={shownLiveUrl}
+            clipHeld={clipHeld}
             onOpen={canOpen ? onOpen : undefined}
             onSelectTake={onSelectTake ? nextIndex => onSelectTake(beat, nextIndex) : undefined}
             onSelectClipTake={
@@ -319,7 +342,7 @@ export function RoleplayStoryBeatCard({
             </ShotCardMenuGroup>
             <ShotCardMenuGroup label="Touch up the still">
               {onFixArea &&
-              !withheld &&
+              !heldBack &&
               beat.stillStatus === 'completed' &&
               beat.imageUrl?.trim() &&
               !looksLikeMotionUrl(beat.imageUrl) ? (
@@ -379,7 +402,7 @@ export function RoleplayStoryBeatCard({
                   Upscale to 4K
                 </button>
               ) : null}
-              {onCloseUps && lastCompletedRoleplayStillUrl(beat) ? (
+              {onCloseUps && lastCompletedRoleplayStillUrl(shown) ? (
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
@@ -465,7 +488,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy}
+                  disabled={busy || clipHeld !== null}
+                  title={clipHeld ?? undefined}
                   onClick={() => onExtend?.(beat)}
                 >
                   {continueClipActionLabel({
@@ -478,8 +502,8 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null || clipsFull}
-                  title={clipsFull ? SCENE_FULL.clip : undefined}
+                  disabled={busy || media.busy !== null || clipHeld !== null || clipsFull}
+                  title={clipHeld ?? (clipsFull ? SCENE_FULL.clip : undefined)}
                   data-testid="story-beat-finish"
                   onClick={() =>
                     runMedia(media.finish(beat), 'Done — the clip is sharper and smoother.')
@@ -492,11 +516,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null || clipsFull}
+                  disabled={busy || media.busy !== null || clipHeld !== null || clipsFull}
                   title={
-                    clipsFull
+                    clipHeld ??
+                    (clipsFull
                       ? SCENE_FULL.clip
-                      : 'Re-render the clip at low strength on WAN 2.2 for real skin, water and detail; motion and framing stay — several minutes.'
+                      : 'Re-render the clip at low strength on WAN 2.2 for real skin, water and detail; motion and framing stay — several minutes.')
                   }
                   data-testid="story-beat-realism"
                   onClick={() =>
@@ -513,11 +538,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || media.busy !== null || clipsFull}
+                  disabled={busy || media.busy !== null || clipHeld !== null || clipsFull}
                   title={
-                    clipsFull
+                    clipHeld ??
+                    (clipsFull
                       ? SCENE_FULL.clip
-                      : 'Repaint the clip in a look (anime, film noir… or your own words); its scene and motion stay — several minutes.'
+                      : 'Repaint the clip in a look (anime, film noir… or your own words); its scene and motion stay — several minutes.')
                   }
                   data-testid="story-beat-restyle"
                   onClick={() =>
@@ -538,11 +564,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || Boolean(edit.extending) || clipsFull}
+                  disabled={busy || Boolean(edit.extending) || clipHeld !== null || clipsFull}
                   title={
-                    clipsFull
+                    clipHeld ??
+                    (clipsFull
                       ? SCENE_FULL.clip
-                      : 'Carry this clip on to about 30 seconds: what happens next is written from the scene and rendered in parts that continue from each other (a few minutes).'
+                      : 'Carry this clip on to about 30 seconds: what happens next is written from the scene and rendered in parts that continue from each other (a few minutes).')
                   }
                   data-testid="story-beat-extend"
                   onClick={() => setExtendSheetOpen(true)}
@@ -559,11 +586,12 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || Boolean(edit.voicingKey) || clipsFull}
+                  disabled={busy || Boolean(edit.voicingKey) || clipHeld !== null || clipsFull}
                   title={
-                    clipsFull
+                    clipHeld ??
+                    (clipsFull
                       ? SCENE_FULL.clip
-                      : 'Give this silent clip its sound — breathing, moans, the room — with the picture as it is. No words: the picture cannot move the lips.'
+                      : 'Give this silent clip its sound — breathing, moans, the room — with the picture as it is. No words: the picture cannot move the lips.')
                   }
                   data-testid="story-beat-add-voice"
                   onClick={() => {
@@ -581,8 +609,11 @@ export function RoleplayStoryBeatCard({
                 <button
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
-                  disabled={busy || takingVoice}
-                  title="Keep this clip's voice on the Cast: their later talking clips speak in it."
+                  disabled={busy || takingVoice || clipHeld !== null}
+                  title={
+                    clipHeld ??
+                    "Keep this clip's voice on the Cast: their later talking clips speak in it."
+                  }
                   data-testid="story-beat-take-voice"
                   onClick={() => void takeVoice()}
                 >
@@ -645,9 +676,9 @@ export function RoleplayStoryBeatCard({
           <p className="text-sm font-medium text-[var(--text-primary)]">
             <span className="type-caption mr-2 text-[var(--text-muted)]">{index + 1}.</span>
             {beat.title}
-            {beat.stillStatus === 'completed' ? (
+            {shown.stillStatus === 'completed' ? (
               <FixAreaSessionChip
-                url={beat.imageUrl}
+                url={shown.imageUrl}
                 className="ml-2 align-middle"
                 testId="story-fix-area-chip"
               />
@@ -665,7 +696,7 @@ export function RoleplayStoryBeatCard({
           {media ? (
             <SketchSheet
               open={sketchOpen}
-              stillUrl={beat.imageUrl?.trim() || null}
+              stillUrl={shown.imageUrl?.trim() || null}
               onClose={() => setSketchOpen(false)}
               onUse={url =>
                 runMedia(
@@ -676,7 +707,7 @@ export function RoleplayStoryBeatCard({
               testId="story-sketch-sheet"
             />
           ) : null}
-          {media && directing ? (
+          {media && directing && !stillHold ? (
             <StoryDirector
               beat={beat}
               busy={media.busy !== null}
@@ -854,13 +885,22 @@ export function RoleplayStoryBeatCard({
               {realismMiss.text}
             </p>
           ) : null}
-          {withheld ? (
+          {heldBack ? (
             <p
               className="type-caption text-[var(--tint-danger-text)]"
               role="status"
               data-testid="story-beat-withheld"
             >
-              {ADULT_GATE_WITHHELD_MESSAGE}
+              {stillHold?.why ?? adultHoldMessage(adultCheck)}
+            </p>
+          ) : null}
+          {clipHeld ? (
+            <p
+              className="type-caption text-[var(--tint-danger-text)]"
+              role="status"
+              data-testid="story-beat-clip-held"
+            >
+              {`The clip. ${clipHeld}`}
             </p>
           ) : null}
           {beat.shotCut?.note && beat.shotCut.promptId === beat.promptId ? (

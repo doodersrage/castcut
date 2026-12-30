@@ -5,6 +5,7 @@
  * while by content + window, so the monitor and the render look once.
  */
 
+import type { ToolOutputSource } from '../adult/tool-output-server';
 import { createHash } from 'node:crypto';
 import {
   cropWidthFraction,
@@ -17,6 +18,8 @@ import { throwIfAbandoned } from '../server/request-abort';
 
 export type ShotReframeInput = {
   bytes: Uint8Array;
+  /** The shot the file was read from: a frame sent to ComfyUI follows it. */
+  shot: Omit<ToolOutputSource, 'bytes'>;
   kind: 'still' | 'clip';
   trimStart?: number | null;
   /** Seconds of the file that play (a clip's window). */
@@ -75,6 +78,7 @@ async function findPath(input: ShotReframeInput): Promise<ReframePoint[] | null>
     if (cropWidth >= 0.999) return null;
     const found = await locateFaceInComfy({
       bytes: frame,
+      madeFrom: { sources: { ...input.shot, bytes: input.bytes } },
       width: meta.width,
       height: meta.height,
       comfyUrl: input.comfyUrl,

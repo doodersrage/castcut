@@ -228,6 +228,10 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
         if (url.pathname === '/view' && req.method === 'GET') {
           viewed.push(file);
           const clip = clips[file.replace(/\.mp4$/, '')];
+          if (file === 'sample.wav') {
+            res.writeHead(200, { 'content-type': 'audio/wav' });
+            return res.end('made up: a sample');
+          }
           if (clip || file.endsWith('.png')) {
             res.writeHead(200, { 'content-type': clip ? 'video/mp4' : 'image/png' });
             return res.end(clip ?? PIXEL);

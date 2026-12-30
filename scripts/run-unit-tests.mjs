@@ -15,7 +15,8 @@
  *
  * No test reaches a real service (ComfyUI, the LLM, the app, the internet):
  * scripts/unit-test-network-guard.mjs is loaded into every test process and refuses it, and the
- * run fails when one tried.
+ * run fails when one tried. scripts/unit-test-need-guard.mjs does the same for a table read, but not
+ * watched, while what a file needs is worked out.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
@@ -77,6 +78,8 @@ const inputStoreDir = mkdtempSync(join(runTmp, 'castcut-test-inputs-'));
 // written here, as code under test often swallows the error.
 const guard = new URL('./unit-test-network-guard.mjs', import.meta.url).href;
 const refusedLog = join(runTmp, 'refused-connections.jsonl');
+const needGuard = new URL('./unit-test-need-guard.mjs', import.meta.url).href;
+const unwatchedLog = join(runTmp, 'unwatched-reads.jsonl');
 const cleanUp = () => rmSync(runTmp, { recursive: true, force: true });
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
@@ -97,17 +100,22 @@ const result = spawnSync(
       TEMP: runTmp,
       CASTCUT_SECRETS_DIR: secretsDir,
       CASTCUT_INPUT_STORE_DIR: inputStoreDir,
-      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${guard}`.trim(),
+      NODE_OPTIONS:
+        `${process.env.NODE_OPTIONS ?? ''} --import=${guard} --import=${needGuard}`.trim(),
       CASTCUT_UNIT_NETWORK_LOG: refusedLog,
+      CASTCUT_UNIT_NEED_LOG: unwatchedLog,
     },
   }
 );
-const refused = existsSync(refusedLog)
-  ? readFileSync(refusedLog, 'utf8')
-      .trim()
-      .split('\n')
-      .map(line => JSON.parse(line))
-  : [];
+const linesOf = log =>
+  existsSync(log)
+    ? readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .map(line => JSON.parse(line))
+    : [];
+const refused = linesOf(refusedLog);
+const unwatched = linesOf(unwatchedLog);
 cleanUp();
 
 if (refused.length > 0) {
@@ -116,4 +124,10 @@ if (refused.length > 0) {
       refused.map(({ file, address }) => `  ${file} → ${address}`).join('\n')
   );
 }
-process.exit(refused.length > 0 ? result.status || 1 : (result.status ?? 1));
+if (unwatched.length > 0) {
+  console.error(
+    `\n${unwatched.length} read(s) of what isn't watched (src/lib/sqlite/db-changes.ts NEED_TABLES, NEED_KV_KEYS):\n` +
+      unwatched.map(({ file, table, what }) => `  ${file} (${what}) → ${table}`).join('\n')
+  );
+}
+process.exit(refused.length + unwatched.length > 0 ? result.status || 1 : (result.status ?? 1));

@@ -29,6 +29,23 @@ export type SetAsideDay = ParkedDay & {
   ownLink?: boolean;
 };
 
+export const MOMENT_TEXTS = [
+  'location',
+  'sceneHints',
+  'line',
+  'replyLine',
+  'partnerLine',
+  'narration',
+] as const;
+
+/** Has something to lose: a still, a link to its script, or words. */
+const hasWork = (day?: Partial<DayToolCache>): boolean =>
+  Boolean(day?.stills?.length || day?.shortLink) ||
+  (day?.slots ?? []).some(slot => MOMENT_TEXTS.some(text => slot[text]?.trim()));
+
+/** `reason` of a server's Short kept aside for another one in this browser (short-start.ts). */
+export const OTHER_COPY = 'the short from this browser';
+
 const STILL_FIELDS = [
   'slotId',
   'promptId',
@@ -103,7 +120,7 @@ function parkOf(day: Partial<DayToolCache>, now: number): ParkedDay {
 /**
  * The Day patch that opens an episode's Day again for `castId`. The Cast whose Day is live gets
  * it on the board; another Cast gets it as their parked Day (Day swaps it in when they are
- * picked). Whatever it replaces — with stills — is set aside, not dropped.
+ * picked). Whatever it replaces — with stills, a link or words — is set aside, not dropped.
  */
 export function reopenEpisodeDayPatch(input: {
   day: DayToolCache;
@@ -123,7 +140,7 @@ export function reopenEpisodeDayPatch(input: {
     (restored as Record<string, unknown>)[field] = value;
   }
   if (live) {
-    const replaced = (input.day.stills?.length ?? 0) > 0 ? parkOf(input.day, now) : null;
+    const replaced = hasWork(input.day) ? parkOf(input.day, now) : null;
     // The short it replaces keeps its link, set aside with it: the episode on the board is not
     // that short (kept in step, the episode's moments were written over its script).
     const link = input.day.shortLink?.castId === castId ? input.day.shortLink : undefined;
@@ -148,7 +165,7 @@ export function reopenEpisodeDayPatch(input: {
   return {
     parkedDays: parked,
     setAsideDay:
-      previous && (previous.stills?.length ?? 0) > 0
+      previous && hasWork(previous)
         ? { ...previous, castId, reason: input.label }
         : input.day.setAsideDay,
   };
@@ -165,7 +182,7 @@ export function bringBackSetAsideDayPatch(
   for (const field of PARK_FIELDS) {
     (restored as Record<string, unknown>)[field] = (aside as Record<string, unknown>)[field];
   }
-  const current = (day.stills?.length ?? 0) > 0 ? parkOf(day, now) : null;
+  const current = hasWork(day) ? parkOf(day, now) : null;
   // Each keeps its own short: the one brought back its link, the one set aside the link it made.
   const link = day.shortLink?.castId === aside.castId ? day.shortLink : undefined;
   return {
@@ -178,7 +195,7 @@ export function bringBackSetAsideDayPatch(
           ...(link ? { shortLink: link } : {}),
           ownLink: true,
           castId: aside.castId,
-          reason: 'the episode you opened',
+          reason: aside.reason === OTHER_COPY ? OTHER_COPY : 'the episode you opened',
         }
       : undefined,
   };

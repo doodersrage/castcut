@@ -9,6 +9,7 @@
 
 import { FILM_FPS } from '../video/film-fps';
 import { FCPXML_COLOR_SPACE } from '../video/film-colour';
+import { NLE_MISSING_SOUNDS_LINE } from '../video/cut-project-export';
 
 /** The editor timeline's rate: the film's own (video/film-fps.ts). */
 export const NLE_FPS = FILM_FPS;
@@ -178,7 +179,26 @@ export function buildSrt(shots: NleShot[]): string {
   return cues.join('\n');
 }
 
-export function nleReadme(input: NleTimelineInput & { droppedShots?: number }): string {
+/** What the page says as a package starts to download. */
+export function nlePackageMessage(made: {
+  shots?: number;
+  skipped?: number;
+  musicLeftOut?: boolean;
+}): string {
+  return [
+    `Downloading ${made.shots} shots with the timeline (FCPXML for Resolve, Premiere, Final Cut; EDL; subtitles).`,
+    made.skipped ? `${made.skipped} shot(s) could not be fetched — see README.txt.` : '',
+    made.musicLeftOut ? 'The music was left out: it could not be fetched or used.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+export { NLE_MISSING_SOUNDS_LINE };
+
+export function nleReadme(
+  input: NleTimelineInput & { droppedShots?: number; musicLeftOut?: boolean }
+): string {
   const seconds = nleLayout(input.shots).reduce((sum, item) => sum + item.frames, 0) / NLE_FPS;
   return [
     `${input.name} — exported from Castcut for an editing app`,
@@ -201,11 +221,13 @@ export function nleReadme(input: NleTimelineInput & { droppedShots?: number }): 
       ? `  crossfades (${input.crossfadeSec} s in Castcut) — select all edits and add a cross dissolve (Resolve: Ctrl+T)`
       : '  (no crossfades in this cut)',
     '  the title card, still motion (slow zoom) and framing crops — Castcut drew those while encoding',
+    `  ${NLE_MISSING_SOUNDS_LINE}`,
     ...(input.droppedShots
       ? [
           `  ${input.droppedShots} shot(s) Castcut could not fetch (held only in the browser it was cut in)`,
         ]
       : []),
+    ...(input.musicLeftOut ? ['  the music — Castcut could not fetch or use it'] : []),
     '',
   ].join('\n');
 }

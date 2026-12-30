@@ -153,6 +153,8 @@ export function useStoryMarksCheck(options: UseRoleplayBeatQueueOptions): {
               queueHints: '',
               characterId: character?.id,
               sourceImageUrl: before.imageUrl,
+              rating: content,
+              repeatOf: beat.promptId,
             }
           );
           const id = typeof promptId === 'string' ? promptId.trim() : '';

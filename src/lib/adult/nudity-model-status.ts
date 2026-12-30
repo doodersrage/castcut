@@ -13,15 +13,22 @@ export type NudityModelStatusView = {
   downloadMb?: number;
   /** Takes held waiting for the adult check; null when it can't be counted. */
   pending?: number | null;
-  /** The background picture check since the update (P3): entries checked of those waiting. */
-  checkedSinceUpdate?: { checked: number; total: number } | null;
+  /**
+   * The background picture check since the update: entries checked of those waiting, and those
+   * it tried and couldn't read.
+   */
+  checkedSinceUpdate?: { checked: number; total: number; unread?: number } | null;
 };
 
-/** "Pictures checked since the update: N of M." ('' when nothing waited). */
+/** "Pictures checked since the update: N of M. K couldn't be read: …" ('' when nothing waited). */
 export function checkedSinceUpdateText(status: NudityModelStatusView | null): string {
   const pass = status?.checkedSinceUpdate;
   if (!pass || pass.total <= 0) return '';
-  return `Pictures checked since the update: ${pass.checked} of ${pass.total}.`;
+  const { checked, total, unread = 0 } = pass;
+  const said = `Pictures checked since the update: ${checked} of ${total}.`;
+  if (unread <= 0) return said;
+  const them = unread === 1 ? 'it is' : 'they are';
+  return `${said} ${unread} couldn’t be read: ${them} tried again later, and checked before leaving the app.`;
 }
 
 export type NudityModelRow = {

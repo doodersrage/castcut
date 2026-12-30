@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { confirmLoss } from '@/components/ui/confirm-loss';
 import { TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
@@ -50,6 +50,8 @@ export default function ProfileSecurityPanel() {
   const [totpEnabled, setTotpEnabled] = useState(false);
   const [totpSetup, setTotpSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [totpCode, setTotpCode] = useState('');
+  const [totpPassword, setTotpPassword] = useState('');
+  const [totpError, setTotpError] = useState<string | null>(null);
   const [shortcutBindings, setShortcutBindings] = useState(DEFAULT_KEYBOARD_SHORTCUTS);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -77,6 +79,40 @@ export default function ProfileSecurityPanel() {
       void refresh();
     });
   }, [refresh]);
+
+  /** Sends a two-factor step. False when it was refused: why is shown beside the button. */
+  async function sendTotp(step: Record<string, string>): Promise<boolean> {
+    setTotpError(null);
+    setStatus(null);
+    try {
+      const response = await fetch('/api/auth/totp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(step),
+      });
+      if (response.ok) return true;
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      setTotpError(data.error ?? `This did not work (${response.status}). Try again.`);
+    } catch {
+      setTotpError('The server did not answer. Try again.');
+    }
+    return false;
+  }
+
+  async function confirmTotp() {
+    if (!(await sendTotp({ action: 'confirm', code: totpCode }))) return;
+    setTotpSetup(null);
+    setTotpCode('');
+    setStatus('TOTP enabled.');
+    await refresh();
+  }
+
+  async function disableTotp() {
+    if (!(await sendTotp({ action: 'disable', currentPassword: totpPassword }))) return;
+    setTotpPassword('');
+    setStatus('TOTP disabled.');
+    await refresh();
+  }
 
   return (
     <div className="space-y-8">
@@ -252,39 +288,34 @@ export default function ProfileSecurityPanel() {
                   onChange={event => setTotpCode(event.target.value)}
                   placeholder="6-digit code"
                 />
-                <Button
-                  onClick={() =>
-                    void fetch('/api/auth/totp', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ action: 'confirm', code: totpCode }),
-                    }).then(() => {
-                      setTotpSetup(null);
-                      setTotpCode('');
-                      void refresh();
-                      setStatus('TOTP enabled.');
-                    })
-                  }
-                >
-                  Confirm TOTP
-                </Button>
+                <Button onClick={() => void confirmTotp()}>Confirm TOTP</Button>
               </div>
             ) : null}
           </div>
         ) : (
-          <Button
-            variant="ghost"
-            onClick={() =>
-              void fetch('/api/auth/totp', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'disable' }),
-              }).then(() => refresh())
-            }
-          >
-            Disable TOTP
-          </Button>
+          <div className="space-y-3">
+            <label className="block max-w-sm space-y-2 text-sm">
+              <span className="type-caption text-[var(--text-muted)]">Your current password</span>
+              <TextInput
+                type="password"
+                value={totpPassword}
+                onChange={event => setTotpPassword(event.target.value)}
+                autoComplete="current-password"
+              />
+            </label>
+            <StepButton
+              disabledReason={totpPassword ? null : 'Type your current password first.'}
+              onClick={() => void disableTotp()}
+            >
+              Disable TOTP
+            </StepButton>
+          </div>
         )}
+        {totpError ? (
+          <p role="alert" className="mt-3 text-sm text-[var(--tint-danger-text)]">
+            {totpError}
+          </p>
+        ) : null}
       </ToolSection>
 
       <ToolSection title="Keyboard shortcuts">

@@ -17,6 +17,15 @@ export const DAY_CLOTHED_RECIPE_MARK = 'Day photo:';
 export const KLEIN_SPOON_RECIPE_MARK =
   'Photo of exactly two adults lying on their sides on a bed, spooning.';
 
+/**
+ * How Story ends a sultry and a raunchy still it writes itself (specialized/roleplay-generator.ts).
+ * The adult check knows by them that the scene asked for nudity (adult/clothed-words.ts).
+ */
+export const STORY_SULTRY_CLOSING =
+  'erotic undress, bare skin, sultry low-key lighting, sexual pose';
+export const STORY_RAUNCHY_CLOSING =
+  'crude sexual gag, explicit wardrobe fail, raunchy comedy lighting';
+
 /** A compact Rapid recipe (duo or solo) — its length is the point, so nothing appends to it. */
 export function isRapidDuoRecipePrompt(prompt: string | null | undefined): boolean {
   const text = prompt ?? '';

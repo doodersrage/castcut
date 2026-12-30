@@ -1,5 +1,6 @@
 'use client';
 
+import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { cameraChoiceLine, withoutConflictingFraming } from '@/lib/pose/camera-shot';
 import { photoPoseCameraChoice } from '@/lib/pose/rig3d-camera';
 import { tryOnMarksLine } from '@/lib/cast/marks';
@@ -66,7 +67,7 @@ import {
   cachedInstalledModelCheck,
   checkStillFootwear,
 } from '@/lib/wardrobe/footwear-check-client';
-import { loadImageBlobFromUrls } from '@/lib/edit/isolate-subject';
+import { loadPictureFile } from '@/lib/edit/isolate-subject';
 import { checkStillReferences } from '@/lib/checks/reference-check-client';
 import {
   buildFittingGarmentReferenceExtras,
@@ -116,6 +117,7 @@ async function feetPassShoeImage(
       });
       if (alone?.filename) return { filename: alone.filename, placement: 'alone' };
     } catch (error) {
+      if (error instanceof UploadSourceRefused) throw error;
       console.warn('Shoe pass: the shoe picture could not be staged alone:', error);
       pushAppToast({
         text: "Shoe pass: the shoe picture couldn't be prepared on its own — using the try-on's shoe image instead.",
@@ -406,6 +408,7 @@ export function useFittingRoomQueueCore(input: FittingRoomQueueInput) {
               footwearImage = reference.combined ? 'combined' : 'alone';
             }
           } catch (footwearError) {
+            if (footwearError instanceof UploadSourceRefused) throw footwearError;
             // The shoes still go out in words.
             console.warn('Outfit footwear image could not be attached:', footwearError);
             pushAppToast({
@@ -803,14 +806,10 @@ export function useFittingRoomQueueCore(input: FittingRoomQueueInput) {
       // The pass runs on Edit 2511 even after a Rapid AIO or Qwen-Image 2.1 try-on.
       const passModel = feetPass?.model?.trim() || input.shared.model;
       try {
-        const blob = await loadImageBlobFromUrls([landed.imageUrl]);
         const name = `outfit-${feetPass ? 'feet-pass' : 'back-view'}-${Date.now()}.png`;
         const uploaded = await resolveQueueInputImage({
           tool: 'fitting',
-          file: new File([blob], name, {
-            type: blob.type || 'image/png',
-            lastModified: Date.now(),
-          }),
+          file: await loadPictureFile(landed.imageUrl, name),
           filename: name,
           model: passModel,
         });

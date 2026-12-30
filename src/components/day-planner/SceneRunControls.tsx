@@ -2,6 +2,7 @@
 
 import NoteText from '@/components/ui/NoteText';
 import { PLATE_CUTOUT_WAITING } from '@/lib/day/run-start-cutout';
+import { SERVER_RUN_NOT_SHOWN } from '@/lib/day/run-patches-client';
 import { RUN_START_ADULT_WAITING } from '@/lib/day/run-start-adult';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -68,6 +69,19 @@ const STATE_LABELS: Record<SceneRun['state'], string> = {
   cancelled: 'Cancelled',
 };
 
+/** A step of the server's run this page couldn't add yet (useSceneRun serverRunNotShown). */
+export function ServerRunNotShown() {
+  return (
+    <span
+      className="type-caption text-[var(--tint-warning-text,var(--accent-text))]"
+      role="status"
+      data-testid="scene-run-not-shown"
+    >
+      {SERVER_RUN_NOT_SHOWN}
+    </span>
+  );
+}
+
 /**
  * A run's controls and record (M5 W4 / W5): Start or Resume, Pause and Cancel (after the take in
  * flight), how far it got, why it stopped, and every step it took. A run renders on the server
@@ -85,6 +99,7 @@ export default function SceneRunControls({
   clipJob,
   waitingForCutout = false,
   waitingForAdult = false,
+  serverRunNotShown = false,
   startVariant = 'primary',
 }: {
   run: SceneRun;
@@ -101,6 +116,8 @@ export default function SceneRunControls({
   waitingForCutout?: boolean;
   /** Start is waiting for this page's Adult status before it sends the run (run-start-adult.ts). */
   waitingForAdult?: boolean;
+  /** The server's last step couldn't be applied on this page (run-patches-client.ts). */
+  serverRunNotShown?: boolean;
   /** Start / Resume's look: solid unless the page's one solid button is another (Short). */
   startVariant?: 'primary' | 'secondary';
 }) {
@@ -217,6 +234,7 @@ export default function SceneRunControls({
             {RUN_START_ADULT_WAITING}
           </span>
         ) : null}
+        {serverRunNotShown ? <ServerRunNotShown /> : null}
         {/* An episode run judges each take on the card: it can't hand them all off. Only a run
             stored before every run went to the server (it renders on the page) still offers it. */}
         {run.state === 'prepared' && !live && onQueueAll && !run.onServer && !run.auto?.keep ? (

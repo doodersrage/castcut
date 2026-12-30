@@ -22,6 +22,8 @@
 import { createHash } from 'node:crypto';
 import { ownedFileNeedsPictureCheck } from '@/lib/adult/tool-output-check';
 import {
+  adultFileLinkedInAny,
+  adultFileMadeFrom,
   adultFileNeedsFullCheck,
   adultHeldIndexForUser,
   recordAdultJobSources,
@@ -34,8 +36,8 @@ import {
   type ComfyFileRef,
 } from '@/lib/sqlite/comfy-file-owners';
 import type { ComfyReader } from './file-access-server';
-import { currentComfyOwner } from './file-owner-server';
-import { graphJobSources } from './graph-file-access-server';
+import { adultListOwner, currentComfyOwner } from './file-owner-server';
+import { graphJobSources, graphSoundFiles } from './graph-file-access-server';
 
 export type PreparedJobSources = {
   sources: { url: string; sha256?: string }[];
@@ -110,6 +112,22 @@ function addressHeld(reader: ComfyReader, url: string): boolean {
   }
 }
 
+/**
+ * Did the server record what this sound was made from (a voice sample cut from a clip:
+ * cast-voice/route.ts)? Your own recording or music has no such record. A record that can't be read
+ * is yes: following a sound that was made from nothing holds nothing.
+ */
+export function soundHasSource(reader: ComfyReader, ref: ComfyFileRef, url: string): boolean {
+  const owner = reader?.kind === 'user' ? reader.id : null;
+  try {
+    // Throws when the record can't be read; the other one only says no. It also reads the
+    // operator's earlier list.
+    return adultFileMadeFrom(owner, url).length > 0 || adultFileLinkedInAny([owner], ref);
+  } catch {
+    return true;
+  }
+}
+
 /** Tests: the recorder a queue uses (null: the real one). */
 let recorderForTests: typeof recordAdultJobSources | null = null;
 export function setJobSourcesRecorderForTests(recorder: typeof recordAdultJobSources | null): void {
@@ -123,7 +141,13 @@ export function setJobSourcesRecorderForTests(recorder: typeof recordAdultJobSou
  */
 export async function prepareGraphJobSources(
   graph: unknown,
-  options: { comfyUrl: string; reader: ComfyReader; fetchImpl?: typeof fetch }
+  options: {
+    comfyUrl: string;
+    reader: ComfyReader;
+    fetchImpl?: typeof fetch;
+    /** A clip or picture: it follows a sound it loads as well, when the server made that sound. */
+    sounds?: boolean;
+  }
 ): Promise<PreparedJobSources> {
   if (!graph || typeof graph !== 'object' || Array.isArray(graph)) {
     return { sources: [], ownCheck: false };
@@ -189,6 +213,13 @@ export async function prepareGraphJobSources(
     sources.push({ url, ...(sha256 ? { sha256 } : {}) });
     ownCheck = true;
   }
+  if (options.sounds) {
+    for (const ref of graphSoundFiles(graph as Record<string, unknown>)) {
+      const url = `/api/comfyui/view?${viewParams(ref).toString()}`;
+      // By its name: a sound has no picture to check.
+      if (soundHasSource(options.reader, ref, url)) sources.push({ url });
+    }
+  }
   return { sources, ownCheck };
 }
 
@@ -205,7 +236,7 @@ export async function recordGraphJobSources(
   const id = promptId?.trim();
   if (!id || (prepared.sources.length === 0 && !prepared.ownCheck)) return;
   const who = owner !== undefined ? owner : await currentComfyOwner();
-  (recorderForTests ?? recordAdultJobSources)(id, who, prepared.sources, {
+  (recorderForTests ?? recordAdultJobSources)(id, adultListOwner(who), prepared.sources, {
     ownCheck: prepared.ownCheck,
   });
 }

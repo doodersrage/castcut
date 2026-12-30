@@ -50,6 +50,36 @@ export function addServerNotice(
 }
 
 /**
+ * One notice for the whole app that says a number, owned by no one: `key` ends in the number, and
+ * all of them start with `prefix`. Another number takes the last one's place, and none (null) takes
+ * it away. Best-effort, as addServerNotice.
+ */
+export function setNumberedNotice(
+  prefix: string,
+  notice: Omit<ServerNotice, 'seq' | 'at'> | null
+): void {
+  try {
+    if (!isServerStorageEnabled()) return;
+    getStudioDb()
+      .prepare('DELETE FROM server_notices WHERE substr(key, 1, ?) = ? AND key <> ?')
+      .run(prefix.length, prefix, notice?.key ?? '');
+    if (notice) addServerNotice(notice);
+  } catch (error) {
+    console.warn('Could not record a notice:', error);
+  }
+}
+
+/** Is a notice with a key of this start kept? */
+export function hasServerNotice(prefix: string): boolean {
+  if (!isServerStorageEnabled()) return false;
+  return (
+    getStudioDb()
+      .prepare('SELECT 1 FROM server_notices WHERE substr(key, 1, ?) = ?')
+      .get(prefix.length, prefix) !== undefined
+  );
+}
+
+/**
  * Notices no one owns that every signed-in user is told: about the server itself, not a job.
  * An entry ending in ':' matches keys that start with it (one notice a day: "...:2026-12-10");
  * any other matches its key exactly. Any other notice without an owner is a job's, from while

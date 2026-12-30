@@ -1,3 +1,4 @@
+import { isSharedPlateUrl, plateUrl, shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { activeLook, type CharacterRecord } from '@/lib/character/os';
 import {
   galleryEntryDownloadUrls,
@@ -387,16 +388,20 @@ export function resolveDayPlateForIsolate(input: {
   const overrideUrl = input.cache.plateImageUrl?.trim() || '';
   const overrideFilename = input.cache.plateImageFilename?.trim() || '';
   if (
-    input.cache.referenceIsolated === true &&
+    (input.cache.plateIsolateFailedKey?.trim() || '') !== sourceKey &&
     overrideKey === sourceKey &&
     (overrideUrl || overrideFilename) &&
     cacheHoldsCutout(base, input.cache)
   ) {
     return {
       ...base,
-      imageUrl: overrideUrl || base.imageUrl,
-      filename: overrideFilename || base.filename,
-      originalUrl: input.cache.plateOriginalUrl?.trim() || base.originalUrl || base.imageUrl,
+      imageUrl: plateUrl(overrideUrl, overrideFilename) || base.imageUrl,
+      // (An address that could be another Cast's takes no other picture's name: it is refused.)
+      filename: overrideFilename || (isSharedPlateUrl(overrideUrl) ? undefined : base.filename),
+      originalUrl:
+        shownPlateUrl(plateUrl(input.cache.plateOriginalUrl, input.cache.plateOriginalFilename)) ||
+        base.originalUrl ||
+        base.imageUrl,
       originalFilename:
         input.cache.plateOriginalFilename?.trim() || base.originalFilename || base.filename,
       isolated: true,
@@ -415,6 +420,24 @@ export function resolveDayPlateForIsolate(input: {
   };
 }
 
+/** The photo shown and kept once the cut-out is switched off: its own file, never one that can't be told. */
+export function uncutDayPlate(
+  base: DayPlate | null,
+  cache: Pick<DayPlateIsolateCache, 'plateOriginalUrl' | 'plateOriginalFilename'>
+): { imageUrl: string; filename: string } {
+  const pairs = [
+    [cache.plateOriginalUrl, cache.plateOriginalFilename],
+    [base?.originalUrl, base?.originalFilename],
+    [base?.imageUrl, base?.filename],
+  ] as const;
+  const firstName = pairs.map(([, name]) => name?.trim()).find(Boolean) || '';
+  for (const [url, name] of pairs) {
+    const imageUrl = shownPlateUrl(plateUrl(url, name));
+    if (imageUrl) return { imageUrl, filename: name?.trim() || firstName };
+  }
+  return { imageUrl: '', filename: firstName };
+}
+
 /** True when isolate is on but the cutout for this plate is not ready yet. */
 export function dayPlateIsolatePending(input: {
   basePlate: DayPlate | null;
@@ -431,8 +454,8 @@ export function dayPlateIsolatePending(input: {
   // Its cut-out failed (no matte to be had): the photo goes as it is, not held for ever.
   if ((input.cache.plateIsolateFailedKey?.trim() || '') === sourceKey) return false;
   return !(
-    input.cache.referenceIsolated === true &&
     (input.cache.plateIsolateSourceKey?.trim() || '') === sourceKey &&
+    Boolean(input.cache.plateImageUrl?.trim() || input.cache.plateImageFilename?.trim()) &&
     cacheHoldsCutout(input.basePlate, input.cache)
   );
 }

@@ -144,6 +144,7 @@ async function runFallbackHighRatingImprove(
   if (settings.autoSeedExperimentOnHighRating) {
     const { queued, held } = await queueSeedExperiment({
       prompt: entry.prompt,
+      source: entry,
       model: entry.model ?? 'qwen-image-2512',
       negativePrompt: entry.negativePrompt,
       hints: entry.prompt.slice(0, 200),
@@ -257,6 +258,7 @@ export async function runAutoImproveOnFavorite(
 
   const { queued, held } = await queueSeedExperiment({
     prompt: entry.prompt,
+    source: entry,
     model: entry.model ?? 'qwen-image-2512',
     negativePrompt: entry.negativePrompt,
     hints: entry.prompt.slice(0, 200),

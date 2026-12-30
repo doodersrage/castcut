@@ -458,4 +458,40 @@ describe('useCachedSettings: a change from another tab', () => {
     await pass(3000);
     assert.equal(render('scene').toolSettings, shown);
   });
+
+  for (const tool of ['roleplay', 'fitting', 'scene', 'cut', 'day'])
+    it(`${tool}: a save changes its own field only, what another tab stored stays`, async () => {
+      await open({ [tool]: { notes: 'old', tone: 'calm' } }, tool);
+      await pass(500);
+      render(tool).updateToolSettings({ notes: 'ty' });
+      await pass(150);
+      await otherTab(tool, () => ({ tone: 'elsewhere' }));
+      assert.equal(render(tool).toolSettings.tone, 'calm', 'not drawn yet');
+      render(tool).updateToolSettings({ notes: 'typed' });
+      await pass(500);
+      const { notes, tone } = stored(tool);
+      assert.deepEqual([notes, tone], ['typed', 'elsewhere']);
+      const drawn = render(tool).toolSettings;
+      assert.deepEqual([drawn.notes, drawn.tone], ['typed', 'elsewhere']);
+    });
+
+  for (const tool of ['roleplay', 'fitting', 'scene', 'cut'])
+    it(`${tool}: the same after a start’s answer the page hasn’t drawn`, async () => {
+      const { mergeStartupServerSettings, startsJoined } = await import('../lib/storage/merge');
+      await import('../lib/day/short-start');
+      await open({ [tool]: { notes: 'old', tone: 'calm' } }, tool);
+      await pass(500);
+      const joined = startsJoined();
+      mergeStartupServerSettings({}, {}, {});
+      assert.equal(startsJoined(), joined + 1);
+      db.set(TOOLS, { tools: { [tool]: { notes: 'old', tone: 'server' } }, updatedAt: Date.now() });
+      await storage.reloadBrowserStorageKeys([TOOLS]);
+      settings.invalidateSettingsCache();
+      render(tool).updateToolSettings({ notes: 'typed' });
+      await settle();
+      const { notes, tone } = stored(tool);
+      assert.deepEqual([notes, tone], ['typed', 'server']);
+      const drawn = render(tool).toolSettings;
+      assert.deepEqual([drawn.notes, drawn.tone], ['typed', 'server']);
+    });
 });

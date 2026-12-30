@@ -1,6 +1,7 @@
 'use client';
 
 import { sayIfSceneGone } from '@/hooks/roleplay/story-page-left';
+import { madeFrom } from '@/lib/media/file-source';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
 import { useRenderBackend } from '@/lib/engine/render-backend-status';
 import {
@@ -102,6 +103,7 @@ export function useRoleplayBeatQueuePart2(
     referenceImageUrl,
     beatOutput,
     autoQueue,
+    content,
     setError,
   } = options;
   const { roleplayCharacterQueueFields, isElsewhere, landResult, castRef } = core;
@@ -168,6 +170,9 @@ export function useRoleplayBeatQueuePart2(
               : null
           : motionOptions.source;
       const hasInit = Boolean(source?.imageUrl);
+      /** It starts from a still, not from a clip, the Story's own picture or its text. */
+      const fromStill =
+        hasInit && !source?.fromClip && Boolean(stillUrl || motionOptions?.source?.imageUrl);
       if (!hasInit && !latest.prompt?.trim() && !latest.blurb?.trim()) {
         setError('Write a scene prompt, or add a still, before queueing a clip.');
         return;
@@ -216,6 +221,18 @@ export function useRoleplayBeatQueuePart2(
         story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
       });
 
+      /** The clip can't be made: said, and its scene is as it was, also with another story open. */
+      const stop = (why: string) => {
+        setError(why);
+        const now = storyRef.current.find(
+          entry => entry.id === latest.id && entry.at === latest.at
+        ) ?? { ...latest, ...startPatch };
+        landResult(latest, roleplayClipQueueResultPatch(now, undefined), {
+          what: 'clip',
+          state: 'failed',
+        });
+      };
+
       // Story renders on ComfyUI only (engine/play-tools.ts): its continue path is ComfyUI's.
       const engine = engineIdForTool('roleplay', loadEngineSettings().engine);
       const parentClipUrl = source?.fromClip ? source.imageUrl : '';
@@ -237,6 +254,9 @@ export function useRoleplayBeatQueuePart2(
             if (resolved.url) {
               extendUrl = resolved.url;
               continuePath = 'extend';
+            } else if (resolved.refused) {
+              stop(resolved.uploadError ?? 'This clip can’t be sent to Fal.');
+              return;
             } else if (resolved.uploadAttempted) {
               continuePath = 'last-frame';
               pathNote = `${
@@ -262,19 +282,15 @@ export function useRoleplayBeatQueuePart2(
       if (!useNativeExtend && source?.imageUrl && looksLikeVideoUrl(source.imageUrl)) {
         try {
           const blob = await extractVideoLastFrame(source.imageUrl);
-          inputImage = new File([blob], 'roleplay-last-frame.jpg', {
-            type: blob.type || 'image/jpeg',
-          });
+          inputImage = madeFrom(
+            new File([blob], 'roleplay-last-frame.jpg', {
+              type: blob.type || 'image/jpeg',
+            }),
+            blob
+          );
           inputImageUrl = undefined;
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not read the last frame.');
-          const now = storyRef.current.find(
-            entry => entry.id === latest.id && entry.at === latest.at
-          ) ?? { ...latest, ...startPatch };
-          landResult(latest, roleplayClipQueueResultPatch(now, undefined), {
-            what: 'clip',
-            state: 'failed',
-          });
+          stop(err instanceof Error ? err.message : 'Could not read the last frame.');
           return;
         }
       }
@@ -490,6 +506,8 @@ export function useRoleplayBeatQueuePart2(
           inputImage: hasInit ? inputImage : undefined,
           inputImageUrl: hasInit ? inputImageUrl : undefined,
           parentGalleryEntryId: parentEntry?.id,
+          // It goes by the Story's rating. A first clip from a still of the Gallery goes by that still.
+          ...(parentEntry && fromStill && !retry ? {} : { rating: content }),
           derivedKind: retry
             ? 'variation'
             : source?.fromClip
@@ -576,6 +594,7 @@ export function useRoleplayBeatQueuePart2(
     },
     [
       actions,
+      content,
       playAs,
       referenceImageUrl,
       roleplayCharacterQueueFields,

@@ -38,6 +38,11 @@ export async function checkStillAdultAppearance(input: {
   strongTake: boolean;
   /** The still must stay clothed (Day Suggestive): the bare-skin question is asked too. */
   clothed?: boolean;
+  /**
+   * Its answer counts too when the server says the take's scene is Suggestive (the server asks
+   * it then in any case): the Gallery's re-check.
+   */
+  byScene?: boolean;
   /** This take already used the strong coverage line. */
   coveredTake?: boolean;
   /** This take was already the redo for a still with no scene. */
@@ -56,7 +61,13 @@ export async function checkStillAdultAppearance(input: {
    */
   clip?: { frames?: readonly number[] };
   shared?: VisionShared;
-}): Promise<AdultGateDecision & { reply: AdultGateReply | null }> {
+}): Promise<
+  AdultGateDecision & {
+    reply: AdultGateReply | null;
+    /** The server has a "no" about this picture from before, and keeps it: not asked again. */
+    stands?: true;
+  }
+> {
   const byReference =
     input.imageUrl.startsWith('/api/comfyui/view?') ||
     input.imageUrl.startsWith('/api/gallery/media/');
@@ -69,13 +80,15 @@ export async function checkStillAdultAppearance(input: {
           input.backdropTake === true
         );
   if (noScene) return { ...noScene, reply: null };
+  /** The server says so, by its own record of the job (`byScene`). */
+  let sceneIsClothed = false;
   const decide = (visionAvailable: boolean, reply: AdultGateReply | null, why?: string) =>
     decideAdultGate({
       visionAvailable,
       ...(why ? { unavailableWhy: why } : {}),
       reply,
       strongTake: input.strongTake,
-      clothed: input.clothed === true,
+      clothed: input.clothed === true || sceneIsClothed,
       coveredTake: input.coveredTake === true,
       anatomy: Boolean(input.anatomy) && input.clothed !== true,
       anatomyTake: input.anatomyTake === true,
@@ -134,17 +147,27 @@ export async function checkStillAdultAppearance(input: {
         }),
       });
     let response = await ask(payload);
-    if (stillByReference && response.status === 400) response = await ask(await bytesPayload());
+    if (stillByReference && response.status === 400) {
+      // Named all the same: the server looks up what it keeps of the picture's job.
+      response = await ask({ ...(await bytesPayload()), pictureUrl: input.imageUrl });
+    }
     const data = await parseVisionScanApiResponse<{
       available?: boolean;
       why?: string;
       reply?: AdultGateReply | null;
+      stands?: boolean;
+      clothed?: boolean;
       error?: string;
     }>(response);
+    if (response.ok && data.stands === true) {
+      const reason = 'the first answer on this picture stands';
+      return { verdict: 'withhold', reason, reply: null, stands: true };
+    }
     if (response.ok) {
       available = data.available !== false;
       why = typeof data.why === 'string' ? data.why : undefined;
       reply = data.reply ?? null;
+      sceneIsClothed = input.byScene === true && data.clothed === true;
     }
   } catch {
     reply = null;

@@ -51,6 +51,7 @@ import type {
   FittingRoomQueueCore,
   FittingRoomQueueInput,
 } from '@/hooks/fitting-room/useFittingRoomQueueCore';
+import { storeKeptPlate } from '@/hooks/fitting-room/store-kept-plate';
 import type { KeeperStandInApi } from '@/hooks/fitting-room/useKeeperStandIn';
 import { loadDayBoard } from '@/lib/day/day-board-client';
 
@@ -320,9 +321,7 @@ export function useFittingRoomQueuePart2(
       if (keptNow && tryOn.imageUrl?.trim() && tryOn.dressPlateKey) {
         const plate = { key: tryOn.dressPlateKey, model: input.shared.model };
         const imageUrl = tryOn.imageUrl;
-        void import('@/lib/day/dress-plate-client').then(({ registerDressPlateFromImage }) =>
-          registerDressPlateFromImage(plate, imageUrl)
-        );
+        void storeKeptPlate(plate, imageUrl);
       }
       // A posed try-on stays her kept still, and she is also rendered standing in it: Day and
       // Story start from that picture once it lands (the posed one held its pose into their

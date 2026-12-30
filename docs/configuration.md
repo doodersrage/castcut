@@ -100,7 +100,7 @@ Open `http://<docker host>:47832`. `.env` is the only file to edit, and changes 
 - **Your data** (Cast, Gallery, settings, kept renders) lives in the `castcut_data` volume at `/data`, and survives rebuilds and image updates.
 - **Extras:** `docker compose --profile llm up -d` adds the LLM (llama.cpp with the NSFWVision Qwen3-VL model on an NVIDIA GPU; set `LLM_API_BASE_URL=http://llm:8080/v1`); `--profile ollama` adds a local Ollama (`LLM_API_BASE_URL=http://ollama:11434/v1`); `--profile comfyui` adds a ComfyUI container.
 
-**Moving an existing install in.** Either use the app: on the old server use _Settings → Data → Export backup_ and _Download pictures backup_; on the new server _Import backup_, then _Restore pictures backup_. Or copy the old `PROMPT_DATA_DIR` folder into the volume, with the old app stopped so `studio.sqlite` is complete:
+**Moving an existing install in.** Either use the app: on the old server use _Settings → Data → Export backup_ and _Download pictures backup_; on the new server _Import backup_, then _Restore pictures backup_. A restore keeps the pictures the new server already has and says how many differ. Or copy the old `PROMPT_DATA_DIR` folder into the volume, with the old app stopped so `studio.sqlite` is complete:
 
 ```bash
 docker compose down

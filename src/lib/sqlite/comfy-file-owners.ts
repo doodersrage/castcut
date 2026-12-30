@@ -20,9 +20,11 @@
  * Keys only — never a prompt or a picture. Older releases never read these tables.
  */
 
+import { isEarlierAgePass } from '../adult/age-passes';
+import { isAuthEnabled } from '@/lib/auth/store';
 import { adultFileKey } from '@/lib/gallery/adult-check';
 import { canonicalServiceAddress } from '@/lib/server/url-safety';
-import { getSchemaMeta, getStudioDb, setSchemaMeta } from './studio-db';
+import { encodeJson, getSchemaMeta, getStudioDb, inStudioWrite, setSchemaMeta } from './studio-db';
 import { deleteKv, readKv, writeKv } from './kv';
 
 export const COMFY_OWNER_SHARED = '';
@@ -67,9 +69,14 @@ export const ADULT_CHECK_RECORD_KEYS: ReadonlySet<string> = new Set([
   'adult-job-sources',
   'adult-own-check',
   'adult-full-check',
+  'adult-job-rating',
+  'adult-job-rating-since',
+  'adult-job-tool',
   'adult-seals',
   'adult-hash-rollout',
   'comfy-input-sha',
+  'comfy-file-job',
+  'picture-version',
 ]);
 
 /** One of those keys, or a row of one kept per job or file (`adult-job-sources:<prompt id>`). */
@@ -362,9 +369,132 @@ export function comfyJobOwners(promptId: string | null | undefined): string[] {
   ).map(row => row.owner);
 }
 
+/** Was this owner's job named by the data saved before the owner tables began ('before')? */
+export function comfyJobFromSavedData(promptId: string, owner: string): boolean {
+  if (!promptId) return false;
+  ensureComfyOwnerBackfill();
+  return Boolean(
+    getStudioDb()
+      .prepare(
+        "SELECT 1 FROM comfy_owned_jobs WHERE prompt_id = ? AND owner = ? AND origin = 'before'"
+      )
+      .get(promptId, ownerOf(owner))
+  );
+}
+
+/**
+ * ComfyUI can use a file's name again, and `comfy_owned_files` keeps one job per file and owner:
+ * the first. Each further job has a row of its own here, `comfy-file-job:<file key>:<prompt id>`
+ * (scope 'global'; no storage namespace). One row per job, never pruned.
+ */
+export const COMFY_FILE_JOB_KEY = 'comfy-file-job';
+const FILE_JOB_SCOPE = 'global';
+
+/** The file is on record for this owner by now; when not for this job, the job gets its own row. */
+function recordFurtherFileJob(key: string, owner: string, promptId: string, now: number): void {
+  const db = getStudioDb();
+  const row = db
+    .prepare('SELECT prompt_id FROM comfy_owned_files WHERE file_key = ? AND owner = ?')
+    .get(key, owner) as { prompt_id: string | null } | undefined;
+  if (row?.prompt_id === promptId) return;
+  // A job and a file both named by the data saved before this table: one from the other, as far as
+  // is known, not a name used again.
+  if (!row?.prompt_id && comfyJobFromSavedData(promptId, owner)) return;
+  db.prepare('INSERT OR IGNORE INTO kv (scope, key, json, updated_at) VALUES (?, ?, ?, ?)').run(
+    FILE_JOB_SCOPE,
+    `${COMFY_FILE_JOB_KEY}:${key}:${promptId}`,
+    encodeJson({ at: now }),
+    now
+  );
+}
+
+/** The further jobs that wrote a file under this name. Throws when they can't be read. */
+export function furtherComfyFileJobs(key: string): string[] {
+  const start = `${COMFY_FILE_JOB_KEY}:${key}:`;
+  const rows = getStudioDb()
+    .prepare('SELECT key FROM kv WHERE scope = ? AND key >= ? AND key < ?')
+    .all(FILE_JOB_SCOPE, start, `${start.slice(0, -1)};`) as { key: string }[];
+  return rows.map(row => row.key.slice(start.length));
+}
+
+/**
+ * What is on record of many jobs and files, each asked for at once: the rows of further jobs are
+ * read one time for all of them. Every answer throws when it can't be read.
+ */
+export function comfyJobRecords() {
+  const db = getStudioDb();
+  const start = `${COMFY_FILE_JOB_KEY}:`;
+  let rows: { fileKey: string; job: string }[] | null = null;
+  const further = () =>
+    (rows ??= (
+      db
+        .prepare('SELECT key FROM kv WHERE scope = ? AND key >= ? AND key < ?')
+        .all(FILE_JOB_SCOPE, start, `${start.slice(0, -1)};`) as { key: string }[]
+    ).flatMap(({ key }) => {
+      const [, fileKey, job] = /^[^:]+:(f:[0-9a-f]{16}):([^]*)$/.exec(key) ?? [];
+      return fileKey && job ? [{ fileKey, job }] : [];
+    }));
+  const collect = (pairs: Iterable<readonly [string, string]>) => {
+    const all = new Map<string, Set<string>>();
+    for (const [key, value] of pairs) all.set(key, (all.get(key) ?? new Set()).add(value));
+    return new Map([...all].map(([key, values]) => [key, [...values]]));
+  };
+  return {
+    /**
+     * The jobs that wrote each file, with '' for a further one that isn't known. A file with no job
+     * on record isn't there (as readFileJobIds, adult/server-verdict-server.ts).
+     */
+    jobsOf(files: readonly string[]): Map<string, string[]> {
+      const asked = new Set(files);
+      const first = db
+        .prepare(
+          `SELECT file_key, prompt_id FROM comfy_owned_files
+           WHERE file_key IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify([...asked])) as { file_key: string; prompt_id: string | null }[];
+      const found = collect([
+        ...first.map(row => [row.file_key, row.prompt_id ?? ''] as const),
+        ...further().flatMap(row => (asked.has(row.fileKey) ? [[row.fileKey, row.job]] : [])),
+      ] as [string, string][]);
+      return new Map([...found].filter(([, jobs]) => jobs.some(Boolean)));
+    },
+    /** The files on record as each job's outputs. A job with none isn't there. */
+    outputsOf(jobs: readonly string[]): Map<string, string[]> {
+      const asked = new Set(jobs);
+      const first = db
+        .prepare(
+          `SELECT file_key, prompt_id FROM comfy_owned_files
+           WHERE prompt_id IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify([...asked])) as { file_key: string; prompt_id: string }[];
+      return collect([
+        ...first.map(row => [row.prompt_id, row.file_key] as const),
+        ...further().flatMap(row => (asked.has(row.job) ? [[row.job, row.fileKey]] : [])),
+      ] as [string, string][]);
+    },
+    /** Those of these jobs on record for this owner or the shared one; the operator's count as shared. */
+    ownedBy(owner: string, jobs: readonly string[]): Set<string> {
+      const found = db
+        .prepare(
+          `SELECT DISTINCT prompt_id FROM comfy_owned_jobs
+           WHERE prompt_id IN (SELECT value FROM json_each(?)) AND owner IN (?, ?, ?)`
+        )
+        .all(
+          JSON.stringify([...new Set(jobs)]),
+          ownerOf(owner),
+          COMFY_OWNER_SHARED,
+          COMFY_OWNER_ADMIN
+        ) as {
+        prompt_id: string;
+      }[];
+      return new Set(found.map(row => row.prompt_id));
+    },
+  };
+}
+
 /**
  * A job's outputs, now known: each recorded under the job's owners (nothing when the job has
- * none — its files stay untraced). Returns how many owners they went to.
+ * none — its files stay untraced), all or none of them. Returns how many owners they went to.
  */
 export function recordComfyJobOutputs(
   promptId: string | null | undefined,
@@ -380,22 +510,28 @@ export function recordComfyJobOutputs(
   ];
   if (keys.length === 0) return 0;
   const db = getStudioDb();
-  const insert = db.prepare(
-    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+  return inStudioWrite(() => {
+    const insert = db.prepare(
+      `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
      VALUES (?, ?, 'output', ?, ?)`
-  );
-  // Traced now: an earlier "no one's" record of the same file goes.
-  const untraced = db.prepare(
-    `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
-  );
-  for (const key of keys) {
-    for (const owner of owners) insert.run(key, owner, id, now);
-    untraced.run(key, COMFY_OWNER_ADMIN);
-  }
-  db.prepare(
-    'UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL'
-  ).run(now, id);
-  return owners.length;
+    );
+    // Traced now: an earlier "no one's" record of the same file goes first, then the owner's row
+    // is written (the administrator's own too).
+    const untraced = db.prepare(
+      `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
+    );
+    for (const key of keys) {
+      untraced.run(key, COMFY_OWNER_ADMIN);
+      for (const owner of owners) {
+        insert.run(key, owner, id, now);
+        recordFurtherFileJob(key, owner, id, now);
+      }
+    }
+    db.prepare(
+      'UPDATE comfy_owned_jobs SET landed_at = ? WHERE prompt_id = ? AND landed_at IS NULL'
+    ).run(now, id);
+    return owners.length;
+  });
 }
 
 /** A file recorded for an owner directly (an upload, an untraced file's administrator). */
@@ -409,15 +545,21 @@ export function recordComfyFileOwner(
   if (!key) return;
   ensureComfyOwnerBackfill();
   const db = getStudioDb();
-  db.prepare(
-    `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(key, ownerOf(owner), origin, options.promptId?.trim() || null, options.now ?? Date.now());
-  if (origin !== 'untraced') {
+  const promptId = options.promptId?.trim() || null;
+  const now = options.now ?? Date.now();
+  inStudioWrite(() => {
+    // First, as in recordComfyJobOutputs.
+    if (origin !== 'untraced') {
+      db.prepare(
+        `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
+      ).run(key, COMFY_OWNER_ADMIN);
+    }
     db.prepare(
-      `DELETE FROM comfy_owned_files WHERE file_key = ? AND owner = ? AND origin = 'untraced'`
-    ).run(key, COMFY_OWNER_ADMIN);
-  }
+      `INSERT OR IGNORE INTO comfy_owned_files (file_key, owner, origin, prompt_id, at)
+     VALUES (?, ?, ?, ?, ?)`
+    ).run(key, ownerOf(owner), origin, promptId, now);
+    if (promptId) recordFurtherFileJob(key, ownerOf(owner), promptId, now);
+  });
 }
 
 export type ComfyFileOwnerRow = { owner: string; origin: ComfyOwnerOrigin };
@@ -434,6 +576,70 @@ export function comfyFileOwnersByKey(key: string): ComfyFileOwnerRow[] {
   return getStudioDb()
     .prepare('SELECT owner, origin FROM comfy_owned_files WHERE file_key = ?')
     .all(key) as ComfyFileOwnerRow[];
+}
+
+/** Is this job on record as one the app queued, for this account and no one else? */
+function queuedForOnly(promptId: string, owner: string): boolean {
+  return comfyJobSoleOwner(promptId) === owner;
+}
+
+/**
+ * The one account a job is on record for: the app queued it for them, and no one else has a row on
+ * it, one from saved data included. Null: anything else. Throws when it can't be read.
+ */
+export function comfyJobSoleOwner(promptId: string): string | null {
+  ensureComfyOwnerBackfill();
+  const rows = getStudioDb()
+    .prepare('SELECT owner, origin FROM comfy_owned_jobs WHERE prompt_id = ?')
+    .all(promptId) as ComfyFileOwnerRow[];
+  const [row] = rows;
+  if (rows.length !== 1 || !row!.owner || row!.owner === COMFY_OWNER_ADMIN) return null;
+  return row!.origin === 'queued' ? row!.owner : null;
+}
+
+/**
+ * The one account a file is on record for, by what the server recorded itself: an output or an
+ * upload of theirs, and no row of anyone else, one from saved data included. What saved data named
+ * is no proof (a file, or the only job an output is known by), unless a job the app queued for
+ * them alone wrote the file too. Null: anything else (the shared account and an untraced file
+ * too). Throws when it can't be read.
+ */
+export function comfyFileSoleOwner(key: string): string | null {
+  ensureComfyOwnerBackfill();
+  const rows = getStudioDb()
+    .prepare('SELECT owner, origin, prompt_id AS job FROM comfy_owned_files WHERE file_key = ?')
+    .all(key) as (ComfyFileOwnerRow & { job: string | null })[];
+  const [row] = rows;
+  if (rows.length !== 1 || !row!.owner || row!.owner === COMFY_OWNER_ADMIN) return null;
+  const { owner, origin, job } = row!;
+  if (origin === 'upload') return owner;
+  if (origin === 'output' && !(job && comfyJobFromSavedData(job, owner))) return owner;
+  if (origin !== 'output' && origin !== 'before') return null;
+  const jobs = [...(job ? [job] : []), ...furtherComfyFileJobs(key)];
+  return jobs.some(each => queuedForOnly(each, owner)) ? owner : null;
+}
+
+/**
+ * Is this file on record for another account only (comfyFileSoleOwner)? What the server reads of it
+ * is then never kept with a hold of `holder`'s. The shared and the administrator's lists are no
+ * account's: no. Sign-in off, or it can't be told: no, so it is as for any file.
+ */
+export function comfyFileOnlyAnothers(
+  holder: string | null | undefined,
+  file: ComfyFileRef
+): boolean {
+  const account = ownerOf(holder);
+  if (!account || account === '_global' || account === COMFY_OWNER_ADMIN || !isAuthEnabled()) {
+    return false;
+  }
+  try {
+    const key = adultFileKey(file);
+    const owner = key ? comfyFileSoleOwner(key) : null;
+    return owner !== null && owner !== account;
+  } catch (error) {
+    console.error('[file-owner] whose a file is could not be read:', error);
+    return false;
+  }
 }
 
 /**
@@ -545,8 +751,20 @@ export function settleComfyJob(promptId: string, now = Date.now()): void {
 
 /* ------------------------------ the picture check of a file ------------------------------ */
 
-/** What the picture check (and gate) said about these bytes under this name; null: never read. */
+/**
+ * What the picture check (and gate) said about these bytes under this name; null: never read, or
+ * passed on age before (isEarlierAgePass; a gate answer says so itself: gateVerdictOf).
+ */
 export function readComfyFileCheck(
+  fileKey: string,
+  sha256: string | null | undefined
+): ComfyFileCheck | null {
+  const row = readStoredFileCheck(fileKey, sha256);
+  return row && !fileKey.startsWith('gate:') && isEarlierAgePass(row) ? null : row;
+}
+
+/** readComfyFileCheck, an earlier pass on age included: what was once said, not whether it may go. */
+export function readStoredFileCheck(
   fileKey: string,
   sha256: string | null | undefined
 ): ComfyFileCheck | null {
@@ -558,6 +776,14 @@ export function readComfyFileCheck(
     return null;
   }
   return { state: row.state, reason: row.reason ?? null, at: Number(row.at) || 0 };
+}
+
+/** The content hashes the picture check has read under this name, now or earlier. */
+export function comfyFileContentsSeen(fileKey: string): string[] {
+  const rows = getStudioDb()
+    .prepare('SELECT sha256 FROM comfy_file_checks WHERE file_key = ?')
+    .all(fileKey) as { sha256: string }[];
+  return rows.map(row => row.sha256);
 }
 
 /** kv (scope `global`): the content hash of the bytes the app last wrote to a ComfyUI input. */
@@ -624,16 +850,14 @@ export function writeComfyFileCheck(
 }
 
 /**
- * Is there any 'clear' check row under this key, whatever its content hash? (The per-entry
- * marker the server writes when it confirms a Gallery picture: adult/server-verdict-server.ts.)
+ * Is there any pass that counts (isEarlierAgePass) under this key, whatever its content hash? (The
+ * per-entry marker the server writes when it confirms a Gallery picture: adult/server-verdict-server.ts.)
  */
 export function comfyFileCheckCleared(fileKey: string): boolean {
-  const row = getStudioDb()
-    .prepare(
-      `SELECT 1 AS found FROM comfy_file_checks WHERE file_key = ? AND state = 'clear' LIMIT 1`
-    )
-    .get(fileKey) as { found?: number } | undefined;
-  return row?.found === 1;
+  const rows = getStudioDb()
+    .prepare(`SELECT state, reason FROM comfy_file_checks WHERE file_key = ? AND state = 'clear'`)
+    .all(fileKey) as { state: string; reason: string | null }[];
+  return rows.some(row => !isEarlierAgePass(row));
 }
 
 /** Was a check asked for under this key that hasn't cleared (still waiting, or withheld)? */

@@ -150,6 +150,21 @@ describe('a run cuts a voice clip for itself (B11)', () => {
     assert.equal(sent, 'not reached', 'nothing queued');
   });
 
+  it('a cut whose source can’t be recorded: said', async () => {
+    const { VoiceClipNotReadyError, VOICE_CLIP_NOT_RECORDED } = await import('@/lib/cast/voice-words');
+    const { VoiceClipNotRecordedError } = await import('@/lib/cast/voice-anchor-server');
+    const side = await runSide(juno({ fromClipUrl: FROM_CLIP }), {
+      cut: async () => {
+        throw new VoiceClipNotRecordedError();
+      },
+    });
+    await assert.rejects(
+      talkingClip(side),
+      (error: unknown) =>
+        error instanceof VoiceClipNotReadyError && error.reason === VOICE_CLIP_NOT_RECORDED
+    );
+  });
+
   it('a cut whose words are unknown (Whisper #376), or a kept clip whose words can’t be read: no talking clip', async () => {
     const { VoiceClipNotReadyError, VOICE_WORDS_UNREADABLE } = await import('@/lib/cast/voice-words');
     const cases = [

@@ -25,14 +25,21 @@ import {
 } from '@/lib/sqlite/adult-held';
 import { readGalleryEntryForCheck } from '@/lib/sqlite/gallery';
 import { keptMediaOf } from './kept-media-address';
-import { linkToolOutput } from './tool-output-server';
+import type { ReadFrom } from './read-from-server';
+import { hashedSource, sourceRefs, type ToolOutputSource } from './tool-output-server';
 
 export type NamedSource =
   | { kind: 'none' }
   | { kind: 'refused'; why: 'held' | 'unchecked' }
   /** The app's own address, but no picture could be had from it. */
   | { kind: 'unknown' }
-  | { kind: 'link'; url: string; owner: string | null; bytes: Uint8Array | null };
+  | {
+      kind: 'link';
+      url: string;
+      owner: string | null;
+      bytes: Uint8Array | null;
+      readFrom: ReadFrom | null;
+    };
 
 type UploadedFile = { filename?: string; subfolder?: string; type?: string };
 
@@ -56,7 +63,8 @@ export async function namedSourceOf(
   }
   try {
     const read = await fetchFilmShotBytes({ url, userId: owner, requestOrigin });
-    return { kind: 'link', url, owner, bytes: new Uint8Array(read.buffer) };
+    const { buffer, readFrom } = read;
+    return { kind: 'link', url, owner, bytes: new Uint8Array(buffer), readFrom };
   } catch (error) {
     if (isComfyFileRefused(error)) {
       return error.reason === 'owner' ? { kind: 'none' } : { kind: 'refused', why: 'held' };
@@ -73,28 +81,36 @@ export async function namedSourceOf(
       kept === null ||
       kept.identity ||
       readGalleryEntryForCheck(owner ?? '', kept.entryId) !== null;
-    return mine ? { kind: 'link', url, owner, bytes: null } : { kind: 'none' };
+    return mine ? { kind: 'link', url, owner, bytes: null, readFrom: null } : { kind: 'none' };
   } catch {
     return { kind: 'refused', why: 'unchecked' };
   }
 }
 
 /**
- * Tie the uploaded file to its source. False: that could not be written; the file then gets the
- * full check, and the caller doesn't hand it out.
+ * Tie the file about to be uploaded to its sources (one, or each picture it was drawn from: held
+ * while any one is). False: that could not be written, and the caller doesn't send it (a file that
+ * has the name already then gets the full check).
  */
-export function linkNamedSource(
-  source: Extract<NamedSource, { kind: 'link' | 'unknown' }>,
+export function linkNamedSources(
+  sources: readonly Exclude<NamedSource, { kind: 'refused' }>[],
   uploaded: UploadedFile
 ): boolean {
+  const links = sources.filter(source => source.kind === 'link');
+  const unread =
+    sources.some(source => source.kind === 'unknown') || links.some(link => !link.bytes);
   try {
-    if (source.kind === 'unknown') {
-      markAdultFileFullCheck(uploaded);
-    } else if (source.bytes) {
-      linkToolOutput(source.owner, { url: source.url, bytes: source.bytes }, [uploaded]);
-    } else {
-      markAdultFileFullCheck(uploaded);
-      recordAdultHeldDerived(source.owner, { url: source.url }, [uploaded], source.url);
+    if (unread) markAdultFileFullCheck(uploaded);
+    if (links.length > 0) {
+      const from = links.flatMap(({ url, bytes, readFrom }) =>
+        bytes ? sourceRefs([hashedSource({ url, bytes, readFrom })]) : [{ url }]
+      );
+      recordAdultHeldDerived(
+        links[0]!.owner,
+        from,
+        [uploaded],
+        from.flatMap(each => (each.url ? [each.url] : []))
+      );
     }
     return true;
   } catch (error) {
@@ -106,6 +122,38 @@ export function linkNamedSource(
     }
     return false;
   }
+}
+
+/**
+ * What a picture the page sends for a look at it (cut out, its face found) is made from: its own
+ * content, and the pictures it names as an upload does (`sourceUrl` fields). Those can only add a
+ * wait to its copy in ComfyUI: a withheld one doesn't refuse the look, it holds the copy. Another
+ * site's address is not asked for anything: its picture is the one that was sent.
+ */
+export async function postedPictureFrom(
+  request: Request,
+  form: FormData,
+  bytes: Uint8Array
+): Promise<{ sources: ToolOutputSource; link: (file: UploadedFile) => void }> {
+  const origin = new URL(request.url).origin;
+  const named: Exclude<NamedSource, { kind: 'refused' }>[] = [];
+  for (const url of new Set(form.getAll('sourceUrl').map(each => String(each).trim()))) {
+    if (!isAppMediaViewAddress(url, origin) && !ownPathUrl(url, origin)) continue;
+    const source = await namedSourceOf(request, url);
+    if (source.kind !== 'refused') named.push(source);
+    else {
+      const owner = isAuthEnabled() ? (resolveRequestUser(request)?.id ?? null) : null;
+      named.push({ kind: 'link', url, owner, bytes: null, readFrom: null });
+    }
+  }
+  return {
+    sources: { bytes, readFrom: null },
+    link: file => {
+      if (!linkNamedSources(named, file)) {
+        throw new Error('What the picture was made from could not be recorded.');
+      }
+    },
+  };
 }
 
 /** The page's answer; `sourceRefused` tells it from an ordinary failure (ComfyUI is off). */

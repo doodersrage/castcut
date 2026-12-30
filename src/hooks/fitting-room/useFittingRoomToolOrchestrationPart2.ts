@@ -1,5 +1,6 @@
 'use client';
 
+import { plateUrl, shownPlateUrl } from '@/lib/gallery/shared-plate';
 import { UploadSourceRefused } from '@/lib/comfyui/image-upload';
 import { realKitId } from '@/lib/fitting/outfit-handoff';
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
@@ -339,8 +340,8 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
         return;
       }
       const next = loadSettingsCache().tools?.fitting;
-      const imageUrl = next?.referenceImageUrl?.trim();
       const filename = next?.referenceImageFilename?.trim();
+      const imageUrl = plateUrl(next?.referenceImageUrl, filename);
       if (!imageUrl && !filename) {
         return;
       }
@@ -652,7 +653,7 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
   }, [shared.lockedWardrobeId, setLockedWardrobeLabel]);
 
   useEffect(() => {
-    if (!referenceImageUrl) {
+    if (!shownPlateUrl(referenceImageUrl)) {
       return;
     }
     if (referenceImageUrl.startsWith('blob:')) {

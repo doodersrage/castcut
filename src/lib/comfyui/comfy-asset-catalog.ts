@@ -258,6 +258,23 @@ export const COMFY_ASSET_CATALOG: ComfyCatalogAsset[] = [
     notes: 'Only needed without the Turbo int8 checkpoint (with the 2.1 base).',
   },
   {
+    id: 'qwen-image-2.1-nsfw-edit-lora',
+    label: 'Qwen-Image 2.1 NSFW Image Edit LoRA (RunningHubAI)',
+    kind: 'lora',
+    filename: 'Qwen-Image-2.1 NSFW Image Edit.safetensors',
+    url: 'https://huggingface.co/RunningHubAI/rh-qwen-image-2.1-aio-nsfw-lora/resolve/main/Qwen-Image-2.1%20NSFW%20Image%20Edit.safetensors',
+    bytes: 83943552,
+    sha256: '9c143cbfe7b016efdce7499506c02d0bfa1842ae6524bb64e05888f2e325e67a',
+    modelIds: [
+      'qwen-image-2.1-edit-turbo-8',
+      'qwen-image-2.1-edit-pruna-8',
+      'qwen-image-2.1-edit-lightning-4',
+      'qwen-image-2.1-edit',
+    ],
+    notes:
+      'Optional — automatically applied at strength 0.7 on nude/NSFW Qwen-Image 2.1 renders when installed (skip on Noct-Q). Adult content.',
+  },
+  {
     id: 'qwen-image-2.1-fun-controlnet-union',
     label: 'Qwen-Image 2.1 Fun ControlNet Union (pose control, Qwen Research License)',
     kind: 'controlnet',
