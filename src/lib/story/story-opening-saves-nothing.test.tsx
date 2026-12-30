@@ -3,6 +3,7 @@
  * with their autosaves, this browser's storage read back as after a reload, the startup load, and
  * the server's own save and read. All names are made up.
  */
+import type { AdultGateReply } from '@/lib/adult/adult-appearance-gate';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -162,7 +163,12 @@ subscribeSystemTrayMessages(() => {
 let pictures: Promise<unknown> | null = null;
 let clipWriter: () => Promise<Response> = async () => Response.json({ ok: true });
 /** A finished still's answer. */
-let checked: () => Promise<{ verdict: 'pass' | 'requeue'; reason: string }> = async () => ({
+let checked: () => Promise<{
+  verdict: 'pass' | 'requeue';
+  reason: string;
+  cause?: 'age';
+  reply?: AdultGateReply;
+}> = async () => ({
   verdict: 'pass',
   reason: '',
 });
@@ -4059,7 +4065,9 @@ describe('a job ends after Story was left', () => {
         checked = async () => {
           checks += 1;
           await asked.over;
-          return { verdict: 'requeue', reason: 'again' };
+          // Answered with a no: without an answer the still waits and isn't made again.
+          const reply = { answer: 'no', confidence: 90, people: 1 } as const;
+          return { verdict: 'requeue', reason: 'again', cause: 'age', reply };
         };
         await act(async () =>
           story!.updateToolSettings({
