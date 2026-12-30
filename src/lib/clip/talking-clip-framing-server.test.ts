@@ -34,4 +34,67 @@ describe('a talking still framed on the server', () => {
     assert.equal(await framedTalkingStillOnServer(faceless as never, '/still.png'), null);
     assert.equal(await talkingStillFramingOnServer(faceless as never, '/still.png'), 'mid');
   });
+
+  it('tells a failed face read apart from a still with no face, with its real reason', async () => {
+    const mod = await import('./talking-clip-framing-server');
+    assert.equal(
+      typeof (mod as { talkingStillFramingCheckOnServer?: unknown })
+        .talkingStillFramingCheckOnServer,
+      'function'
+    );
+    const png = await sharp({ create: { width: 768, height: 1344, channels: 3, background: '#888' } })
+      .png()
+      .toBuffer();
+    const base = {
+      io: {
+        loadBlob: async () => new Blob([new Uint8Array(png)], { type: 'image/png' }),
+        upload: async () => null,
+      },
+      comfyUrl: 'http://127.0.0.1:9',
+    };
+    const check = mod.talkingStillFramingCheckOnServer;
+    const faceless = { ...base, locate: async () => ({ available: true as const, face: null }) };
+    assert.deepEqual(await check(faceless as never, '/still.png'), {
+      checked: true,
+      framing: 'mid',
+    });
+
+    const unavailable = {
+      ...base,
+      locate: async () => ({ available: false as const, reason: 'detector offline' }),
+    };
+    assert.deepEqual(await check(unavailable as never, '/still.png'), {
+      checked: false,
+      framing: 'mid',
+      reason: 'detector offline',
+    });
+
+    const throwing = {
+      ...base,
+      locate: async () => {
+        throw new Error('ComfyUI unreachable');
+      },
+    };
+    assert.deepEqual(await check(throwing as never, '/still.png'), {
+      checked: false,
+      framing: 'mid',
+      reason: 'ComfyUI unreachable',
+    });
+  });
+
+  it('tells a failed pose read apart from a still with no pose, with its real reason', async () => {
+    const mod = await import('./talking-clip-framing-server');
+    assert.equal(
+      typeof (mod as { talkingStillBodyCheckOnServer?: unknown }).talkingStillBodyCheckOnServer,
+      'function'
+    );
+    const check = mod.talkingStillBodyCheckOnServer;
+    // With an unreachable comfyUrl (port 9), detectPoseInComfyStill returns available: false
+    // with a real reason (or throws). Either way it must be checked: false with a non-empty reason.
+    const result = await check({ comfyUrl: 'http://127.0.0.1:9' }, '/still.png');
+    assert.equal(result.checked, false);
+    assert.equal(result.body, null);
+    assert.equal(typeof result.reason, 'string');
+    assert.ok(result.reason.length > 0);
+  });
 });

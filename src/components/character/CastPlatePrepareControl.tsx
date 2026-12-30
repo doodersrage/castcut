@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import {
   DEFAULT_CAST_PLATE_PREPARE_OPTIONS,
@@ -63,16 +63,21 @@ export default function CastPlatePrepareControl({
 
   return (
     <div className="space-y-1.5" data-testid="cast-look-plate-prepare-group">
-      <Button
-        variant="secondary"
+      <StepButton
         size="sm"
-        disabled={disabled || !hasCastPlatePrepareStep(options)}
+        disabledReason={
+          disabled
+            ? 'Wait for the current action to finish.'
+            : !hasCastPlatePrepareStep(options)
+              ? 'Check at least one step below.'
+              : undefined
+        }
         data-testid="cast-look-plate-prepare"
         title={`One edit: stand ${pronoun} up, swap ${possessive} outfit for the plain base layer, plain white behind — Undo puts the old plate back`}
         onClick={() => onPrepare(actions.sendComfyUi, options)}
       >
         Prepare plate
-      </Button>
+      </StepButton>
       <div className="flex flex-wrap gap-x-3 gap-y-1">
         {steps.map(step => (
           <label

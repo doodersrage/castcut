@@ -1,0 +1,1 @@
+- Cast, Queue, Gallery and Settings: buttons that can't be used right now say why.

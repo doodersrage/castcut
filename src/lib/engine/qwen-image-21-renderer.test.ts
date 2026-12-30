@@ -180,6 +180,17 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
     assert.match(out, /Exactly two separate people with real skin — never merged, no extra person\./);
   });
 
+  it('strips leftover skeleton-line wording even when no pose map slot was dropped', () => {
+    const out = withoutDroppedReferences(
+      'Keep <image1> face. Exactly two separate people with real skin — touching where the skeletons touch, never merged, no extra person.',
+      [],
+      [1],
+      true
+    );
+    assert.doesNotMatch(out, /skeleton/i);
+    assert.match(out, /Exactly two separate people with real skin — never merged, no extra person\./);
+  });
+
   it('drops a duo pose map and the sentences that point at it', () => {
     const graph = {
       '4': {

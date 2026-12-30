@@ -204,6 +204,7 @@ const originalComfyEnv = process.env.COMFYUI_API_URL;
 const originalDataDir = process.env.PROMPT_DATA_DIR;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-abandoned-'));
 
+let setComfyUtilityPollMsForTest: Module['setComfyUtilityPollMsForTest'];
 before(async () => {
   // Anything the routes keep goes to a throwaway folder.
   process.env.PROMPT_DATA_DIR = dataDir;
@@ -213,7 +214,9 @@ before(async () => {
     if (/:8188\b/.test(target)) throw new Error(`test reached a real ComfyUI address: ${target}`);
     return originalFetch(url, init);
   }) as typeof fetch;
-  ({ runComfyUtilityGraph } = await import('./comfy-utility-graph-server'));
+  ({ runComfyUtilityGraph, setComfyUtilityPollMsForTest } =
+    await import('./comfy-utility-graph-server'));
+  setComfyUtilityPollMsForTest(10);
   ({ POST: sketchPost } = await import('../../app/api/still/sketch/route'));
   ({ POST: loraCheckPost } = await import('../../app/api/comfyui/lora-check/route'));
   ({ measureFaceMatchInComfy } = await import('../face/match-server'));
@@ -227,6 +230,7 @@ before(async () => {
 });
 
 after(() => {
+  setComfyUtilityPollMsForTest(undefined);
   globalThis.fetch = originalFetch;
   if (originalDataDir === undefined) delete process.env.PROMPT_DATA_DIR;
   else process.env.PROMPT_DATA_DIR = originalDataDir;

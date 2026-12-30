@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { MainButton } from '@/components/ui/clickables';
 import { DataListSkeleton, EmptyState, ErrorState } from '@/components/ui/ViewState';
 import {
   addSizes,
@@ -370,15 +370,14 @@ export default function StoragePanel() {
         runs on the server and carries on if you close this page.
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="button"
-          variant="primary"
+        <MainButton
           onClick={() => void scan()}
-          disabled={starting || running || (!answer && !error)}
+          loading={starting || running}
+          disabledReason={!answer && !error ? 'Wait for storage info to load.' : undefined}
           data-testid="storage-scan"
         >
           {running ? 'Scanning…' : 'Scan'}
-        </Button>
+        </MainButton>
         <p
           className="text-sm text-[var(--text-secondary)]"
           role="status"

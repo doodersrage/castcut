@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import {
   loadPromptRecipes,
@@ -50,9 +51,14 @@ export default function PromptRecipesPanel() {
             </button>
           ))}
         </div>
-        <Button
-          variant="secondary"
-          disabled={!name.trim() || steps.length === 0}
+        <StepButton
+          disabledReason={
+            !name.trim()
+              ? 'Enter a recipe name.'
+              : steps.length === 0
+                ? 'Pick at least one step.'
+                : undefined
+          }
           onClick={() => {
             upsertPromptRecipe({
               id: `recipe-${Date.now().toString(36)}`,
@@ -65,7 +71,7 @@ export default function PromptRecipesPanel() {
           }}
         >
           Save recipe
-        </Button>
+        </StepButton>
       </div>
 
       {recipes.length > 0 ? (

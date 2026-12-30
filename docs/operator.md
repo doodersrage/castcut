@@ -207,7 +207,7 @@ desktop or `npm` install, the same backups and checks apply around installing th
    one; the server's copy is what the check below reads).
 2. **Back up from the browser.** Settings → Data: **Export backup** (the JSON file) and a
    **Pictures backup** (the files it names). Keep both off the machine.
-3. **Count what's there.** From a checkout of the repo (Node 22):
+3. **Count what's there.** From a checkout of the repo (Node 24+):
 
    ```bash
    node scripts/upgrade-check.mjs --url http://<host>:47832 \

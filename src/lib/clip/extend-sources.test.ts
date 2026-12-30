@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 
 import {
   COMFY,
@@ -23,6 +23,7 @@ import {
   view,
   type Who,
 } from '../adult/copies-of-held-harness';
+import { setComfyUtilityPollMsForTest } from '../comfyui/comfy-utility-graph-server';
 import { afterEachAnswer, FOLLOWS, placed, storedPicture } from '../adult/turned-source-harness';
 import {
   injectPromptsWithFallbacks,
@@ -64,6 +65,7 @@ function named(bytes: Buffer, text: string): Buffer {
   return Buffer.concat([bytes, box]);
 }
 before(() => {
+  setComfyUtilityPollMsForTest(1);
   if (!hasFfmpeg) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-extend-sources-'));
   const make = (filter: string) => {
@@ -77,6 +79,10 @@ before(() => {
   sharpClip = make('');
   softClip = make(',gblur=sigma=6');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+after(() => {
+  setComfyUtilityPollMsForTest(undefined);
 });
 
 /** The first clip's graph, as the queue builds it on H3. */

@@ -9,6 +9,76 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.89.0] - 2026-12-30
+
+- Starter short: the starter's own note now stays saved and shown instead of being overwritten by the starter Look's text (#1007).
+- Cast bundle import: the message now uses the bundle's own counts (including files left out when it was made) instead of counting only the 200-name list, and notes when an older bundle's list may be higher (#1013).
+- Alerts: the list now opens inside the screen instead of being cut off past the left edge (#1034).
+- Shot: a saved Shot now uses the cut-out that belongs to its photo even when the page's cut-out switch isn't saved with it (#1036).
+- Server runs: when a run's data is too large to start, the message now says so and names the biggest parts instead of blaming the connection (Part of #823).
+- Export for an editor: the button text note, tooltip, and README.txt in both exports now say which sounds are not included (Effects-track sounds, room tones, music cues, ambience, and recorded narration) (Part of #843).
+- Script: very long words in a scene now wrap inside the scene instead of making the whole page wider (#958).
+- Built-in LLM: the server now shares one idle timer across all routes so it is no longer stopped while another request is writing (#971).
+- Scheduled campaigns: edits or switching a campaign off while it is running are no longer overwritten when the run finishes (#990, #998).
+- Profile: the save result (saved or refused) now appears beside the Save profile button and is announced to screen readers (#991).
+- Make it longer: a keyframe whose face and hand count failed is now reported as not checked instead of clean, without changing the number of redraws (Part of #993).
+- Shot: the desktop page no longer scrolls sideways in windows of 900 px and narrower; the action bar wraps and the Light menu shrinks to fit (#995).
+- Settings → ComfyUI: the suggested `LLM_API_BASE_URL` line now wraps on narrow screens instead of making the page scroll sideways.
+- Disabled controls on Episode cut, Film studio, Film review, Inpaint mask editor, and Queue orchestration now show why they are unavailable on hover, focus, or tap.
+- A film no longer keeps waiting for a shot that has already passed its check, and it is tried again sooner when the vision model didn't answer (#1043).
+- A film saved to a Cast now keeps how it was cut.
+- Language model and ComfyUI offline banners: buttons and URLs now wrap on narrow screens (320 px and up) with 44 px tap targets.
+- Fixed nude H3/intimate clip prompts keeping inline suit/outerwear references (e.g. `"The man in the dark suit leans in …"` alongside `"Both stay completely nude"`): `stripClipWardrobeMentions` now strips inline `"in a/the … <garment>"` phrases and recognizes `suit`, `tuxedo`, `blazer`, `jacket`, `coat`, `vest`, `sweater`, `hoodie`, and `tie`.
+
+### Commits
+
+- Keep verb uses of tie, suit, and coat in nude clip prompts
+- fix(maintenance): re-read whole account afresh before each campaign (#990, #998)
+- fix(maintenance): read scheduled campaign with freshAuthStore() (#990, #998)
+- fix(clip): report detector reason in extendKeyframeChecks note (Part of #993)
+- fix(run): import isOversizedRunBundleMessage in useSceneRun
+- docs: remove optimizeCss from performance guide and config
+- test(export): cover Cut README and button notes, move import to top (#843)
+- fix(ui): convert Save a poster and Poll pending jobs, render real panel test
+- fix(run): drop trailing full stop, disable startRetries, remove unused sendRunBundle (Part of #823)
+- fix(clip): pass real detector reason and handle partial counts (Part of #993)
+- fix(day): ignore starter Look notes by content, not URL param (#1007)
+- "Save film to Cast" remembers the film's shots
+- A film stops waiting for a shot that has passed its check
+- fix(clip): strip inline suit/outerwear phrases from nude intimate clips
+- fix(ui): wrap RenderOfflineBanner at 320px with 44px targets
+- test(cast): add missingCountAtExport to importWith type
+- test(ui): cover disabledReason and drop unused Button imports
+- fix(cast): keep missing names when manifest lacks comfyMissing (#1013)
+- fix(ui): give disabled buttons reasons in 5 components
+- fix(cast): use bundle manifest counts in import message (#1013)
+- fix(ui): wrap LLM offline banner at 320px with 44px targets
+- fix(day): keep starter note when opening Starter short (#1007)
+- test(maintenance): add findUserById to stand-in store and assert mid-run edits stay
+- fix(export): define NLE_MISSING_SOUNDS_LINE in shared video module
+- fix(settings): wrap LLM_API_BASE_URL code line on narrow screens
+- docs: align two button labels with UI (guide-cast, guide-film)
+- chore(deps): remove unused critters and optimizeCss (fixes domutils alerts)
+- fix(run): explain when run bundle is too large and what takes the room (Part of #823)
+- test(day): hold first job in checked variant and assert take is in flight (#960)
+- fix(llm): verify stored pid runs llama-server before idle-watch or kill (#971)
+- fix(export): say which sounds are missing from Export for an editor (Part of #843)
+- fix(shot): use saved cut-out matching photo even without referenceIsolated flag (#1036)
+- fix(clip): report failed keyframe face and hand count as unchecked (Part of #993)
+- fix(maintenance): save only lastRunAt after scheduled campaign runs (#990, #998)
+- ci: print what holds port 47832 when e2e fails (#988)
+- test(day): hold take in flight on stand-in ComfyUI before snapshot (#960)
+- fix(llm): share one idle timer across server bundles (#971)
+- fix(profile): show save status beside Save profile button (#991)
+- test(alerts): fail instead of skipping when Alerts button is missing (#1034)
+- fix(release): retry .deb smoke base image pull and fall back to second registry (#1004)
+- test(e2e): reset cached node list before Edit 2511 fourth-picture test (#1008)
+- fix(alerts): open Alerts panel inside the viewport (#1034)
+- fix(shot): prevent sideways overflow at 900px and narrower (#995)
+- fix(script): wrap very long words inside scenes (#958)
+- Rules: say what is serious, and when a smaller gate fix is merged
+- Rules: adult-check work in proportion, and tests that fit the change
+
 ## [v4.88.0] - 2026-12-30
 
 - Pictures, clips and films that the full adult check passed in an earlier version are asked about once more, the first time they leave the app. The first export or backup of older work can take longer, or leave some out until they have been checked.

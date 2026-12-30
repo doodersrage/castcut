@@ -5,6 +5,7 @@ import { COMFY_IMAGE_MODELS } from '@/lib/comfy-models/registry';
 import type { ComfyWorkflowFile } from '@/lib/comfyui/workflow-files';
 import { modelWorkflowKind, workflowFileKind, type WorkflowKind } from '@/lib/workflow/kind';
 import { DataListSkeleton } from '@/components/ui/ViewState';
+import { CardAction } from '@/components/ui/clickables';
 
 const FACE_DETAILER_KEY = 'faceDetailer';
 
@@ -137,15 +138,14 @@ export default function ModelWorkflowMapTable({
                 >
                   {status.text}
                 </span>
-                <button
-                  type="button"
-                  disabled={disabled}
+                <CardAction
+                  label="Unpin"
+                  disabledReason={
+                    disabled ? 'Waiting for the current change to finish.' : undefined
+                  }
                   onClick={() => setRow(model, '')}
-                  className="type-caption ui-text-link"
                   aria-label={`Unpin ${modelLabel(model)}`}
-                >
-                  Unpin
-                </button>
+                />
               </li>
             );
           })}

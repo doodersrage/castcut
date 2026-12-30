@@ -808,3 +808,86 @@ describe('the role in an invite', () => {
     assert.deepEqual([storedAs(boss.id).role, mails.length], ['admin', 0]);
   });
 });
+
+describe('scheduled campaign lastRunAt belongs to the server', () => {
+  beforeEach(putFull);
+
+  it('campaignWithStoredLastRun keeps stored time, omits when none stored, and passes through undefined', () => {
+    const base = {
+      enabled: true,
+      target: 'topics' as const,
+      count: 2,
+      intervalMin: 30,
+      autoQueueComfyUi: false,
+    };
+    assert.equal(m.auth.campaignWithStoredLastRun(undefined, { ...base, lastRunAt: 9999 }), undefined);
+    assert.deepEqual(
+      m.auth.campaignWithStoredLastRun({ ...base, count: 3, lastRunAt: 100 }, { ...base, lastRunAt: 9999 }),
+      { ...base, count: 3, lastRunAt: 9999 }
+    );
+    const withoutStored = m.auth.campaignWithStoredLastRun({ ...base, count: 4, lastRunAt: 100 }, base);
+    assert.deepEqual(withoutStored, { ...base, count: 4 });
+    assert.equal('lastRunAt' in withoutStored!, false);
+  });
+
+  it('profile, users, and invite keep the stored lastRunAt when a page sends an older one', async () => {
+    const base = {
+      enabled: true,
+      target: 'topics' as const,
+      count: 2,
+      intervalMin: 30,
+      autoQueueComfyUi: false,
+    };
+    const { id } = add('Cam', {
+      email: 'cam@example.com',
+      scheduledCampaign: { ...base, lastRunAt: 100 },
+    });
+
+    // Simulate the server running the campaign after the page was opened.
+    const storedAfterRun = () => {
+      const users = m.tables.loadUsers();
+      m.auth.saveUsers(
+        users.map(u =>
+          u.id === id ? { ...u, scheduledCampaign: { ...base, lastRunAt: 9999 } } : u
+        )
+      );
+    };
+
+    // 1. Profile route
+    storedAfterRun();
+    const own = m.session.createSessionToken({ userId: id, username: 'Cam', role: 'user' });
+    const profileRes = await m.profile.PATCH(
+      new Request('http://castcut.test/api/auth/profile', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: `prompt-studio-session=${own}` },
+        body: JSON.stringify({ scheduledCampaign: { ...base, count: 3, lastRunAt: 100 } }),
+      })
+    );
+    assert.equal(profileRes!.status, 200);
+    assert.equal(storedAs(id).scheduledCampaign?.lastRunAt, 9999);
+    assert.equal(storedAs(id).scheduledCampaign?.count, 3);
+
+    // 2. Users route
+    storedAfterRun();
+    const usersRes = await post('users', {
+      id,
+      username: 'Cam',
+      scheduledCampaign: { ...base, count: 4, lastRunAt: 100 },
+    });
+    assert.equal(usersRes.status, 200);
+    assert.equal(storedAs(id).scheduledCampaign?.lastRunAt, 9999);
+    assert.equal(storedAs(id).scheduledCampaign?.count, 4);
+
+    // 3. Invite route
+    storedAfterRun();
+    const inviteRes = await post('invite', {
+      id,
+      username: 'Cam',
+      email: 'cam@example.com',
+      scheduledCampaign: { ...base, count: 5, lastRunAt: 100 },
+    });
+    assert.equal(inviteRes.status, 200);
+    assert.equal(storedAs(id).scheduledCampaign?.lastRunAt, 9999);
+    assert.equal(storedAs(id).scheduledCampaign?.count, 5);
+  });
+});

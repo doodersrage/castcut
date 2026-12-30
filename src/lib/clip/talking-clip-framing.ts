@@ -128,6 +128,27 @@ export type StillLimbHolds = {
   bent: boolean;
 };
 
+export type TalkingBody = { posture: 'seated' | 'upright' | null; limbs: StillLimbHolds };
+
+export type TalkingFramingCheck =
+  { checked: true; framing: TalkingFraming } | { checked: false; framing: 'mid'; reason: string };
+
+export type TalkingBodyCheck =
+  { checked: true; body: TalkingBody | null } | { checked: false; body: null; reason: string };
+
+/** Plain-language note for the user when a talking clip's face or pose check could not run. */
+export function formatStillCheckNote(parts: {
+  framingReason?: string;
+  bodyReason?: string;
+}): string | undefined {
+  const notes: string[] = [];
+  const framing = parts.framingReason?.trim();
+  const body = parts.bodyReason?.trim();
+  if (framing) notes.push(`Framing could not be checked (${framing}).`);
+  if (body) notes.push(`Pose could not be checked (${body}).`);
+  return notes.length ? notes.join(' ') : undefined;
+}
+
 export const NO_LIMB_HOLDS: StillLimbHolds = {
   armsUp: 0,
   footOff: false,

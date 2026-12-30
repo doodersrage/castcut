@@ -409,9 +409,10 @@ const JOINED_RAPID_CUES_RE =
 export function withoutDroppedReferences(
   prompt: string,
   dropped: number[],
-  keptSlots: number[]
+  keptSlots: number[],
+  noPoseMapKept = false
 ): string {
-  if (dropped.length === 0) return prompt;
+  if (dropped.length === 0 && !noPoseMapKept) return prompt;
   const ordinals = ['first', 'second', 'third'];
   const mentionsDropped = (sentence: string) =>
     /pose map|\bskeleton\s+lines\b|\bcolored\s+dots\b/i.test(sentence) ||
@@ -1606,7 +1607,8 @@ export function convertQwenEditWorkflowToImage21(
               }
             ),
             dropped,
-            kept.map(entry => entry.from)
+            kept.map(entry => entry.from),
+            !kept.some(entry => isPoseGuideFilename(sourceFilename(workflow, entry.ref)))
           ),
           {
             partnerImage: partnerKept >= 0 ? partnerKept + 1 : null,

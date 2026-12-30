@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 
 export type GalleryPaginatorProps = {
   page: number;
@@ -27,27 +27,23 @@ export default function GalleryPaginator({
         {rangeStart}–{rangeEnd} of {totalItems}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="secondary"
+        <StepButton
           size="sm"
-          className={page <= 1 ? 'opacity-40' : ''}
-          disabled={page <= 1}
+          disabledReason={page <= 1 ? 'Already on the first page.' : undefined}
           onClick={() => onPageChange(page - 1)}
         >
           Previous
-        </Button>
+        </StepButton>
         <span className="type-caption tabular-nums text-[var(--text-muted)]">
           Page {page} of {totalPages}
         </span>
-        <Button
-          variant="secondary"
+        <StepButton
           size="sm"
-          className={page >= totalPages ? 'opacity-40' : ''}
-          disabled={page >= totalPages}
+          disabledReason={page >= totalPages ? 'Already on the last page.' : undefined}
           onClick={() => onPageChange(page + 1)}
         >
           Next
-        </Button>
+        </StepButton>
       </div>
     </div>
   );

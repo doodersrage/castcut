@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import { ComfyModelAssetsDownloadQueue } from '@/components/settings/comfy-model-assets/ComfyModelAssetsDownloadQueue';
 import type { ComfyModelAssetsViewModel } from '@/components/settings/comfy-model-assets/useComfyModelAssets';
 import type { AssetRow } from '@/components/settings/comfy-model-assets/comfy-model-assets-types';
@@ -149,15 +150,20 @@ export default function ModelDownloadsView({ vm }: { vm: ComfyModelAssetsViewMod
                   </span>
                 </Button>
                 {group.missing.length > 0 ? (
-                  <Button
+                  <StepButton
                     size="sm"
-                    variant="secondary"
-                    disabled={!vm.rootConfigured || !vm.rootWritable}
+                    disabledReason={
+                      !vm.rootConfigured
+                        ? 'Set the models folder first.'
+                        : !vm.rootWritable
+                          ? 'Models folder is not writable.'
+                          : undefined
+                    }
                     onClick={() => void installGroup(group)}
                   >
                     Install {group.missing.length} file{group.missing.length === 1 ? '' : 's'}
                     {group.missingBytes ? ` (${formatBytes(group.missingBytes)})` : ''}
-                  </Button>
+                  </StepButton>
                 ) : (
                   <span className="text-xs text-[var(--tint-success-text)]">Complete</span>
                 )}
@@ -192,14 +198,16 @@ export default function ModelDownloadsView({ vm }: { vm: ComfyModelAssetsViewMod
                               : job.status}
                           </span>
                         ) : row.status === 'missing' && row.downloadable ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={!vm.rootWritable || vm.busyId === row.id}
+                          <CardAction
+                            label="Install"
+                            loading={vm.busyId === row.id}
+                            disabledReason={
+                              !vm.rootWritable ? 'Models folder is not writable.' : undefined
+                            }
                             onClick={() => void vm.install(row.id)}
                           >
                             Install
-                          </Button>
+                          </CardAction>
                         ) : (
                           <span className="w-20 text-right text-2xs text-[var(--text-muted)]">
                             Manual
