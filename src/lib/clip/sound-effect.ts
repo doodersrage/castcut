@@ -7,6 +7,8 @@
  * speech in any. Client-safe: the words, the length.
  */
 
+import { CLIP_AUDIO_FORMAT_ARGS } from './audio-args';
+
 export const SOUND_EFFECT_MIN_SEC = 1;
 export const SOUND_EFFECT_MAX_SEC = 8;
 export const SOUND_EFFECT_DEFAULT_SEC = 2;
@@ -31,4 +33,9 @@ export function soundEffectPrompt(words: string): string {
     .slice(0, SOUND_EFFECT_MAX_WORDS)
     .replace(/[.\s]+$/, '');
   return `A sound effect: ${sound}. Only that sound, clearly audible, then quiet. No speech, no talking, no music.`;
+}
+
+/** ffmpeg's arguments keeping the made clip's sound alone, as an M4A. */
+export function soundEffectAudioArgs(clip: string, out: string): string[] {
+  return ['-y', '-i', clip, '-vn', '-c:a', 'aac', '-b:a', '192k', ...CLIP_AUDIO_FORMAT_ARGS, out];
 }

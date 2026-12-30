@@ -25,6 +25,10 @@ Common failures, where to click, and what to check in Settings or `.env.local`. 
 ??? question "Renders are slow to start"
     ComfyUI runs one job at a time. **Queue** shows what's ahead; quick checks jump ahead of renders.
 
+??? question "Sharpen & smooth, or another clip step, never finishes"
+    ffmpeg 9.1 can hang on some clips. Use ffmpeg 9.0.x, or the Docker image, until a fixed ffmpeg
+    release is out. `ffmpeg -version` shows which one you have.
+
 ??? question "Suggest moments / Suggest a line does nothing"
     These need an LLM — **Settings → LLM → Built-in LLM** is the quickest fix.
 
