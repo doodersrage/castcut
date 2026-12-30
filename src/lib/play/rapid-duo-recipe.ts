@@ -779,7 +779,7 @@ export function buildRapidDuoRecipe(input: {
   /** The pose, by the guide's name or the scene's (they can differ and still be drawn the same). */
   const poses = (...names: IntimateLayout[]) =>
     names.includes(layout) || Boolean(beatLayout && names.includes(beatLayout));
-  const pairBeat = twoWomen
+  const rawPairBeat = twoWomen
     ? layout === 'lift'
       ? twoWomenLiftBeat(twoWomenBeat(beat))
       : twoWomenBeat(beat)
@@ -788,6 +788,18 @@ export function buildRapidDuoRecipe(input: {
         ? twoMenLiftBeat(twoMenBeat(beat))
         : twoMenBeat(beat)
       : beat;
+  // Image models treat "you"/"your" as the camera (missing partner, disembodied hand, or twin).
+  const pairBeat = twoWomen
+    ? rawPairBeat
+        .replace(/\byourself\b/gi, 'herself')
+        .replace(/\byours\b/gi, 'hers')
+        .replace(/\byour\b/gi, 'her')
+        .replace(/\byou\b/gi, 'her')
+    : rawPairBeat
+        .replace(/\byourself\b/gi, 'himself')
+        .replace(/\byours\b/gi, 'his')
+        .replace(/\byour\b/gi, 'his')
+        .replace(/\byou\b/gi, 'him');
   // In a clothed scene only the position goes; the rest stays in the scene's words: clothes the
   // scene names are never removed, and what the code can't tell is kept.
   const besidesPose =
