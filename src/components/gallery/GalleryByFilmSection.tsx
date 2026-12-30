@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import StillImage from '@/components/ui/StillImage';
 import MotionMedia from '@/components/ui/MotionMedia';
 import { Button } from '@/components/ui/Button';
@@ -14,26 +14,8 @@ import {
   galleryEntryPrimaryViewUrl,
   type ComfyGalleryEntry,
 } from '@/lib/gallery/comfyui-gallery';
-import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
-import {
-  FILM_TREE_NO_SCRIPT_LABEL,
-  buildFilmTree,
-  buildTakeIndex,
-  placeFilms,
-  readGalleryFilmSource,
-  type FilmTreeShot,
-} from '@/lib/gallery/film-tree';
-import {
-  castFilms,
-  claimedKeys,
-  filmEntryLookup,
-  filmIsHeld,
-  filmShotRefs,
-  looseEntries,
-  shotViewOf,
-  shotVisible,
-  type TakeView,
-} from '@/lib/gallery/film-view';
+import { FILM_TREE_NO_SCRIPT_LABEL, type FilmTreeShot } from '@/lib/gallery/film-tree';
+import { shotViewOf, shotVisible } from '@/lib/gallery/film-view';
 
 const LOOSE_PAGE = 60;
 const shotPath = (castId: string, sceneId: string) =>
