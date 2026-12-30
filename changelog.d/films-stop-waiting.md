@@ -1,0 +1,1 @@
+- A film no longer keeps waiting for a shot that has already passed its check, and it is tried again sooner when the vision model didn't answer (#1043).
