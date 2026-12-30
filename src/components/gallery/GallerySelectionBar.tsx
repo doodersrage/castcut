@@ -14,6 +14,7 @@ import { isQwenRapidAioModel } from '@/lib/model/denoise-defaults';
 import { isQwenLightningModel } from '@/lib/workflow/model-sampling-patch';
 import { countGalleryStitchableVideos } from '@/lib/gallery/video-stitch';
 import GallerySelectionBarBulkMenus from '@/components/gallery/GallerySelectionBarBulkMenus';
+import { StepButton } from '@/components/ui/clickables';
 
 export type GallerySelectionBarProps = {
   selectedCount: number;
@@ -139,26 +140,28 @@ export default function GallerySelectionBar(props: GallerySelectionBarProps) {
           </button>
         </div>
 
-        {compareReady ? (
-          <button
-            type="button"
-            className={`ui-btn-ghost ui-btn-sm text-xs rounded-xl border border-[var(--tint-success-border)] bg-[var(--tint-success-bg)] transition hover:bg-[var(--tint-success-bg)] hover:border-[var(--tint-success-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tint-success-border)] text-[var(--tint-success-text)]`}
-            onClick={props.onCompare}
-          >
-            Compare
-          </button>
-        ) : null}
+        <StepButton
+          size="sm"
+          disabledReason={
+            compareReady
+              ? undefined
+              : props.selectedCount < 2
+                ? 'Choose two to four items to compare.'
+                : 'Choose at most four items to compare.'
+          }
+          onClick={props.onCompare}
+        >
+          Compare
+        </StepButton>
 
-        {stitchReady ? (
-          <button
-            type="button"
-            className={`ui-btn-ghost ui-btn-sm text-xs rounded-xl border border-[var(--accent-border)] bg-[var(--accent-muted)] transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] text-[var(--accent-text)]`}
-            title="Join selected clips end-to-end in oldest-to-newest order, including animated webp/gif. Re-encodes in the browser — does not run a video model."
-            onClick={props.onStitchVideos}
-          >
-            {`Stitch clips (${stitchableCount})`}
-          </button>
-        ) : null}
+        <StepButton
+          size="sm"
+          disabledReason={stitchReady ? undefined : 'Choose at least two clips to stitch.'}
+          title="Join selected clips end-to-end in oldest-to-newest order, including animated webp/gif. Re-encodes in the browser — does not run a video model."
+          onClick={props.onStitchVideos}
+        >
+          {`Stitch clips (${stitchableCount})`}
+        </StepButton>
 
         <GallerySelectionBarBulkMenus
           {...props}
