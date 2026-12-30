@@ -1263,6 +1263,18 @@ export function extendKeyframeChecks(
       ? job.keyframeUncheckedReason
       : 'other';
   const parts = uncheckedParts(lines);
+  const detectorRe = /\b(?:faces and hands|faces|hands) not checked \([^)]+\)/i;
+  const detectorNotes = [
+    ...new Set(
+      lines.map(line => line.match(detectorRe)?.[0]).filter((x): x is string => Boolean(x))
+    ),
+  ];
+  const hasLlmLine = lines.some(line => !detectorRe.test(line));
+  const detailText = detectorNotes.length
+    ? hasLlmLine || job.keyframeUncheckedReason
+      ? `${LLM_FALLBACK_REASON_TEXT[reason]}; ${detectorNotes.join('; ')}`
+      : detectorNotes.join('; ')
+    : LLM_FALLBACK_REASON_TEXT[reason];
   const checks: Omit<GalleryPlayChecks, 'at'> = {
     ...(miss ? { keyframeMiss: miss } : {}),
     ...(lines.length
@@ -1272,8 +1284,10 @@ export function extendKeyframeChecks(
               'keyframe',
               reason,
               parts.length
-                ? `${partsSaid(parts)} — ${LLM_FALLBACK_REASON_TEXT[reason]}`
-                : undefined,
+                ? `${partsSaid(parts)} — ${detailText}`
+                : detectorNotes.length
+                  ? detailText
+                  : undefined,
               at
             ),
           ],

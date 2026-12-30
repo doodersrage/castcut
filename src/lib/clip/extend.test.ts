@@ -764,6 +764,32 @@ describe('keyframe drafts: unchecked is not clean (2026-12-06)', () => {
     assert.deepEqual(noHands.unchecked, ['hands not checked (the detector did not answer)']);
   });
 
+  it('extendKeyframeChecks reports detector reason alone, both with LLM failure, and preserves old jobs (#993)', () => {
+    const detectorOnly = extendKeyframeChecks({
+      keyframeUnchecked: ['part 2: faces and hands not checked (detector not installed)'],
+    });
+    assert.match(
+      detectorOnly?.unchecked?.[0]?.detail ?? '',
+      /part 2 — faces and hands not checked \(detector not installed\)/
+    );
+    assert.doesNotMatch(detectorOnly?.unchecked?.[0]?.detail ?? '', /the LLM failed/i);
+
+    const both = extendKeyframeChecks({
+      keyframeUnchecked: [
+        'part 2: new things in the place not checked (the LLM timed out)',
+        'part 2: hands not checked (the detector did not answer)',
+      ],
+      keyframeUncheckedReason: 'timeout',
+    });
+    assert.match(both?.unchecked?.[0]?.detail ?? '', /the LLM timed out/);
+    assert.match(both?.unchecked?.[0]?.detail ?? '', /hands not checked \(the detector did not answer\)/);
+
+    const oldJob = extendKeyframeChecks({
+      keyframeUnchecked: ['part 3: new things in the place not checked (the LLM timed out)'],
+    });
+    assert.equal(oldJob?.unchecked?.[0]?.detail, 'part 3 — the LLM failed');
+  });
+
   it('the job records an unchecked keyframe entry and says so', () => {
     const job = {
       keyframeUnchecked: ['part 3: new things in the place not checked (the LLM timed out)'],
