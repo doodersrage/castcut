@@ -202,6 +202,8 @@ export async function assembleAndStampFilm(input: AssembleAndStampFilmInput): Pr
   encodePath: 'server' | 'browser';
   /** What the cut plan did (length fit, beat snap). */
   cutNotes: string[];
+  /** How it was cut, for who keeps it later. */
+  cutRecipe: CutRecipe;
   /** The film's subtitles as an .srt, when it has any. */
   subtitlesSrt?: string;
   /** The finished file read back on the server (M4 F6). */
@@ -285,6 +287,7 @@ export async function assembleAndStampFilm(input: AssembleAndStampFilmInput): Pr
       blob: assembled.blob,
       encodePath: assembled.encodePath,
       cutNotes: prepared.notes,
+      cutRecipe: recipe,
       persisted: false,
       ...(assembled.subtitlesSrt ? { subtitlesSrt: assembled.subtitlesSrt } : {}),
       ...(assembled.outputProbe ? { outputProbe: assembled.outputProbe } : {}),
@@ -313,6 +316,7 @@ export async function assembleAndStampFilm(input: AssembleAndStampFilmInput): Pr
     blob: assembled.blob,
     encodePath: assembled.encodePath,
     cutNotes: prepared.notes,
+    cutRecipe: recipe,
     ...(assembled.subtitlesSrt ? { subtitlesSrt: assembled.subtitlesSrt } : {}),
     ...(assembled.outputProbe ? { outputProbe: assembled.outputProbe } : {}),
     ...(assembled.chapters?.length ? { chapters: assembled.chapters } : {}),
