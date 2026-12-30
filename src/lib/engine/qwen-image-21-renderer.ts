@@ -1196,10 +1196,13 @@ function isWomanAndManSpooningOnBed(placement: string): boolean {
 export const QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR =
   "Wide shot, both adults' full bodies head-to-toe and both faces clearly visible inside the frame, two complete arms and two complete legs on each person, all limbs fully in frame.";
 
+export const QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR =
+  "Exactly one woman (using <image1>'s face) and one distinct adult man in his thirties with short dark hair, light stubble, broad shoulders, and his own completely different face and body — never a copy of <image1>.";
+
 /**
  * Freeform duo briefs that miss the explicit recipe keyword table only describe isolated parts
- * of the partner ("his wrist", "his throat", "his ribs") — without a wide full-body anchor,
- * Qwen 2.1 crops the partner off-screen, drops him entirely, or clips a leg.
+ * of the partner ("his wrist", "his throat", "his ribs") — without a wide full-body anchor and
+ * distinct partner description, Qwen 2.1 crops the partner off-screen, drops him, or clones <image1>.
  */
 export function withFreeformDuoBodyAnchor(prompt: string): string {
   if (
@@ -1212,7 +1215,12 @@ export function withFreeformDuoBodyAnchor(prompt: string): string {
   const cleaned = /\bOpenPose\b|pose map/i.test(prompt)
     ? prompt
     : prompt.replace(/touching where the skeletons touch,?\s*/gi, '');
-  return `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR} ${cleaned}`;
+  const hasPartnerPhoto = /<image[2-9]> is the face\b/i.test(cleaned);
+  const partnerAnchor =
+    !hasPartnerPhoto && /\b(?:he|his|him|man)\b/i.test(cleaned)
+      ? ` ${QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR}`
+      : '';
+  return `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR}${partnerAnchor} ${cleaned}`;
 }
 
 export function withDuoPlacementFirst(prompt: string): string {

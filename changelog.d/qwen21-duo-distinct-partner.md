@@ -1,0 +1,1 @@
+- Fixed freeform Qwen-Image 2.1 duo prompts cloning the Cast member (`<image1>`) or dropping the undescribed second person when no partner face photo is attached: `withFreeformDuoBodyAnchor` now explicitly describes both distinct people (`one woman (using <image1>'s face) and one distinct adult man ... never a copy of <image1>`).
