@@ -8,7 +8,7 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-const importWith = async (counts: { notOwned?: number; notChecked?: number; leftOutAtExport?: string; missingAtExport?: string[]; errors?: string[] }) => {
+const importWith = async (counts: { notOwned?: number; notChecked?: number; leftOutAtExport?: string; missingCountAtExport?: number; missingAtExport?: string[]; errors?: string[] }) => {
   const castData = JSON.stringify({
     kind: 'castcut-cast-bundle',
     version: 1,
