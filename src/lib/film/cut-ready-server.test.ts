@@ -257,4 +257,21 @@ describe('ready to cut: a run done with "cut when done", its lines read ahead (c
       else process.env.PROMPT_AUTH_ENABLED = prevAuth;
     }
   });
+
+  it('read-ahead technical failure (all lines fail, not refused): ready notice goes to the run’s account with reason (#997)', async () => {
+    setLineReaderForTest(async () => {
+      throw new Error('voice engine offline');
+    });
+    seed('user:u1');
+    await startCutReady({ scope: 'user:u1', run: run() });
+    const ownerNotices = readServerNotices({ owner: 'u1', sinceAt: 0 }).notices;
+    assert.equal(ownerNotices.length, 1, 'ready notice goes to the run owner');
+    assert.equal(ownerNotices[0]!.tone, 'success');
+    assert.match(ownerNotices[0]!.body ?? '', /0 of 4 lines/);
+    assert.match(ownerNotices[0]!.body ?? '', /voice engine offline/);
+    const adminOnly = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices.filter(
+      n => n.tone === 'danger'
+    );
+    assert.equal(adminOnly.length, 0, 'no refusal notice to admin on technical failure');
+  });
 });

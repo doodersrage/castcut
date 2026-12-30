@@ -47,6 +47,8 @@ export type LineReadJob = {
   failed: number;
   /** What each line read was kept as (key → value; its length under its secsKey). */
   read: Record<string, string>;
+  /** Set only when the account itself was refused (distinct from a technical failure). */
+  refused?: 'all' | 'partway';
   error?: string;
   startedAt: number;
   updatedAt: number;
@@ -191,6 +193,7 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
 /** Its account may not have its lines read: the rest are left, and the administrator is told. */
 function refuse(job: Entry, why: string): void {
   const readAny = Object.keys(job.read).length > 0;
+  job.refused = readAny ? 'partway' : 'all';
   job.failed += job.total - job.done;
   job.done = job.total;
   job.status = 'error';

@@ -213,7 +213,11 @@ async function plan(job: StoredCutReady): Promise<void> {
 }
 
 /** The lines are read: what was read ahead, what is left and why, the estimate, the notice. */
-function finish(job: StoredCutReady, linesError?: string): void {
+function finish(
+  job: StoredCutReady,
+  refusal?: { refused: 'all' | 'partway'; error: string },
+  technicalError?: string
+): void {
   const planned = job.plan;
   if (!planned) throw new Error('The plan was lost.');
   const kept = readServerLines(job.owner, planned.builtKeys);
@@ -226,30 +230,33 @@ function finish(job: StoredCutReady, linesError?: string): void {
     lineWords: planned.lineWords,
     pageLines: left.noVoice + left.unbuilt + left.failed,
   });
-  job.status = 'ready';
-  job.readyAt = Date.now();
-  if (linesError) job.error = linesError;
-  record(job);
-  if (linesError) {
+  if (refusal) {
+    job.status = 'error';
+    job.error = refusal.error;
+    record(job);
     addServerNotice({
       key: `cut-ready:${job.id}`,
       // No one's: with sign-in on, administrators read it (server-notices.ts).
       owner: null,
-      title: /^The rest were not read:/i.test(linesError)
-        ? `The rest of the lines for ${job.label} were not read`
-        : `Lines for ${job.label} were not read`,
-      body: linesError,
+      title:
+        refusal.refused === 'partway'
+          ? `The rest of the lines for ${job.label} were not read`
+          : `Lines for ${job.label} were not read`,
+      body: refusal.error,
       tone: 'danger',
       href: cutReadyHref(job),
     });
     return;
   }
+  job.status = 'ready';
+  job.readyAt = Date.now();
+  record(job);
   const notice = cutReadyNotice(job);
   addServerNotice({
     key: `cut-ready:${job.id}`,
     owner: job.owner,
     title: notice.title,
-    body: notice.body,
+    body: technicalError ? `${notice.body} (${technicalError})` : notice.body,
     tone: 'success',
     href: cutReadyHref(job),
   });
@@ -259,7 +266,15 @@ async function work(job: StoredCutReady): Promise<void> {
   try {
     if (job.step !== 'reading') await plan(job);
     const settled = job.linesJobId ? await lineReadJobSettled(job.linesJobId) : undefined;
-    finish(job, settled?.status === 'error' ? settled.error : undefined);
+    const refusal = settled?.refused
+      ? {
+          refused: settled.refused,
+          error: settled.error ?? 'The account may not have its lines read.',
+        }
+      : undefined;
+    const technicalError =
+      !settled?.refused && settled?.status === 'error' ? settled.error : undefined;
+    finish(job, refusal, technicalError);
   } catch (error) {
     job.status = 'error';
     job.error = error instanceof Error ? error.message : 'The lines could not be read ahead.';
