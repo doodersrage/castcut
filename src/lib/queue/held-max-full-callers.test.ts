@@ -1,7 +1,8 @@
 /**
  * Everything that lines up Best jobs until ComfyUI is idle, with the waiting list nearly or quite
  * full (#959): a job that wasn't added is never called held, and one notice gives the total, with
- * Activity notifications off too. The real waiting list; ComfyUI is busy and is never sent a job.
+ * Activity notifications off too. The real waiting list; ComfyUI is busy and isn't sent a job unless a
+ * test says it is idle.
  */
 import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
@@ -10,18 +11,31 @@ import * as realGenerate from '../batch/scheduled-batch-generate';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery';
 
 let sent = 0;
+let comfyTakesJobs = false;
 mock.module('../comfyui/queue-request', {
   namedExports: {
     postComfyUiPrompt: async () => {
       sent += 1;
-      return { ok: false, status: 500, raw: {}, releaseLiveSocket() {} };
+      return comfyTakesJobs
+        ? { ok: true, status: 200, raw: {}, promptId: `sent-${sent}`, releaseLiveSocket() {} }
+        : { ok: false, status: 500, raw: {}, releaseLiveSocket() {} };
     },
   },
 });
-mock.module('../comfyui/runtime-for-model', { namedExports: { resolveRuntimeForQueue: () => ({}) } });
+// A sent job isn't followed: no ComfyUI answers.
+mock.module('../gallery/comfyui-gallery-poller', {
+  namedExports: { scheduleComfyGalleryPoll: async () => undefined },
+});
+mock.module('../comfyui/runtime-for-model', {
+  namedExports: { resolveRuntimeForQueue: () => ({}), resolveRuntimeForModel: () => ({}) },
+});
 mock.module('../queue/params-settings', { namedExports: { resolveQueueParams: () => ({}) } });
 mock.module('../queue/vram-queue-guard', {
-  namedExports: { guardQueueQualityForVram: async () => ({ runtime: {}, profile: 'max' }) },
+  namedExports: {
+    guardQueueQualityForVram: async () => ({ runtime: {}, profile: 'max' }),
+    fetchComfyVramSnapshot: async () => null,
+    maybeDowngradeMaxForVram: () => ({ downgraded: false }),
+  },
 });
 mock.module('../queue/prompt-prep', {
   namedExports: {
@@ -108,6 +122,7 @@ describe('waiting-for-idle jobs when the list is full (#959)', () => {
     tray.clearSystemTrayMessages();
     webhooks.length = 0;
     sent = 0;
+    comfyTakesJobs = false;
   });
   afterEach(() => {
     globalThis.fetch = realFetch;
@@ -210,6 +225,44 @@ describe('waiting-for-idle jobs when the list is full (#959)', () => {
     }
     assert.deepEqual(notices(), [held.heldMaxFullMessage(1)]);
   });
+
+  for (const [name, title, start, model] of [
+    ['upscale', 'Bulk upscale finished', 'bulkUpscaleGalleryEntries', 'qwen-image-2512'],
+    ['polish', 'Bulk moiré clean finished', 'bulkMoireCleanGalleryEntries', 'qwen-rapid-aio-edit'],
+  ] as const) {
+    it(`a bulk ${name} to Max with ComfyUI busy: the jobs that wait are counted apart, not as queued (#979)`, async () => {
+      fill(38);
+      const requeue = await import('../comfyui/requeue');
+      const takes = ['a', 'b', 'c', 'd'].map(
+        id => ({ ...entry, model, id, promptId: id, ...(id === 'd' ? { status: 'error' } : {}) }) as ComfyGalleryEntry
+      );
+      const said: string[] = [];
+      const result = await requeue[start](takes, 'max', line => said.push(line));
+      const { queued, waiting, skipped, failed } = result;
+      assert.deepEqual({ queued, waiting, skipped, failed }, { queued: 0, waiting: 2, skipped: 1, failed: 1 });
+      assert.equal(
+        said.at(-1)?.startsWith(`${title} · 0 queued · 2 waiting until ComfyUI is idle · 1 skipped · 1 failed`),
+        true,
+        said.at(-1)
+      );
+      assert.equal(held.listHeldMaxJobs().length, 40);
+      assert.equal(sent, 0);
+    });
+
+    it(`a bulk ${name} to Max with ComfyUI idle: sent jobs are queued, and nothing is said of waiting`, async () => {
+      comfyTakesJobs = true;
+      globalThis.fetch = (async (input: string | URL | Request) =>
+        String(input).includes('/api/health')
+          ? Response.json({ comfyui: { queuePending: 0, queueRunning: 0 } })
+          : Response.json({ ok: true, name: 'up.png', filename: 'up.png' })) as typeof fetch;
+      const requeue = await import('../comfyui/requeue');
+      const said: string[] = [];
+      const result = await requeue[start]([{ ...entry, model } as ComfyGalleryEntry], 'max', line => said.push(line));
+      assert.deepEqual(result, { queued: 1, waiting: 0, skipped: 0, failed: 0, errors: [] });
+      assert.equal(said.at(-1), `${title} · 1 queued · 0 skipped · 0 failed`);
+      assert.deepEqual([sent, held.listHeldMaxJobs().length], [1, 0]);
+    });
+  }
 
   it('a single job refused with Activity notifications off: still said', () => {
     fill(40);
