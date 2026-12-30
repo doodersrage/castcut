@@ -231,29 +231,47 @@ describe('a scheduled campaign that runs', () => {
     assert.equal(saved.lastRunAt! > 7, true);
   });
 
-  it('does not resurrect a deleted or disabled account, and still runs another account’s campaign (#990, #998)', async () => {
+  it('skips a deleted or disabled account and still runs a third account’s campaign (#990, #998)', async () => {
     account('ann', { target: 'topics' });
     account('bea', { target: 'topics' });
+    account('cy', { target: 'topics' });
+    const [first, second, third] = m.auth.listUsersWithCampaigns().map(u => u.id);
     duringRun = () => {
       m.auth.listUsers();
       m.tables.saveUsers(
         m.tables
           .loadUsers()
-          .filter(u => u.id !== 'ann')
-          .map(u =>
-            u.id === 'bea'
-              ? { ...u, scheduledCampaign: { ...u.scheduledCampaign!, enabled: false } }
-              : u
-          )
+          .filter(u => u.id !== first)
+          .map(u => (u.id === second ? { ...u, enabled: false } : u))
+      );
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 2);
+    assert.equal(
+      m.tables.loadUsers().some(u => u.id === first),
+      false
+    );
+    assert.equal(stored(second!).enabled, false);
+    assert.equal(stored(second!).scheduledCampaign!.lastRunAt, 7);
+    assert.equal(stored(third!).scheduledCampaign!.lastRunAt! > 7, true);
+  });
+
+  it('re-checks rights from the fresh account when a feature is revoked during another run (#990, #998)', async () => {
+    account('ann', { target: 'topics' });
+    account('bea', { target: 'topics' });
+    const [, second] = m.auth.listUsersWithCampaigns().map(u => u.id);
+    duringRun = () => {
+      m.auth.listUsers();
+      m.tables.saveUsers(
+        m.tables.loadUsers().map(u =>
+          u.id === second ? { ...u, blockedFeatures: ['comfyui-api'] } : u
+        )
       );
     };
     const result = await m.maintenance.runServerUserMaintenance();
     assert.equal(result.campaignsRun, 1);
-    assert.equal(
-      m.tables.loadUsers().some(u => u.id === 'ann'),
-      false
-    );
-    assert.equal(stored('bea').scheduledCampaign!.enabled, false);
+    assert.equal(stored(second!).scheduledCampaign!.lastRunAt, 7);
+    assert.equal(told().some(n => n === FEATURE || (typeof n === 'string' && n.includes(FEATURE))), true);
   });
 
   it('keeps the campaign switched off when disabled while running (#990, #998)', async () => {

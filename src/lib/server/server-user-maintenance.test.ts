@@ -30,7 +30,7 @@ let campaignUsers: CampaignUser[] = [];
 let exportUsers: ExportUser[] = [];
 
 const listUsersWithCampaigns = mock.fn(() => campaignUsers as never[]);
-const freshAuthStore = mock.fn(() => ({ users: { version: 1, users: campaignUsers }, groups: { version: 1, groups: [] } }) as never);
+const freshAuthStore = mock.fn(() => ({ users: { version: 1, users: campaignUsers.map(u => ({ enabled: true, ...u })) }, groups: { version: 1, groups: [] } }) as never);
 const listUsers = mock.fn(() => exportUsers as never[]);
 const updateUserProfile = mock.fn((_id: string, _patch: unknown) => undefined);
 mock.module('../auth/store', {

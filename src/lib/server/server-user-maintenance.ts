@@ -63,10 +63,12 @@ export async function runServerUserMaintenance(): Promise<{
   let leftOut = 0;
   let again = false;
 
-  for (const user of listUsersWithCampaigns()) {
-    const campaign = freshAuthStore().users.users.find(
-      ({ id }) => id === user.id
-    )?.scheduledCampaign;
+  for (const listed of listUsersWithCampaigns()) {
+    const user = freshAuthStore().users.users.find(({ id }) => id === listed.id);
+    if (!user || !user.enabled) {
+      continue;
+    }
+    const campaign = user.scheduledCampaign;
     if (!campaign || !shouldRunCampaign(campaign)) {
       continue;
     }
