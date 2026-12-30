@@ -196,4 +196,21 @@ describe('Cut’s lines read by the server (stage 1, narration lines)', () => {
       ['Line 5.', 'Line 5.']
     );
   });
+
+  it('quiet read-ahead job refused: does not post a second lines: notice (#997)', async () => {
+    const prevAuth = process.env.PROMPT_AUTH_ENABLED;
+    process.env.PROMPT_AUTH_ENABLED = 'true';
+    try {
+      const job = startLineReadJob({ lines: [line(6)], label: 'x', owner: null, quiet: true });
+      await waitFor(() => getLineReadJob(job.id)?.status === 'error');
+      const notices = readServerNotices({ owner: null, admin: true, sinceAt: 0 }).notices;
+      assert.deepEqual(
+        notices.filter(n => n.key === `lines:${job.id}`),
+        []
+      );
+    } finally {
+      if (prevAuth === undefined) delete process.env.PROMPT_AUTH_ENABLED;
+      else process.env.PROMPT_AUTH_ENABLED = prevAuth;
+    }
+  });
 });

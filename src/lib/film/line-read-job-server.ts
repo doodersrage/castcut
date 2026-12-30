@@ -196,6 +196,7 @@ function refuse(job: Entry, why: string): void {
   job.error = `The rest were not read: ${why}. The cut itself is unchanged.`;
   job.updatedAt = Date.now();
   record(job);
+  if (job.quiet) return;
   addServerNotice({
     key: `lines:${job.id}`,
     // No one's: with sign-in on the administrators read it (server-notices.ts).
