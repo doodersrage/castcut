@@ -29,6 +29,7 @@ export default function ProfilePanel() {
   const [emailNotifySecurity, setEmailNotifySecurity] = useState(true);
   const [sharedPresets, setSharedPresets] = useState<SharedPresetEntry[]>([]);
   const [status, setStatus] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<{ text: string; error: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
 
   // All hooks run unconditionally; auth guard runs after them.
@@ -71,7 +72,7 @@ export default function ProfilePanel() {
 
   async function saveProfile() {
     setLoading(true);
-    setStatus(null);
+    setSaveStatus(null);
     try {
       const response = await fetch('/api/auth/profile', {
         method: 'PATCH',
@@ -93,11 +94,14 @@ export default function ProfilePanel() {
       }
       setPassword('');
       setCurrentPassword('');
-      setStatus('Profile saved.');
+      setSaveStatus({ text: 'Profile saved.', error: false });
       await refresh();
       await loadProfile();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Save failed.');
+      setSaveStatus({
+        text: error instanceof Error ? error.message : 'Save failed.',
+        error: true,
+      });
     } finally {
       setLoading(false);
     }
@@ -308,9 +312,25 @@ export default function ProfilePanel() {
       <ProfileBackupPanel />
       <ProfileSecurityPanel />
 
-      <Button type="button" disabled={loading} onClick={() => void saveProfile()}>
-        {loading ? 'Saving…' : 'Save profile'}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" disabled={loading} onClick={() => void saveProfile()}>
+          {loading ? 'Saving…' : 'Save profile'}
+        </Button>
+        {saveStatus ? (
+          <p
+            role={saveStatus.error ? 'alert' : 'status'}
+            aria-live={saveStatus.error ? 'assertive' : 'polite'}
+            data-testid="profile-save-status"
+            className={
+              saveStatus.error
+                ? 'text-sm text-[var(--tint-danger-text)]'
+                : 'text-sm text-[var(--tint-success-text)]'
+            }
+          >
+            {saveStatus.text}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
