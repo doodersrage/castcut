@@ -87,7 +87,14 @@ export function buildIntimateClipPrompt(
       'oral sex'
     )
     // Scissors stills render as missionary (two men: kneeling) — don't ask the clip for scissoring.
-    .replace(/\bscissor(?:ing|ed|s)?(?:\s+(?:position|pose|style))?\b/gi, 'making love');
+    .replace(/\bscissor(?:ing|ed|s)?(?:\s+(?:position|pose|style))?\b/gi, 'making love')
+    // Big mid-clip pose flips force I2V models to invent unseen angles and morph bodies/clothes.
+    .replace(
+      /\bflips?\s+(?:her|him)\s+over(?:\s+in\s+one\s+fluid\s+motion)?\b/gi,
+      'holds close in place'
+    )
+    .replace(/\brolls?\s+(?:her|him)\s+over\b/gi, 'shifts slowly in place')
+    .replace(/\bturns?\s+(?:her|him)\s+around\b/gi, 'shifts slightly');
   const act = options?.nude ? stripClipWardrobeMentions(rawAct) || rawAct : rawAct;
   const sceneAct = act.replace(/[.]{2,}(?=['’"”)]*$)/, '.').trim();
   const layout = parseIntimateLayout(beat);
