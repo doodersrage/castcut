@@ -1,0 +1,1 @@
+- Export for an editor: the button text note, tooltip, and README.txt in both exports now say which sounds are not included (Effects-track sounds, room tones, music cues, ambience, and recorded narration) (Part of #843).
