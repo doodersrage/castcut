@@ -1,1 +1,1 @@
-- Language model offline banner: buttons now wrap on narrow screens (320 px and up) with 44 px tap targets.
+- Language model and ComfyUI offline banners: buttons and URLs now wrap on narrow screens (320 px and up) with 44 px tap targets.
