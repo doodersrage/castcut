@@ -1,1 +1,1 @@
-- Short: switching Wide stills (16:9) or Pick the best engine per pose now takes effect on the very next take instead of reusing the previous setting until something else changed (#none).
+- Short: switching Wide stills (16:9) or Pick the best engine per pose now takes effect on the very next take instead of reusing the previous setting until something else changed.
