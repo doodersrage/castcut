@@ -190,10 +190,11 @@ async function readOne(job: Entry, line: LineToRead): Promise<void> {
 
 /** Its account may not have its lines read: the rest are left, and the administrator is told. */
 function refuse(job: Entry, why: string): void {
+  const readAny = Object.keys(job.read).length > 0;
   job.failed += job.total - job.done;
   job.done = job.total;
   job.status = 'error';
-  job.error = `The rest were not read: ${why}. The cut itself is unchanged.`;
+  job.error = `${readAny ? 'The rest were not read' : 'Not read'}: ${why}. The cut itself is unchanged.`;
   job.updatedAt = Date.now();
   record(job);
   if (job.quiet) return;
@@ -201,7 +202,9 @@ function refuse(job: Entry, why: string): void {
     key: `lines:${job.id}`,
     // No one's: with sign-in on the administrators read it (server-notices.ts).
     owner: null,
-    title: `The rest of the lines for ${job.label} were not read`,
+    title: readAny
+      ? `The rest of the lines for ${job.label} were not read`
+      : `Lines for ${job.label} were not read`,
     body: job.error,
     href: '/cut',
     tone: 'danger',
