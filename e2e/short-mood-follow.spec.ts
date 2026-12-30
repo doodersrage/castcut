@@ -20,6 +20,10 @@ test.beforeEach(async ({ page }) => {
   await ensureAuthenticated(page);
 });
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 /** The server reports adult content on (as play-campaign.spec.ts reportIntimateOn). */
 async function intimateOn(page: Page) {
   await page.route('**/api/health', async route => {
