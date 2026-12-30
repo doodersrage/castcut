@@ -1,6 +1,7 @@
 import 'server-only';
 
 import {
+  findUserById,
   listUsers,
   listUsersWithCampaigns,
   updateUserProfile,
@@ -87,9 +88,13 @@ export async function runServerUserMaintenance(): Promise<{
       visionCulled: result.visionCulled,
     });
 
-    updateUserProfile(user.id, {
-      scheduledCampaign: { ...campaign, lastRunAt: Date.now() },
-    });
+    // Re-read after the run so edits or switching the campaign off meanwhile are kept (#990, #998).
+    const freshCampaign = findUserById(user.id)?.scheduledCampaign;
+    if (freshCampaign) {
+      updateUserProfile(user.id, {
+        scheduledCampaign: { ...freshCampaign, lastRunAt: Date.now() },
+      });
+    }
     campaignsRun += 1;
 
     const { notifyBatchCompleted } = await import('../email/notifications');
