@@ -134,8 +134,10 @@ export function GalleryCardTopChrome({
               data-size="xs"
               data-on-media="true"
               title={
-                aestheticScore.notes.join(' · ') ||
-                'Click to score with vision LLM (falls back to heuristic)'
+                !previewUrl
+                  ? 'No preview available to score.'
+                  : aestheticScore.notes.join(' · ') ||
+                    'Click to score with vision LLM (falls back to heuristic)'
               }
             >
               {aestheticBusy

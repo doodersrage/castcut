@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ComfyLoraPreviewThumb from '@/components/ComfyLoraPreviewThumb';
 import LoraLibraryEntryRow from '@/components/settings/LoraLibraryEntryRow';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { ChipButton } from '@/components/ui/Field';
 import type { ComfyLoraInventoryFile } from '@/lib/comfyui/object-info-cache';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
@@ -201,14 +202,13 @@ export default function LoraLibraryManager({
           data-testid="lora-manager-search"
           className="min-w-[12rem] flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-base)] px-3 py-1.5 text-sm"
         />
-        <button
-          type="button"
+        <CardAction
+          label={inventoryLoading ? 'Refreshing…' : 'Refresh from ComfyUI'}
+          loading={inventoryLoading}
           onClick={() => void onRefreshInventory()}
-          disabled={inventoryLoading}
-          className="type-caption ui-text-link disabled:opacity-50"
         >
           {inventoryLoading ? 'Refreshing…' : 'Refresh from ComfyUI'}
-        </button>
+        </CardAction>
       </div>
 
       <div className="flex flex-wrap gap-1.5" data-testid="lora-manager-status">
@@ -271,17 +271,18 @@ export default function LoraLibraryManager({
               inputMode="decimal"
               className="w-14 rounded border border-[var(--border-default)] bg-[var(--bg-base)] px-1.5 py-0.5 font-mono"
             />
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!Number.isFinite(Number(bulkStrength))}
+            <CardAction
+              label="Set strength"
+              disabledReason={
+                !Number.isFinite(Number(bulkStrength)) ? 'Enter a valid number.' : undefined
+              }
               onClick={() => {
                 const value = Math.min(2, Math.max(0, Number(bulkStrength)));
                 bulkPatch(() => ({ strengthModel: value, strengthClip: value }));
               }}
             >
               Set strength
-            </Button>
+            </CardAction>
           </span>
           <Button
             size="sm"

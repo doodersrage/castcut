@@ -12,6 +12,7 @@ import { ToolSection, accentFocusClass } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import { FieldLabel, TextArea } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { chooseAction, confirmAction } from '@/components/ui/ConfirmDialog';
 
 export type AvoidedTokensPanelProps = {
@@ -59,9 +60,8 @@ export default function AvoidedTokensPanel({
           placeholder="Add token"
           className="ui-input min-w-45 flex-1 px-(--input-padding-x) py-(--input-padding-y) type-body"
         />
-        <Button
-          variant="secondary"
-          disabled={!avoidedTokenDraft.trim()}
+        <StepButton
+          disabledReason={!avoidedTokenDraft.trim() ? 'Enter a token first.' : undefined}
           onClick={() => {
             addAvoidedToken(avoidedTokenDraft);
             setAvoidedTokenDraft('');
@@ -69,36 +69,32 @@ export default function AvoidedTokensPanel({
           }}
         >
           Add
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={avoidedTokens.length === 0}
+        </StepButton>
+        <DangerAction
+          confirm={{
+            what: 'Clear',
+            lost: [
+              `all ${avoidedTokens.length} avoided token${avoidedTokens.length === 1 ? '' : 's'}`,
+            ],
+            confirmLabel: 'Clear all',
+          }}
+          disabledReason={avoidedTokens.length === 0 ? 'No tokens to clear.' : undefined}
           onClick={() => {
-            const count = avoidedTokens.length;
-            void confirmAction({
-              title: `Clear all ${count} avoided token${count === 1 ? '' : 's'}?`,
-              body: 'This empties the list. Export JSON first to keep a copy.',
-              confirmLabel: 'Clear all',
-              tone: 'danger',
-            }).then(ok => {
-              if (!ok) return;
-              clearAvoidedTokens();
-              setStatus('Cleared avoided tokens.');
-            });
+            clearAvoidedTokens();
+            setStatus('Cleared avoided tokens.');
           }}
         >
           Clear all
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={avoidedTokens.length === 0}
+        </DangerAction>
+        <StepButton
+          disabledReason={avoidedTokens.length === 0 ? 'No tokens to export.' : undefined}
           onClick={() => {
             downloadAvoidedTokensExport();
             setStatus('Avoided tokens exported.');
           }}
         >
           Export JSON
-        </Button>
+        </StepButton>
         <label className="cursor-pointer rounded-lg border border-[var(--border-default)] px-4 py-2 text-sm text-[var(--text-primary)] hover:border-[var(--border-strong)]">
           Import JSON
           <input
@@ -189,9 +185,8 @@ export default function AvoidedTokensPanel({
           placeholder="Paste a prompt to see which avoided tokens match and the LLM instruction line."
           className={accentFocusClass()}
         />
-        <Button
-          variant="secondary"
-          disabled={!avoidancePreviewPrompt.trim()}
+        <StepButton
+          disabledReason={!avoidancePreviewPrompt.trim() ? 'Paste a prompt first.' : undefined}
           onClick={() => {
             void fetch('/api/avoidance/preview', {
               method: 'POST',
@@ -216,7 +211,7 @@ export default function AvoidedTokensPanel({
           }}
         >
           Preview avoidance
-        </Button>
+        </StepButton>
         {avoidancePreview ? (
           <div className="ui-surface-inset type-caption">
             {avoidancePreview.removedTokens.length > 0 ? (

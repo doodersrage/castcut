@@ -288,4 +288,24 @@ describe('a scheduled campaign that runs', () => {
     assert.equal(saved.enabled, false);
     assert.equal(saved.lastRunAt! > 7, true);
   });
+
+  it('guard: skips a campaign switched off while another account’s campaign is running (#1062)', async () => {
+    account('ann', { target: 'topics' });
+    account('bea', { target: 'topics' });
+    const [, second] = m.auth.listUsersWithCampaigns().map(u => u.id);
+    duringRun = () => {
+      m.auth.listUsers();
+      m.tables.saveUsers(
+        m.tables.loadUsers().map(u =>
+          u.id === second && u.scheduledCampaign
+            ? { ...u, scheduledCampaign: { ...u.scheduledCampaign, enabled: false } }
+            : u
+        )
+      );
+    };
+    const result = await m.maintenance.runServerUserMaintenance();
+    assert.equal(result.campaignsRun, 1);
+    assert.equal(stored(second!).scheduledCampaign!.enabled, false);
+    assert.equal(stored(second!).scheduledCampaign!.lastRunAt, 7);
+  });
 });

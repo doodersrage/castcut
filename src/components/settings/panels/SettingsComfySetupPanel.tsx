@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import TaskRequirementsCard from '@/components/TaskRequirementsCard';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { formatBytes } from '@/lib/model/files';
@@ -294,27 +295,26 @@ export default function SettingsComfySetupPanel({
                   : 'The app holds no copies yet — it keeps them as you upload and use pictures.'}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button
+                <StepButton
                   size="sm"
-                  variant="secondary"
-                  disabled={busy || job?.status === 'running' || report.kept.files === 0}
+                  loading={busy || job?.status === 'running'}
+                  disabledReason={report.kept.files === 0 ? 'No saved app copies yet.' : undefined}
                   onClick={() => void restorePictures()}
                   data-testid="comfy-setup-restore"
                 >
                   Put the app’s copies into this ComfyUI
-                </Button>
+                </StepButton>
                 {prevCanCopy ? (
-                  <Button
+                  <StepButton
                     size="sm"
-                    variant="secondary"
-                    disabled={busy || job?.status === 'running'}
+                    loading={busy || job?.status === 'running'}
                     onClick={() => void copyFolders()}
                     data-testid="comfy-setup-copy-folders"
                   >
                     Copy everything from the previous install (
                     {((prev?.input?.files ?? 0) + (prev?.output?.files ?? 0)).toLocaleString()}{' '}
                     files, {formatBytes((prev?.input?.bytes ?? 0) + (prev?.output?.bytes ?? 0))})
-                  </Button>
+                  </StepButton>
                 ) : null}
               </div>
               {prev && report.local && !prevCanCopy ? (

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { PRODUCT_NAME } from '@/lib/app/brand';
 import type { LocalLlmStatus } from '@/lib/llm/local';
@@ -209,16 +210,15 @@ export default function LocalLlmPanel({ onChanged }: { onChanged?: () => void })
                   Stop (free GPU memory)
                 </Button>
               ) : (
-                <Button
-                  size="sm"
-                  variant="ghost"
+                <CardAction
+                  label="Start now"
                   loading={busy}
-                  disabled={!status.enabled}
+                  disabledReason={!status.enabled ? 'Enable the local LLM first.' : undefined}
                   data-testid="llm-local-start"
                   onClick={() => void act({ action: 'start' })}
                 >
                   Start now
-                </Button>
+                </CardAction>
               )}
             </div>
           </>

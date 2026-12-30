@@ -72,7 +72,7 @@ function LookButton({
       disabled={busy}
       loading={loading}
       loadingLabel={loadingLabel}
-      data-testid={testId}
+      {...(testId !== undefined ? { 'data-testid': testId } : {})}
       data-clickable={look}
       aria-disabled={inert || undefined}
       aria-describedby={describedBy(ariaDescribedBy, inert && reasonId)}

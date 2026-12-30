@@ -13,6 +13,7 @@ import {
 } from '../comfyui/config';
 import { H3_GUIDE_NODE, H3_REF_FILES, H3_REF_NODE, H3_REQUIRED_NODE } from '../engine/h3-renderer';
 import { buildWorkflowScaffoldForModel } from '../workflow/scaffold';
+import { setComfyUtilityPollMsForTest } from '../comfyui/comfy-utility-graph-server';
 import { extendClipGalleryChecks, extendLinesHeardWrongNote } from './extend-references';
 import type { ClipExtendInput } from './extend-server';
 
@@ -160,6 +161,7 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
   };
 
   before(async () => {
+    setComfyUtilityPollMsForTest(1);
     Object.assign(process.env, env);
     // The files a part's graph loads are read for the picture check before it is sent
     // (graph-job-sources-server): a check that answers without a model.
@@ -246,6 +248,7 @@ describe('Make longer keeps a part’s best try (#443)', { skip: hasFfmpeg ? fal
   });
 
   after(async () => {
+    setComfyUtilityPollMsForTest(undefined);
     const { setUntracedCheckDepsForTests, untracedChecksIdle } =
       await import('../adult/untraced-file-check-server');
     await untracedChecksIdle();

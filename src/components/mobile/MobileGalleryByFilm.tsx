@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import StillImage from '@/components/ui/StillImage';
 import MotionMedia from '@/components/ui/MotionMedia';
 import { ToolPageSkeleton } from '@/components/ui/ViewState';
@@ -19,28 +19,13 @@ import {
   galleryEntryPrimaryThumbUrl,
   galleryEntryPrimaryViewUrl,
 } from '@/lib/gallery/comfyui-gallery';
-import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
+import { FILM_TREE_NO_SCRIPT_LABEL, type FilmTreeShot } from '@/lib/gallery/film-tree';
 import {
-  FILM_TREE_NO_SCRIPT_LABEL,
-  buildFilmTree,
-  buildTakeIndex,
-  placeFilms,
-  readGalleryFilmSource,
-  type FilmTreeShot,
-} from '@/lib/gallery/film-tree';
-import {
-  castFilms,
-  claimedKeys,
-  filmEntryLookup,
-  filmIsHeld,
-  filmShotRefs,
   filmViewFilterActive,
-  looseEntries,
   shotViewOf,
   shotVisible,
   type FilmViewFilter,
   type ShotView,
-  type TakeView,
 } from '@/lib/gallery/film-view';
 
 const LOOSE_PAGE = 48;

@@ -21,7 +21,9 @@ import { filmShapeOf } from '@/lib/video/resolution';
 import {
   framedTalkingStill,
   talkingStillFraming,
+  talkingStillFramingCheck,
   talkingStillBody,
+  talkingStillBodyCheck,
 } from '@/lib/clip/talking-clip-framing-client';
 import { isLtx25Model, normalizeSpokenLine, talkingClipPrompt } from '@/lib/video/ltx25-renderer';
 import { ensureCastVoiceClip } from '@/lib/cast/voice';
@@ -519,7 +521,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         /** Stopped by another Cast, Short or shot: not said here (a loop says it once). */
         quiet?: boolean;
       }
-    ): Promise<{ voiceReadNote?: string; end?: TakeEnd } | undefined> => {
+    ): Promise<{ voiceReadNote?: string; stillCheckNote?: string; end?: TakeEnd } | undefined> => {
       const manageBusy = options?.manageBusy !== false;
       const board = pressBoard(true);
       let onItsWay = false;
@@ -552,6 +554,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           clipChain,
           clipLine,
           voiceReadNote,
+          stillCheckNote,
         } = await runDayAnimate({
           slot,
           still: still!,
@@ -570,11 +573,13 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             nodeTypes: () => fetchComfyObjectInfoNodeTypesCached(),
             uploadInput: input => resolveQueueInputImageFilename(input),
             framing: talkingStillFraming,
+            framingCheck: talkingStillFramingCheck,
             framedStill: async url => {
               const file = await framedTalkingStill(url);
               return file ? { inputImage: file } : null;
             },
             stillBody: talkingStillBody,
+            stillBodyCheck: talkingStillBodyCheck,
             lineDeliveries: requestLineDeliveries,
             readLine: readLineForClip,
             ensureVoiceClip: castId => ensureCastVoiceClip(castId),
@@ -622,12 +627,16 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
             } — motion reel prefers clips when ready.${endPoseNote}${
               // Its line not read in the kept voice: said, never silent (issue #281).
               voiceReadNote ? ` ${voiceReadNote}.` : ''
-            }`
+            }${stillCheckNote ? ` ${stillCheckNote}` : ''}`
           );
         }
         // A run's What it did says it too (useSceneRun → animate-kept.ts).
         if (!promptId) return { end: 'failed' };
-        return voiceReadNote ? { voiceReadNote } : undefined;
+        if (!voiceReadNote && !stillCheckNote) return undefined;
+        return {
+          ...(voiceReadNote ? { voiceReadNote } : {}),
+          ...(stillCheckNote ? { stillCheckNote } : {}),
+        };
       } catch (err) {
         const stop = stopped(err);
         if (stop) return stop;

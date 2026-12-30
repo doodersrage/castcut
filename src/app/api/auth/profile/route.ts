@@ -3,7 +3,9 @@ import { apiError, apiJson } from '@/lib/api/response';
 import { readSessionFromRequest } from '@/lib/auth/session';
 import { appendAuditLog } from '@/lib/auth/audit-log';
 import {
+  campaignWithStoredLastRun,
   findUserById,
+  freshAuthStore,
   isAuthEnabled,
   listAllowedFeatures,
   toPublicUser,
@@ -72,12 +74,16 @@ export async function PATCH(request: Request) {
   }
 
   try {
-    // Field by field: what the Profile form sends.
+    // Field by field: what the Profile form sends. lastRunAt belongs to the server.
+    const storedCampaign = body.scheduledCampaign
+      ? freshAuthStore().users.users.find(u => u.id === resolved.user.id)?.scheduledCampaign
+      : undefined;
+    const scheduledCampaign = campaignWithStoredLastRun(body.scheduledCampaign, storedCampaign);
     const user = updateUserProfile(resolved.user.id, {
       currentPassword: body.currentPassword,
       password: body.password,
       comfyUiUrl: body.comfyUiUrl,
-      scheduledCampaign: body.scheduledCampaign,
+      scheduledCampaign,
       exportEnabled: body.exportEnabled,
       email: body.email,
       emailNotifyBatch: body.emailNotifyBatch,

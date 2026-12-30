@@ -99,6 +99,7 @@ Dec 2026; new stills may look slightly more saturated than earlier takes.* That 
 earlier and later stills of the same plate don't quite match in a film. A profile that can't be
 converted is never guessed at: the photo is used exactly as stored, and the note says so.
 
+## Voice
 
 1. **Audition voices** — four short clips of her saying hello in different voices.
 2. Keep one, or **Use my own recording** (about 5 s of one person talking).

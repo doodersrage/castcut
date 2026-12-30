@@ -105,6 +105,8 @@ export function GalleryCardHeroMedia({
                 : 'Open image preview'
       }
       disabled={pickMode && !pickable}
+      aria-disabled={pickMode && !pickable ? true : undefined}
+      title={pickMode && !pickable ? 'This item cannot be picked here.' : undefined}
     >
       {lqipUrl && primaryMediaKind === 'image' ? (
         // eslint-disable-next-line @next/next/no-img-element

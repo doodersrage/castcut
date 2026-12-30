@@ -29,8 +29,9 @@ export type KeptClip = { clipUrl?: string; clipPromptId?: string } | null | unde
 /**
  * A try's line not read in the speaker's kept voice (day-animate-run.ts voiceReadNote): the clip
  * went ahead without it — said once in What it did, never silent (issue #281).
+ * `stillCheckNote`: a talking clip's face framing or pose check could not run (#993).
  */
-type VoiceReadSaid = { voiceNote?: string };
+type VoiceReadSaid = { voiceNote?: string; stillCheckNote?: string };
 
 /** A clip that didn't land, and why — one short reason per cause ({@link clipFailedReason}). */
 export type ClipFailure = { ok: false; reason: string } & VoiceReadSaid;
@@ -38,14 +39,20 @@ export type ClipFailure = { ok: false; reason: string } & VoiceReadSaid;
 /** A clip that landed, with what its try had to say ({@link VoiceReadSaid}). */
 export type ClipLanded = { ok: true } & VoiceReadSaid;
 
-/** A try's answer with its voice note, if any: `true` stays `true` when there is none. */
+/** A try's answer with its voice and still-check notes, if any: `true` stays `true` when there are none. */
 export function withVoiceNote(
   result: true | ClipFailure,
-  voiceNote: string | undefined
+  voiceNote: string | undefined,
+  stillCheckNote?: string
 ): true | ClipFailure | ClipLanded {
   const note = voiceNote?.trim();
-  if (!note) return result;
-  return result === true ? { ok: true, voiceNote: note } : { ...result, voiceNote: note };
+  const checkNote = stillCheckNote?.trim();
+  if (!note && !checkNote) return result;
+  const extra: VoiceReadSaid = {
+    ...(note ? { voiceNote: note } : {}),
+    ...(checkNote ? { stillCheckNote: checkNote } : {}),
+  };
+  return result === true ? { ok: true, ...extra } : { ...result, ...extra };
 }
 
 /** Why a run's clip didn't land, as said on the shot and in What it did. */
@@ -239,12 +246,18 @@ export async function animateKeptWithChecks(input: {
   let failure = '';
   // Its line not read in the kept voice: said in What it did, once while it says the same.
   let voiceSaid = '';
+  let stillCheckSaid = '';
   const animateOnce = async (direction?: string, holdShot?: boolean) => {
     const result = await steps.animateOnce(direction, holdShot);
     const voiceNote = typeof result === 'object' ? result.voiceNote?.trim() : '';
     if (voiceNote && voiceNote !== voiceSaid) {
       voiceSaid = voiceNote;
       steps.log('animated', `${name}: ${voiceNote}`);
+    }
+    const stillCheckNote = typeof result === 'object' ? result.stillCheckNote?.trim() : '';
+    if (stillCheckNote && stillCheckNote !== stillCheckSaid) {
+      stillCheckSaid = stillCheckNote;
+      steps.log('animated', `${name}: ${stillCheckNote}`);
     }
     if (result === true || (typeof result === 'object' && result.ok)) return true;
     failure = (result && result.reason?.trim()) || clipFailedReason('unknown');

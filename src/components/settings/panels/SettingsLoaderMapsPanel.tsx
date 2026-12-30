@@ -13,7 +13,7 @@ import FaceDetailerHealthChip from '@/components/settings/FaceDetailerHealthChip
 import IdentityPackHealthChips from '@/components/settings/IdentityPackHealthChips';
 import { accentFocusClass, CollapsibleSection } from '@/components/ui/ToolPageShell';
 import { SETTINGS_TOOL_ACCENT } from '@/components/settings/tabs/settings-tool-shared';
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 
 const ACCENT = SETTINGS_TOOL_ACCENT;
 
@@ -81,24 +81,20 @@ export default function SettingsLoaderMapsPanel({
         Expand Expert maps only to override.
       </p>
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={!sharedMounted}
+        <StepButton
+          size="sm"
+          disabledReason={!sharedMounted ? 'Loading settings…' : undefined}
           onClick={applySuggestedLoaderMaps}
-          className={`ui-chip px-3 py-1.5 text-xs ${accentFocusClass(ACCENT)}`}
         >
           Merge suggested loader maps
-        </button>
-        <Button
-          variant="tint"
-          tone="success"
-          type="button"
-          disabled={!sharedMounted}
+        </StepButton>
+        <StepButton
+          size="sm"
+          disabledReason={!sharedMounted ? 'Loading settings…' : undefined}
           onClick={() => void syncLoaderMapsFromComfyInventory()}
-          className={`rounded-lg px-3 py-1.5 text-xs transition ${accentFocusClass(ACCENT)}`}
         >
           Sync from ComfyUI inventory
-        </Button>
+        </StepButton>
       </div>
       {loaderMapMergeHint ? (
         <p className="mt-2 text-xs leading-relaxed text-[var(--tint-success-text)]">

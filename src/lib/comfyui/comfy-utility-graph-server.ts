@@ -509,7 +509,9 @@ export async function runComfyUtilityGraph<T>(input: {
         return result !== undefined ? { result } : null;
       }
       if (!stillQueued) return null;
-      await new Promise(resolve => setTimeout(resolve, 800));
+      await new Promise(resolve =>
+        setTimeout(resolve, utilityPollMsOverride ?? DEFAULT_UTILITY_POLL_MS)
+      );
     } while (Date.now() < deadline);
     return null;
   };
@@ -526,7 +528,7 @@ export async function runComfyUtilityGraph<T>(input: {
     while (Date.now() < deadline) {
       const keptBefore = await stopIfAbandoned();
       if (keptBefore) return keptBefore;
-      await waitOrAbort(800, input.signal);
+      await waitOrAbort(utilityPollMsOverride ?? DEFAULT_UTILITY_POLL_MS, input.signal);
       const keptAfterWait = await stopIfAbandoned();
       if (keptAfterWait) return keptAfterWait;
       // A ComfyUI busy loading a big model can stall a request past 8 s: try again, not fail.
@@ -574,6 +576,14 @@ export async function runComfyUtilityGraph<T>(input: {
   } finally {
     void deleteComfyUiHistoryItems(baseUrl, [promptId]);
   }
+}
+
+const DEFAULT_UTILITY_POLL_MS = 800;
+let utilityPollMsOverride: number | undefined;
+
+/** Test hook: shorten polling waits inside {@link runComfyUtilityGraph} without touching callers. */
+export function setComfyUtilityPollMsForTest(ms: number | undefined): void {
+  utilityPollMsOverride = ms;
 }
 
 /** Waits `ms`, or less when `signal` aborts first. Never throws. */

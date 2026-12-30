@@ -1,6 +1,6 @@
 'use client';
 
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { formatBytes } from '@/components/settings/comfy-model-assets/comfy-model-assets-utils';
 import type { ComfyModelAssetsViewModel } from '@/components/settings/comfy-model-assets/useComfyModelAssets';
 
@@ -68,26 +68,31 @@ export function ComfyModelAssetsDownloadQueue({
               </div>
               <div className="flex shrink-0 flex-wrap gap-1.5">
                 {active ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
+                  <StepButton
                     size="sm"
-                    disabled={busyId === job.id}
+                    loading={busyId === job.id}
+                    loadingLabel="Cancelling…"
                     onClick={() => void jobAction(job.id, 'cancel')}
                   >
-                    {busyId === job.id ? 'Cancelling…' : 'Cancel'}
-                  </Button>
+                    Cancel
+                  </StepButton>
                 ) : null}
                 {job.status === 'error' || job.status === 'cancelled' ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
+                  <StepButton
                     size="sm"
-                    disabled={busyId === job.id || !rootConfigured || !rootWritable}
+                    loading={busyId === job.id}
+                    loadingLabel="Retrying…"
+                    disabledReason={
+                      !rootConfigured
+                        ? 'Set the models folder first.'
+                        : !rootWritable
+                          ? 'Models folder is not writable.'
+                          : undefined
+                    }
                     onClick={() => void jobAction(job.id, 'retry')}
                   >
-                    {busyId === job.id ? 'Retrying…' : 'Resume'}
-                  </Button>
+                    Resume
+                  </StepButton>
                 ) : null}
               </div>
             </li>

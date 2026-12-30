@@ -457,7 +457,7 @@ Stills are shot 16:9 to begin with: **Frame · 16:9** (Short's and shot's advanc
 default) renders each still on a wide canvas, its pose drawn wide too, so two people stand across
 the frame instead of in its middle third. Cut sees a still is already wide and leaves it as it is;
 so does Animate. **Frame · Portrait** shoots tall stills — more of the picture on one person, for a
-vertical film — and a widescreen cut widens them as above. plates stay portrait either way.
+vertical film — and a widescreen cut widens them as above. Plates stay portrait either way.
 
 ## Content Credentials
 

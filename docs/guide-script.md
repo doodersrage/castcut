@@ -38,8 +38,8 @@ every step below — see [Make an episode](guide-episode.md).
   (Cast lists them apart from the leads; see the [Cast guide](guide-cast.md)). Never a child (a little girl, a teenager), a
   numbered extra (Customer #2) or a bare role (Woman): they stay strangers.
 - **Where** — each place shows how Castcut reads it (a kitchen as her home's kitchen, an office
-  as her workplace) and can be set to her home, her workplace or somewhere else.
-- **Where** — or one of your [Locations](guide-scene.md#locations).
+  as her workplace) and can be set to her home, her workplace, somewhere else, or one of your
+  [Locations](guide-scene.md#locations).
 - **Shots** — under each scene: **Draft shots** proposes a list (an establishing wide, each line
   of dialogue, a reaction when an exchange ends, or the action when nobody speaks); with the LLM
   on, **Draft with the LLM** plans the coverage as a director would — a wide, an insert or a

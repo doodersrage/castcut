@@ -7,7 +7,7 @@ import {
   ROLEPLAY_ARCHETYPE_FEATURED_IDS,
   ROLEPLAY_ARCHETYPES,
 } from '@/lib/story/roleplay';
-import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 
 type CastPersonaPartChipsProps = {
   personaId: string;
@@ -70,21 +70,17 @@ export default function CastPersonaPartChips({
     <div className="space-y-2" data-testid={testIdPrefix}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="type-caption text-[var(--text-muted)]">Part (optional)</p>
-        <Button
-          variant="quiet"
-          type="button"
-          disabled={disabled}
-          className="type-caption hover:text-[var(--text-secondary)] hover:underline disabled:opacity-50"
-          data-testid={`${testIdPrefix}-toggle-all`}
+        <CardAction
+          label={showAll ? 'Show fewer' : `Show all (${ROLEPLAY_ARCHETYPES.length})`}
+          disabledReason={disabled ? 'Waiting for the current step to finish.' : undefined}
+          testId={`${testIdPrefix}-toggle-all`}
           onClick={() => {
             setShowAll(open => !open);
             if (showAll) {
               setQuery('');
             }
           }}
-        >
-          {showAll ? 'Show fewer' : `Show all (${ROLEPLAY_ARCHETYPES.length})`}
-        </Button>
+        />
       </div>
       {showAll ? (
         <TextInput

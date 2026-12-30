@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { activeLook, looksOf, type CharacterRecord } from '@/lib/character/os';
 import { DAY_IDENTITY_BARS } from '@/lib/character/identity-mark';
@@ -104,17 +104,21 @@ export default function CastLikenessSection({
           const { points } = trend;
           const measureButton =
             unmeasured > 0 ? (
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={Boolean(measuring)}
-                data-testid={`cast-likeness-measure-${look.id}`}
+                busy={Boolean(measuring)}
+                disabledReason={
+                  measuring && measuring.lookId !== look.id
+                    ? 'Wait for the current measurement to finish.'
+                    : undefined
+                }
+                testId={`cast-likeness-measure-${look.id}`}
                 onClick={() => void measure(look.id)}
               >
                 {measuring?.lookId === look.id
                   ? `Measuring ${measuring.done} of ${measuring.total || unmeasured}…`
                   : `Measure ${unmeasured} still${unmeasured === 1 ? '' : 's'}`}
-              </Button>
+              </StepButton>
             ) : null;
           if (!points.length) {
             return (
@@ -229,19 +233,16 @@ export default function CastLikenessSection({
         })}
         {looks.length > 1 ? (
           <div className="space-y-1.5" data-testid="cast-likeness-plates">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={comparing}
+            <CardAction
+              label={comparing ? 'Comparing plates…' : "Compare the looks' plates"}
+              loading={comparing}
               onClick={() => {
                 setComparing(true);
                 void compareLookPlates(character)
                   .then(setPlates)
                   .finally(() => setComparing(false));
               }}
-            >
-              {comparing ? 'Comparing plates…' : "Compare the looks' plates"}
-            </Button>
+            />
             {plates ? (
               <ul className="space-y-0.5 text-sm">
                 {plates.map(item => (
