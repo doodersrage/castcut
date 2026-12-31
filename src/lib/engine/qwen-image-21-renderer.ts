@@ -1199,6 +1199,35 @@ export const QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR =
 export const QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR =
   "Exactly one woman (using <image1>'s face) and one distinct adult man in his thirties with short dark hair, light stubble, broad shoulders, and his own completely different face and body — never a copy of <image1>.";
 
+/** The words that say the lead (`<image1>`) is a man: the app's own lines, or whose partner it is. */
+const MAN_LEAD_RE =
+  /\bKeep his face from\b|\bTWO PEOPLE in this photo: he\b|\bA man and (?:a|his|another)\b|\bThe man:|\bthe SAME man\b|\bhe wears exactly\b|\bhis (?:girlfriend|boyfriend|wife|husband|partner)\b/i;
+const SAME_SEX_PAIR_RE =
+  /\b(?:two|both) (?:adult )?(?:women|men)\b|\b(?:another|the other) woman\b|\bher (?:girlfriend|wife)\b/i;
+
+/**
+ * Whether the pair is a woman from the Cast and a man. A scene that only says "he" is a man alone
+ * or two men (#1085).
+ */
+function isWomanWithMan(prompt: string): boolean {
+  return (
+    /\b(?:he|his|him|man)\b/i.test(prompt) &&
+    /\b(?:she|her|hers|woman)\b/i.test(prompt) &&
+    !MAN_LEAD_RE.test(prompt) &&
+    !SAME_SEX_PAIR_RE.test(prompt)
+  );
+}
+
+const CLOSE_FRAMING_RE =
+  /\b(?:close-?ups?|macro|head-and-shoulders|(?:waist|chest|thigh)-up|medium shot|tight (?:shot|framing))\b/i;
+
+/** The scene names a framing closer than head to toe; "not a close-up" doesn't. */
+function namesCloseFraming(prompt: string): boolean {
+  return CLOSE_FRAMING_RE.test(
+    prompt.replace(/\b(?:not|no|never|without) (?:an? )?(?:[\w-]+ )?close-?ups?\b/gi, '')
+  );
+}
+
 /**
  * Freeform duo briefs that miss the explicit recipe keyword table only describe isolated parts
  * of the partner ("his wrist", "his throat", "his ribs") — without a wide full-body anchor and
@@ -1216,11 +1245,13 @@ export function withFreeformDuoBodyAnchor(prompt: string): string {
     ? prompt
     : prompt.replace(/touching where the skeletons touch,?\s*/gi, '');
   const hasPartnerPhoto = /<image[2-9]> is the face\b/i.test(cleaned);
-  const partnerAnchor =
-    !hasPartnerPhoto && /\b(?:he|his|him|man)\b/i.test(cleaned)
-      ? ` ${QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR}`
-      : '';
-  return `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR}${partnerAnchor} ${cleaned}`;
+  return [
+    namesCloseFraming(cleaned) ? null : QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR,
+    !hasPartnerPhoto && isWomanWithMan(cleaned) ? QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR : null,
+    cleaned,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function withDuoPlacementFirst(prompt: string): string {

@@ -214,6 +214,64 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
     assert.equal(withFreeformDuoBodyAnchor(recipe), recipe);
   });
 
+  it('leaves the added lines for a woman and a man as they are (#1085)', async () => {
+    const { withFreeformDuoBodyAnchor } = await import('./qwen-image-21-renderer');
+    const wide =
+      "Wide shot, both adults' full bodies head-to-toe and both faces clearly visible inside the frame, two complete arms and two complete legs on each person, all limbs fully in frame.";
+    const him =
+      "Exactly one woman (using <image1>'s face) and one distinct adult man in his thirties with short dark hair, light stubble, broad shoulders, and his own completely different face and body — never a copy of <image1>.";
+    for (const scene of [
+      'Both are adults. She leans on his shoulder by the window.',
+      'Both are adults. He lifts her onto the counter. Keep her face from the first image.',
+      'Both are adults. A woman and a man dance in the kitchen, his hand on her back.',
+      'Both are adults. She holds his hand — two people dancing, not a standing portrait.',
+    ])
+      assert.equal(withFreeformDuoBodyAnchor(scene), `${wide} ${him} ${scene}`);
+  });
+
+  it('never calls a man in the Cast, two men or two women "one woman and one man" (#1085)', async () => {
+    const { withFreeformDuoBodyAnchor, QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR } =
+      await import('./qwen-image-21-renderer');
+    for (const scene of [
+      'Both are adults. A man and a woman in a kitchen. He pours coffee and she reads.',
+      'Both are adults. He pours coffee, she reads. Keep his face from the first image.',
+      'Both are adults. He dances with his girlfriend, her hand on his back.',
+      'Both are adults. The man: tall, grey beard. She laughs at his joke.',
+      'Both are adults. The photo shows the SAME man as <image1>; she takes his arm.',
+      'Both are adults. Two men on a porch. He holds his shoulder.',
+      'Both are adults. He leans on his boyfriend by the window.',
+      'Both are adults. He holds his cup and smiles.',
+      'Both are adults. Two women at a bar, a man behind the counter.',
+      'Both are adults. She dances with her girlfriend in his old shirt.',
+    ])
+      assert.equal(
+        withFreeformDuoBodyAnchor(scene),
+        `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR} ${scene}`,
+        scene
+      );
+  });
+
+  it('keeps the framing a scene names (#1085)', async () => {
+    const { withFreeformDuoBodyAnchor, QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR } =
+      await import('./qwen-image-21-renderer');
+    for (const [scene, him] of [
+      ['Both are adults. Close-up of their hands on the table, her ring in focus.', false],
+      ['Both are adults. Two women, a waist-up shot at the bar.', false],
+      ['Both are adults. A tight close-up as she kisses his cheek.', true],
+      ['Both are adults. Head-and-shoulders portrait, her head on his shoulder.', true],
+    ] as const)
+      assert.equal(
+        withFreeformDuoBodyAnchor(scene),
+        him ? `${QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR} ${scene}` : scene,
+        scene
+      );
+    // Said not to be one, it isn't.
+    assert.match(
+      withFreeformDuoBodyAnchor('Both are adults. She holds his hand, not a close-up.'),
+      /^Wide shot/
+    );
+  });
+
   it('drops a duo pose map and the sentences that point at it', () => {
     const graph = {
       '4': {
