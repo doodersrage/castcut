@@ -37,7 +37,7 @@ import {
 } from '@/lib/comfyui/object-info-cache';
 import { poseProfileForModel } from '@/lib/pose/pose-model-profile';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { pressedBoard, sendWhileSame, type PressedBoard } from '@/lib/day/pressed-board';
 import {
@@ -267,6 +267,7 @@ const openShotLink = ({
 export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = 'day') {
   const sceneMode = variant === 'scene';
   const router = useRouter();
+  const searchParams = useSearchParams();
   const workspaceMode = useWorkspaceMode();
   const leanChrome = isLeanWorkspaceMode(workspaceMode);
   // Adult as this install's server says it (PROMPT_NSFW_GENERATOR_ENABLED). Without the public
@@ -551,6 +552,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     cutRecipe: CutRecipe;
   } | null>(null);
   const deepLinkHandled = useRef(false);
+  const lastLinkCharacterId = useRef<string | null>(null);
   const stillsRef = useRef(normalizeDaySlotStills(toolSettings.stills));
   const slotStatusRef = useRef<Partial<Record<DaySlotId, string>>>({});
   // "Same stranger all day": the invented partner's face, rendered once and reused. A ref, since
@@ -869,6 +871,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     deepLinkHandled.current = true;
     const params = new URLSearchParams(window.location.search);
     const rawQueryCharacterId = params.get('character')?.trim() || '';
+    lastLinkCharacterId.current = rawQueryCharacterId || null;
     const queryCharacterId =
       rawQueryCharacterId && !isOldAddressNavigation() ? rawQueryCharacterId : '';
     // 'custom-garment' (a clothing-photo try-on) is not a kit.
@@ -1007,6 +1010,46 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     updateShared,
     updateToolSettings,
   ]);
+
+  // Follow ?character= when an in-app link changes it while Short stays open (#951).
+  // Does not re-run wardrobe or look-pack handoff for an old address.
+  const searchCharacterId = searchParams?.get('character')?.trim() || '';
+  useEffect(() => {
+    if (!mounted || !deepLinkHandled.current) return;
+    if (!searchCharacterId || searchCharacterId === lastLinkCharacterId.current) return;
+    lastLinkCharacterId.current = searchCharacterId;
+    const record = getCharacter(searchCharacterId);
+    if (record) {
+      try {
+        const cast = applyCharacterRecord(record);
+        noteCastFromLink(cast);
+        updateShared(cast);
+      } catch (err) {
+        scheduleAfterCommit(() =>
+          setError(err instanceof Error ? err.message : 'Could not apply that character.')
+        );
+      }
+      return;
+    }
+    stopLinkedCastWait.current?.();
+    stopLinkedCastWait.current = waitForLinkedCast({
+      subscribe: subscribeCharacters,
+      tryApply: () => {
+        const arrived = getCharacter(searchCharacterId);
+        if (!arrived) return false;
+        try {
+          const cast = applyCharacterRecord(arrived);
+          noteCastFromLink(cast);
+          updateShared(cast);
+        } catch (err) {
+          scheduleAfterCommit(() =>
+            setError(err instanceof Error ? err.message : 'Could not apply that character.')
+          );
+        }
+        return true;
+      },
+    });
+  }, [mounted, searchCharacterId, updateShared]);
 
   useEffect(() => {
     let cancelled = false;
