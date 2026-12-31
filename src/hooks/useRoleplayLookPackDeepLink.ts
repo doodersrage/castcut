@@ -32,7 +32,7 @@ import { loadDayBoard } from '@/lib/day/day-board-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/settings';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { sayScenesNotKept } from '@/lib/story/story-notices';
-import { noteCastFromLink } from '@/lib/storage/linked-cast';
+import { isOldAddressNavigation, noteCastFromLink } from '@/lib/storage/linked-cast';
 import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 
 type UseRoleplayLookPackDeepLinkOptions = {
@@ -106,7 +106,7 @@ function bindStoryToCast(
   // queued behind the Cast change (#643).
   const openDraft = (draft: Partial<RoleplayToolCache>) => {
     const cast = applyCharacterRecord(record);
-    if (options.fromQuery) noteCastFromLink(cast);
+    if (options.fromQuery && !isOldAddressNavigation()) noteCastFromLink(cast);
     updateShared(cast);
     options.updateToolSettings(draft);
     const photo = draftPhoto(draft, record.id);

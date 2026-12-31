@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/ui/ViewState';
 import { CastImportButton } from '@/components/cast/CastTransferControls';
 import { ToolLayout } from '@/components/ui/ToolPageShell';
 import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
+import { notePersonPickedCast } from '@/lib/storage/linked-cast';
 import {
   applyCharacterRecord,
   characterHomeHref,
@@ -73,6 +74,7 @@ function subscribeGallery(onChange: () => void): () => void {
 }
 
 function applyCharacter(character: CharacterRecord) {
+  notePersonPickedCast();
   saveSharedSettings({
     ...loadSettingsCache().shared,
     ...applyCharacterRecord(character),

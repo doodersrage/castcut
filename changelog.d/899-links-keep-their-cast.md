@@ -1,0 +1,1 @@
+- A link to a Cast on Short, Shot, Outfit or Cut opens that Cast, also in a new browser or before the Cast has loaded (#899).
