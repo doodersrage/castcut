@@ -344,7 +344,7 @@ const castPair = () =>
   ) as [CastRecord, CastRecord];
 
 for (const pagePath of ['/day', '/scene', '/fitting', '/cut'] as const) {
-  test(`${pagePath}: a used browser, the linked Cast arrives late: nothing of the other stays (#899)`, async ({
+  test(`${pagePath}: another Cast open, the linked one arrives late: nothing of the other stays (#899)`, async ({
     page,
   }) => {
     await withServer(page, async () => {
@@ -385,7 +385,7 @@ for (const pagePath of ['/day', '/scene', '/fitting', '/cut'] as const) {
     });
   });
 
-  test(`${pagePath}: a used browser with the linked Cast open: it stays, not the server's newer one (#899)`, async ({
+  test(`${pagePath}: the linked Cast already open, no pictures yet: it stays, not the server's newer one (#899)`, async ({
     page,
   }) => {
     await withServer(page, async () => {

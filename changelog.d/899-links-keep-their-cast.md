@@ -1,1 +1,1 @@
-- A link to a Cast on Short, Shot, Outfit or Cut opens that Cast and keeps it, also in a new browser or before the Cast has loaded. Loading the page again after a while doesn't count as choosing its Cast again (#899).
+- A link to a Cast on Short, Shot, Outfit or Cut opens that Cast, also in a new browser or before the Cast has loaded (#899).
