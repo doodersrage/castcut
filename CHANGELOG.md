@@ -9,6 +9,37 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.91.0] - 2026-12-31
+
+- Short: an outfit, line or pose you change just before Next short or Same look replaces the Short is kept in the old Short's script (#1074).
+- Short: when you leave the page while the next short is being written, a notice tells you that its stills aren't made yet (#1074).
+- Short: if that last change can't be saved in the old Short's script, Next short and Same look leave the Short as it is and tell you (#1074).
+- Short: a line, action or place you change on Shot in another tab is no longer put back by the save of another change that was waiting on a Short card (#1074).
+- Prompts: in two-person prompts, "you" before a verb now becomes "he" or "she" with the right verb and capital letter, two-women prompts use "she/her/hers", and prompts where the partner can't be told are left as written (#1076).
+- Gallery: when a list of used pictures can't be read, Purge rest, Archive & purge, and the size limit stop without deleting anything and name the list. The size-limit warning is shown once instead of on every render (#1079).
+- Story: when the Cast lead is a man, Qwen-Image 2.1 duo scenes no longer add the "one woman ... and one distinct adult man" partner description (#1085).
+- Story: a link to a Cast's story also opens that Cast in a browser that has no pictures or history yet, when another Cast was open last on another device. That Cast keeps their own face picture, look and outfit.
+- Settings: a change made just before you close or reload a tab is kept also when your settings are very large. If one can’t be kept, the app says so the next time it opens (#693).
+- Gallery: clean-ups (the size limit, Purge rest, Archive & purge) now keep the pictures a Cast uses on its mood board, bible, looks, earlier plates and film cut, and the shots of kept films that can still be cut again. Removing one by hand names where it is used. At the size limit these and finished films stay ahead of newer renders that nothing uses; a tenth of the limit stays free for those (#697).
+- Start-up: automatic saves and upgrades when opening Castcut keep the settings' existing timestamp instead of making an older copy look newer than the server's (#716).
+- Storage: when Castcut can't read the work saved in the browser, it tries once more after a second, stops saving over it (including start-up sync, deletes and page-close journals), refuses restore/import/new ComfyUI renders until reloaded, and shows a notice with Reload (and troubleshooting help if reloading didn't fix it) (#715, #722).
+- Cast and Outfit: a look plate that is still being made stays with its own Cast. Clearing one Cast's plate no longer cancels another's, and a finished plate goes to the Cast it was made for, not to the one that happens to be open. If that isn't known, or you start a second plate meanwhile, the picture stays in the Gallery and a notice says so (#747).
+- Start-up: in a browser that has no Cast yet, poses, pose packs, directions and locations that weren't sent yet are kept together with the server's, instead of being replaced by them. What you removed in that browser, a Cast member included, is now sent too and stays removed (#805).
+- Cut: making a longer copy or a new take of a copy, duplicate or split clip keeps it playing in the film where the previous clip was, with its settings intact, instead of leaving the shot out (#837).
+- Short: a short from an idea, one event, the next short and dialogue no longer land on another Short when you open one while they are being written. You're told instead, and the words of a new short can be copied (#861).
+- Short: when you change a moment's place, action, title or time while a new short or event is being written, your change stays if the new words would replace it. You're told, and the new words can be copied (#861).
+- Short: a scene you change on Script while its dialogue is being written stays as you wrote it, and a note says so (#1073).
+- Script: a scene given another heading keeps its cards, shots, room picture and screen side, also when another scene has the same heading or gets the old one. A new version that adds, removes or swaps one of several scenes with the same heading is refused, with the scenes named, instead of being guessed at. New planned shots never take the name of another scene's shot, so a line typed on a card keeps its shot (#934).
+- Script: a script you change in one tab is now up to date in Castcut's other open tabs of the same browser, so a change made there next no longer puts the old words back (#939).
+- Script: text you typed in a scene is no longer lost when its editor closes by itself, for example after Undo or when another tab deletes the script. It stays at the top of the page to copy or discard (#942).
+- Queue: waiting upscale, clean, or refine jobs whose Gallery entry is gone now show a notice saying how many were removed and why instead of disappearing silently. Re-queueing several jobs at once and bulk variations now count waiting jobs separately from queued ones (#959).
+- Story: pressing Undo after Clear bible now also restores the saved story summary (`storyFacts`) on both the open and saved Story (#976).
+
+### Commits
+
+- test(settings): two closed tabs, also on a slow page (#693)
+- Two tabs keep each other's changes, unread saved work is never overwritten
+
 ## [v4.90.0] - 2026-12-31
 
 - Scheduled campaigns: saving from a page opened earlier no longer makes a campaign run again too soon (#1062).

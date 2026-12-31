@@ -1,1 +1,0 @@
-- Start-up: automatic saves and upgrades when opening Castcut keep the settings' existing timestamp instead of making an older copy look newer than the server's (#716).

@@ -1,1 +1,0 @@
-- Prompts: in two-person prompts, "you" before a verb now becomes "he" or "she" with the right verb and capital letter, two-women prompts use "she/her/hers", and prompts where the partner can't be told are left as written (#1076).

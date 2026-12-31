@@ -1,1 +1,0 @@
-- Start-up: in a browser that has no Cast yet, poses, pose packs, directions and locations that weren't sent yet are kept together with the server's, instead of being replaced by them. What you removed in that browser, a Cast member included, is now sent too and stays removed (#805).

@@ -1,1 +1,0 @@
-- Cut: making a longer copy or a new take of a copy, duplicate or split clip keeps it playing in the film where the previous clip was, with its settings intact, instead of leaving the shot out (#837).

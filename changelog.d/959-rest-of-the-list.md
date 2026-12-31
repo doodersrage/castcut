@@ -1,1 +1,0 @@
-- Queue: waiting upscale, clean, or refine jobs whose Gallery entry is gone now show a notice saying how many were removed and why instead of disappearing silently. Re-queueing several jobs at once and bulk variations now count waiting jobs separately from queued ones (#959).
