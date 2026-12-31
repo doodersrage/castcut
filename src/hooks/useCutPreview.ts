@@ -335,6 +335,30 @@ function buildSignature(shots: KeyedShot[], value: FilmCutOptionsValue, titles: 
   });
 }
 
+/**
+ * How the monitor plays one placed sound effect at `local = t - effect.atSec` (#848).
+ * A looped sound with a set length repeats for the whole `lengthSec` (even before metadata
+ * loads) and fades out over its last second, matching `effectsFilterParts` in the export.
+ */
+export function effectPlaybackPlan(
+  effect: { muted?: boolean; lengthSec?: number; loop?: boolean },
+  local: number,
+  fileDuration: number
+): { active: boolean; loop: boolean; length: number; targetTime: number | null; tailFade: number } {
+  const hasDuration = Number.isFinite(fileDuration) && fileDuration > 0;
+  const loop = Boolean(effect.loop && effect.lengthSec);
+  const fileLength = hasDuration ? fileDuration : 5;
+  const length = loop
+    ? effect.lengthSec!
+    : effect.lengthSec
+      ? Math.min(fileLength, effect.lengthSec)
+      : fileLength;
+  const tailFade = effect.lengthSec ? Math.min(1, Math.max(0, length - local)) : 1;
+  const active = !effect.muted && local >= 0 && local < length;
+  const targetTime = loop ? (hasDuration ? local % fileDuration : null) : local;
+  return { active, loop, length, targetTime, tailFade };
+}
+
 export function useCutPreview(input: {
   shots: KeyedShot[];
   value: FilmCutOptionsValue;
@@ -1326,14 +1350,19 @@ export function useCutPreview(input: {
           players.set(effect.id, audio);
         }
         const local = t - effect.atSec;
-        // Its length once known; until then, a few seconds.
-        const fileLength = Number.isFinite(audio.duration) ? audio.duration : 5;
-        // A set length (a temp-music cue) stops it there, faded over its last second.
-        const length = effect.lengthSec ? Math.min(fileLength, effect.lengthSec) : fileLength;
-        const tailFade = effect.lengthSec ? Math.min(1, Math.max(0, length - local)) : 1;
-        if (!effect.muted && local >= 0 && local < length && t < loaded.timeline.totalSec) {
-          audio.volume = Math.min(1, normalizeEffectLevel(effect.level)) * gain.effects * tailFade;
-          if (Math.abs(audio.currentTime - local) > 0.3) audio.currentTime = local;
+        const plan = effectPlaybackPlan(effect, local, audio.duration);
+        if (audio.loop !== plan.loop) audio.loop = plan.loop;
+        if (plan.active && t < loaded.timeline.totalSec) {
+          audio.volume =
+            Math.min(1, normalizeEffectLevel(effect.level)) * gain.effects * plan.tailFade;
+          if (plan.targetTime !== null) {
+            const diff = Math.abs(audio.currentTime - plan.targetTime);
+            const wrapped =
+              plan.loop && Number.isFinite(audio.duration) && audio.duration > 0
+                ? Math.min(diff, audio.duration - diff)
+                : diff;
+            if (wrapped > 0.3) audio.currentTime = plan.targetTime;
+          }
           if (running && audio.paused) void playMetered(audio).catch(() => undefined);
           if (!running && !audio.paused) audio.pause();
         } else if (!audio.paused) {
