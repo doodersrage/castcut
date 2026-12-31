@@ -139,6 +139,8 @@ export type CutEffect = {
 };
 
 export const CUT_EFFECTS_MAX = 60;
+/** Warn in the Effects panel once a cut reaches this many sounds (#838). */
+export const CUT_EFFECTS_WARN_AT = 55;
 export const normalizeEffectLevel = (value: unknown) => clamp(value, 0, 2, 1);
 export const normalizeEffectAt = (value: unknown) =>
   Math.round(clamp(value, 0, 3600, 0) * 1000) / 1000;
@@ -242,7 +244,7 @@ export function heardEffects(sound: CutSoundOptions | null | undefined): CutEffe
     .sort((a, b) => a.atSec - b.atSec);
 }
 
-/** Stored effects, tidied: a url, a time and a level each; at most CUT_EFFECTS_MAX. */
+/** Stored effects, tidied: a url, a time and a level each. Never drops a stored sound (#838). */
 export function normalizeCutEffects(raw: unknown): CutEffect[] {
   if (!Array.isArray(raw)) return [];
   const out: CutEffect[] = [];
@@ -273,7 +275,24 @@ export function normalizeCutEffects(raw: unknown): CutEffect[] {
         : {}),
     });
   }
-  return out.sort((a, b) => a.atSec - b.atSec).slice(0, CUT_EFFECTS_MAX);
+  return out.sort((a, b) => a.atSec - b.atSec);
+}
+
+/** Whether adding/updating `id` stays within CUT_EFFECTS_MAX (existing ids may always be edited). */
+export function canAddCutEffect(sound: CutSoundOptions | null | undefined, id: string): boolean {
+  const effects = sound?.effects ?? [];
+  return effects.some(effect => effect.id === id) || effects.length < CUT_EFFECTS_MAX;
+}
+
+/** How many sounds from a batch fit before CUT_EFFECTS_MAX, and how many must be skipped (#838). */
+export function cutEffectsBatchFits(
+  existingCount: number,
+  incomingCount: number
+): { fit: number; skipped: number } {
+  const remaining = Math.max(0, CUT_EFFECTS_MAX - Math.max(0, existingCount));
+  const incoming = Math.max(0, incomingCount);
+  const fit = Math.min(incoming, remaining);
+  return { fit, skipped: incoming - fit };
 }
 
 /** The sound with one effect added, changed (by id) or removed (patch null). */
@@ -284,6 +303,10 @@ export function withCutEffect(
 ): CutSoundOptions {
   const { effects = [], ...rest } = sound ?? {};
   const at = effects.findIndex(effect => effect.id === id);
+  // Refuse a new sound past the limit instead of dropping an existing one (#838).
+  if (patch !== null && at < 0 && effects.length >= CUT_EFFECTS_MAX) {
+    return sound ?? {};
+  }
   const next =
     patch === null
       ? effects.filter(effect => effect.id !== id)

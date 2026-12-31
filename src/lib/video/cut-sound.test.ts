@@ -301,3 +301,45 @@ describe('music cues in the mix', () => {
     assert.doesNotMatch(effect!, /loudnorm/);
   });
 });
+
+describe('sounds are never silently dropped past CUT_EFFECTS_MAX (#838)', () => {
+  it('normalizeCutEffects keeps all 61 stored sounds instead of slicing off the last one', () => {
+    const raw = Array.from({ length: 61 }, (_, i) => ({
+      id: `fx-${i}`,
+      url: `/s/${i}.wav`,
+      atSec: i,
+    }));
+    const kept = normalizeCutEffects(raw);
+    assert.equal(kept.length, 61);
+    assert.equal(kept[60]!.id, 'fx-60');
+  });
+
+  it('a cut with 60 or fewer sounds comes out unchanged, and adding a 61st is refused', () => {
+    const sixty = Array.from({ length: 60 }, (_, i) => ({
+      id: `fx-${i}`,
+      url: `/s/${i}.wav`,
+      atSec: i,
+    }));
+    assert.equal(normalizeCutEffects(sixty).length, 60);
+    const full = { effects: sixty };
+    const after = withCutEffect(full, 'fx-new', { url: '/s/new.wav', atSec: 0 });
+    assert.equal(after.effects?.length, 60);
+    assert.equal(after.effects?.some(e => e.id === 'fx-new'), false);
+    assert.equal(after.effects?.some(e => e.id === 'fx-59'), true);
+    // Editing an existing sound at 60 still works
+    const edited = withCutEffect(full, 'fx-5', { muted: true });
+    assert.equal(edited.effects?.find(e => e.id === 'fx-5')?.muted, true);
+  });
+
+  it('reports how many fit in a batch (58 + 5 -> 2 fit, 3 skipped)', async () => {
+    const mod = await import('./cut-sound');
+    assert.equal((mod as { CUT_EFFECTS_WARN_AT?: number }).CUT_EFFECTS_WARN_AT, 55);
+    const batch = (
+      mod as {
+        cutEffectsBatchFits?: (existing: number, incoming: number) => { fit: number; skipped: number };
+      }
+    ).cutEffectsBatchFits;
+    assert.equal(typeof batch, 'function');
+    assert.deepEqual(batch!(58, 5), { fit: 2, skipped: 3 });
+  });
+});
