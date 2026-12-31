@@ -1,1 +1,0 @@
-- Story: pressing Undo after Clear bible now also restores the saved story summary (`storyFacts`) on both the open and saved Story (#976).

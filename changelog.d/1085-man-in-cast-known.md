@@ -1,1 +1,0 @@
-- Story: when the Cast lead is a man, Qwen-Image 2.1 duo scenes no longer add the "one woman ... and one distinct adult man" partner description (#1085).
