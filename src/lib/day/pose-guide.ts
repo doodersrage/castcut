@@ -5921,6 +5921,10 @@ function applyScenePoseSpec(
   let next = intent;
   if (spec.act === 'none') {
     next = { ...next, intimate: null };
+  } else if (spec.people === 1 && spec.act && spec.act !== 'solo' && options?.forcePeople !== 2) {
+    // A one-person beat may use act labels like "bent" / "lift" / "straddle" for furniture
+    // ("bent over the nightstand", "lifting her boot") — never turn it into a 2-person sex guide.
+    next = { ...next, intimate: null };
   } else if (spec.act && options?.allowIntimate !== false) {
     // The writer's act outranks the text read — unless the beat plainly puts her in another
     // posture ("balances on one foot" vs a kneeling act): then the words win, since the prompt

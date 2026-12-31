@@ -1,0 +1,1 @@
+- Fixed solo Story beats (`pose.people === 1`) being turned into two-person sex pose guides (`bent:2`, `lift:2`, `straddle:2`) when the writer used `pose.act` words like `bent`, `lift`, or `straddle` for furniture or solo movement — which caused duplicated Cast members or missing second-person artifacts.

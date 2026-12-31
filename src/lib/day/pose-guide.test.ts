@@ -1763,3 +1763,17 @@ describe('layouts drawn as their words say (2026-11-29)', () => {
     }
   });
 });
+
+describe('pose.people === 1 prevents duo pose.act from spawning a second skeleton', () => {
+  it('keeps bent, lift, and straddle as one-person poses when spec.people is 1', () => {
+    for (const act of ['bent', 'lift', 'straddle'] as const) {
+      const result = synthesizeSceneStickFigures('she poses by the nightstand', 0, {
+        allowIntimate: true,
+        pose: { people: 1, act, body: 'stand' },
+      });
+      assert.equal(result.intent.people, 1, act);
+      assert.equal(result.intent.intimate, null, act);
+      assert.equal(result.figures.length, 1, act);
+    }
+  });
+});
