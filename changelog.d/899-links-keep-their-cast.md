@@ -1,0 +1,1 @@
+- Short, Shot, Outfit and Cut: a link to a Cast's page now keeps that Cast over the start (in both a new browser and a used one), while a reload or Back of an old address does not switch the Cast on every device. A Cast removed on another device isn't opened again (#899).

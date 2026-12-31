@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { noteAddressForOldCheck } from '@/lib/storage/linked-cast';
 import { useAuth } from '@/hooks/useAuth';
 import type { AutoSyncResult } from '@/lib/storage/auto-storage-sync';
 import type { StorageNamespace } from '@/lib/storage/namespaces';
@@ -55,6 +57,17 @@ function markDismissedThisSession(): void {
   }
 }
 
+function AddressChangeWatcher() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      noteAddressForOldCheck(window.location.href);
+    }
+  }, [pathname, searchParams]);
+  return null;
+}
+
 export default function AutoStorageSyncInit() {
   const auth = useAuth();
   const [conflicts, setConflicts] = useState<AutoSyncResult['conflicts']>([]);
@@ -102,7 +115,11 @@ export default function AutoStorageSyncInit() {
   }
 
   if (!open || conflicts.length === 0) {
-    return null;
+    return (
+      <Suspense fallback={null}>
+        <AddressChangeWatcher />
+      </Suspense>
+    );
   }
 
   const defaults = Object.fromEntries(
@@ -110,15 +127,20 @@ export default function AutoStorageSyncInit() {
   ) as Partial<Record<StorageNamespace, MergeChoice>>;
 
   return (
-    <StorageSyncConflictModal
-      conflicts={conflicts}
-      initialChoices={defaults}
-      onResolve={choices => void resolveConflicts(choices)}
-      onDismiss={() => {
-        markDismissedThisSession();
-        setOpen(false);
-      }}
-    />
+    <>
+      <Suspense fallback={null}>
+        <AddressChangeWatcher />
+      </Suspense>
+      <StorageSyncConflictModal
+        conflicts={conflicts}
+        initialChoices={defaults}
+        onResolve={choices => void resolveConflicts(choices)}
+        onDismiss={() => {
+          markDismissedThisSession();
+          setOpen(false);
+        }}
+      />
+    </>
   );
 }
 

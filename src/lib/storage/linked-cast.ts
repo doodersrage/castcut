@@ -12,6 +12,88 @@ export const noteCastFromLink = (patch: object): void => void (linked = { ...pat
 export const castFromLink = (): Shared | null => linked;
 export const forgetCastFromLink = (): void => void (linked = null);
 
+let initialOldAddress: string | null | undefined;
+let personPickSeq = 0;
+
+/** The page and the Cast in an address. The rest may change while the page tidies its own address. */
+function pageAndCast(href: string): string {
+  try {
+    const url = new URL(href);
+    return `${url.pathname}?${url.searchParams.get('character')?.trim() ?? ''}`;
+  } catch {
+    return href;
+  }
+}
+
+function readInitialOldAddress(): string | null {
+  if (typeof window === 'undefined' || typeof performance === 'undefined') return null;
+  const nav = performance.getEntriesByType?.('navigation')[0] as
+    PerformanceNavigationTiming | undefined;
+  if (nav?.type !== 'reload' && nav?.type !== 'back_forward') return null;
+  const href = nav.name || window.location.href;
+  return href ? pageAndCast(href) : null;
+}
+
+if (typeof window !== 'undefined') {
+  initialOldAddress = readInitialOldAddress();
+}
+
+/**
+ * Called by an always-mounted component on each change of address. Once the page has left the
+ * reloaded or Back/Forward address, also for another Cast on the same page, that address is never
+ * old again here: a later link to it is a fresh link.
+ */
+export function noteAddressForOldCheck(href: string): void {
+  if (initialOldAddress === undefined) initialOldAddress = readInitialOldAddress();
+  if (initialOldAddress && href && pageAndCast(href) !== initialOldAddress) {
+    initialOldAddress = null;
+  }
+}
+
+/** True while the page is still on the address it was reloaded on, or came Back/Forward to. */
+export function isOldAddressNavigation(): boolean {
+  noteAddressForOldCheck(typeof window !== 'undefined' ? window.location.href : '');
+  return Boolean(initialOldAddress);
+}
+
+/** Called when the person picks a Cast via the UI switcher (cancels any pending linked-Cast wait). */
+export function notePersonPickedCast(): void {
+  personPickSeq += 1;
+}
+
+/** Wait for a linked Cast record to arrive; stops on cleanup, timeout, or if the person picks a Cast. */
+export function waitForLinkedCast(options: {
+  subscribe: (onChange: () => void) => () => void;
+  tryApply: () => boolean;
+  timeoutMs?: number;
+}): () => void {
+  const startedAtPick = personPickSeq;
+  let stopped = false;
+  let unsubscribe = () => {};
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    unsubscribe();
+    clearTimeout(timer);
+  };
+  const timer = setTimeout(stop, options.timeoutMs ?? 60_000);
+  unsubscribe = options.subscribe(() => {
+    if (stopped) return;
+    if (personPickSeq !== startedAtPick) {
+      stop();
+      return;
+    }
+    if (options.tryApply()) stop();
+  });
+  return stop;
+}
+
+/** Test helper: re-read the initial navigation address on the next call. */
+export function resetOldAddressCheckForTests(): void {
+  initialOldAddress = undefined;
+  personPickSeq = 0;
+}
+
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 /**

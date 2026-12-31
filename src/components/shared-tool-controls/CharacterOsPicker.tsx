@@ -36,6 +36,7 @@ import {
   upsertCharacter,
 } from '@/lib/character/os';
 import { prepareCharacterStore, switchCharacterLook } from '@/lib/character/hooks';
+import { notePersonPickedCast } from '@/lib/storage/linked-cast';
 import { castPickerOrder, castSourceScriptOf, isSupportingCast } from '@/lib/character/role';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
@@ -120,6 +121,7 @@ export default function CharacterOsPicker({
     try {
       // A different Cast: its own face and wardrobe, nothing of the previous one's (fresh).
       // The Cast already active: keep its face lock and settings.
+      notePersonPickedCast();
       onApply(
         character.id === activeId
           ? applyCharacterRecord(character)

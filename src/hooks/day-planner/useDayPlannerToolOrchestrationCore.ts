@@ -101,6 +101,11 @@ import {
   subscribeCharacters,
   upsertCharacter,
 } from '@/lib/character/os';
+import {
+  isOldAddressNavigation,
+  noteCastFromLink,
+  waitForLinkedCast,
+} from '@/lib/storage/linked-cast';
 import { subjectGenderToClothingGender } from '@/lib/wardrobe/clothing-gender';
 import {
   fetchClothingLabels,
@@ -854,13 +859,18 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     [updateToolSettings]
   );
 
+  const stopLinkedCastWait = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopLinkedCastWait.current?.(), []);
+
   useEffect(() => {
     if (!mounted || typeof window === 'undefined' || deepLinkHandled.current) {
       return;
     }
     deepLinkHandled.current = true;
     const params = new URLSearchParams(window.location.search);
-    const queryCharacterId = params.get('character')?.trim() || '';
+    const rawQueryCharacterId = params.get('character')?.trim() || '';
+    const queryCharacterId =
+      rawQueryCharacterId && !isOldAddressNavigation() ? rawQueryCharacterId : '';
     // 'custom-garment' (a clothing-photo try-on) is not a kit.
     const wardrobeId = realKitId(params.get('wardrobe')) || undefined;
     const fromLook = params.get('from')?.trim() === 'look';
@@ -875,12 +885,36 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         // Not the "fresh" apply: opening the page re-binds the active Cast, and the fresh one
         // dropped its face lock, lock strength and locked kit on every visit. A switch to
         // another Cast clears those anyway (applyCharacterRecord).
-        updateShared(applyCharacterRecord(record));
+        const cast = applyCharacterRecord(record);
+        if (queryCharacterId && !isOldAddressNavigation()) noteCastFromLink(cast);
+        updateShared(cast);
       } catch (err) {
         scheduleAfterCommit(() =>
           setError(err instanceof Error ? err.message : 'Could not apply that character.')
         );
       }
+    } else if (queryCharacterId) {
+      // New browser before the server's Cast list arrives: keep the current Cast until the record
+      // arrives, then apply and note it (matching Story's #686 pattern).
+      const freshLink = !isOldAddressNavigation();
+      stopLinkedCastWait.current?.();
+      stopLinkedCastWait.current = waitForLinkedCast({
+        subscribe: subscribeCharacters,
+        tryApply: () => {
+          const arrived = getCharacter(queryCharacterId);
+          if (!arrived) return false;
+          try {
+            const cast = applyCharacterRecord(arrived);
+            if (freshLink) noteCastFromLink(cast);
+            updateShared(cast);
+          } catch (err) {
+            scheduleAfterCommit(() =>
+              setError(err instanceof Error ? err.message : 'Could not apply that character.')
+            );
+          }
+          return true;
+        },
+      });
     }
     // Outfit's Use on Day / Keep: the kit is the whole Day's (the session's outfit lock). Slots
     // follow it — an earlier Day-wide kit stamped on them goes, a slot's own look or kit picked

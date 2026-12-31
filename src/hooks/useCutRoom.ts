@@ -88,6 +88,11 @@ import {
   looksOf,
   type CharacterRecord,
 } from '@/lib/character/os';
+import {
+  isOldAddressNavigation,
+  noteCastFromLink,
+  waitForLinkedCast,
+} from '@/lib/storage/linked-cast';
 import { crossShotFindings, type RuleShot } from '@/lib/film/continuity-rules';
 import { lookPlateDrifted } from '@/lib/character/look-plate-guard';
 import {
@@ -486,25 +491,21 @@ export function useCutRoom() {
     if (!mounted || linkedCast.current) return;
     linkedCast.current = true;
     const id = new URLSearchParams(window.location.search).get('character')?.trim();
-    if (!id) return;
+    if (!id || isOldAddressNavigation()) return;
     const apply = () => {
       if (id === activeCastRef.current?.trim()) return true;
       const record = getCharacter(id);
       if (!record) return false;
-      updateShared(applyCharacterRecord(record));
+      const cast = applyCharacterRecord(record);
+      noteCastFromLink(cast);
+      updateShared(cast);
       return true;
     };
     if (apply()) return;
-    let stop = () => {};
-    const timer = window.setTimeout(() => stop(), 60_000);
-    const unsubscribe = subscribeCharacters(() => {
-      if (apply()) stop();
+    return waitForLinkedCast({
+      subscribe: subscribeCharacters,
+      tryApply: apply,
     });
-    stop = () => {
-      unsubscribe();
-      window.clearTimeout(timer);
-    };
-    return () => stop();
   }, [mounted, updateShared]);
 
   const sceneRun = useMemo(

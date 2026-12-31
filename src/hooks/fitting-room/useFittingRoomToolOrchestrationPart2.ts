@@ -12,8 +12,14 @@ import {
   applyCharacterRecord,
   characterFromShared,
   getCharacter,
+  subscribeCharacters,
   upsertCharacter,
 } from '@/lib/character/os';
+import {
+  isOldAddressNavigation,
+  noteCastFromLink,
+  waitForLinkedCast,
+} from '@/lib/storage/linked-cast';
 import {
   fetchClothingLabels,
   fetchClothingSelectOptions,
@@ -371,13 +377,18 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
     toolSettings.pendingOutfitPlatePromptId,
   ]);
 
+  const stopLinkedCastWait = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopLinkedCastWait.current?.(), []);
+
   useEffect(() => {
     if (!mounted || typeof window === 'undefined' || deepLinkHandled.current) {
       return;
     }
     deepLinkHandled.current = true;
     const params = new URLSearchParams(window.location.search);
-    const queryCharacterId = params.get('character')?.trim() || '';
+    const rawQueryCharacterId = params.get('character')?.trim() || '';
+    const queryCharacterId =
+      rawQueryCharacterId && !isOldAddressNavigation() ? rawQueryCharacterId : '';
     // 'custom-garment' (a clothing-photo try-on) is not a kit.
     const wardrobeId = realKitId(params.get('wardrobe')) || undefined;
     const fromLook = params.get('from')?.trim() === 'look';
@@ -393,7 +404,9 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
           // Not the "fresh" apply: opening the page re-binds the active Cast, and the fresh one
           // dropped its face lock, lock strength and locked kit on every visit. A switch to
           // another Cast clears those anyway (applyCharacterRecord).
-          updateShared(applyCharacterRecord(record));
+          const cast = applyCharacterRecord(record);
+          if (queryCharacterId && !isOldAddressNavigation()) noteCastFromLink(cast);
+          updateShared(cast);
         } catch (err) {
           scheduleAfterCommit(() =>
             setError(err instanceof Error ? err.message : 'Could not apply that character.')
@@ -422,8 +435,30 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
         }
       } else {
         // Deep-link Cast id without a roster row — still pin active so notes ownership
-        // matches the look pack (e2e / first-run handoffs).
+        // matches the look pack (e2e / first-run handoffs). Do not note it as a linked Cast until
+        // the record arrives so we never keep another Cast's look/face/LoRAs under this id.
         updateShared({ activeCharacterId: characterId });
+        if (queryCharacterId) {
+          const freshLink = !isOldAddressNavigation();
+          stopLinkedCastWait.current?.();
+          stopLinkedCastWait.current = waitForLinkedCast({
+            subscribe: subscribeCharacters,
+            tryApply: () => {
+              const arrived = getCharacter(queryCharacterId);
+              if (!arrived) return false;
+              try {
+                const cast = applyCharacterRecord(arrived);
+                if (freshLink) noteCastFromLink(cast);
+                updateShared(cast);
+              } catch (err) {
+                scheduleAfterCommit(() =>
+                  setError(err instanceof Error ? err.message : 'Could not apply that character.')
+                );
+              }
+              return true;
+            },
+          });
+        }
       }
     }
     if (wardrobeId) {
