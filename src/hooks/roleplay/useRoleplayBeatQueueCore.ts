@@ -1006,13 +1006,19 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
             })
           : '';
         const drawnLayout = poseLayoutFromKey(poseBuild.poseKey);
+        // Solo kneel fallback can collide with text describing straddling a bed edge, arched back,
+        // or heels dug into sheets — skip the upright-kneeling boilerplate so it doesn't contort her.
+        const skipSoloKneelCue =
+          poseBuild.figureCount === 1 &&
+          poseBuild.poseKey.startsWith('kneel:') &&
+          /\b(?:straddl\w*|heels?\s+dug|back\s+arched)\b/i.test(poseText);
         const cueLine =
           (drawnLayout &&
           (options?.afterPoseMiss ||
             ALWAYS_CUED_DUO_LAYOUTS.has(drawnLayout) ||
             cuePoseLayouts().has(drawnLayout))
             ? poseLayoutCueLine(drawnLayout, poseBuild.figureCount)
-            : '') || postureCueLine(poseBuild.poseKey);
+            : '') || (skipSoloKneelCue ? '' : postureCueLine(poseBuild.poseKey));
         return {
           cueLine: [
             cueLine,

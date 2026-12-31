@@ -143,6 +143,10 @@ export const POSE_GUIDE_SOLO_COMPACT_LOCK =
 export const POSE_GUIDE_ACTION_LOCK =
   'Match Image 3 body positions and headcount exactly — do not keep Image 1 standing portrait pose; never invent a third person from the schematic.';
 
+/** Solo variant: never mention a "third person" when Image 3 has a single skeleton. */
+export const POSE_GUIDE_SOLO_ACTION_LOCK =
+  'Match Image 3 body position and headcount exactly — do not keep Image 1 standing portrait pose; exactly one person in frame, never invent a second person from the schematic.';
+
 /** Wall/elevator presses: keep both adults on their feet. */
 export const POSE_GUIDE_WALL_STANDING_LOCK =
   'Wall duo: two adults, eye-level side view, lead on glass, partner behind — clean anatomy.';
