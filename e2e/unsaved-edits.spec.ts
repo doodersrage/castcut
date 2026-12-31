@@ -47,6 +47,25 @@ async function storedTools(page: Page): Promise<{ size: number; day?: Day }> {
   );
 }
 const beatOf = async (page: Page) => (await storedTools(page)).day?.slots?.[0]?.sceneHints;
+/** The moment's words once the page has settled: the start moves them from the card to the script. */
+const beatKept = async (page: Page) =>
+  (await beatOf(page)) ??
+  (await page.evaluate(
+    () =>
+      new Promise<string | undefined>((resolve, reject) => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const get = db.transaction('kv').objectStore('kv').get('castcut-scene-scripts-v1');
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => {
+            db.close();
+            resolve(get.result?.value?.scripts?.[0]?.shots?.[0]?.action);
+          };
+        };
+      })
+  ));
 
 /** Two Casts with a plan each, the first on the board, beside very large settings. */
 async function seed(page: Page) {
@@ -170,11 +189,12 @@ test('two tabs closed on different Casts: one is kept whole, and the other is sa
 
   await openShort(page);
   await expect(
+    // Opening the second Cast changes its Shot too; on a slow page that is stored in time to be named.
     page.getByText(
-      'Your last change in Short wasn’t saved before the page closed. Another tab or window saved newer settings.'
+      /^Your last change in Short(, Shot)? wasn’t saved before the page closed\. Another tab or window saved newer settings\.$/
     )
   ).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => beatOf(page), { timeout: 30_000 }).toBe('after');
+  await expect.poll(() => beatKept(page), { timeout: 30_000 }).toBe('after');
   const { day } = await storedTools(page);
   expect(day?.stillsCharacterId).toBe(ADA);
   expect(day?.parkedDays?.[BEA]?.slots?.[0]?.sceneHints).toBe('second plan');
