@@ -215,7 +215,13 @@ import {
   type MissingShotOutcome,
 } from '@/lib/film/cut-missing-export';
 import type { CutProblemsAction } from '@/components/CutProblemsDialog';
-import { renderNarrationLine, renderSpokenLine } from '@/lib/film/narration-client';
+import {
+  isNarrationStopped,
+  queueLabelWithUnread,
+  renderNarrationLine,
+  renderSpokenLine,
+  sayUnreadNarration,
+} from '@/lib/film/narration-client';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
 import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
@@ -3029,7 +3035,8 @@ export function useCutRoom() {
 
   const { updateToolSettings: updateDay } = day;
   /** Record Day narration lines not yet rendered (kept on the Day's stills, as Day does). */
-  const recordDayNarration = useCallback(async () => {
+  const readDayNarration = useCallback(async (): Promise<string[]> => {
+    const unread: string[] = [];
     const lines = applyDayNarration(unprefixed(bySource.day), slots, dayStillsRef.current).missing;
     for (const { slotId, label, line } of lines) {
       setStatus(`Recording the narration for ${label}…`);
@@ -3037,7 +3044,10 @@ export function useCutRoom() {
         line,
         speaker: dayPartnerNoun(dayCast ?? {}) === 'man' ? 'man' : 'woman',
         voiceSample: castVoiceOf(dayCast?.id)?.sample,
-      }).catch(() => undefined);
+      }).catch(error => {
+        if (!isNarrationStopped(error)) unread.push(label);
+        return undefined;
+      });
       if (!url) continue;
       const next = upsertDaySlotStill(dayStillsRef.current, {
         slotId: slotId as DaySlotId,
@@ -3048,7 +3058,11 @@ export function useCutRoom() {
       updateDay(dayStillsCachePatch(next, day.toolSettings.stillsCharacterId));
     }
     setStatus(null);
+    return unread;
   }, [bySource.day, dayCast, day.toolSettings.stillsCharacterId, slots, updateDay]);
+  const recordDayNarration = useCallback(async () => {
+    sayUnreadNarration(await readDayNarration(), false);
+  }, [readDayNarration]);
 
   /**
    * What each shot says happens, in words — its Day slot's beat and place, its Story scene, its
@@ -3250,13 +3264,18 @@ export function useCutRoom() {
         }
         // Narration: Day slots' voice-over (recorded once, kept on the still); Story scenes'
         // written narration, or every scene's first sentence with Narrate on.
-        if (withDay) await recordDayNarration();
+        let unreadNarration = withDay ? await readDayNarration() : [];
+        const narrated = applyDayNarration(
+          unprefixed(picked.filter(shot => splitCutRoomKey(shot.key).source === 'day')),
+          slots,
+          dayStillsRef.current
+        );
         const dayNarrated = new Map(
-          applyDayNarration(
-            unprefixed(picked.filter(shot => splitCutRoomKey(shot.key).source === 'day')),
-            slots,
-            dayStillsRef.current
-          ).shots.map(shot => [cutRoomKey('day', shot.key), shot])
+          narrated.shots.map(shot => [cutRoomKey('day', shot.key), shot])
+        );
+        // (Every moment's line is read: one left out of this film isn't missed in it.)
+        unreadNarration = unreadNarration.filter(label =>
+          narrated.missing.some(line => line.label === label)
         );
         // The lines this cut still needs read, read by the server (stage 1, narration lines): one
         // at a time, each kept there as it finishes, so a page closed halfway loses none. What it
@@ -3696,7 +3715,11 @@ export function useCutRoom() {
           onProgress: progress => setStatus(progress.label),
         };
         if (queueAs) {
-          await queueCutFilmRender({ ...assembleInput, label: queueAs });
+          await queueCutFilmRender({
+            ...assembleInput,
+            label: queueLabelWithUnread(queueAs, unreadNarration),
+          });
+          sayUnreadNarration(unreadNarration, true);
           setStatus(
             `${queueAs} is in the render queue — it renders on the server, so this page can be closed; it waits there to download.`
           );
@@ -3704,6 +3727,7 @@ export function useCutRoom() {
           return true;
         }
         const result = await assembleAndStampFilm(assembleInput);
+        sayUnreadNarration(unreadNarration, true);
         downloadFilmBlob(result.blob, result.filename);
         if (result.stemsZip) {
           downloadFilmBlob(
@@ -3856,7 +3880,7 @@ export function useCutRoom() {
       dayCast,
       options,
       readEncodeServer,
-      recordDayNarration,
+      readDayNarration,
       sceneCast,
       filmScriptName,
       shared.activeLookId,
