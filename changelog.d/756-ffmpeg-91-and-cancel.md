@@ -1,1 +1,0 @@
-- Clip tools: no longer hang on ffmpeg 9.1; a clip step where nothing moves for 20 minutes is ended and you're told why; Cancel ends the encode in Lip-sync, Dance to music and Copy moves; mono clips play about 3 dB quieter in the app after Sharpen & smooth or Make more realistic, films sound the same (#756, #788).

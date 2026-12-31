@@ -1,1 +1,0 @@
-- Cut: when a line read is refused, the message says "Not read" before the first line and "The rest were not read" partway through. Brief sign-in check glitches are retried before giving up, and background line reads send one clear error notice when they fail (#997).

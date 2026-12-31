@@ -1,2 +1,0 @@
-- Removed the `beat.stillBrief` fallback from Story `setting` in `useRoleplayBeatQueueCore.ts` so `Room:` never receives a truncated copy of the beat prose when no Story setting is configured.
-- Softened mid-clip pose-flip transitions (`flips her/him over`, `rolls her/him over`, `turns her/him around`) in `buildIntimateClipPrompt` so 4s I2V clips stay anchored to frame 1 instead of morphing bodies or clothing.

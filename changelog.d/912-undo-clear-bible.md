@@ -1,1 +1,0 @@
-- Undo after Clear bible puts the old bible back, also when Story was opened in between (#912).

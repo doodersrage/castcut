@@ -1,1 +1,0 @@
-- Story: a scene, still or clip that finishes after you opened another Cast's story no longer replaces that story.

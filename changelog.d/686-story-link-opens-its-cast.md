@@ -1,1 +1,0 @@
-- Story: opening a Cast's story by a link shows that Cast, not the one that was open before, and a scene written there goes into the right story.

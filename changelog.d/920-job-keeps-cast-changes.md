@@ -1,2 +1,0 @@
-- A bible, name, setting, tone or rating you change while a scene, still or clip is being made stays. (#920)
-- Cast: Undo after Clear bible puts the old bible back, also when Story was opened or a scene was being written in between. (#912)

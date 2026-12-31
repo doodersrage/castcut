@@ -1,1 +1,0 @@
-- Story with Qwen-Image 2.1: scenes are described for the model that really makes the still, and words about a pose drawing are left out when none is sent.

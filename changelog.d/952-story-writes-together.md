@@ -1,1 +1,0 @@
-- Story: when several stills or clips are made at the same time, each scene keeps its own. What you change in that moment stays too.

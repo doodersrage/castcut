@@ -9,6 +9,190 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.90.0] - 2026-12-31
+
+- Scheduled campaigns: saving from a page opened earlier no longer makes a campaign run again too soon (#1062).
+- Story and Short: in scenes for two on Qwen-Image 2.1, a man in your Cast, two men and two women are no longer described as "one woman and one man", and a close-up you ask for stays a close-up (#1085).
+- Cut: Preview the mix now plays volume changes, speed changes without shifting pitch, reversed clips and overlapping audio cuts the same way as the finished film, and tells you when a clip's sound couldn't be checked or played (#509).
+- Gallery: when many takes finish together, Castcut now checks the server once instead of once per take, so saves are no longer rejected for asking too often (#512).
+- Story: opening it for one Cast can no longer give that Cast the bible of the one that was open before.
+- Story: opening a Cast's story by a link shows that Cast, not the one that was open before, and a scene written there goes into the right story.
+- Story: a photo whose background is still being removed no longer lands in another Cast's story when you open that one meanwhile. You're told, and which photo to pick again if you had just chosen it (#741).
+- Clip tools: no longer hang on ffmpeg 9.1; a clip step where nothing moves for 20 minutes is ended and you're told why; Cancel ends the encode in Lip-sync, Dance to music and Copy moves; mono clips play about 3 dB quieter in the app after Sharpen & smooth or Make more realistic, films sound the same (#756, #788).
+- Clear bible on the Cast page now clears only the bible. The scenes and their summary stay in Story, and Undo puts back only the bible.
+- Undo after Clear bible puts the old bible back, also when Story was opened in between (#912).
+- Story: a scene, still or clip that finishes after you opened another Cast's story no longer replaces that story.
+- Story: leaving Story and opening it again while a still, clip or scene is being made no longer loses the result or what you changed meanwhile. The result goes onto its scene, and everything else stays as you left it. That also holds for Upscale, Relight, Sketch, Add voice, close-ups, the pose check and the cut to a picked shot.
+- Story: if that scene was taken out meanwhile, or its text was changed while its words were being written, a notice says so.
+- Story: in a story that isn't open, a clip is noted by its job; its card fills in when Story opens.
+- A bible, name, setting, tone or rating you change while a scene, still or clip is being made stays. (#920)
+- Cast: Undo after Clear bible puts the old bible back, also when Story was opened or a scene was being written in between. (#912)
+- Story: the page stays where you are. A still, clip or scene of another Cast's story that is ready late no longer switches Story to that Cast; it goes onto its own scene.
+- Story: stills and clips that were not sent because another Cast was open are named in a notice, with what to do.
+- Story: a scene that was still being written when the page closed can be written again, also when another Cast's story was open first.
+- Story: a scene's card says "Working on it…" again while Upscale, Relight or a clip tool works on it.
+- Story: making another still or clip on a scene that has eight no longer drops the oldest one. The scene says that it is full, and nothing is made.
+- Story: "Remove this still" and "Remove this clip" in a scene's ⋯ menu, with Undo. They stay in the Gallery.
+- Story: a still or clip sent while another tab changes the same scene no longer pushes out a finished one. If the scene is full by then, Story says so.
+- Story: an upscaled, relit or sketched still is no longer lost when a new still for the same scene is made at the same time, and the new one isn't lost either.
+- Story: if a scene gets its eighth still while another one is being made from it, that other one isn't added, and the page says so.
+- Story: when several stills or clips are made at the same time, each scene keeps its own. What you change in that moment stays too.
+- Queue: when the waiting list is full, batch actions say how many jobs are waiting and how many couldn't be added instead of reporting unadded jobs as held, even with Activity notifications off. Scheduled batch notifications now report the number actually sent to ComfyUI (#959).
+- A take you chose in one browser stays chosen, and stays in the film, when the same Shot is changed in another browser that doesn't have that take yet. Before, the choice was gone without a word. A choice that is already lost doesn't come back (#961).
+- Cut: if the render queue can't be saved, for example because the disk is full, Castcut says so and tries again at the next save; until now every later save was skipped without a word. A render added just after a restart is no longer lost (#969).
+- Scene runs: when takes of a run are on a ComfyUI address that is no longer set in Settings, a notice in the app says that they aren't followed, once per run, for finished takes as well as lost ones; each take is also noted in the run's record on the server. They are followed again once the address is added. If the saved addresses can't be read, the notice says that instead (#970).
+- Settings: if the saved ComfyUI, Diffusers and trainer addresses can't be read, saving another one is refused with a reason instead of replacing them all (#970).
+- Gallery: a bulk upscale or Flux polish to Max with "Hold Best until idle" on no longer counts jobs that wait for ComfyUI to be idle as queued. It says how many were queued and how many wait (#979).
+- Story: a new bible that is ready after you opened another Cast's story is saved on the Cast it was written for, and you're told. It no longer disappears without a word. If that Cast's bible was changed meanwhile, or you changed the bible in Story, your change stays and the new one isn't used (#980).
+- Talking clips: when the face framing or pose check fails, the app now says so with the reason instead of treating it as a still with no face or pose (#993).
+- Cut: when a line read is refused, the message says "Not read" before the first line and "The rest were not read" partway through. Brief sign-in check glitches are retried before giving up, and background line reads send one clear error notice when they fail (#997).
+- “Use the clip anyway” and “Make another” are no longer undone when another browser saves an older copy of the Shot.
+- Cast, Queue, Gallery and Settings: buttons that can't be used right now say why.
+- Fixed freeform Qwen-Image 2.1 duo prompts cloning the Cast member (`<image1>`) or dropping the undescribed second person when no partner face photo is attached: `withFreeformDuoBodyAnchor` now explicitly describes both distinct people (`one woman (using <image1>'s face) and one distinct adult man ... never a copy of <image1>`).
+- Fixed freeform Qwen-Image 2.1 duo prompts (those that miss the explicit recipe keyword table) cropping the second person off-screen, omitting him, or dropping limbs: `withFreeformDuoBodyAnchor` prepends a wide-shot full-body framing anchor (`two complete arms and two complete legs on each person, all limbs fully in frame`) and strips any leftover `"touching where the skeletons touch"` phrasing when no pose map is present.
+- Story with Qwen-Image 2.1: scenes are described for the model that really makes the still, and words about a pose drawing are left out when none is sent.
+- Fixed second-person POV (`"you"` / `"your"` / `"yours"`) in duo Story prompts causing missing partners, duplicated Cast members, or disembodied hands: rewrite POV pronouns to third-person partner wording in `buildRapidDuoRecipe` and `toQwenImage21Prompt`, and strip `"touching where the skeletons touch"` in `toQwenImage21Prompt` when no `OpenPose`/`pose map` reference is present.
+- Short: switching Wide stills (16:9) or Pick the best engine per pose now takes effect on the very next take instead of reusing the previous setting until something else changed.
+- Story: you can now leave Story while a new bible is being written: it is saved on the Cast it was asked for, unless that Cast has another bible by then. Keep Castcut open until it is done.
+- Removed the `beat.stillBrief` fallback from Story `setting` in `useRoleplayBeatQueueCore.ts` so `Room:` never receives a truncated copy of the beat prose when no Story setting is configured.
+- Softened mid-clip pose-flip transitions (`flips her/him over`, `rolls her/him over`, `turns her/him around`) in `buildIntimateClipPrompt` so 4s I2V clips stay anchored to frame 1 instead of morphing bodies or clothing.
+- Story: left open on the desktop, it no longer saves the settings about once a second, which could put old settings over newer ones from another browser (#734).
+- Story: opening a Cast's story before its saved one has arrived no longer saves an empty one in its place.
+- Cast: Clear bible keeps the scenes in Story. Its Undo brings only the bible back.
+- Story: words typed just before leaving Story reach the Cast too, and a Cast removed while its story is open stays removed.
+- Story: in a story that has no scene yet, extra hints, a described outfit, rejected scenes and a picked photo are not kept when another Cast's story is opened. The mood and the place are.
+
+### Commits
+
+- Prompts for two: name the right people, and keep a close-up close (#1085)
+- fix(qwen21): describe distinct adult male partner in freeform duo anchor (#1083)
+- fix(story): drop stillBrief setting fallback and soften clip pose-flip transitions (#1082)
+- fix(qwen21): add wide full-body and limb anchor for freeform duo prompts (#1081)
+- test(story): give the Story link rows time for a second visit
+- test(story): the last step goes to Queue again when the start took the first visit
+- fix(duo): rewrite second-person POV pronouns and strip phantom skeleton wording (#1075)
+- Tests only: a story that was only opened isn't on the server any more (#643)
+- docs: say what the adult check needs before an export or backup
+- docs: rewrite #959 and #997 changelog notes in plainer wording
+- test(e2e): unrouteAll on teardown in specs using routeFetchRead
+- docs: say two changelog notes in plainer words
+- Tests only: two Story rows for a missed change from another tab are no longer "to do" (#803)
+- docs: add changelog note for Preview the mix parity (#509)
+- docs: add changelog note for shared health poll on Gallery pushes (#512)
+- Story: a photo still to be cut out is not sent again for the story opened next (#741)
+- docs: add changelog note for ffmpeg 9.1 fix and cancel (#756, #788)
+- fix(clip): force 48 kHz stereo AAC on first-clip sound and voice pitch shift (#756)
+- docs: say the Qwen-Image 2.1 Story fix in plain words
+- test: pass clipSource in vace-server.test.ts ChunkedRerenderContext mock
+- test(story): cover Qwen-Image 2.1 target model and one-skeleton guide rules
+- docs: remove (#none) placeholders from changelog notes
+- docs: add changelog note for disabled button reasons
+- test(story): the still made again by itself has an answer from the check
+- fix: keep Gallery selection menu items as buttons for accessibility and tests
+- test: shorten polling waits in extend-sources, extend-own-recording, and comfy-abandoned-request
+- fix(qwen21): strip skeleton wording without pose map and pass target model to Story recipes
+- docs: add changelog note for stale queueSlot settings fix
+- test(story): the scene card is drawn with the Gallery read
+- chore: remove 28 unused imports in gallery and extend-server
+- fix: include bestEnginePerPose and wideStills in queueSlot deps
+- ui: keep Compare and Stitch clips in place with reasons; restore CharacterBibleSection
+- fix(story): a late cut-out doesn't go into another Cast's story (#741)
+- docs: fix Node 24 requirement in operator guide and two capitalization typos
+- ui: convert remaining disabled buttons to clickables with reasons
+- fix(story): a late bible goes to its own Cast, and an edit made meanwhile stays (#980)
+- test: shorten polling wait in extend-best-try.test.ts
+- Docs: restore Voice heading in Cast guide and merge duplicate Where bullet
+- Restore GalleryClipCompare.tsx to main so phone controls stay 44px
+- Re-check queue removal and encoder busy state after async account lookup (#997)
+- Preserve data-testid on clickables when testId prop is omitted
+- Ask before clearing webhook log and add disabledReason to more Settings buttons
+- Ask before removing a ComfyUI pool host in ComfyClusterSettingsPanel
+- Add plain-word disabledReason to Settings model and admin buttons
+- Use DangerAction for destructive buttons and CardAction for quiet disabled looks
+- Tell refused line jobs apart from technical failures by value (#997)
+- Add plain-word disabledReason to Gallery, Cast, and Settings buttons
+- Add changelog note for talking-clip check reporting (#993)
+- Add guard test for campaign disabled during another run and changelog note (#1062)
+- Add changelog note for #997
+- Pass refused line-job error into cut-ready notice so one danger notice is sent (Part of #997)
+- Move transient account-lookup retries (500ms, 1000ms) into async job runners (Part of #997)
+- Say 'Not read' when refused before first line, 'The rest were not read' partway (Part of #997)
+- Honor job.quiet when a line job is refused (Part of #997)
+- Retry jobOwnerRefusal up to 3 times only when lookup throws (Part of #997)
+- Say 'The rest were not read' when a line job is refused partway (Part of #997)
+- Extract campaignWithStoredLastRun helper for auth save routes
+- Wire stillCheckNote through page and server clip runs (Part of #993)
+- Report failed talking-clip face and pose checks with reason (Part of #993)
+- Keep stored scheduledCampaign.lastRunAt on profile, users, and invite saves
+- Story: sending a scene or clip keeps the Cast as it is now (#920)
+- Story: two stories without a scene are one only with the same bible
+- docs: name the limit of Undo after Clear bible (#912)
+- Story: a story left right after its first scene keeps one id
+- Story: leaving a page whose story is not set yet does not fail (#919)
+- Story: a job of a page that was left keeps the story as it is now (#919)
+- Story: say it when a new bible's Cast was removed
+- Story: a new bible ready after you left reaches its Cast
+- Story note: what a story with no scene doesn't keep
+- Story: words typed just before leaving reach the Cast
+- fix(gallery): a bulk upscale counts waiting jobs apart from queued ones (#979)
+- fix(settings): an unreadable address list no longer advises a backup (#970)
+- Story tests: left open, it saves nothing in three more situations
+- fix(queue): a recipe says once that the waiting list is full (#959)
+- fix(run-watch): say in the app that a run's takes aren't followed (#970)
+- fix(queue): a job refused by the full waiting list is never called held (#959)
+- fix(server): a run says when a take's ComfyUI address is no longer set (#970)
+- fix(shot): that time is never earlier than the Shot had
+- fix(shot): your choice on a clip set aside gets its own time
+- test(shot): a removed take stays removed, and one put back stays chosen
+- fix(cut): the render queue keeps both of two changes made at once (#969)
+- fix(shot): a chosen take stays chosen when two copies of its Shot meet
+- test(story): a scene left unwritten is freed when its story follows another one
+- fix(story): a scene changed in another tab keeps its stills and clips
+- docs(changelog): Clear bible and its Undo
+- fix(story): the page stays where you are when an earlier story's job ends
+- fix(story): opening Story for one Cast keeps the other Cast's bible
+- docs(story): the scene menu's Remove entries and the limit of eight
+- fix(story): a scene with eight stills or clips no longer drops the oldest
+- fix(story): scenes changed in the same moment no longer undo each other
+- fix(story): a scene's card says again that a tool works on it
+- fix(story): a scene isn't left locked after another Cast's story was opened
+- fix(story): two stills of one scene no longer overwrite each other
+- test(story): many Casts opened by link one after another keep their own story
+- docs(changelog): a link to a Cast's story opens that Cast
+- docs(changelog): a late result keeps the story opened since
+- Story: a job that ends late no longer replaces another Cast's open story
+- Undo of "Clear bible" puts the old bible back when Story was opened since
+- Story tests: the rows at real speed take under 25 seconds
+- Story: left open, it no longer saves the settings every second
+- Story tests: another browser's scene is lost at Story's own save (#883)
+- Story: a link to a Cast opens that Cast
+- Clear bible: the question closes when its Cast is no longer shown
+- Clear bible: a refused answer says so
+- Story: Undo keeps every scene it cleared, and a refused answer says so
+- Clear bible: the question is about the bible it was asked for
+- Story: a question clears only the story it was opened for
+- Clear bible: Undo puts the old bible back over the one Story makes up
+- Clear bible: Story's save never takes a new bible away, and Undo leaves it
+- Clear bible on the Cast page keeps the scenes in Story
+- Story: the message keeps the words of a typed scene, and Undo leaves the saved story
+- Tests: an edited scene is kept in both states it can be left in
+- Story: a story not seen yet is shown, never cleared or replaced by an unwritten scene
+- Story: a first scene that couldn't be written stays away
+- Stories: skip unreadable entries when two lists are joined
+- Tests: a story that is only opened is not saved
+- Opening Story saves nothing until a scene or a new bible is written
+- Stories: an empty copy never replaces scenes it was not begun with
+- Story: desk and phone share the buttons that take scenes out
+- test(clip): give healthy ffmpeg runs time on a busy machine; hang the second recording too (#788)
+- fix(clips): end the ffmpeg of a cancelled Lip-sync, Dance or Copy moves (#788)
+- fix(encode): end a cancelled or stuck ffmpeg for sure (#756)
+- fix(clips): write clip sound as 48 kHz stereo so ffmpeg 9.1 doesn't hang
+- Preview the mix names the sounds it leaves out (#509)
+- Preview the mix: make every sound before reading the start time (#509)
+- Gallery sends: one at a time, and one more for what changed meanwhile (#512)
+- Takes landing together ask the server's health once (#512)
+- Preview the mix: level points, kept pitch, reversed clips and J/L sound as in the film (#509)
+
 ## [v4.89.0] - 2026-12-30
 
 - Starter short: the starter's own note now stays saved and shown instead of being overwritten by the starter Look's text (#1007).

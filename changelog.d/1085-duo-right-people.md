@@ -1,1 +1,0 @@
-- Story and Short: in scenes for two on Qwen-Image 2.1, a man in your Cast, two men and two women are no longer described as "one woman and one man", and a close-up you ask for stays a close-up (#1085).

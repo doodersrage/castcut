@@ -1,3 +1,0 @@
-- Story: leaving Story and opening it again while a still, clip or scene is being made no longer loses the result or what you changed meanwhile. The result goes onto its scene, and everything else stays as you left it. That also holds for Upscale, Relight, Sketch, Add voice, close-ups, the pose check and the cut to a picked shot.
-- Story: if that scene was taken out meanwhile, or its text was changed while its words were being written, a notice says so.
-- Story: in a story that isn't open, a clip is noted by its job; its card fills in when Story opens.

@@ -1,1 +1,0 @@
-- Gallery: a bulk upscale or Flux polish to Max with "Hold Best until idle" on no longer counts jobs that wait for ComfyUI to be idle as queued. It says how many were queued and how many wait (#979).

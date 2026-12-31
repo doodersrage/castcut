@@ -1,1 +1,0 @@
-- Queue: when the waiting list is full, batch actions say how many jobs are waiting and how many couldn't be added instead of reporting unadded jobs as held, even with Activity notifications off. Scheduled batch notifications now report the number actually sent to ComfyUI (#959).
