@@ -3,7 +3,7 @@
  * browser storage, carried to the server in studio-extras (`directorDirections`, Play's section)
  * and merged record by record across devices (record-list-sync: the newest copy of each wins,
  * deletions travel). Newest first, a name each per Cast member; saving under a name that exists
- * replaces it.
+ * replaces it. No limit, per Cast member or in all: one more never pushes out another (#765).
  *
  * Before (v2.12.13) they were kept per browser only, as one object of lists by Cast id
  * (castcut-directions-v1); the first read moves those into the synced list once.
@@ -23,9 +23,6 @@ export const DIRECTIONS_STORAGE_KEY = 'castcut-directions-v2';
 /** The browser-only store before directions synced (one-time migration). */
 export const DIRECTIONS_V1_STORAGE_KEY = 'castcut-directions-v1';
 export const DIRECTIONS_CHANGED_EVENT = 'castcut-directions-changed';
-export const DIRECTIONS_PER_CAST = 20;
-/** All Cast members together. */
-export const DIRECTIONS_LIMIT = 200;
 /** Directions saved without a Cast member (a Gallery still of nobody in particular). */
 export const NO_CAST = '_';
 
@@ -67,30 +64,21 @@ export function normalizeSavedDirection(raw: unknown, castId?: string): SavedDir
   };
 }
 
-/** A stored list, checked: valid entries only, at most DIRECTIONS_PER_CAST per Cast member. */
+/** A stored list, checked: valid entries only. */
 export function normalizeDirectionList(raw: unknown): SavedDirection[] {
   if (!Array.isArray(raw)) return [];
-  const perCast = new Map<string, number>();
-  const out: SavedDirection[] = [];
-  for (const entry of raw) {
-    const saved = normalizeSavedDirection(entry);
-    if (!saved) continue;
-    const count = perCast.get(saved.castId) ?? 0;
-    if (count >= DIRECTIONS_PER_CAST) continue;
-    perCast.set(saved.castId, count + 1);
-    out.push(saved);
-    if (out.length >= DIRECTIONS_LIMIT) break;
-  }
-  return out;
+  return raw
+    .map(entry => normalizeSavedDirection(entry))
+    .filter((entry): entry is SavedDirection => Boolean(entry));
 }
 
 /** The v1 store (lists by Cast id) as one list, newest first; edit times from when saved. */
 export function migrateDirectionStore(raw: unknown): SavedDirection[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
   const all: SavedDirection[] = [];
-  for (const [cast, list] of Object.entries(raw as Record<string, unknown>).slice(0, 200)) {
+  for (const [cast, list] of Object.entries(raw as Record<string, unknown>)) {
     if (!Array.isArray(list)) continue;
-    for (const entry of list.slice(0, DIRECTIONS_PER_CAST)) {
+    for (const entry of list) {
       const saved = normalizeSavedDirection(entry, cast);
       if (saved) all.push({ ...saved, updatedAt: saved.updatedAt ?? saved.savedAt });
     }
@@ -99,10 +87,10 @@ export function migrateDirectionStore(raw: unknown): SavedDirection[] {
 }
 
 function writeAll(entries: SavedDirection[], options: { fromSync?: boolean } = {}) {
-  const limited = normalizeDirectionList(entries);
+  const valid = normalizeDirectionList(entries);
   const next = options.fromSync
-    ? limited
-    : trackRecordListWrite(recordListSpec('directorDirections'), loadAllDirections(), limited);
+    ? valid
+    : trackRecordListWrite(recordListSpec('directorDirections'), loadAllDirections(), valid);
   if (typeof window === 'undefined') return next;
   try {
     writeBrowserValue(DIRECTIONS_STORAGE_KEY, next);
@@ -162,7 +150,7 @@ export function withSavedDirection(
     savedAt: now,
   };
   const kept = list.filter(item => !same(item));
-  const mine = kept.filter(item => item.castId === key).slice(0, DIRECTIONS_PER_CAST - 1);
+  const mine = kept.filter(item => item.castId === key);
   const others = kept.filter(item => item.castId !== key);
   return [entry, ...mine, ...others];
 }
@@ -183,22 +171,16 @@ export function removeDirection(castId: string | null | undefined, id: string): 
 
 /**
  * Undo for deleting one saved direction: puts it back at `index` (clamped) in the list as it is
- * now, so directions saved or deleted since stay as they are. "present" when it is there already;
- * "full" when its Cast member has DIRECTIONS_PER_CAST (or the store DIRECTIONS_LIMIT): nothing
- * is written, so no other direction is pushed out.
+ * now, so directions saved or deleted since stay as they are. "present" when it is there already.
  */
 export function restoreDirection(
   castId: string | null | undefined,
   entry: SavedDirection,
   index = 0
-): { saved: SavedDirection[]; outcome: 'restored' | 'present' | 'full' } {
+): { saved: SavedDirection[]; outcome: 'restored' | 'present' } {
   const all = loadAllDirections();
   if (all.some(item => item.id === entry.id)) {
     return { saved: loadDirections(castId), outcome: 'present' };
-  }
-  const mine = all.filter(item => item.castId === entry.castId).length;
-  if (mine >= DIRECTIONS_PER_CAST || all.length >= DIRECTIONS_LIMIT) {
-    return { saved: loadDirections(castId), outcome: 'full' };
   }
   const at = Math.max(0, Math.min(index, all.length));
   writeAll([...all.slice(0, at), entry, ...all.slice(at)]);
@@ -208,13 +190,16 @@ export function restoreDirection(
 /** Server pull (studio-extras): the merged list as it is, no edit stamps or deletions. */
 export function replaceDirections(entries: unknown): void {
   if (!Array.isArray(entries)) return;
-  // Not migrated yet (the server's list came first): this browser's old ones join it.
+  // Not migrated yet (the server's list came first): this browser's old ones join it. By id only,
+  // so one with a name the server's list has too stays; and as a sync, so nothing is marked
+  // deleted or stamped as edited here.
   const unmigrated =
     typeof window !== 'undefined' && readBrowserValue<unknown>(DIRECTIONS_STORAGE_KEY) == null;
   const old = unmigrated ? loadAllDirections() : [];
   if (old.length) {
-    const spec = recordListSpec('directorDirections');
-    writeAll(normalizeDirectionList(mergeRecordList(spec, entries, old, undefined)));
+    const { field, idOf } = recordListSpec('directorDirections');
+    const joined = mergeRecordList({ field, idOf }, entries, old, undefined);
+    writeAll(normalizeDirectionList(joined), { fromSync: true });
     return;
   }
   writeAll(normalizeDirectionList(entries), { fromSync: true });

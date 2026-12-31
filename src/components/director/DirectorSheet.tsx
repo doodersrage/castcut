@@ -93,7 +93,6 @@ import {
 import {
   loadDirections,
   loadAllDirections,
-  DIRECTIONS_PER_CAST,
   removeDirection,
   restoreDirection,
   saveDirection,
@@ -1316,7 +1315,7 @@ function DirectorSheetOpen({
                 </Button>
               </div>
               {saved.length ? (
-                <ul className="space-y-1">
+                <ul className="max-h-72 space-y-1 overflow-y-auto pr-1">
                   {saved.map(entry => (
                     <li key={entry.id} className="flex items-center gap-1.5 text-sm">
                       <span className="min-w-0 flex-1 truncate">{entry.name}</span>
@@ -1360,20 +1359,10 @@ function DirectorSheetOpen({
                           const index = loadAllDirections().findIndex(item => item.id === entry.id);
                           void loseWithUndo({
                             act: () => setSaved(removeDirection(castId, entry.id)),
-                            undo: () => {
-                              const { saved: back, outcome } = restoreDirection(
-                                castId,
-                                snapshot,
-                                Math.max(0, index)
-                              );
-                              setSaved(back);
-                              if (outcome === 'full') {
-                                pushAppToast({
-                                  text: `Couldn't put back “${snapshot.name}”: this Cast member has ${DIRECTIONS_PER_CAST} saved directions, the most it keeps. Delete one first.`,
-                                  tone: 'danger',
-                                });
-                              }
-                            },
+                            undo: () =>
+                              setSaved(
+                                restoreDirection(castId, snapshot, Math.max(0, index)).saved
+                              ),
                             text: `Deleted direction “${entry.name}”`,
                             ask: {
                               what: 'Delete',

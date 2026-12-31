@@ -1,6 +1,7 @@
 /**
  * "My packs": the player's own pose packs — a Day's slot poses saved by name and applied to any
- * Day later (day-pose-packs.ts). Stored like My poses and synced with them (studio-extras).
+ * Day later (day-pose-packs.ts). Stored like My poses and synced with them (studio-extras), and
+ * like them without a limit (#765).
  */
 
 import {
@@ -16,7 +17,6 @@ import { trackRecordListWrite } from '../storage/record-tombstones';
 
 export const MY_POSE_PACKS_STORAGE_KEY = 'comfy-my-pose-packs-v1';
 export const MY_POSE_PACKS_CHANGED_EVENT = 'comfy-my-pose-packs-changed';
-export const MY_POSE_PACKS_LIMIT = 20;
 
 function newId(): string {
   const tail =
@@ -36,20 +36,16 @@ export function loadMyPosePacks(): PosePack[] {
   try {
     const parsed = readBrowserValue<unknown>(MY_POSE_PACKS_STORAGE_KEY);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(normalizeMine)
-      .filter((pack): pack is PosePack => Boolean(pack))
-      .slice(0, MY_POSE_PACKS_LIMIT);
+    return parsed.map(normalizeMine).filter((pack): pack is PosePack => Boolean(pack));
   } catch {
     return [];
   }
 }
 
 function writeAll(packs: PosePack[], options: { fromSync?: boolean } = {}): PosePack[] {
-  const limited = packs.slice(0, MY_POSE_PACKS_LIMIT);
   const next = options.fromSync
-    ? limited
-    : trackRecordListWrite(recordListSpec('myPosePacks'), loadMyPosePacks(), limited);
+    ? packs
+    : trackRecordListWrite(recordListSpec('myPosePacks'), loadMyPosePacks(), packs);
   if (typeof window !== 'undefined') {
     try {
       writeBrowserValue(MY_POSE_PACKS_STORAGE_KEY, next);
