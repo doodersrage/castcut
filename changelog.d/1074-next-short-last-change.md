@@ -1,0 +1,3 @@
+- Short: an outfit, line or pose you change just before Next short or Same look replaces the Short is kept in the old Short's script (#1074).
+- Short: when you leave the page while the next short is being written, a notice tells you that its stills aren't made yet (#1074).
+- Short: if that last change can't be saved in the old Short's script, Next short and Same look leave the Short as it is and tell you (#1074).

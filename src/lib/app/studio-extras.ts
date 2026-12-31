@@ -682,13 +682,22 @@ export function foldLegacyNamespacesIntoExtras(
 }
 
 /**
- * Records a browser may hold that were kept only in it before they synced: Short's templates
- * (browser-only until 2026-12). Taking the server's copy whole would replace them, so a browser
- * holding any merges instead (and pushes them up), however empty it looks otherwise.
+ * True when this browser holds anything that syncs record by record (isRecordListField): an entry
+ * in any of those lists, or a deletion mark. The server may not have it yet, and taking the
+ * server's copy whole would replace it, so such a browser merges instead (and pushes the result),
+ * however empty it looks otherwise.
  */
 export function holdsUnsyncedRecords(extras?: StudioExtrasPayload | null): boolean {
-  const templates = (extras as Record<string, unknown> | null | undefined)?.dayTemplates;
-  return Array.isArray(templates) && templates.length > 0;
+  return Object.entries(extras ?? {}).some(
+    ([field, value]) => isRecordListField(field) && holdsAny(value)
+  );
+}
+
+/** A list with entries, or marks with a time in them (`{ myPoses: {} }` holds none). */
+function holdsAny(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === 'object') return Object.values(value).some(holdsAny);
+  return typeof value === 'number';
 }
 
 /** True when this browser has no looks, recipes, or workflow library yet. */
@@ -728,9 +737,20 @@ export function extrasForEmptyStartup(
   local: StudioExtrasPayload,
   server: StudioExtrasPayload
 ): { apply: StudioExtrasPayload; ownRecords: boolean } {
-  if (localStudioExtrasLooksEmpty(local) && !holdsUnsyncedRecords(local))
+  const own = localStudioExtrasLooksEmpty(local) ? withoutUntimedCastRemovals(local) : local;
+  if (localStudioExtrasLooksEmpty(own) && !holdsUnsyncedRecords(own))
     return { apply: server, ownRecords: false };
-  return { apply: withMergedRecordLists(server, local), ownRecords: true };
+  return { apply: withMergedRecordLists(server, own), ownRecords: true };
+}
+
+/**
+ * A Cast removal from before removals had a time wins over any edit in a merge. A browser without
+ * a Cast doesn't bring one: it would remove a Cast the server still has.
+ */
+function withoutUntimedCastRemovals(extras: StudioExtrasPayload): StudioExtrasPayload {
+  const times = extras.characterRemovedAt ?? {};
+  const timed = extras.characterRemovedIds?.filter(id => Number.isFinite(times[id]));
+  return timed ? { ...extras, characterRemovedIds: timed } : extras;
 }
 
 /**

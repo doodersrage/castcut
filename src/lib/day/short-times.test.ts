@@ -67,3 +67,79 @@ describe('a Short written into its script: the times (#716)', () => {
     }
   });
 });
+
+describe('a field only the Scene changed since the board last matched it stays the Scene’s', () => {
+  const FIELDS = [
+    ['line', { line: 'Said on Shot.' }],
+    ['beat', { sceneHints: 'tunes the radio' }],
+    ['place', { location: 'cellar' }],
+  ] as const;
+  for (const [what, change] of FIELDS)
+    for (const other of ['another moment', 'the same moment'])
+      it(`${what}, with the outfit of ${other} changed on its card`, () => {
+        const shot = of(scenes, 'morning');
+        const from = scenes.map(scene =>
+          scene === shot
+            ? ({ ...scene, slot: { ...scene.slot, ...change }, updatedAt: 4000 } as SavedScene)
+            : scene
+        );
+        const card = other === 'the same moment' ? 'morning' : 'night';
+        const board = {
+          ...day,
+          slots: day.slots!.map(s => (s.id === card ? { ...s, wardrobeId: 'coat' } : s)),
+        } as DayToolCache;
+        const out = write(board, 5000, from);
+        const [key, value] = Object.entries(change)[0]!;
+        const now = of(out.scenes, 'morning');
+        assert.equal(now.slot[key as 'line'], value);
+        assert.equal(now.pendingEdit, undefined, 'nothing to choose');
+        assert.equal(of(out.scenes, card).slot.wardrobeId, 'coat');
+      });
+
+  /** Mara's morning changed on Shot, and on its card. */
+  const both = (onShot: object, onCard: object, base: object = {}) => {
+    const board = (more: object) =>
+      ({
+        ...day,
+        slots: day.slots!.map(s => (s.id === 'morning' ? { ...s, ...base, ...more } : s)),
+      }) as DayToolCache;
+    const first = dayAsShort({ day: board({}), castId: 'mara', leadName: 'Mara', now: 1000 })!;
+    const from = normalizeSavedScenes(stored(first.scenes)).map(scene =>
+      scene.fromDaySlot === 'morning'
+        ? ({ ...scene, slot: { ...scene.slot, ...onShot }, updatedAt: 4000 } as SavedScene)
+        : scene
+    ) as SavedScene[];
+    const out = dayAsShort({
+      ...{ day: board(onCard), castId: 'mara', leadName: 'Mara', now: 5000, cardBase: board({}) },
+      existing: { script: stored({ ...first.script, shots: first.shots }), scenes: from },
+    })!;
+    return { out, now: out.scenes.find(s => s.fromDaySlot === 'morning') };
+  };
+  const CARD: Array<[string, object, object]> = [
+    ['title', { label: 'First light' }, {}],
+    [
+      'place detail',
+      { location: 'kitchen, cold blue dawn' },
+      { location: 'kitchen, warm lamp light' },
+    ],
+  ];
+  for (const [what, onCard, base] of CARD)
+    it(`a new ${what} on the card and another place on Shot: the card’s version waits`, () => {
+      const { now } = both({ location: 'cellar' }, onCard, base);
+      assert.equal(now!.slot.location, 'cellar');
+      const [key, value] = Object.entries(onCard)[0]!;
+      const waits = now!.pendingEdit as unknown as { slot?: Record<string, unknown> } | undefined;
+      assert.ok(waits, 'a version waits');
+      assert.match(JSON.stringify(waits), new RegExp(`"${key}":"${value}"`));
+    });
+
+  it('a moment removed on the board while a line was added to it on Shot stays removed', () => {
+    const { out } = both(
+      { line: 'Said on Shot.' },
+      { location: '', sceneHints: '', line: '' },
+      { line: undefined }
+    );
+    assert.doesNotMatch(out.script.source, /MORNING|pours coffee|Said on Shot/);
+    assert.match(out.script.source, /BEACH[^]*BEDROOM/, 'the others stay');
+  });
+});

@@ -1184,6 +1184,14 @@
       "why": "\"Dismissed for this tab\""
     },
     {
+      "key": "castcut-unread-before-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/app/unread-work-notice.ts",
+      "why": "This tab's last page couldn't read the saved work, so the notice says more than reload"
+    },
+    {
       "key": "comfyui-settings-v1",
       "store": "kv",
       "class": "legacy",

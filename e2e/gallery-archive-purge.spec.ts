@@ -6,9 +6,11 @@ import { crc32, deflateSync } from 'node:zlib';
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { e2eApiHeaders, ensureAuthenticated } from './helpers/auth';
 import { FAKE_COMFY_URL, startFakeComfyUi } from './helpers/fake-comfyui';
+import { replaceGalleryIdb, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { apiGet, apiPost, apiPut } from './helpers/read-retry';
+import { isolateServerStorage } from './helpers/storage';
 
 /**
  * Archive & purge in a real page: the ZIP is downloaded by the browser, the question comes after
@@ -402,4 +404,102 @@ test('a download that breaks off partway removes nothing; Finish purge downloads
   expect([...filesInZip(zip).values()].some(file => file.equals(harbour[1]!))).toBe(true);
   await question(page).getByRole('button', { name: 'Remove 1 take' }).click({ timeout: 30_000 });
   await expectOnlyWholeRemoved(page, ids);
+});
+
+/** The entry ids in the page's own database: what a reload finds. */
+const storedIds = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((resolve, reject) => {
+        const request = indexedDB.open('comfy-prompt-studio-v1');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const keys = db.transaction('galleryEntries').objectStore('galleryEntries').getAllKeys();
+          keys.onerror = () => reject(keys.error);
+          keys.onsuccess = () => {
+            db.close();
+            resolve(keys.result.map(String).sort());
+          };
+        };
+      })
+  );
+
+// #697. This one keeps to the page's own storage: nothing of it is on the server.
+test('Purge rest leaves a Cast’s mood board picture and the shots of a film that stays', async ({
+  page,
+}) => {
+  await isolateServerStorage(page);
+  await ensureAuthenticated(page);
+  const now = Date.now();
+  const entry = (id: string, age: number, over: Record<string, unknown> = {}) => ({
+    id: `e2e-uses-${id}`,
+    promptId: `job-e2e-uses-${id}`,
+    prompt: `e2e uses ${id}`,
+    model: 'qwen-image-2512',
+    tool: 'topics',
+    comfyUrl: FAKE_COMFY_URL,
+    status: 'completed',
+    queuedAt: now - age,
+    completedAt: now - age,
+    images: [{ filename: `e2e-uses-${id}.png`, subfolder: '', type: 'output' }],
+    ...over,
+  });
+  const shot = (id: string) => ({
+    title: id,
+    kind: 'still',
+    url: `/api/gallery/media/e2e-uses-${id}?variant=original`,
+    entryId: `e2e-uses-${id}`,
+  });
+  await seedSettingsCacheOnNextLoad(
+    page,
+    {
+      characters: {
+        version: 1,
+        characters: [
+          {
+            id: 'e2e-uses-cast',
+            name: 'Uses Lead',
+            version: 1,
+            updatedAt: now,
+            moodBoard: [{ id: 'pin', url: '/api/gallery/media/e2e-uses-mood?variant=original' }],
+          },
+        ],
+        removedIds: [],
+      },
+    },
+    { once: true }
+  );
+  await replaceGalleryIdb(page, [
+    entry('loose', 0),
+    entry('film', 1_000, {
+      characterId: 'e2e-uses-cast',
+      derivedKind: 'film',
+      favorite: true,
+      cutRecipe: { version: 1, shots: [shot('shot-a'), shot('shot-b')], titleCard: { title: 'F' } },
+    }),
+    entry('shot-a', 2_000),
+    entry('shot-b', 3_000),
+    entry('mood', 4_000),
+  ]);
+  await gotoStable(page, '/gallery');
+  await dismissBlockingOverlays(page);
+  await expect(card(page, 'e2e uses loose')).toHaveCount(1, { timeout: 30_000 });
+
+  await page.getByRole('tab', { name: 'Manage', exact: true }).click();
+  await page.getByTestId('gallery-cleanup-menu').click();
+  await page.getByTestId('gallery-purge-rest').click();
+  await expect(
+    page.getByRole('alertdialog', { name: 'Remove 1 entry without a new archive?' })
+  ).toBeVisible();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(result(page)).toContainText(
+    '4 kept (favorites, ratings, plates and renders in use)'
+  );
+  const kept = ['film', 'mood', 'shot-a', 'shot-b'].map(id => `e2e-uses-${id}`);
+  await expect.poll(() => storedIds(page), { timeout: 15_000 }).toEqual(kept);
+  await page.reload();
+  await expect(card(page, 'e2e uses mood')).toHaveCount(1, { timeout: 30_000 });
+  await expect(card(page, 'e2e uses loose')).toHaveCount(0);
+  expect(await storedIds(page)).toEqual(kept);
 });

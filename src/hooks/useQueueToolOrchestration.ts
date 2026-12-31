@@ -3,7 +3,7 @@
 import { isCancelledJob } from '@/lib/comfyui/queue-cancel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { loadComfyGallery, type ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery';
-import { toastBulkQueueSummary, toastQueueOutcome } from '@/lib/app/toast';
+import { jobsWaitingPart, toastBulkQueueSummary, toastQueueOutcome } from '@/lib/app/toast';
 import { useStudioEmptyCta } from '@/hooks/useEmptyCta';
 import { requeueComfyJobFromEntry, requeueComfyJobs } from '@/lib/comfyui/requeue';
 import { resolveRequeueImageUrlsFromEntry } from '@/lib/queue/requeue-images';
@@ -444,10 +444,11 @@ export function useQueueToolOrchestration() {
       })
     );
     markOnboardingFirstQueue();
-    setStatus(`Retried ${results.queued}/${retryable.length}.`);
+    setStatus(`Retried ${results.queued}/${retryable.length}${jobsWaitingPart(results.waiting)}.`);
     toastBulkQueueSummary({
       label: 'Retry failed finished',
       queued: results.queued,
+      waiting: results.waiting,
       failed: results.failed,
     });
     refreshEntries();

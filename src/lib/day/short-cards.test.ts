@@ -72,6 +72,27 @@ describe('a scene added on Script gets its card (Step 5f part 2)', () => {
     assert.ok(short);
   });
 
+  it('a Scene made for it takes no shot id another scene’s shot or Shot has', () => {
+    const { script, scenes } = shortWithCafe();
+    const cafe = parseScript(script.source).scenes[1]!.id;
+    const shots = script.shots.map((shot, at) => (at === 1 ? { ...shot, id: `${cafe}-moment` } : shot));
+    const madeWith = (over: { shots?: typeof shots; scenes?: SavedScene[] }) =>
+      shortCardsForScriptScenes({
+        day,
+        script: { ...script, shots: over.shots ?? script.shots },
+        scenes: over.scenes ?? scenes,
+        castId: 'mara',
+        leadName: 'Mara',
+        now: 3000,
+      })!.scenes[0]!.fromScript!.shotId;
+    assert.equal(madeWith({}), `${cafe}-moment`);
+    assert.notEqual(madeWith({ shots }), `${cafe}-moment`);
+    const named = scenes.map((scene, at) =>
+      at === 1 ? { ...scene, fromScript: { ...scene.fromScript!, shotId: `${cafe}-moment` } } : scene
+    );
+    assert.notEqual(madeWith({ scenes: named }), `${cafe}-moment`);
+  });
+
   it('grows the board by one when no card is empty', () => {
     const full = {
       ...day,

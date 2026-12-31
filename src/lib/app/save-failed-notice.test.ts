@@ -233,4 +233,54 @@ describe('the notice for a save the browser refused', () => {
     assert.equal(stored.get('a'), 1);
     assert.equal(notices().length, 0);
   });
+
+  describe('an edit the last page lost (#693)', () => {
+    const TOOLS = 'comfy-prompt-tool-settings-tools-v1';
+    const load = async (storedAt: number, journal: object) => {
+      stored.set(TOOLS, { updatedAt: storedAt, tools: { scene: { a: 1 } } });
+      local.set('castcut-unsaved-writes-v1:x', JSON.stringify({ at: 2, writes: [], ...journal }));
+      await start();
+      return notices().map(({ text, sticky, buttons }) => ({ text, sticky, buttons }));
+    };
+    const tooLarge = { tooLarge: [{ key: TOOLS, updatedAt: 2, tools: ['scene', 'filmGuide'] }] };
+    const edited = (a: number) => ({
+      writes: [
+        { key: TOOLS, toolsEdit: { updatedAt: 2, base: 1, tools: { scene: { set: { a } } } } },
+      ],
+    });
+
+    it('is said once, by its page, and stays when a save works', async () => {
+      const [notice, ...more] = await load(1, tooLarge);
+      assert.deepEqual(more, []);
+      assert.equal(
+        notice!.text,
+        'Your last change in Shot wasn’t saved before the page closed. It was too large to keep a copy of.'
+      );
+      assert.equal(notice!.sticky, true);
+      assert.equal(notice!.buttons, undefined);
+      await save('a', 1);
+      assert.equal(notices().length, 1);
+      // A save that fails now matters more.
+      idbFails = true;
+      await save('a', 2);
+      assert.equal(notices().length, 1);
+      assert.ok(notices()[0]!.buttons);
+    });
+
+    it('says when another tab saved newer settings', async () => {
+      const [notice] = await load(9, edited(5));
+      assert.equal(
+        notice!.text,
+        'Your last change in Shot wasn’t saved before the page closed. Another tab or window saved newer settings.'
+      );
+    });
+
+    it('says nothing when the stored settings have it, or it was put back', async () => {
+      assert.deepEqual(await load(9, edited(1)), []);
+      stop();
+      assert.deepEqual(await load(2, tooLarge), []);
+      stop();
+      assert.deepEqual(await load(1, edited(5)), []);
+    });
+  });
 });

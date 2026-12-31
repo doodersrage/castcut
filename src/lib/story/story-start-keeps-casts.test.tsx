@@ -398,7 +398,25 @@ const WAYS: Record<string, (page: () => null) => Promise<void>> = {
     await visit(createElement(page), linkOf(2));
   },
   'loaded, the link first': page => linkFirst(page),
+  'loaded, the link before the start': async page => {
+    await visit(createElement(page), linkOf(2));
+    await load();
+  },
 };
+
+/** Another device, with the same data, picks Lead 0: the server has it, `mine` does not. */
+async function otherDevice(mine: Browser) {
+  openBrowser(mine);
+  await load();
+  activate('lead-0');
+  await push();
+  await settled();
+  const server = await pullNamespaceFromServer<{ shared?: { activeCharacterId?: string } }>(
+    'settings-cache'
+  );
+  assert.equal(server?.shared?.activeCharacterId, 'lead-0');
+  await closed();
+}
 
 /** The Cast button, the stored Cast, the draft and the bible, all as one line. */
 const open = () => {
@@ -575,6 +593,32 @@ for (const [name, page] of [
         }
       }
     }
+  });
+
+  describe(`${name}: Lead 2 is active here, Lead 0 was picked on another device since`, () => {
+    for (const [way, start] of Object.entries(WAYS)) {
+      it(`a browser with no pictures, ${way}: Lead 2's link opens Lead 2`, async () => {
+        const was = await used(2, 2, false);
+        const mine = await closed();
+        await otherDevice(mine);
+        openBrowser(mine);
+        await start(page);
+        await stay();
+        assert.deepEqual(open(), on(2));
+        await same(was, 'after the start');
+      });
+    }
+
+    it('a browser with no pictures, no Cast in the address: Lead 0 opens', async () => {
+      await used(2, 2, false);
+      const mine = await closed();
+      await otherDevice(mine);
+      openBrowser(mine);
+      await load();
+      await visit(createElement(page), '');
+      await stay();
+      assert.equal(open().button, 'lead-0');
+    });
   });
 
   describe(`${name}: Story opens with no Cast in the address`, () => {

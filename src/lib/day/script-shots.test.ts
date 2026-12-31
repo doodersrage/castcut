@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseScript } from '../script/parse';
 import { resolveDayPoseHeadcount } from './planner';
-import { createScene, normalizeSavedScene } from './scenes';
+import { createScene, normalizeSavedScene, sceneCutShots, scriptScenesInOrder } from './scenes';
 import { createScript, normalizeSavedScript, setScriptShotsPatch } from './scene-scripts';
 import {
+  newShotIds,
   addedShot,
   isOffscreenCue,
   sceneShowsOthers,
@@ -25,6 +26,7 @@ import {
   withoutOthersSentences,
   withoutOtherPlaces,
   withSceneShots,
+  shotIdsInUse,
   cueAsName,
   introLabel,
   type PlannedShot,
@@ -90,7 +92,7 @@ describe('shot lists from a script (M3 S4)', () => {
 
   it("replaces one scene's list in place and adds a shot with a free id", () => {
     const all = [...draftShots(kitchen), ...draftShots(rooftop)];
-    const fewer = withSceneShots(all, kitchen.id, draftShots(kitchen).slice(0, 2));
+    const fewer = withSceneShots(all, kitchen.id, draftShots(kitchen).slice(0, 2), shotIdsInUse({ id: '' }, [], ''));
     assert.deepEqual(
       fewer.map(shot => shot.id),
       ['int-kitchen-morning~1', 'int-kitchen-morning~2', 'ext-rooftop-night~1', 'ext-rooftop-night~2']
@@ -99,6 +101,83 @@ describe('shot lists from a script (M3 S4)', () => {
     assert.equal(shotsForScene(fewer, rooftop.id).length, 2);
     assert.equal(shotLabel('1', 0), '1A');
     assert.equal(shotLabel('12', 27), '12AB');
+  });
+
+  it('a scene’s new shots take no id of another scene’s shot or of a Shot; those it has keep theirs', () => {
+    const ids = (shots: readonly PlannedShot[], scene: string) =>
+      shotsForScene(shots, scene).map(shot => shot.id);
+    const draft = draftShots(kitchen);
+    // The rooftop had the kitchen's name when its shots were numbered.
+    const renamed = draft.slice(0, 2).map(shot => ({ ...shot, sceneId: rooftop.id }));
+    const made = [{ fromScript: { scriptId: 'one', sceneId: rooftop.id, shotId: `${kitchen.id}~4` } }];
+    const inUse = shotIdsInUse(
+      { id: 'one', shots: renamed },
+      [...made, { fromScript: { scriptId: 'another', sceneId: 'other', shotId: `${kitchen.id}~3` } }, {}],
+      kitchen.id
+    );
+    const all = normalizePlannedShots(withSceneShots(renamed, kitchen.id, draft, inUse))!;
+    assert.deepEqual(ids(all, rooftop.id), renamed.map(shot => shot.id));
+    assert.equal(ids(all, kitchen.id).length, draft.length);
+    assert.ok(ids(all, kitchen.id).includes(`${kitchen.id}~3`));
+    assert.ok(!ids(all, kitchen.id).includes(`${kitchen.id}~4`));
+    // One a Shot was made from comes back under its id (Undo of a removed shot).
+    const back = { ...draft[3]!, id: `${kitchen.id}~4`, madeSceneId: 'made' };
+    assert.deepEqual(ids(withSceneShots(renamed, kitchen.id, [back], inUse), kitchen.id), [back.id]);
+    // Drafted again: the ids it has stay, so its Shots do too.
+    const again = withSceneShots(all, kitchen.id, shotsForScene(all, kitchen.id), inUse);
+    assert.deepEqual(ids(again, kitchen.id), ids(all, kitchen.id));
+  });
+
+  it('an id asked for that another shot has is never given, also when the count comes to it', () => {
+    const inUse = shotIdsInUse({ id: 'one', shots: [{ id: 'hall~1', sceneId: 'attic' }] }, [], 'hall');
+    const newId = newShotIds('hall', inUse);
+    assert.deepEqual([newId('hall~1'), newId('hall~1'), newId('hall~9')], ['hall~2', 'hall~3', 'hall~9']);
+  });
+
+  describe('a scene drafted again once its planned shots were all removed', () => {
+    const HALL = 'INT. HALL - DAY\n\nNora waves.\n\nNORA\nMorning.\n';
+    const ATTIC = 'INT. ATTIC - NIGHT\n\nRain.\n';
+    const [hall] = parseScript(HALL).scenes;
+    /** A Shot with a kept take, made from this shot. */
+    const kept = (id: string, sceneId: string, shotId: string, now: number) => ({
+      ...createScene({ castId: 'nora', name: id, id, takes: [{ id: `t-${id}`, imageUrl: `/${id}.png`, at: now }], fromScript: { scriptId: 'one', sceneId, shotId }, now }),
+      keptTakeId: `t-${id}`,
+    });
+    const played = (source: string, shots: readonly PlannedShot[] | undefined, made: ReturnType<typeof kept>[]) =>
+      sceneCutShots(scriptScenesInOrder(made, { id: 'one', source, shots }), 'nora', 3, true).map(shot => shot.key);
+
+    for (const [what, source, without] of [
+      ['one scene', HALL, ['m0', 'm1']],
+      ['two scenes', `${HALL}\n${ATTIC}`, ['m2']],
+    ] as const)
+      it(`${what}: its Shots play again, as before`, () => {
+        const shots = parseScript(source).scenes.flatMap(draftShots);
+        const made = shots.map((shot, at) => kept(`m${at}`, shot.sceneId, shot.id, at + 1));
+        const all = made.map(one => one.id);
+        const linked = shots.map((shot, at) => ({ ...shot, madeSceneId: `m${at}` }));
+        assert.deepEqual(played(source, linked, made), all);
+        const left = linked.filter(shot => shot.sceneId !== hall!.id);
+        assert.deepEqual(played(source, left, made), without, 'removed');
+        const inUse = shotIdsInUse({ id: 'one', shots: left }, made, hall!.id);
+        const again = normalizePlannedShots(withSceneShots(left, hall!.id, draftShots(hall!), inUse));
+        assert.deepEqual(played(source, again, made), all, 'drafted again');
+      });
+
+    it('another scene’s Shot with this heading’s name stays out, and no shot takes over another’s', () => {
+      const source = `${HALL}\n${ATTIC}`;
+      const left = draftShots(parseScript(source).scenes[1]!);
+      const attic = left[0]!.sceneId;
+      const made = [
+        kept('theirs', attic, `${hall!.id}~1`, 1),
+        kept('mine', hall!.id, `${hall!.id}~2`, 2),
+        kept('older', hall!.id, `${hall!.id}~3`, 3),
+      ];
+      const inUse = shotIdsInUse({ id: 'one', shots: left }, made, hall!.id);
+      const again = shotsForScene(withSceneShots(left, hall!.id, draftShots(hall!), inUse), hall!.id);
+      assert.equal(again.length, 2);
+      assert.equal(again[1]!.id, `${hall!.id}~2`);
+      assert.ok(!made.some(one => one.fromScript!.shotId === again[0]!.id), again[0]!.id);
+    });
   });
 
   it('reads an unmapped cue that is one word of the lead’s name as her (DARA for “Sunny Dara”)', () => {

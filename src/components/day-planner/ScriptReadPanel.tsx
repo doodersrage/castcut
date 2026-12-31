@@ -139,7 +139,7 @@ export default function ScriptReadPanel({
           const long = row.seconds > row.target * 1.5;
           const short = row.seconds < row.target * 0.4;
           return (
-            <li key={row.sceneId} className="flex gap-2" data-testid={`script-read-time-${index}`}>
+            <li key={index} className="flex gap-2" data-testid={`script-read-time-${index}`}>
               <Button
                 variant="plain"
                 className="min-w-0 flex-1 truncate text-left"

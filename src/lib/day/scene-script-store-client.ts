@@ -4,7 +4,13 @@
  * touched; a page's first read pulls the server's, merges them in and sends back what the server
  * lacks (so a change made offline, or with the server down, goes once it is back).
  */
-import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import {
+  flushBrowserStorageNow,
+  readBrowserValue,
+  whenBrowserStorageReady,
+  writeBrowserValue,
+} from '../storage/browser-storage';
+import { broadcastScripts, registerScriptsTaker } from '../storage/tab-sync';
 import type { SettingsCache } from '../settings/cache';
 import { normalizeSavedScript, type SavedScript, type ScriptsCache } from './scene-scripts';
 import {
@@ -30,7 +36,36 @@ export function loadSceneScriptStore(): SceneScriptStore {
   return last.store;
 }
 
-function saveSceneScriptStore(store: SceneScriptStore): void {
+function saveSceneScriptStore(store: SceneScriptStore, archived?: SavedScript): void {
+  const { put, remove } = sceneScriptChanges(loadSceneScriptStore(), store);
+  keepSceneScriptStore(store);
+  if (archived) put.push(archived);
+  if (!put.length && !remove.length) return;
+  // Once saved, as the settings do (settings/cache.ts): a Short's Shots are in those.
+  broadcastScripts(flushBrowserStorageNow(), {
+    scripts: put,
+    removedAt: Object.fromEntries(remove.map(e => [e.id, e.at])),
+  });
+}
+
+/**
+ * What another tab of this browser changed in its scripts, taken in here: the newer copy of each,
+ * never its whole list, so a change made here that the other tab doesn't have stays. Without
+ * this, a tab saved its next change onto the script as it was when the tab was opened. The other
+ * tab has sent it to the server.
+ */
+export async function takeScriptsFromOtherTab(changes: unknown): Promise<void> {
+  // Before the stored scripts are read there is only an empty list to merge into.
+  await whenBrowserStorageReady();
+  const current = loadSceneScriptStore();
+  const merged = mergeSceneScriptStores(current, normalizeSceneScriptStore(changes));
+  // One archived there leaves the list here too, which sceneScriptChanges doesn't count.
+  if (changed(current, merged) || merged.scripts.length < current.scripts.length)
+    keepSceneScriptStore(merged);
+}
+registerScriptsTaker(takeScriptsFromOtherTab);
+
+function keepSceneScriptStore(store: SceneScriptStore): void {
   const raw = { version: 1, ...store };
   writeBrowserValue(SCENE_SCRIPTS_KEY, raw);
   last = { raw, store };
@@ -239,10 +274,10 @@ export async function archiveSceneScript(script: SavedScript, now = Date.now()):
     return false;
   }
   const store = loadSceneScriptStore();
-  saveSceneScriptStore({
-    ...store,
-    scripts: store.scripts.filter(entry => entry.id !== script.id),
-  });
+  saveSceneScriptStore(
+    { ...store, scripts: store.scripts.filter(entry => entry.id !== script.id) },
+    archived
+  );
   return true;
 }
 

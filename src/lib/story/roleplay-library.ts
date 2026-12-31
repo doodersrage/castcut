@@ -40,6 +40,7 @@ import {
   ROLEPLAY_INTRO_SCENE_ID,
   type RoleplayBio,
   type RoleplayStoryBeat,
+  type RoleplayStoryFacts,
 } from './roleplay';
 import {
   roleplayClipQueueResultPatch,
@@ -1132,10 +1133,10 @@ export function clearStorySessionBioForCast(characterId: string): void {
 
 export type StoryBioSnapshot = {
   characterId: string;
-  /** Story open on this Cast: its bible, and how many scenes it has. */
-  open?: { bio?: RoleplayBio; scenes: number };
-  /** The bible of the Cast's saved story. */
-  saved?: { sessionId: string; bio?: RoleplayBio };
+  /** Story open on this Cast: its bible, story summary, and how many scenes it has. */
+  open?: { bio?: RoleplayBio; storyFacts?: RoleplayStoryFacts; scenes: number };
+  /** The bible and story summary of the Cast's saved story. */
+  saved?: { sessionId: string; bio?: RoleplayBio; storyFacts?: RoleplayStoryFacts };
 };
 
 /** The bible the Cast's story holds, open and saved, taken before Clear bible for its Undo. */
@@ -1149,12 +1150,22 @@ export function snapshotStoryBioForCast(characterId: string): StoryBioSnapshot {
     ? sessionId === roleplayLibraryIdForCharacter(id)
     : loadSettingsCache().shared.activeCharacterId?.trim() === id;
   if (onThisCast) {
-    snapshot.open = { bio: structuredClone(cache.bio), scenes: cache.story?.length ?? 0 };
+    snapshot.open = {
+      bio: structuredClone(cache.bio),
+      ...(cache.storyFacts !== undefined ? { storyFacts: structuredClone(cache.storyFacts) } : {}),
+      scenes: cache.story?.length ?? 0,
+    };
   }
   const linkedId = roleplayLibraryIdForCharacter(id);
   const existing = linkedId ? getRoleplayLibrarySession(linkedId) : null;
   if (existing) {
-    snapshot.saved = { sessionId: existing.id, bio: structuredClone(existing.snapshot.bio) };
+    snapshot.saved = {
+      sessionId: existing.id,
+      bio: structuredClone(existing.snapshot.bio),
+      ...(existing.snapshot.storyFacts !== undefined
+        ? { storyFacts: structuredClone(existing.snapshot.storyFacts) }
+        : {}),
+    };
   }
   return snapshot;
 }
@@ -1209,7 +1220,13 @@ export function restoreStoryBioForCast(snapshot: StoryBioSnapshot): void {
     upsertRoleplayLibrarySession({
       ...saved,
       updatedAt: storyTimeForBible(saved),
-      snapshot: { ...saved.snapshot, bio: snapshot.saved?.bio },
+      snapshot: {
+        ...saved.snapshot,
+        bio: snapshot.saved?.bio,
+        ...(snapshot.saved?.storyFacts !== undefined
+          ? { storyFacts: snapshot.saved.storyFacts }
+          : {}),
+      },
     });
   }
   if (snapshot.open) {
@@ -1219,7 +1236,11 @@ export function restoreStoryBioForCast(snapshot: StoryBioSnapshot): void {
       ? sessionId === roleplayLibraryIdForCharacter(snapshot.characterId)
       : loadSettingsCache().shared.activeCharacterId?.trim() === snapshot.characterId;
     if (onThisCast) {
-      saveToolSettings('roleplay', { ...cache, bio: snapshot.open.bio });
+      saveToolSettings('roleplay', {
+        ...cache,
+        bio: snapshot.open.bio,
+        ...(snapshot.open.storyFacts !== undefined ? { storyFacts: snapshot.open.storyFacts } : {}),
+      });
     }
   }
 }

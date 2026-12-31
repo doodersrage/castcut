@@ -5,7 +5,7 @@ import type { DayToolCache } from '../play/settings';
 import { dayAsShort } from './day-as-short';
 import { coverMomentShots } from './short-scene-edit';
 import { shortMomentsOf } from './short-moments';
-import type { PlannedShot } from './script-shots';
+import { shotIdsInUse, type PlannedShot } from './script-shots';
 
 /** Cover this moment (item 5 of the Short brief, 2026-12-03). */
 describe('Cover this moment', () => {
@@ -25,7 +25,7 @@ describe('Cover this moment', () => {
     const scene = sceneOf(short.script.source, /KITCHEN/);
     const own = short.shots.filter(shot => shot.sceneId === scene.id);
     assert.equal(own.length, 1);
-    const covered = coverMomentShots(scene, short.shots, ['MARA'])!;
+    const covered = coverMomentShots(scene, short.shots, ['MARA'], shotIdsInUse({ id: '' }, [], ''))!;
     assert.deepEqual(
       covered.map(shot => `${shot.purpose}|${shot.framing}|${shot.who.join('+')}|${shot.cover ? 'cover' : ''}`),
       ['establishing|full||cover', 'action|head|MARA|cover']
@@ -36,14 +36,14 @@ describe('Cover this moment', () => {
     assert.equal(covered[0]!.madeSceneId, own[0]!.madeSceneId);
     // Her in the place, never the empty place: the wide is covered too (shotSceneDraft).
     // Covered once is covered: nothing more to add.
-    assert.equal(coverMomentShots(scene, covered, ['MARA']), null);
+    assert.equal(coverMomentShots(scene, covered, ['MARA'], shotIdsInUse({ id: '' }, [], '')), null);
   });
 
   it('a scene where someone else speaks (Write it): a close on her and a reaction on him', () => {
     // A moment Write it wrote: she and Tom both speak. Its one shot, the card's.
     const scene = parseScript('INT. BAR - NIGHT\n\nShe waits at the counter.\n\nMARA\nYou came.\n\nTOM\nOf course.\n').scenes[0]!;
     const one: PlannedShot = { id: `${scene.id}-moment`, sceneId: scene.id, purpose: 'dialogue', framing: 'waist', who: ['MARA'], line: 'You came.', speaker: 'MARA', seconds: 3, madeSceneId: 'card' };
-    const covered = coverMomentShots(scene, [one], ['MARA'])!;
+    const covered = coverMomentShots(scene, [one], ['MARA'], shotIdsInUse({ id: '' }, [], ''))!;
     const kinds = covered.map(shot => `${shot.purpose}|${shot.framing}|${shot.who.join('+')}${shot.cover ? '|cover' : ''}`);
     // As its text plans it (wide, both lines, her reaction: a head shot on her already, so no
     // second close), then his reaction.
@@ -58,7 +58,7 @@ describe('Cover this moment', () => {
   it('a board edit afterwards keeps the coverage and the card on its shot', () => {
     const short = made();
     const scene = sceneOf(short.script.source, /KITCHEN/);
-    const covered = coverMomentShots(scene, short.shots, ['MARA'])!;
+    const covered = coverMomentShots(scene, short.shots, ['MARA'], shotIdsInUse({ id: '' }, [], ''))!;
     const shots: PlannedShot[] = [...short.shots.filter(shot => shot.sceneId !== scene.id), ...covered];
     const script = { ...short.script, shots };
     // A word added to the beat on the board (not a new moment).

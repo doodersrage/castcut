@@ -22,7 +22,9 @@ import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import {
   clearHeldMaxJobs,
   heldJobRegistration,
+  heldMaxFlushStatus,
   isComfyQueueIdle,
+  notifyHeldMaxDropped,
   removeHeldMaxJob,
   HELD_MAX_JOBS_LIMIT,
   restoreClearedHeldMaxJobs,
@@ -142,6 +144,7 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
     setStatus(`Flushing ${jobs.length} held Best job(s)…`);
     const gallery = loadComfyGallery();
     let flushed = 0;
+    let dropped = 0;
     try {
       for (const job of jobs) {
         if (job.kind === 'generate') {
@@ -196,6 +199,7 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
         const entry = gallery.find(item => item.id === job.entryId);
         if (!entry) {
           removeHeldMaxJob(job.id);
+          dropped += 1;
           continue;
         }
         const result =
@@ -221,11 +225,8 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
           flushed += 1;
         }
       }
-      setStatus(
-        flushed > 0
-          ? `Flushed ${flushed} held Best job(s).`
-          : 'No held Best jobs could be flushed yet.'
-      );
+      if (dropped > 0) notifyHeldMaxDropped(dropped);
+      setStatus(heldMaxFlushStatus(flushed, dropped));
     } finally {
       flushingRef.current = false;
       setFlushing(false);

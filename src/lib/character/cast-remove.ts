@@ -43,6 +43,27 @@ export type RemovedCastSnapshot = {
   links?: ReturnType<typeof castLinksTo>;
 };
 
+/**
+ * How long a removed Cast's pictures still count as in use: well past the Undo notice, which stays
+ * up while the pointer or focus is on it. In memory, as the Undo is. After that they are free.
+ */
+export const REMOVED_CAST_HOLD_MS = 10 * 60_000;
+
+const recentlyRemoved = new Map<string, { character: CharacterRecord; until: number }>();
+
+/** `characters`, and those just removed whose Undo may still bring them back. */
+export function castWithRecentlyRemoved(
+  characters: readonly CharacterRecord[],
+  now = Date.now()
+): CharacterRecord[] {
+  const out = [...characters];
+  for (const [id, held] of recentlyRemoved) {
+    if (held.until <= now) recentlyRemoved.delete(id);
+    else if (!characters.some(character => character.id === id)) out.push(held.character);
+  }
+  return out;
+}
+
 /** Build the K1/K2/K3 counted question from a live `CharacterRecord`. */
 export function castRemoveQuestionFor(character: CharacterRecord): LossQuestionInput {
   const sessionId = roleplayLibraryIdFromCharacter(character.id);
@@ -70,6 +91,10 @@ export function forgetCastWithStorySession(id: string): RemovedCastSnapshot | nu
   const existingSession = sessionId ? (storySessionHook?.get(sessionId) ?? null) : null;
   const snapshotSession = existingSession ? structuredClone(existingSession) : null;
   const links = castLinksTo(record.id);
+  recentlyRemoved.set(record.id, {
+    character: snapshotCharacter,
+    until: Date.now() + REMOVED_CAST_HOLD_MS,
+  });
   const { roleplaySessionId, wasActive } = forgetCharacterRecord(record.id);
   if (roleplaySessionId) {
     storySessionHook?.remove(roleplaySessionId);

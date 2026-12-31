@@ -1320,6 +1320,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           {
             ...(stillOpts ?? {}),
             ...(stillOpts ? { castPlateReference: true } : {}),
+            ...(leadIsMan() ? { leadIsMan: true } : {}),
             // The strong edit opener says the wardrobe may change — not from a dressed plate.
             ...(stillOpts && fromDressPlate ? { turboEditStrength: 'balanced' as const } : {}),
             // A face crop is filename-only (no size probe) — without this the latent fell back
@@ -1703,6 +1704,7 @@ export function useRoleplayBeatQueueCore(options: UseRoleplayBeatQueueOptions) {
           {
             ...(stillOpts ?? {}),
             ...(stillOpts ? { castPlateReference: true } : {}),
+            ...(leadIsMan() ? { leadIsMan: true } : {}),
             ...(stillOpts && fromDressPlate ? { turboEditStrength: 'balanced' as const } : {}),
             // A face crop is filename-only (no size probe) — without this the latent fell back
             // to a square 1536², squeezed the 3:4 pose guide and flipped a bent pose upside down.

@@ -100,6 +100,20 @@ describe('a Short’s moments written with their dialogue (Step 5c)', () => {
     assert.equal(moment!.daySlot, 'morning');
   });
 
+  it('gives the written scene’s shots no id another scene’s shot has', () => {
+    const short = dayAsShort({ day, castId: 'mara', leadName: 'Mara', now: 1000 })!;
+    const [kitchen, beach] = parseScript(short.script.source).scenes;
+    // The beach had the kitchen's heading when its shot got its id.
+    const shots = short.shots.map(shot =>
+      shot.sceneId === beach!.id ? { ...shot, id: `${kitchen!.id}~1` } : shot
+    );
+    const written = 'INT. KITCHEN - MORNING\n\nMara pours two cups.\n\nMARA\nIs one of those mine?\n';
+    const out = withMomentDialogue({ script: { ...short.script, shots }, scenes: short.scenes, slotId: 'morning', written, castId: 'mara', leadName: 'Mara', people: [], now: 2000 })!;
+    const ids = out.script.shots!.map(shot => shot.id);
+    assert.equal(new Set(ids).size, ids.length, ids.join(' '));
+    assert.ok(out.script.shots!.some(shot => shot.sceneId === beach!.id && shot.id === `${kitchen!.id}~1`));
+  });
+
   it('writes nothing for a moment with no scene in the short, or text that isn’t one scene', () => {
     const short = dayAsShort({ day, castId: 'mara', leadName: 'Mara', now: 1000 })!;
     const script = { ...short.script, shots: short.shots };

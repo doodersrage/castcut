@@ -26,6 +26,8 @@ export type SystemTrayMessage = {
   buttons?: Array<{ label: string; onClick: () => void }>;
   /** No auto-dismiss — stays until the user closes it (failures). */
   sticky?: boolean;
+  /** Never replaced or pushed out by another notice: it has words that are nowhere else. */
+  keep?: boolean;
   at: number;
 };
 
@@ -86,6 +88,8 @@ export function pushSystemTrayMessage(input: {
   ttlMs?: number;
   /** Shown with Activity notifications off too: work may be lost. */
   always?: boolean;
+  /** Never replaced or pushed out by another notice: it has words that are nowhere else. */
+  keep?: boolean;
 }): string | null {
   const text = input.text.trim();
   if (!text || typeof window === 'undefined') {
@@ -114,17 +118,19 @@ export function pushSystemTrayMessage(input: {
       : {}),
     ...(input.buttons?.length ? { buttons: input.buttons } : {}),
     ...(ttl <= 0 ? { sticky: true } : {}),
+    ...(input.keep ? { keep: true } : {}),
     at: Date.now(),
   };
   // The same notice again (a retry loop failing the same way) replaces the old one.
-  const rest = messages.filter(message => message.text !== text || message.tone !== tone);
+  const rest = messages.filter(
+    message => message.keep || message.text !== text || message.tone !== tone
+  );
   const next = [entry, ...rest];
-  // Too many: the oldest goes, but not one that stays until its pusher takes it away.
-  if (next.length > MAX_VISIBLE) {
-    next.splice(
-      next.findLastIndex(message => !message.buttons),
-      1
-    );
+  // Too many: the oldest goes, but not one that stays until its pusher takes it away. (One to keep
+  // doesn't count, and never goes.)
+  if (next.filter(message => !message.keep).length > MAX_VISIBLE) {
+    const plain = next.findLastIndex(message => !message.keep && !message.buttons);
+    next.splice(plain < 0 ? next.findLastIndex(message => !message.keep) : plain, 1);
   }
   setMessages(next);
   if (ttl > 0) {

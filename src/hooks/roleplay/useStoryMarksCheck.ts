@@ -138,6 +138,7 @@ export function useStoryMarksCheck(options: UseRoleplayBeatQueueOptions): {
             null,
             undefined,
             {
+              ...(leadIsMan() ? { leadIsMan: true } : {}),
               inputImageFilename: before.filename,
               inputImageUrl: before.imageUrl,
               identityLock: false,

@@ -1,4 +1,6 @@
 import { settingsWithLocalSecrets } from '../settings/secret-fields';
+import { whenBrowserStorageReady, isSavedWorkUnread } from './browser-storage';
+import { assertSavedWorkKnown } from './unread-work';
 import type { StorageNamespace } from './namespaces';
 import {
   noteReplacedOnLoad,
@@ -57,6 +59,8 @@ import {
   studioExtrasKeyFields,
   studioExtrasPlainFieldLoaders,
 } from '../app/studio-extras';
+import { getCharacter } from '../character/os';
+import { castFromLink, forgetCastFromLink, keptForLinkedCast } from './linked-cast';
 import {
   buildLoaderMapDiffSamples,
   detectLoaderMapDivergence,
@@ -240,6 +244,8 @@ export async function applyStorageMerge(
   settingsBeforeWait?: SettingsCache
 ): Promise<AutoSyncResult> {
   await initAppDb();
+  await whenBrowserStorageReady();
+  assertSavedWorkKnown();
   const conflicts = await probeStorageConflicts();
   const synced: StorageNamespace[] = [];
 
@@ -274,7 +280,13 @@ export async function applyStorageMerge(
       const server = await loadStudioExtrasFromServer();
       const local = collectStudioExtras();
       if (choice === 'server' && server) {
-        applyStudioExtras(server);
+        // The startup sync's choice for a browser without a Cast or library: its own records and
+        // deletions stay, as when it starts without renders.
+        const { apply, ownRecords } = localStudioExtrasLooksEmpty(local)
+          ? extrasForEmptyStartup(local, server)
+          : { apply: server, ownRecords: false };
+        applyStudioExtras(apply);
+        if (ownRecords) await syncNamespaceToServer(namespace, collectStudioExtras());
         synced.push(namespace);
         continue;
       }
@@ -464,6 +476,7 @@ export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELA
   cancelStartupPullRetry();
   heldSince = null;
   forgetLastStart();
+  forgetCastFromLink();
   startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
@@ -475,6 +488,11 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   const tryNow: HeldSince = { at: pullStartedAt, settingsBeforePull };
   thisTry = tryNow;
   await initAppDb();
+  await whenBrowserStorageReady();
+  // Unreadable saved work: never pull, never mark synced, never clear reset mark, never push (#722).
+  if (isSavedWorkUnread()) {
+    return { synced: [], conflicts: [], skipped: true };
+  }
   const storedBeforePull = heldSince?.storedBeforePull ?? loadSettingsCache();
   tryNow.storedBeforePull = storedBeforePull;
   const health = await fetch('/api/health')
@@ -568,12 +586,24 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     if (serverSettings?.shared) {
       // Settings changed on this page while the pulls ran are kept (mergeStartupServerSettings).
       const current = loadSettingsCache();
-      keptSettingsEdits = [settingsBeforePull, storedBeforePull].some(
-        before => JSON.stringify(before.shared ?? {}) !== JSON.stringify(current.shared ?? {})
-      );
+      // The server's Cast list is in by now: a linked Cast removed on another device isn't kept open.
+      const noted = castFromLink();
+      const link = getCharacter(String(noted?.activeCharacterId ?? '')) ? noted : null;
+      keptSettingsEdits =
+        Object.keys(keptForLinkedCast(link, { ...current.shared }, serverSettings.shared)).length >
+          0 ||
+        [settingsBeforePull, storedBeforePull].some(
+          before => JSON.stringify(before.shared ?? {}) !== JSON.stringify(current.shared ?? {})
+        );
       saveSettingsCache(
         settingsWithLocalSecrets(
-          mergeStartupServerSettings(settingsBeforePull, current, serverSettings, storedBeforePull),
+          mergeStartupServerSettings(
+            settingsBeforePull,
+            current,
+            serverSettings,
+            storedBeforePull,
+            link
+          ),
           current
         )
       );
@@ -610,11 +640,15 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     localSessionStackLooksEmpty(localSettings.shared as Record<string, unknown>)
   ) {
     // With no Cast open on one side the server's face picture is nobody else's, unless a Cast was
-    // opened here since the start began.
+    // opened here since the start began. Keep the settings' own time so start-up doesn't make an
+    // old copy look newer than the server's (#716).
+    const latestLocal = loadSettingsCache();
     const looseFace =
       (settingsBeforePull.shared.activeCharacterId ?? '') ===
-      (localSettings.shared.activeCharacterId ?? '');
-    saveSettingsCache(applyServerSessionStack(localSettings, serverSettings, { looseFace }));
+      (latestLocal.shared.activeCharacterId ?? '');
+    saveSettingsCache(applyServerSessionStack(latestLocal, serverSettings, { looseFace }), {
+      keepTime: true,
+    });
   }
 
   const localExtras = collectStudioExtras();
@@ -624,7 +658,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     localStudioExtrasLooksEmpty(localExtras) &&
     !localStudioExtrasLooksEmpty(serverExtras)
   ) {
-    // Records only this browser has (Short's templates from before they synced) are merged in.
+    // Records only this browser has (a pose saved before a push went out) are merged in.
     const { apply } = extrasForEmptyStartup(localExtras, serverExtras);
     withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply));
   } else if (serverExtras) {

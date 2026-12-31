@@ -23,6 +23,7 @@ import {
 } from './planner';
 import { sceneFromDaySlot, sceneRevised, type SavedScene } from './scenes';
 import { scriptChangedAt, type SavedScript } from './scene-scripts';
+import { newShotIds, shotIdsInUse } from './script-shots';
 import { cueOf } from './short-dialogue';
 import { shortMomentsOf, shortSlotOrder, type ShortMoment } from './short-moments';
 
@@ -82,6 +83,10 @@ export function shortCardsForScriptScenes(input: {
   let shots = [...(script.shots ?? [])];
   const changed: SavedScene[] = [];
   let left = 0;
+
+  // A card's own shot id, unless another scene's shot or Shot has it (its scene had this heading).
+  const newId = (sceneId: string) =>
+    newShotIds(sceneId, shotIdsInUse(script, input.scenes, sceneId))(`${sceneId}-moment`);
 
   const freeCard = (): DaySlotId | null => {
     const unused = board.find(
@@ -194,7 +199,7 @@ export function shortCardsForScriptScenes(input: {
       continue;
     }
     sceneIds.add(id);
-    const shotId = free?.shot.id ?? `${moment.sceneId}-moment`;
+    const shotId = free?.shot.id ?? newId(moment.sceneId);
     if (free) shots = shots.map(shot => (shot.id === shotId ? { ...shot, madeSceneId: id } : shot));
     changed.push({ ...made, fromScript: { scriptId: script.id, sceneId: moment.sceneId, shotId } });
   }

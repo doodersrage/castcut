@@ -133,6 +133,7 @@ export function SceneScriptPart({
           // A shot made a Scene stays listed here (a storyboard is clicked through card by card);
           // its Open goes to it.
           makeScene={page.makeSceneFrom}
+          showStored={page.writeStored}
           openScene={openScene ?? page.openScene}
           prepareRun={page.prepareRun}
           llmBody={sharedLlmRequestBody(vm.shared)}

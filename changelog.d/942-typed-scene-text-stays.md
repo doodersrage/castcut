@@ -1,0 +1,1 @@
+- Script: text you typed in a scene is no longer lost when its editor closes by itself, for example after Undo or when another tab deletes the script. It stays at the top of the page to copy or discard (#942).

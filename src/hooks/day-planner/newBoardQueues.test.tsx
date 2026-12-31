@@ -11,7 +11,9 @@ import { clearSystemTrayMessages, getSystemTrayMessages } from '../../lib/app/sy
 import { loadComfyUiSettings, saveComfyUiSettings } from '../../lib/comfyui/settings';
 import { createBlankCharacter, saveCharacters } from '../../lib/character/os';
 import { saveDayAsShort } from '../../lib/day/scene-links';
-import { loadSceneScriptStore } from '../../lib/day/scene-script-store-client';
+import { clearLocalSceneScripts, loadSceneScriptStore } from '../../lib/day/scene-script-store-client';
+import { normalizeSavedScenes, upsertScene } from '../../lib/day/scenes';
+import { shortPageSyncing as pageSyncing } from '../../lib/day/short-page-syncing';
 import { loadComfyGallery, saveComfyGallery } from '../../lib/gallery/comfyui-gallery';
 import {
   DEFAULT_DAY_TOOL_CACHE,
@@ -221,6 +223,7 @@ before(async () => {
 });
 
 beforeEach(async () => {
+  for (const off of added.splice(0)) off();
   await leave();
   window.localStorage.clear();
   resetBrowserStorageCache();
@@ -394,7 +397,7 @@ describe('a press that makes a new board sends its stills', () => {
     [
       'while it is written',
       whileWriting(other),
-      ['mia’s Short isn’t open any more, so the next short wasn’t made.'],
+      ["mia's Short isn't open any more, so the next short wasn't kept."],
     ],
   ];
   for (const [when, pressed, said] of SWITCHES)
@@ -414,15 +417,19 @@ describe('a press that makes a new board sends its stills', () => {
     root!.unmount();
     root = null;
   };
-  const LEAVES: Array<[string, () => unknown]> = [
-    ['as soon as it is made', async () => (await short.startTomorrow(), goAway())],
-    ['while it is written', whileWriting(() => goAway())],
+  const LEAVES: Array<[string, () => unknown, string[]]> = [
+    ['as soon as it is made', async () => (await short.startTomorrow(), goAway()), []],
+    [
+      'while it is written',
+      whileWriting(() => goAway()),
+      ["mia's next short is written, but its stills aren't made yet."],
+    ],
   ];
-  for (const [when, pressed] of LEAVES)
+  for (const [when, pressed, said] of LEAVES)
     it(`the page left ${when}: nothing is sent`, async () => {
       await start(none, pressed, true);
       assert.equal(sent.length, 0);
-      assert.deepEqual(notices(), []);
+      assert.deepEqual(notices(), said);
     });
   it('pressed twice at once: one set of stills', async () => {
     await start(none, () => (void next(), next()), true);
@@ -683,4 +690,218 @@ describe('Same look by a link, over a Short with a script and a moment without a
           if (!theme) assert.doesNotMatch(JSON.stringify([day().slots, own]), /mine at/);
           assert.equal(cut, 0);
         });
+});
+
+/** Another save of the page's, until the row is over. */
+const added: Array<() => void> = [];
+const shortPageSyncing = (...args: Parameters<typeof pageSyncing>) =>
+  void added.push(pageSyncing(...args));
+
+describe('what is changed on a Short just before a new one takes its place (#1074)', () => {
+  const CHANGES = [
+    ['an outfit', { wardrobeId: 'coat-1074' }, /coat-1074/],
+    ['a line', { line: 'Said just now.' }, /Said just now\./],
+    ['a pose', { poseLayout: 'pose-1074' }, /pose-1074/],
+  ] as const;
+  const PRESSES: Array<[string, () => unknown]> = [
+    ['the next short', next],
+    ['the next short, no LLM', () => ((llm = false), next())],
+    ['the same look', same],
+  ];
+  for (const [press, run] of PRESSES)
+    for (const [what, change, kept] of CHANGES)
+      it(`${press}: ${what} is kept in the old Short's script`, async () => {
+        link('mia');
+        const { scriptId } = day().shortLink!;
+        await start(
+          none,
+          async () => {
+            if (/no LLM|look/.test(press)) {
+              short.updateSlot('night', change as never);
+              return run();
+            }
+            let answered!: () => void;
+            gate = new Promise(done => (answered = done));
+            const pressed = run();
+            while (!calls) await soon(5);
+            short.updateSlot('night', change as never);
+            await soon();
+            answered();
+            await pressed;
+          },
+          false
+        );
+        const old = loadSceneScriptStore().scripts.find(({ id }) => id === scriptId);
+        const scenes = (loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? []).filter(
+          ({ fromScript }) => fromScript?.scriptId === scriptId
+        );
+        assert.match(JSON.stringify([old, scenes]), kept);
+        assert.match(JSON.stringify([old, scenes]), /mia makes tea/, 'its own words');
+        assert.notEqual(day().shortLink?.scriptId, scriptId);
+        sentIsTheBoard();
+      });
+
+  /** Presses while `change` is made: before the press, or while the next short is written. */
+  const pressAfter = (press: string, run: () => unknown, change: () => unknown) => async () => {
+    if (/no LLM|look/.test(press)) {
+      await change();
+      return run();
+    }
+    let answered!: () => void;
+    gate = new Promise(done => (answered = done));
+    const pressed = run();
+    while (!calls) await soon(5);
+    await change();
+    await soon();
+    answered();
+    await pressed;
+  };
+  const shotsOf = (scriptId: string) =>
+    normalizeSavedScenes(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes).filter(
+      ({ fromScript }) => fromScript?.scriptId === scriptId
+    );
+  /** A moment's line, changed on Shot in another tab. */
+  const onShot = (scriptId: string, where: string) => {
+    const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+    const shot = shotsOf(scriptId).find(({ fromDaySlot }) => fromDaySlot === where)!;
+    const slot = { ...shot.slot, line: 'Said on Shot.' };
+    const next = { ...shot, slot, updatedAt: Date.now() + 5 };
+    const scenes = upsertScene(normalizeSavedScenes(cache.scenes), next);
+    saveToolSettings('scene', { ...cache, scenes });
+  };
+  for (const [press, run] of PRESSES)
+    for (const where of ['night', 'morning'] as const)
+      it(`${press}: a line changed on Shot in another tab (${where}) and an outfit on the card are both kept`, async () => {
+        link('mia');
+        const { scriptId } = day().shortLink!;
+        const change = () => (coat(), onShot(scriptId, where));
+        await start(none, pressAfter(press, run, change), false);
+        const slotOf = (id: string) => shotsOf(scriptId).find(s => s.fromDaySlot === id)!.slot;
+        assert.equal(slotOf(where).line, 'Said on Shot.');
+        assert.equal(slotOf('night').wardrobeId, 'coat-1074');
+        assert.notEqual(day().shortLink?.scriptId, scriptId);
+        sentIsTheBoard();
+      });
+
+  for (const where of ['night', 'morning'] as const)
+    it(`no press: a line changed on Shot in another tab (${where}) while an outfit on the card waits: both are kept`, async () => {
+      link('mia');
+      const { scriptId } = day().shortLink!;
+      const change = () => (coat(), onShot(scriptId, where));
+      await start(none, async () => (change(), await soon(2500)), false);
+      const slotOf = (id: string) => shotsOf(scriptId).find(s => s.fromDaySlot === id)!.slot;
+      assert.equal(slotOf(where).line, 'Said on Shot.');
+      assert.equal(slotOf('night').wardrobeId, 'coat-1074');
+      assert.equal(day().slots!.find(({ id }) => id === where)!.line, 'Said on Shot.');
+      assert.equal(day().shortLink?.scriptId, scriptId);
+    });
+
+  const coat = () => short.updateSlot('night', { wardrobeId: 'coat-1074' } as never);
+  const NOT_SAVED: Array<[string, () => unknown]> = [
+    [
+      'the save returns an error',
+      () => {
+        coat();
+        shortPageSyncing(() => ({ error: 'The script could not be kept — try again.' }));
+      },
+    ],
+    [
+      'the save throws',
+      () => {
+        coat();
+        shortPageSyncing(() => {
+          throw new Error('no room');
+        });
+      },
+    ],
+    [
+      'its script isn’t in this browser',
+      () => {
+        coat();
+        clearLocalSceneScripts();
+      },
+    ],
+    [
+      'the board has another Cast’s mark',
+      () => {
+        coat();
+        short.updateToolSettings({ dayMood: day().dayMood });
+        saveToolSettings('day', { stillsCharacterId: 'nora' } as never);
+      },
+    ],
+  ];
+  for (const [press, run] of PRESSES)
+    for (const [why, change] of NOT_SAVED) {
+      // (The next short is refused for that mark already.)
+      if (/mark/.test(why) && !/look/.test(press)) continue;
+      it(`${press}: ${why}, so the Short stays, and it is said`, async () => {
+        link('mia');
+        const { scriptId } = day().shortLink!;
+        await start(none, pressAfter(press, run, change), false);
+        assert.equal(sent.length, 0);
+        assert.equal(day().shortLink?.scriptId, scriptId);
+        const night = day().slots!.find(({ id }) => id === 'night')!;
+        assert.equal(night.wardrobeId, 'coat-1074');
+        assert.match(night.sceneHints!, /mia makes tea/);
+        assert.doesNotMatch(short.filmStatus ?? '', /./);
+        if (/look/.test(press)) {
+          assert.deepEqual(notices(), []);
+          assert.match(short.error ?? '', /^The last change to this Short couldn't be saved/);
+          return;
+        }
+        assert.deepEqual(notices(), [
+          "mia's Short has a change that couldn't be saved in its script, so the next short wasn't kept.",
+        ]);
+        const [{ buttons } = {}] = getSystemTrayMessages();
+        assert.deepEqual(
+          (buttons ?? []).map(({ label }) => label),
+          /no LLM/.test(press) ? [] : ['Copy it']
+        );
+      });
+    }
+  const SAFE: Array<[string, () => unknown]> = [
+    [
+      'nothing is waiting, its script not in this browser',
+      () => clearLocalSceneScripts(),
+    ],
+    [
+      'a board without moments',
+      () => {
+        for (const id of ids) short.updateSlot(id as never, { location: '', sceneHints: '' });
+      },
+    ],
+  ];
+  for (const [what, change] of SAFE)
+    it(`the same look: ${what}: it is replaced`, async () => {
+      link('mia');
+      const { scriptId } = day().shortLink!;
+      await start(none, pressAfter('look', same, change), false);
+      assert.equal(short.error, null);
+      assert.notEqual(day().shortLink?.scriptId, scriptId);
+      sentIsTheBoard();
+    });
+
+  it('the page left while the next short is written: it says that no still is made yet', async () => {
+    let answered!: () => void;
+    gate = new Promise(done => (answered = done));
+    await start(
+      none,
+      async () => {
+        const pressed = next();
+        while (!calls) await soon(5);
+        root!.unmount();
+        root = null;
+        answered();
+        await pressed;
+      },
+      true
+    );
+    assert.match(day().slots![0]!.sceneHints!, /LATE/);
+    assert.equal(sent.length, 0);
+    const [notice, ...more] = getSystemTrayMessages();
+    assert.equal(more.length, 0);
+    assert.equal(notice?.text, "mia's next short is written, but its stills aren't made yet.");
+    assert.equal(notice?.href, '/day');
+    assert.equal(notice?.sticky, true);
+  });
 });

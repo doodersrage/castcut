@@ -14,6 +14,7 @@ import type { EpisodeCastMember, EpisodeOutline } from './episode-writer';
 import { normalizeDaySlots, type DaySlot, type DaySlotId } from './planner';
 import { sceneRevised, type SavedScene } from './scenes';
 import { scriptChangedAt, type SavedScript } from './scene-scripts';
+import { shotIdsInUse } from './script-shots';
 import { replannedMomentShots } from './short-scene-edit';
 import { shortMomentsOf } from './short-moments';
 import { oneSlipApart } from './name-slip';
@@ -189,6 +190,27 @@ export function withKnownCues(written: string, names: readonly string[]): string
     .join('\n');
 }
 
+/**
+ * A moment's scene as its script has it now, to see later whether a person changed it: its whole
+ * text below the heading, its heading, and what is said in it by whom. Undefined when it has none. Pure.
+ */
+export function momentSceneText(
+  script: SavedScript | undefined,
+  scenes: readonly SavedScene[],
+  slotId: DaySlotId
+): { text: string; heading: string; said: string } | undefined {
+  if (!script) return undefined;
+  const moment = shortMomentsOf(script, scenes).find(entry => entry.daySlot === slotId);
+  const scene =
+    moment && parseScript(script.source).scenes.find(entry => entry.id === moment.sceneId);
+  if (!moment || !scene) return undefined;
+  return {
+    text: script.source.split('\n').slice(scene.from, scene.to).join('\n').trim(),
+    heading: scene.heading,
+    said: JSON.stringify(moment.lines),
+  };
+}
+
 export function withMomentDialogue(input: {
   script: SavedScript;
   scenes: readonly SavedScene[];
@@ -235,6 +257,7 @@ export function withMomentDialogue(input: {
   const planned = replannedMomentShots(
     moment.shots.map(entry => entry.shot),
     scene,
+    shotIdsInUse(input.script, input.scenes, moment.sceneId),
     undefined,
     old,
     { markByRules: true }

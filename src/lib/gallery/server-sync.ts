@@ -6,9 +6,9 @@ import {
 } from '../storage/sync';
 import { refreshSharedHealth } from '../storage/shared-health-poll';
 import { isSettingsSyncedWithServer, pushAfterServerPull } from '../settings/push-flush';
-import { capGalleryEntriesForLocalStorage } from './cap';
+import { whenBrowserStorageReady } from '../storage/browser-storage';
 import { loadCharacters } from '../character/os';
-import { collectGalleryProtectedEntryIds } from './protected-ids';
+import { capGalleryForSavedWork } from './protected-ids';
 import { MAX_GALLERY_ENTRIES } from './comfyui-gallery-storage-meta';
 import { isGalleryEntryHidden, pictureCheckHold, sweepAdultCheck } from './adult-check';
 import { PICTURE_CHECK_SINCE, pictureCheckHoldWanted } from './picture-check';
@@ -185,7 +185,8 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
   const { loadComfyGallery, saveComfyGalleryAsync } = await import('./comfyui-gallery');
   // The whole local gallery, not the first-paint page, so an in-sync server can skip resending it.
   const { awaitFullGalleryHydration } = await import('./db-store');
-  await awaitFullGalleryHydration();
+  // And the saved work, which says what is in use when the merge passes the size limit (#697).
+  await Promise.all([awaitFullGalleryHydration(), whenBrowserStorageReady()]);
   const [galleryPull, deletedPull] = await Promise.all([
     pullNamespaceFromServerResult<ComfyGalleryEntry[]>(GALLERY_NAMESPACE, loadComfyGallery()),
     pullNamespaceFromServerResult<string[] | { ids?: string[] }>(
@@ -240,8 +241,7 @@ export async function pullAndMergeGalleryFromServer(): Promise<GalleryServerPull
     };
   }
 
-  const protectedIds = collectGalleryProtectedEntryIds(merged, loadCharacters());
-  const capped = capGalleryEntriesForLocalStorage(merged, MAX_GALLERY_ENTRIES, protectedIds);
+  const capped = capGalleryForSavedWork(merged, MAX_GALLERY_ENTRIES, loadCharacters());
   await saveComfyGalleryAsync(capped.kept);
 
   // Only from a merge with the server's deletion list (a failed pull of it read as empty, and the
@@ -377,6 +377,16 @@ export type GalleryServerPushResult = {
 export async function pushGalleryToServer(): Promise<GalleryServerPushResult> {
   if (typeof window === 'undefined') {
     return { ok: false, count: 0 };
+  }
+  const { assertSavedWorkKnown } = await import('../storage/unread-work');
+  try {
+    assertSavedWorkKnown();
+  } catch (error) {
+    return {
+      ok: false,
+      count: 0,
+      error: error instanceof Error ? error.message : 'Saved work could not be read.',
+    };
   }
   if (!(await isServerStorageEnabledClient())) {
     return {

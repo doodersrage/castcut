@@ -26,8 +26,8 @@ Common failures, where to click, and what to check in Settings or `.env.local`. 
     ComfyUI runs one job at a time. **Queue** shows what's ahead; quick checks jump ahead of renders.
 
 ??? question "Sharpen & smooth, or another clip step, never finishes"
-    ffmpeg 9.1 can hang on some clips. Use ffmpeg 9.0.x, or the Docker image, until a fixed ffmpeg
-    release is out. `ffmpeg -version` shows which one you have. **Cancel** ends
+    Before v4.90.0, ffmpeg 9.1 could hang on some clips: update Castcut. `ffmpeg -version` shows
+    which ffmpeg you have. **Cancel** ends
     Sharpen & smooth, Make more realistic, Make a sound, Lip-sync, Dance to music and Copy moves
     (except when it carries a clip on). Castcut also ends these, and a film,
     once ffmpeg has made no progress for 20 minutes.

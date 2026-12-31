@@ -124,6 +124,7 @@ export const SHARDS = {
     'stale-takes.spec.ts',
     'sw-cache-accounts.spec.ts',
     'talking-places.spec.ts',
+    'unsaved-edits.spec.ts',
     'workflow-heal-auth.spec.ts',
   ],
   6: [
@@ -152,7 +153,9 @@ export const SHARDS = {
     'starter-ask-first.spec.ts',
     'startup-resume-signin.spec.ts',
     'sticky-bars.spec.ts',
+    'startup-old-copy.spec.ts',
     'storage-page.spec.ts',
+    'unread-saved-work.spec.ts',
     'story-cast-bleed.spec.ts',
     'story-link-keeps-cast.spec.ts',
     'two-tabs.spec.ts',

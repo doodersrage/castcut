@@ -1,0 +1,1 @@
+- Storage: when Castcut can't read the work saved in the browser, it tries once more after a second, stops saving over it (including start-up sync, deletes and page-close journals), refuses restore/import/new ComfyUI renders until reloaded, and shows a notice with Reload (and troubleshooting help if reloading didn't fix it) (#715, #722).

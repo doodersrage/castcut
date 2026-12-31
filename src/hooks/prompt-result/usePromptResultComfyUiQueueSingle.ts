@@ -184,6 +184,9 @@ export function usePromptResultComfyUiQueueSingle(
         if (options?.regionalSlots?.length && runtime) {
           runtime.regionalSlots = options.regionalSlots;
         }
+        if (options?.leadIsMan === true && runtime) {
+          runtime.leadIsMan = true;
+        }
 
         const { positive: preparedPrompt, negative: negativePrompt } = await prepareQueuePrompts({
           model: queueModel,

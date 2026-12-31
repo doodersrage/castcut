@@ -7,7 +7,13 @@
  */
 
 import type { ScriptElement, ScriptScene } from '../script/parse';
-import { draftShots, sceneSeenSpeakers, type PlannedShot } from './script-shots';
+import {
+  draftShots,
+  newShotIds,
+  sceneSeenSpeakers,
+  type PlannedShot,
+  type ShotIdsInUse,
+} from './script-shots';
 
 /** What the card says now, and the line it said before (to find it in the scene). */
 export type MomentSceneEdit = {
@@ -133,6 +139,8 @@ const actionOf = (scene: ScriptScene) =>
 export function replannedMomentShots(
   before: readonly PlannedShot[],
   scene: ScriptScene,
+  /** shotIdsInUse of the script, for this scene. */
+  inUse: ShotIdsInUse,
   lineSwap?: { speaker: string; from?: string; to?: string },
   /** The scene as it was, when it was written again whole (Write it). */
   sceneBefore?: ScriptScene,
@@ -171,16 +179,15 @@ export function replannedMomentShots(
     };
   });
   // A new shot's id must not be a carried one's, nor one a dropped shot's Scene still names.
-  const taken = new Set([
-    ...planned.filter((_, index) => carried.has(index)).map(shot => shot.id),
-    ...before.map(shot => shot.id),
-  ]);
-  let n = drafted.length;
+  const newId = newShotIds(
+    scene.id,
+    inUse,
+    drafted.length,
+    before.map(shot => shot.id)
+  );
   const replanned = planned.map((shot, index) => {
     if (carried.has(index)) return shot;
-    let id = shot.id;
-    while (taken.has(id)) id = `${scene.id}~${++n}`;
-    taken.add(id);
+    const id = newId(shot.id);
     const marked = options.markByRules && before.length ? { ...shot, byRules: true } : shot;
     return id === shot.id ? marked : { ...marked, id };
   });
@@ -204,7 +211,9 @@ export function replannedMomentShots(
 export function coverMomentShots(
   scene: ScriptScene,
   shots: readonly PlannedShot[],
-  leadSpeakers: readonly string[]
+  leadSpeakers: readonly string[],
+  /** shotIdsInUse of the script, for this scene. */
+  inUse: ShotIdsInUse
 ): PlannedShot[] | null {
   const own = shots.filter(shot => shot.sceneId === scene.id);
   if (!own.length) return null;
@@ -213,7 +222,7 @@ export function coverMomentShots(
   const lead = seen.find(name => leads.has(name)) ?? [...leads][0] ?? '';
   const other = seen.find(name => !leads.has(name));
   // As a later board edit would plan it (replannedMomentShots): the plan stays as it is then.
-  const planned = replannedMomentShots(own, scene);
+  const planned = replannedMomentShots(own, scene, inUse);
   const anchor = own.find(shot => shot.madeSceneId);
   if (anchor && planned.length && !planned.some(shot => shot.madeSceneId === anchor.madeSceneId)) {
     planned[0] = { ...planned[0]!, id: anchor.id, madeSceneId: anchor.madeSceneId };
@@ -222,14 +231,13 @@ export function coverMomentShots(
   // empty place a beat with no name in it would otherwise read as.
   const wideAt = planned.findIndex(shot => shot.framing === 'full');
   if (wideAt >= 0) planned[wideAt] = { ...planned[wideAt]!, cover: true };
-  const taken = new Set([...shots.map(shot => shot.id), ...planned.map(shot => shot.id)]);
-  let n = planned.length;
-  const nextId = () => {
-    let id = `${scene.id}~c${++n}`;
-    while (taken.has(id)) id = `${scene.id}~c${++n}`;
-    taken.add(id);
-    return id;
-  };
+  const newId = newShotIds(
+    scene.id,
+    inUse,
+    planned.length,
+    [...shots, ...planned].map(shot => shot.id)
+  );
+  const nextId = () => newId(undefined, 'c');
   const has = (match: (shot: PlannedShot) => boolean) => planned.some(match);
   const added: PlannedShot[] = [];
   const action = planned.find(shot => shot.action)?.action;
@@ -270,12 +278,18 @@ export function coverMomentShots(
 export function withLlmMomentPlan(
   current: readonly PlannedShot[],
   llm: readonly PlannedShot[],
-  sceneId: string
+  sceneId: string,
+  /** shotIdsInUse of the script, for this scene. */
+  inUse: ShotIdsInUse
 ): PlannedShot[] {
   const kept = current.filter(shot => !shot.byRules || shot.madeSceneId);
   const unused = [...kept];
-  const taken = new Set(current.map(shot => shot.id));
-  let n = current.length;
+  const newId = newShotIds(
+    sceneId,
+    inUse,
+    current.length,
+    current.map(shot => shot.id)
+  );
   const planned = llm.map(shot => {
     const at = unused.findIndex(was => shotKey(was) === shotKey(shot));
     if (at >= 0) {
@@ -283,10 +297,7 @@ export function withLlmMomentPlan(
       const { byRules: _ruled, ...rest } = was!;
       return rest;
     }
-    let id = shot.id;
-    while (taken.has(id)) id = `${sceneId}~${++n}`;
-    taken.add(id);
-    const { byRules: _ruled, ...fresh } = { ...shot, id, sceneId };
+    const { byRules: _ruled, ...fresh } = { ...shot, id: newId(shot.id), sceneId };
     return fresh;
   });
   return [...planned, ...unused];

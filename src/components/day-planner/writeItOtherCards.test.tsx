@@ -64,10 +64,7 @@ function ShortPage() {
     link: normalizeDayShortLink(day.shortLink),
     updateDay: vm.updateToolSettings,
   } as never);
-  const dialogue = useShortDialogue({
-    character: vm.character,
-    updateDay: vm.updateToolSettings,
-  });
+  const dialogue = useShortDialogue({ character: vm.character });
   useEffect(() => {
     short = vm;
     writer = dialogue;

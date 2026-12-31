@@ -1,0 +1,3 @@
+- Short: a short from an idea, one event, the next short and dialogue no longer land on another Short when you open one while they are being written. You're told instead, and the words of a new short can be copied (#861).
+- Short: when you change a moment's place, action, title or time while a new short or event is being written, your change stays if the new words would replace it. You're told, and the new words can be copied (#861).
+- Short: a scene you change on Script while its dialogue is being written stays as you wrote it, and a note says so (#1073).

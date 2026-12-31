@@ -722,6 +722,224 @@ describe('look plate for a man lead', async () => {
   });
 });
 
+describe('pending outfit plate keeps its Cast (#747)', async () => {
+  const {
+    clearCharacterBodyPlate,
+    setPendingOutfitPlatePromptId,
+    tryAttachPendingOutfitPlate,
+  } = await import('./outfit-plate');
+  const { clearSystemTrayMessages, getSystemTrayMessagesSnapshot } = await import(
+    '../app/system-tray-messages'
+  );
+  const { forgetCharacterRecord, upsertCharacter } = await import('../character/os');
+  const ensureTimers = () => {
+    const win = globalThis.window as unknown as Record<string, unknown>;
+    win.setTimeout ??= () => 0;
+    win.clearTimeout ??= () => undefined;
+  };
+
+  it('1a: starting a plate for another Cast notifies instead of silently discarding the first', () => {
+    ensureTimers();
+    clearSystemTrayMessages();
+    upsertCharacter({ id: 'cast-747-a', name: 'Aldous', version: 1 } as never);
+    setPendingOutfitPlatePromptId('plate-a', 'cast-747-a', 'look-a');
+    setPendingOutfitPlatePromptId('plate-b', 'cast-747-b', 'look-b');
+    const texts = getSystemTrayMessagesSnapshot().map(m => m.text);
+    assert.ok(
+      texts.some(t => t.includes('Aldous') && /Gallery/i.test(t)),
+      `expected notice naming Aldous and Gallery, got: ${JSON.stringify(texts)}`
+    );
+  });
+
+  it('1b: Clear plate for Cast B does not cancel Cast A’s pending plate', () => {
+    upsertCharacter({ id: 'cast-747-a2', name: 'Aldous', version: 1 } as never);
+    upsertCharacter({
+      id: 'cast-747-b2',
+      name: 'Briony',
+      version: 1,
+      reference: { originalFilename: 'b.png', originalUrl: '/b.png' },
+    } as never);
+    setPendingOutfitPlatePromptId('plate-a2', 'cast-747-a2', 'look-a');
+    clearCharacterBodyPlate('cast-747-b2');
+    const fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+    assert.equal(fitting.pendingOutfitPlatePromptId, 'plate-a2');
+    assert.equal(fitting.pendingOutfitPlateCharacterId, 'cast-747-a2');
+  });
+
+  it('Clear on the Cast page leaves another Cast’s waiting plate alone, and cancels its own', () => {
+    upsertCharacter({ id: 'cast-747-e1', name: 'Aldous', version: 1 } as never);
+    upsertCharacter({
+      id: 'cast-747-e2',
+      name: 'Briony',
+      version: 1,
+      reference: { originalFilename: 'b.png', originalUrl: '/b.png' },
+    } as never);
+    setPendingOutfitPlatePromptId('plate-e1', 'cast-747-e1', 'look-a');
+    assert.equal(clearCharacterLookPlate('cast-747-e2'), true);
+    let fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+    assert.equal(fitting.pendingOutfitPlatePromptId, 'plate-e1');
+    assert.equal(fitting.pendingOutfitPlateCharacterId, 'cast-747-e1');
+    assert.equal(fitting.pendingOutfitPlateLookId, 'look-a');
+    // Its own plate is what the button is for.
+    clearCharacterLookPlate('cast-747-e1');
+    fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+    assert.equal(fitting.pendingOutfitPlatePromptId, undefined);
+  });
+
+  it('a plate started without a Cast doesn’t take over the waiting plate’s Cast', () => {
+    ensureTimers();
+    saveToolSettings('fitting', { ...DEFAULT_FITTING_TOOL_CACHE });
+    setPendingOutfitPlatePromptId('plate-f1', 'cast-747-gone', 'look-a');
+    clearSystemTrayMessages();
+    setPendingOutfitPlatePromptId('plate-f2');
+    const fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+    assert.equal(fitting.pendingOutfitPlatePromptId, 'plate-f2');
+    assert.equal(fitting.pendingOutfitPlateCharacterId, undefined);
+    const texts = getSystemTrayMessagesSnapshot().map(m => m.text);
+    assert.equal(texts.length, 1);
+    assert.equal(texts[0]!.includes('cast-747-gone'), false, 'an id is no name');
+  });
+
+  it('without any Cast open, a finished plate still comes up in Outfit', () => {
+    clearSystemTrayMessages();
+    saveToolSettings('fitting', {
+      ...DEFAULT_FITTING_TOOL_CACHE,
+      pendingOutfitPlatePromptId: 'plate-castless',
+    });
+    saveComfyGallery(
+      [
+        {
+          id: 'g-castless',
+          promptId: 'plate-castless',
+          prompt: 'look',
+          comfyUrl: 'http://127.0.0.1:8188',
+          status: 'completed',
+          queuedAt: Date.now(),
+          images: [{ filename: 'castless.png', subfolder: '', type: 'output' }],
+        },
+      ],
+      { syncRemote: false }
+    );
+    assert.equal(tryAttachPendingOutfitPlate(), true);
+    const fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+    assert.match(fitting.referenceImageUrl ?? '', /castless\.png/);
+    assert.equal(fitting.pendingOutfitPlatePromptId, undefined);
+    assert.equal(getSystemTrayMessagesSnapshot().length, 0);
+  });
+
+  it('1c: finished plate without a recorded owner uses its Gallery entry Cast, else stays in Gallery with notice', () => {
+    clearSystemTrayMessages();
+    upsertCharacter({ id: 'cast-747-c1', name: 'Aldous', version: 1 } as never);
+    upsertCharacter({ id: 'cast-747-c2', name: 'Briony', version: 1 } as never);
+    // Case 1: pending has no owner, Gallery entry names cast-747-c1 -> goes to c1, NOT active c2.
+    saveToolSettings('fitting', {
+      ...DEFAULT_FITTING_TOOL_CACHE,
+      pendingOutfitPlatePromptId: 'plate-no-owner',
+      pendingOutfitPlateCharacterId: undefined,
+    });
+    saveComfyGallery(
+      [
+        {
+          id: 'g-no-owner',
+          promptId: 'plate-no-owner',
+          characterId: 'cast-747-c1',
+          prompt: 'look',
+          comfyUrl: 'http://127.0.0.1:8188',
+          status: 'completed',
+          queuedAt: Date.now(),
+          images: [{ filename: 'aldous.png', subfolder: '', type: 'output' }],
+        },
+      ],
+      { syncRemote: false }
+    );
+    const adopted = tryAttachPendingOutfitPlate('cast-747-c2');
+    assert.equal(adopted, false, 'active Cast B must not adopt Cast A’s plate');
+    assert.match(getCharacter('cast-747-c1')?.reference?.originalUrl ?? '', /aldous\.png/);
+
+    // Case 2: neither pending nor Gallery entry names a Cast -> stays in Gallery with notice.
+    clearSystemTrayMessages();
+    saveToolSettings('fitting', {
+      ...DEFAULT_FITTING_TOOL_CACHE,
+      pendingOutfitPlatePromptId: 'plate-unknown-owner',
+      pendingOutfitPlateCharacterId: undefined,
+    });
+    saveComfyGallery(
+      [
+        {
+          id: 'g-unknown',
+          promptId: 'plate-unknown-owner',
+          prompt: 'look',
+          comfyUrl: 'http://127.0.0.1:8188',
+          status: 'completed',
+          queuedAt: Date.now(),
+          images: [{ filename: 'mystery.png', subfolder: '', type: 'output' }],
+        },
+      ],
+      { syncRemote: false }
+    );
+    const adoptedUnknown = tryAttachPendingOutfitPlate('cast-747-c2');
+    assert.equal(adoptedUnknown, false);
+    assert.equal(loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE).pendingOutfitPlatePromptId, undefined);
+    assert.ok(
+      getSystemTrayMessagesSnapshot().some(m => /no Cast/i.test(m.text) && /Gallery/i.test(m.text))
+    );
+  });
+
+  it('1d: removed Cast gives up plate once with notice; not-yet-arrived Cast waits', () => {
+    clearSystemTrayMessages();
+    // Not yet arrived (never removed): keep pending waiting.
+    setPendingOutfitPlatePromptId('plate-waiting', 'cast-not-arrived-yet');
+    saveComfyGallery(
+      [
+        {
+          id: 'g-waiting',
+          promptId: 'plate-waiting',
+          prompt: 'look',
+          comfyUrl: 'http://127.0.0.1:8188',
+          status: 'completed',
+          queuedAt: Date.now(),
+          images: [{ filename: 'wait.png', subfolder: '', type: 'output' }],
+        },
+      ],
+      { syncRemote: false }
+    );
+    tryAttachPendingOutfitPlate();
+    assert.equal(
+      loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE).pendingOutfitPlatePromptId,
+      'plate-waiting',
+      'not-yet-arrived Cast must keep waiting'
+    );
+
+    // Really removed: give up once with notice.
+    upsertCharacter({ id: 'cast-747-gone', name: 'Gone', version: 1 } as never);
+    setPendingOutfitPlatePromptId('plate-gone', 'cast-747-gone');
+    forgetCharacterRecord('cast-747-gone');
+    saveComfyGallery(
+      [
+        {
+          id: 'g-gone',
+          promptId: 'plate-gone',
+          prompt: 'look',
+          comfyUrl: 'http://127.0.0.1:8188',
+          status: 'completed',
+          queuedAt: Date.now(),
+          images: [{ filename: 'gone.png', subfolder: '', type: 'output' }],
+        },
+      ],
+      { syncRemote: false }
+    );
+    tryAttachPendingOutfitPlate();
+    assert.equal(
+      loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE).pendingOutfitPlatePromptId,
+      undefined,
+      'removed Cast plate is cleared once'
+    );
+    assert.ok(
+      getSystemTrayMessagesSnapshot().some(m => /removed Cast/i.test(m.text) && /Gallery/i.test(m.text))
+    );
+  });
+});
+
 describe('new look plates from the original', () => {
   it('edits the original plate: same person, plain base layer, only the look note changes', async () => {
     const { buildLookPlateEditPrompt, castOriginalPlate } = await import('./outfit-plate');

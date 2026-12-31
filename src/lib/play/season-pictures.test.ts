@@ -6,10 +6,9 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import './features';
-import { capGalleryEntriesForLocalStorage } from '../gallery/cap';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import {
-  collectGalleryProtectedEntryIds,
+  capGalleryForSavedWork,
   collectGalleryReferencedEntryIds,
   galleryEntryIsReferenced,
   galleryReferenceTokens,
@@ -134,11 +133,7 @@ describe('a Short’s season uses its pictures (#691)', () => {
   });
 
   it('the Gallery’s size limit takes another file first', () => {
-    const { evicted } = capGalleryEntriesForLocalStorage(
-      entries,
-      4,
-      collectGalleryProtectedEntryIds(entries, [])
-    );
+    const { evicted } = capGalleryForSavedWork(entries, 4, []);
     assert.deepEqual(ids(evicted), ['loose', 'reel']);
   });
 

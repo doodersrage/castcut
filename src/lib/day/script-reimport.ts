@@ -86,9 +86,9 @@ export function reconcileScript(
   before: ParsedScript,
   after: ParsedScript,
   shots: readonly PlannedShot[] | undefined,
-  madeSceneIds: ReadonlySet<string>
+  madeSceneIds: ReadonlySet<string>,
+  map: ReadonlyMap<string, string> = matchScenes(before, after)
 ): ReimportRow[] {
-  const map = matchScenes(before, after);
   const oldOf = new Map([...map].map(([oldId, newId]) => [newId, oldId]));
   const oldById = new Map(before.scenes.map(scene => [scene.id, scene]));
   const count = (sceneId: string | undefined) => {

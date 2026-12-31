@@ -285,7 +285,13 @@ const ROWS: Record<string, Row | ((serverIs: 'older' | 'newer') => Row)> = {
     ...{ here: 'mia', there: 'mia', open: 'nora', before: true },
     ...{ ends: 'nora', has: undefined },
   },
-  'nora here, mia there': { here: 'nora', there: 'mia', ends: 'nora', has: undefined },
+  // Opened here before the server's settings were saved: the newer side's Cast stays open (#716).
+  'nora here, mia there': serverIs => ({
+    here: 'nora',
+    there: 'mia',
+    ends: serverIs === 'newer' ? 'mia' : 'nora',
+    has: serverIs === 'newer' ? 'mias' : undefined,
+  }),
   'nora here with a face, mia there': serverIs => ({
     here: 'nora',
     set: NORAS,
@@ -356,6 +362,99 @@ describe('a Cast keeps to her own face picture, look, place and seed over a star
       });
     }
   }
+});
+
+describe('a browser without pictures: a link opens nora, mia is open on the server', () => {
+  const noras: Shared = { ...PICKED, identityKind: 'instantid', lockedLocation: 'nora-place' };
+  /** What the link does: nora opened, and noted as the link's. `had`: the Cast open here before. */
+  async function linked(
+    had: 'mia' | 'nora',
+    opened: 'before' | 'during',
+    set: Shared,
+    link = true,
+    elsewhere: (app: Modules) => void = () => {}
+  ) {
+    const app = await start('newer', { activeCharacterId: had, model: 'flux' });
+    app.history.savePromptHistoryStore([]);
+    const there = server.store.get('settings-cache') as { shared: Shared };
+    server.store.set('settings-cache', {
+      ...there,
+      shared: {
+        ...there.shared,
+        ...MIAS,
+        activeCharacterId: 'mia',
+        model: 'qwen',
+        sessionActiveLoraIds: ['mias'],
+        sessionActiveLoraIdsByModel: { flux: ['server'], qwen: ['mias'] },
+      },
+    });
+    const { noteCastFromLink } = await import('./linked-cast');
+    const act = () => {
+      const patch = { ...app.cast.applyCharacterRecord(app.cast.getCharacter('nora')!), ...set };
+      if (link) noteCastFromLink(patch);
+      change(app, patch);
+    };
+    elsewhere(app);
+    if (opened === 'before') act();
+    await startWhile(app, true, opened === 'during' ? act : () => {});
+    await app.sync.autoPushStorageDebounced();
+    const sent = server.store.get('settings-cache') as { shared: Shared };
+    return [
+      ['here', shared(app) as Shared],
+      ['on the server', sent.shared],
+    ] as const;
+  }
+
+  for (const had of ['mia', 'nora'] as const) {
+    for (const opened of ['before', 'during'] as const) {
+      const when = `${had} was open here, the link ${opened} the start`;
+      it(`nora stays, with nothing of mia's: ${when}`, async () => {
+        for (const [where, now] of await linked(had, opened, {})) {
+          assert.equal(now.activeCharacterId, 'nora', where);
+          for (const key of FIELDS) assert.notEqual(now[key], MIAS[key], `${key} ${where}`);
+          // She brings no model or LoRAs of her own: those go on as they are.
+          assert.equal(now.model, 'qwen', where);
+          assert.deepEqual(now.sessionActiveLoraIds, ['mias'], where);
+        }
+      });
+
+      it(`her own face, place and LoRAs stay: ${when}`, async () => {
+        const set = { ...noras, sessionActiveLoraIds: ['noras'] };
+        for (const [where, now] of await linked(had, opened, set)) {
+          for (const key of Object.keys(noras)) assert.equal(now[key], noras[key], where);
+          assert.deepEqual(now.sessionActiveLoraIds, ['noras'], where);
+          const byModel = { flux: ['server'], qwen: ['noras'] };
+          assert.deepEqual(now.sessionActiveLoraIdsByModel, byModel, where);
+        }
+      });
+    }
+  }
+
+  it('nora was open here and removed on another device since: mia opens, here and there', async () => {
+    const rows = await linked('nora', 'before', {}, true, app => {
+      const mia = app.cast.getCharacter('mia')!;
+      const at = Date.now() + 1000;
+      server.store.set('studio-extras', {
+        updatedAt: at,
+        characters: [mia],
+        characterRemovedIds: ['nora'],
+        characterRemovedAt: { nora: at },
+      });
+    });
+    const { getCharacter } = await import('../character/os');
+    assert.equal(Boolean(getCharacter('nora')), false);
+    for (const [where, now] of rows) {
+      assert.equal(now.activeCharacterId, 'mia', where);
+      for (const key of FIELDS) assert.equal(now[key], MIAS[key], `${key} ${where}`);
+    }
+  });
+
+  it('no link: the server’s Cast opens, as before', async () => {
+    for (const [where, now] of await linked('nora', 'before', {}, false)) {
+      assert.equal(now.activeCharacterId, 'mia', where);
+      for (const key of FIELDS) assert.equal(now[key], MIAS[key], `${key} ${where}`);
+    }
+  });
 });
 
 describe('"Merge" in the conflict window, another Cast open on each side', () => {

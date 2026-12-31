@@ -93,9 +93,21 @@ export function editedScript(
   script: SavedScript,
   parsed: ParsedScript,
   source: string,
-  options: { parse: (raw: string) => ParsedScript; madeSceneIds: ReadonlySet<string>; now?: number }
+  options: {
+    parse: (raw: string) => ParsedScript;
+    madeSceneIds: ReadonlySet<string>;
+    now?: number;
+    /** Which scene is which now (script-pairing.ts); unset: by id, else by heading. */
+    map?: ReadonlyMap<string, string>;
+  }
 ): { script: SavedScript; rows: ReimportRow[] } {
-  const rows = reconcileScript(parsed, options.parse(source), script.shots, options.madeSceneIds);
+  const rows = reconcileScript(
+    parsed,
+    options.parse(source),
+    script.shots,
+    options.madeSceneIds,
+    options.map
+  );
   return {
     script: applyReimport(script, source, rows, {
       madeSceneIds: options.madeSceneIds,

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { SHORT_SCENE_SWITCH_KEYS } from '../../src/lib/day/short-scene-switches';
+import { readToolsEdit, withToolsEdit, type ToolsRow } from '../../src/lib/storage/unsaved-tools';
 
 /**
  * Write app KV rows into Dexie so IDB-authoritative keys survive hydrate.
@@ -63,50 +64,49 @@ export async function putAppKv(page: Page, entries: Record<string, unknown>): Pr
  * static file, then edits the tools row. A write the page left unfinished is in its unsaved-writes
  * journal (src/lib/storage/browser-storage.ts), which the app replays before it changes anything.
  * An edit of the older row, stamped now, beat that journal: the Short's new link was dropped and
- * the board made a second Short. So a newer journaled row is the one edited. `edit` runs in the
- * page: it can use nothing from outside itself.
+ * the board made a second Short. So the row is edited with a newer journaled edit in it, and that
+ * edit leaves the journal.
  */
 export async function editStoredTools(
   page: Page,
   edit: (tools: Record<string, Record<string, unknown>>) => void
 ): Promise<void> {
   await page.goto('/manifest.json');
-  await page.evaluate(async source => {
-    const key = 'comfy-prompt-tool-settings-tools-v1';
-    type Tools = { updatedAt?: number; tools: Record<string, Record<string, unknown>> };
-    const journaled: Tools[] = [];
-    for (const name of Object.keys(localStorage)) {
+  const key = 'comfy-prompt-tool-settings-tools-v1';
+  type Write = { key: string; value?: ToolsRow; toolsEdit?: unknown };
+  const { stored, writes } = await page.evaluate(async key => {
+    const writes: Write[] = [];
+    for (const name of Object.keys(localStorage).sort()) {
       if (!name.startsWith('castcut-unsaved-writes-v1:')) continue;
-      const journal = JSON.parse(localStorage.getItem(name) ?? '{}') as {
-        writes?: Array<{ key: string; value?: Tools }>;
-      };
-      for (const write of journal.writes ?? [])
-        if (write.key === key && write.value) journaled.push(write.value);
+      const journal = JSON.parse(localStorage.getItem(name) ?? '{}') as { writes?: Write[] };
+      writes.push(...(journal.writes ?? []).filter(write => write.key === key));
+      const others = (journal.writes ?? []).filter(write => write.key !== key);
+      localStorage.setItem(name, JSON.stringify({ ...journal, writes: others }));
     }
-    await new Promise<void>((resolve, reject) => {
+    const stored = await new Promise<ToolsRow>((resolve, reject) => {
       const request = indexedDB.open('comfy-prompt-studio-v1');
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         const db = request.result;
-        const tx = db.transaction('kv', 'readwrite');
-        const store = tx.objectStore('kv');
-        const get = store.get(key);
+        const get = db.transaction('kv').objectStore('kv').get(key);
+        get.onerror = () => reject(get.error);
         get.onsuccess = () => {
-          const value = [get.result.value as Tools, ...journaled].reduce((newest, entry) =>
-            (entry.updatedAt ?? 0) > (newest.updatedAt ?? 0) ? entry : newest
-          );
-          (new Function(`return (${source})`)() as (tools: Tools['tools']) => void)(value.tools);
-          value.updatedAt = Date.now();
-          store.put({ key, value });
-        };
-        tx.oncomplete = () => {
           db.close();
-          resolve();
+          resolve(get.result.value as ToolsRow);
         };
-        tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('tools edit failed'));
       };
     });
-  }, edit.toString());
+    return { stored, writes };
+  }, key);
+  let row = stored;
+  const storedAt = stored.updatedAt ?? 0;
+  for (const write of writes) {
+    const change = readToolsEdit(write.toolsEdit);
+    if (change && change.updatedAt >= storedAt) row = withToolsEdit(row, change);
+    else if (write.value && (write.value.updatedAt ?? 0) > storedAt) row = write.value;
+  }
+  edit(row.tools as Record<string, Record<string, unknown>>);
+  await putAppKv(page, { [key]: { ...row, updatedAt: Date.now() } });
 }
 
 /**

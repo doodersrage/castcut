@@ -99,6 +99,17 @@ describe('system tray messages (the one notice store)', async () => {
     );
   });
 
+  it('one that keeps words is never replaced or pushed out, however many there are', () => {
+    installWindow();
+    const buttons = [{ label: 'Copy it', onClick() {} }];
+    const keep = () => pushSystemTrayMessage({ text: 'not kept', ttlMs: 0, keep: true, buttons });
+    for (let count = 0; count < 5; count += 1) keep();
+    for (const text of ['one', 'two', 'three', 'four', 'five']) pushSystemTrayMessage({ text });
+    const texts = getSystemTrayMessages().map(message => message.text);
+    assert.equal(texts.filter(text => text === 'not kept').length, 5);
+    assert.deepEqual(texts.slice(0, 4), ['five', 'four', 'three', 'two']);
+  });
+
   it('shows one that must always be seen with notices off, and only that', () => {
     installWindow();
     toastPreference = '0';

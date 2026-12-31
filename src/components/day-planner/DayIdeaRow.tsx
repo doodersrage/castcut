@@ -46,10 +46,11 @@ export default function DayIdeaRow({
   dayMood: string | null | undefined;
   busy?: boolean;
   slotCount: number;
-  onWrite: (premise: string) => Promise<number>;
+  /** How many moments it wrote; null when the Short had changed, so nothing was (a notice says it). */
+  onWrite: (premise: string) => Promise<number | null>;
   /** The event this Day follows, when it is one. */
   event?: DayEvent;
-  onWriteEvent?: (event: string) => Promise<number>;
+  onWriteEvent?: (event: string) => Promise<number | null>;
   onLeaveEvent?: () => void;
   /** Whole day picked while an event runs: fresh whole-day scenes, the event left (as Suggest day). */
   onSwitchToWholeDay?: () => void;
@@ -84,11 +85,13 @@ export default function DayIdeaRow({
     try {
       if (eventMode && onWriteEvent) {
         const written = await onWriteEvent(text);
+        if (written === null) return;
         setNote(
           `${written} moments of one event — edit any of them, then Render the short (or Quick stills). Each moment after the first is made from the one before, and Animate joins the clips.`
         );
       } else {
         const written = await onWrite(text);
+        if (written === null) return;
         setNote(
           written >= slotCount
             ? 'Every moment now follows the idea — check them below, then Render the short (or Quick stills).'

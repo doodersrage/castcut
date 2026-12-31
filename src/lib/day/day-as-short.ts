@@ -36,7 +36,7 @@ import {
   type SceneToolCache,
 } from './scenes';
 import { createScript, scriptChangedAt, type SavedScript } from './scene-scripts';
-import { sceneShowsOthers, type PlannedShot } from './script-shots';
+import { newShotIds, sceneShowsOthers, shotIdsInUse, type PlannedShot } from './script-shots';
 import type { ScriptScene } from '../script/parse';
 import type { DaySlotId } from './planner';
 import { shortMomentHasMore, shortMomentsOf, type ShortMoment } from './short-moments';
@@ -106,10 +106,10 @@ function speakerKey(name: string): string {
 
 /** The moments worth a scene: a place, a beat or a line set (an empty card is left out). */
 function momentsOf(day: Pick<DayToolCache, 'slots' | 'dayLength'>): DaySlot[] {
-  return normalizeDaySlots(day.slots, day.dayLength).filter(
-    slot => slot.location?.trim() || slot.sceneHints?.trim() || slot.line?.trim()
-  );
+  return normalizeDaySlots(day.slots, day.dayLength).filter(isMoment);
 }
+const isMoment = (slot: DaySlot) =>
+  Boolean(slot.location?.trim() || slot.sceneHints?.trim() || slot.line?.trim());
 
 /** A moment's scene as the board writes it: heading, beat, the lead's line. */
 function momentBlock(slot: DaySlot, leadName: string): string {
@@ -249,11 +249,18 @@ export function dayAsShort(input: {
     ? normalizeDaySlots(input.cardBase.slots, input.cardBase.dayLength)
     : [];
   const clashOf = new Map<DaySlotId, MomentField[]>();
-  const daySlots = normalizeDaySlots(input.day.slots, input.day.dayLength).map(slot => {
-    const own = priorMoments.get(slot.id);
-    const synced = syncedSlotOf(priorSceneOf(slot.id));
-    if (!own || !synced) return slot;
-    const base = baseSlots.find(entry => entry.id === slot.id);
+  let sceneOnly = false;
+  const daySlots = normalizeDaySlots(input.day.slots, input.day.dayLength).map(card => {
+    const own = priorMoments.get(card.id);
+    const synced = syncedSlotOf(priorSceneOf(card.id));
+    if (!own || !synced) return card;
+    const base = baseSlots.find(entry => entry.id === card.id);
+    // One that only its Scene changed is the Scene's: the card is just older there. (Not on a card
+    // emptied since: that moment is removed.)
+    const newer =
+      base && isMoment(card) ? momentSceneOnlyFields({ card, base, scene: synced }) : [];
+    if (newer.length) sceneOnly = true;
+    const slot = newer.length ? withFieldsOf(card, synced, newer) : card;
     const fields = new Set<MomentField>([
       ...(base ? momentSceneClashFields({ card: slot, base, scene: synced }) : []),
       ...(input.scriptEditedSince
@@ -270,8 +277,9 @@ export function dayAsShort(input: {
     clashOf.set(slot.id, [...fields]);
     return withFieldsOf(slot, synced, [...fields]);
   });
-  const day: DayToolCache = clashOf.size ? { ...input.day, slots: daySlots } : input.day;
-  const moments = clashOf.size ? orderDaySlots(momentsOf(day), day.slotOrder) : moments0;
+  const changed = sceneOnly || clashOf.size > 0;
+  const day: DayToolCache = changed ? { ...input.day, slots: daySlots } : input.day;
+  const moments = changed ? orderDaySlots(momentsOf(day), day.slotOrder) : moments0;
   // The card as it last went into the short (its Scene's slot): only what changed since is
   // written — a beat rewritten on Script isn't put back by a card that never touched it.
   const syncedOf = (slotId: DaySlotId) =>
@@ -384,6 +392,31 @@ export function dayAsShort(input: {
     const still = (input.day.stills ?? []).find(entry => entry.slotId === slotId);
     return still?.twoTakes && still.promptId ? still.promptId : undefined;
   };
+  // Shot ids already given: a scene keeps its shots' ids under another heading, so this one's
+  // heading can be in the name of another scene's shot, or of a Shot another scene left (#934).
+  // By the scene's id as the script still has it.
+  const inUse = (sceneId: string) =>
+    shotIdsInUse(prior?.script ?? { id: script.id }, prior?.scenes ?? [], sceneId);
+  const stays = new Set([
+    ...[...sceneMoments.values()].map(entry => entry.scene.id),
+    ...entries.flatMap(entry => ('kept' in entry ? entry.kept.id : [])),
+  ]);
+  const theirs = new Set(
+    (prior?.script.shots ?? []).filter(shot => stays.has(shot.sceneId)).map(shot => shot.id)
+  );
+  const momentShotId = (sceneId: string, before: SavedScene | undefined): string => {
+    const id = `${sceneId}-moment`;
+    const had = before?.fromScript?.shotId;
+    const named = (prior?.scenes ?? []).some(
+      scene =>
+        scene.id !== before?.id &&
+        scene.fromScript?.scriptId === script.id &&
+        scene.fromScript.shotId === id
+    );
+    if (!theirs.has(id) && (had === id || !named)) return id;
+    if (had && !theirs.has(had) && !had.endsWith('-card')) return had;
+    return newShotIds(sceneId, inUse(sceneId))();
+  };
   moments.forEach((slot, index) => {
     const sceneId = sceneOfSlot.get(slot.id)!.id;
     const before = prior?.scenes.find(
@@ -396,6 +429,7 @@ export function dayAsShort(input: {
       ? replannedMomentShots(
           own.moment.shots.map(entry => entry.shot),
           sceneOfSlot.get(slot.id)!,
+          inUse(own.scene.id),
           lineBefore !== slot.line
             ? { speaker: leadSpeaker, from: lineBefore, to: slot.line }
             : undefined,
@@ -407,7 +441,7 @@ export function dayAsShort(input: {
     const untied = Boolean(own && before?.fromScript?.shotId?.endsWith('-card'));
     const shotId =
       planned?.find(shot => before && shot.madeSceneId === before.id)?.id ??
-      (untied ? `${sceneId}-card` : `${sceneId}-moment`);
+      (untied ? `${sceneId}-card` : momentShotId(sceneId, before));
     const byPosition = `scene-${script.id}-${index + 1}`;
     const id = before?.id ?? (taken.has(byPosition) ? `scene-${script.id}-${slot.id}` : byPosition);
     taken.add(id);
@@ -1120,6 +1154,38 @@ export function momentClashFields(input: {
   return fields;
 }
 
+const flatText = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+const momentFieldValues = (slot: DaySlot): Record<MomentField, string> => ({
+  heading: dayMomentHeading(slot),
+  beat: flatText(slot.sceneHints),
+  line: flatText(slot.line),
+});
+const MOMENT_FIELDS = ['heading', 'beat', 'line'] as const;
+/**
+ * The fields a card changed since `base`. Its title, its time and all of its place count, also
+ * where the heading says the same: they go with the heading (withFieldsOf).
+ */
+function cardChangedFields(card: DaySlot, base: DaySlot): MomentField[] {
+  const [now, was] = [momentFieldValues(card), momentFieldValues(base)];
+  const placed = (['location', 'label', 'timeOfDay'] as const).some(
+    key => flatText(card[key]) !== flatText(base[key])
+  );
+  return MOMENT_FIELDS.filter(
+    field => now[field] !== was[field] || (field === 'heading' && placed)
+  );
+}
+
+/** The fields of a moment that only its Scene changed since the board last matched the short. Pure. */
+function momentSceneOnlyFields(input: {
+  card: DaySlot;
+  base: DaySlot;
+  scene: DaySlot;
+}): MomentField[] {
+  const [base, scene] = [momentFieldValues(input.base), momentFieldValues(input.scene)];
+  const edited = cardChangedFields(input.card, input.base);
+  return MOMENT_FIELDS.filter(field => !edited.includes(field) && scene[field] !== base[field]);
+}
+
 /**
  * The fields of a moment that its card and its Scene both changed since the board last matched
  * the short (`base`: the card then), each to something else. Empty: no clash. Pure.
@@ -1130,18 +1196,12 @@ export function momentSceneClashFields(input: {
   /** The Scene's own shot (syncedSlotOf: the card as the script last took it, or edited since). */
   scene: DaySlot;
 }): MomentField[] {
-  const flat = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
-  const values = (slot: DaySlot): Record<MomentField, string> => ({
-    heading: dayMomentHeading(slot),
-    beat: flat(slot.sceneHints),
-    line: flat(slot.line),
-  });
-  const card = values(input.card);
-  const base = values(input.base);
-  const scene = values(input.scene);
-  return (['heading', 'beat', 'line'] as const).filter(
-    field =>
-      card[field] !== base[field] && scene[field] !== base[field] && card[field] !== scene[field]
+  const card = momentFieldValues(input.card);
+  const base = momentFieldValues(input.base);
+  const scene = momentFieldValues(input.scene);
+  const edited = cardChangedFields(input.card, input.base);
+  return MOMENT_FIELDS.filter(
+    field => edited.includes(field) && scene[field] !== base[field] && card[field] !== scene[field]
   );
 }
 

@@ -2,9 +2,12 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { getCharacter, loadCharacters, type CharacterRecord } from '@/lib/character/os';
-import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings';
+import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
+import { landPlan, planRefusal, sayPlanNotLanded, startPlan } from '@/lib/day/late-take-client';
+import { momentReplaced } from '@/lib/day/board-owner';
+import { planNoticeText, type LateRefusal } from '@/lib/day/late-take';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import { dayMoodTone, episodeSceneTail } from '@/lib/day/episode-writer';
 import { SCENE_EDITOR_DEFAULT, checkWrittenScene } from '@/lib/day/scene-check';
@@ -19,6 +22,7 @@ import { normalizeDaySlots, type DaySlot, type DaySlotId } from '@/lib/day/plann
 import {
   momentDialogueOutline,
   momentPeople,
+  momentSceneText,
   withMomentDialogue,
   type MomentPerson,
 } from '@/lib/day/short-dialogue';
@@ -67,11 +71,8 @@ function fingerprintWithLine(
  * time, each kept as it lands, so Stop keeps what is written. The short is brought up to the
  * board first, so the scenes written are the cards'.
  */
-export function useShortDialogue(input: {
-  character: CharacterRecord | null | undefined;
-  updateDay: (patch: Partial<DayToolCache>) => void;
-}) {
-  const { character, updateDay } = input;
+export function useShortDialogue(input: { character: CharacterRecord | null | undefined }) {
+  const { character } = input;
   const [state, setState] = useState<ShortDialogueState>({ writing: null, note: null });
   const stopRef = useRef(false);
 
@@ -80,6 +81,16 @@ export function useShortDialogue(input: {
       const castId = character?.id ?? '';
       const leadName = character?.name?.trim() ?? '';
       if (!castId || !leadName) return;
+      // Another Short on the board by now: it isn't this one's idea, nor its dialogue.
+      const started = startPlan(castId);
+      const refused = planRefusal(started);
+      if (refused) {
+        setState({
+          writing: null,
+          note: planNoticeText(leadName, refused, "its dialogue wasn't written"),
+        });
+        return;
+      }
       stopRef.current = false;
       // The board as Write it left it, its short brought up to it.
       let day = loadDayBoard();
@@ -97,8 +108,30 @@ export function useShortDialogue(input: {
         return;
       }
       let link = synced.link;
-      updateDay({ shortLink: link });
+      landPlan(started, () => ({ shortLink: link }), { moments: [] });
+      const target = { ...started, scriptId: link.scriptId };
       day = { ...day, shortLink: link };
+      /** Each moment's line and beat, on its card and on its Scene; its scene's text. */
+      const momentNow = (slotId: DaySlotId) => {
+        const card = normalizeDaySlots(day.slots, day.dayLength).find(slot => slot.id === slotId);
+        const scenes = normalizeSavedScenes(
+          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes
+        );
+        const scene = scenes.find(
+          entry => entry.fromScript?.scriptId === link.scriptId && entry.fromDaySlot === slotId
+        )?.slot;
+        const script = loadSceneScriptStore().scripts.find(entry => entry.id === link.scriptId);
+        return {
+          card: card?.line?.trim() ?? '',
+          scene: scene?.line?.trim() ?? '',
+          beats: JSON.stringify([card?.sceneHints?.trim(), scene?.sceneHints?.trim()]),
+          written: momentSceneText(script, scenes, slotId),
+        };
+      };
+      const slotsThen = new Map(
+        normalizeDaySlots(day.slots, day.dayLength).map(slot => [slot.id, slot])
+      );
+      const momentsThen = new Map([...slotsThen.keys()].map(id => [id, momentNow(id)]));
       const companions = day.allowCompanions === true;
       const partner = asPerson(
         day.partnerCharacterId ? getCharacter(day.partnerCharacterId) : null
@@ -160,6 +193,12 @@ export function useShortDialogue(input: {
       // The scenes written so far: a line said there again is noted (scene-check.ts).
       const earlier: string[] = [];
       let failed = 0;
+      let typed = 0;
+      let changed = 0;
+      let edited = 0;
+      // The lines written while its Short was off the board, and why it was.
+      const missed = new Map<DaySlotId, string | undefined>();
+      let refusal: LateRefusal | null = null;
       for (let index = 0; index < slotIds.length; index += 1) {
         if (stopRef.current) break;
         setState({ writing: { done: index, of: slotIds.length }, note: null });
@@ -193,6 +232,45 @@ export function useShortDialogue(input: {
           }));
           continue;
         }
+        // Off the board by now: it goes into its own script and Scenes only.
+        const away = planRefusal(target);
+        // The settings can't be read just now: a save would replace them.
+        if (away === 'unreadable') {
+          failed += 1;
+          continue;
+        }
+        if (away) refusal = away;
+        else {
+          day = loadDayBoard();
+          // Another plan's moment by now: the scene is the old one's. (Words typed on it stay with
+          // the scene, as before.)
+          const now = normalizeDaySlots(day.slots, day.dayLength).find(slot => slot.id === slotId);
+          if (!now || momentReplaced(slotsThen.get(slotId)!, now)) {
+            changed += 1;
+            continue;
+          }
+        }
+        // A line typed meanwhile stays, and its scene with it.
+        const [then, now] = [momentsThen.get(slotId), momentNow(slotId)];
+        if ((!away && now.card !== then?.card) || now.scene !== then?.scene) {
+          typed += 1;
+          continue;
+        }
+        // So does a scene changed on Script: what is said in it, or text below its heading that the
+        // card's own new beat doesn't explain. (Not found: its heading is another one by now. An
+        // action edited there while the beat is typed on the card can't be told from that beat.)
+        const was = then?.written;
+        if (
+          was &&
+          (now.written?.said !== was.said ||
+            (now.written.text !== was.text && now.beats === then.beats))
+        ) {
+          edited += 1;
+          continue;
+        }
+        // Its place changed meanwhile: the scene keeps that heading over its new dialogue.
+        if (was && now.written && now.written.heading !== was.heading)
+          text = [now.written.heading, ...text.trim().split('\n').slice(1)].join('\n');
         // Kept as it lands, on the short as it is now (an edit made meanwhile included).
         const script = loadSceneScriptStore().scripts.find(entry => entry.id === link.scriptId);
         const sceneCache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
@@ -232,35 +310,52 @@ export function useShortDialogue(input: {
         // The card says her first line; the link moves with it, so the board doesn't write the
         // scene back over itself. Only that line: an edit still waiting to go in (typed on
         // another card, or on this one) waits as before, or it never reached the script.
+        missed.set(slotId, result.line);
         const board = loadDayBoard();
         const stored = board.shortLink;
-        // Another Short is on the board by now: its cards and link are its own.
-        if (stored?.scriptId === link.scriptId) {
-          const slots = normalizeDaySlots(board.slots, board.dayLength).map(entry =>
-            entry.id === slotId ? { ...entry, line: result.line } : entry
-          );
-          link = {
-            ...stored,
-            fingerprint: fingerprintWithLine(stored.fingerprint, slotId, result.line),
-            syncedAt: result.script.updatedAt,
-          };
-          updateDay({ slots, shortLink: link });
+        if (!away && stored?.scriptId === link.scriptId) {
+          let { fingerprint } = stored;
+          const slots = normalizeDaySlots(board.slots, board.dayLength).map(entry => {
+            // Also those written while its Short was off the board, unless one was typed there since.
+            const takes =
+              missed.has(entry.id) &&
+              (entry.id === slotId ||
+                (entry.line?.trim() ?? '') === (momentsThen.get(entry.id)?.card ?? ''));
+            if (!takes) return entry;
+            const line = missed.get(entry.id);
+            fingerprint = fingerprintWithLine(fingerprint, entry.id, line);
+            return { ...entry, line };
+          });
+          missed.clear();
+          link = { ...stored, fingerprint, syncedAt: result.script.updatedAt };
+          landPlan(target, () => ({ slots, shortLink: link }), { moments: [] });
           day = { ...board, slots, shortLink: link };
         }
         before = episodeSceneTail(text);
         earlier.push(text);
       }
       const stopped = stopRef.current;
+      if (refusal && missed.size)
+        sayPlanNotLanded(target, refusal, 'its new lines are only in its script');
       setState({
         writing: null,
-        note: failed
-          ? `${failed} moment${failed === 1 ? '' : 's'} kept without dialogue — Write it again, or write ${failed === 1 ? 'it' : 'them'} on Script.`
-          : stopped
-            ? 'Stopped — the moments written so far keep their dialogue.'
-            : null,
+        note:
+          [
+            failed
+              ? `${failed} moment${failed === 1 ? '' : 's'} kept without dialogue — Write it again, or write ${failed === 1 ? 'it' : 'them'} on Script.`
+              : stopped && 'Stopped — the moments written so far keep their dialogue.',
+            typed &&
+              `${typed} moment${typed === 1 ? ' keeps the line' : 's keep the lines'} you typed.`,
+            edited &&
+              `${edited} scene${edited === 1 ? ' stays' : 's stay'} as you changed ${edited === 1 ? 'it' : 'them'}, without new dialogue.`,
+            changed &&
+              `${changed} moment${changed === 1 ? '' : 's'} changed meanwhile, so ${changed === 1 ? 'its' : 'their'} new dialogue wasn't kept.`,
+          ]
+            .filter(Boolean)
+            .join(' ') || null,
       });
     },
-    [character, updateDay]
+    [character]
   );
 
   const stop = useCallback(() => {

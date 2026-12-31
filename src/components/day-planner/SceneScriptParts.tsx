@@ -356,7 +356,13 @@ export function Reading({
       </p>
       <div className="space-y-1">
         {parsed.scenes.map((scene, index) => (
-          <SceneReading key={scene.id} scene={scene} index={index} meta={metaFor?.(scene)}>
+          <SceneReading
+            // Two scenes can share an id ("KITCHEN" twice and "KITCHEN 2").
+            key={`${scene.id}~${parsed.scenes.slice(0, index).filter(one => one.id === scene.id).length}`}
+            scene={scene}
+            index={index}
+            meta={metaFor?.(scene)}
+          >
             {shotsFor?.(scene, index)}
           </SceneReading>
         ))}

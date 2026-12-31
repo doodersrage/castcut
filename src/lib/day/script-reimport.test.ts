@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { parseScript } from '../script/parse';
 import { createScript } from './scene-scripts';
 import { applyReimport, orphanedShots, reconcileScript } from './script-reimport';
-import { draftShots, movedShot, shotsForScene, splitShot, withSceneShots } from './script-shots';
+import { draftShots, movedShot, shotIdsInUse, shotsForScene, splitShot, withSceneShots } from './script-shots';
 
 const V1 = [
   'INT. KITCHEN - MORNING',
@@ -119,7 +119,7 @@ describe('safe reimport of a script (M3 S6)', () => {
     const script = scriptWithShots();
     const kitchenShots = shotsForScene(script.shots, kitchen!.id);
     const edited = movedShot(splitShot(script.shots, kitchenShots, kitchenShots[0]!.id), kitchenShots[0]!.id, 1);
-    const withEdit = { ...script, shots: withSceneShots(script.shots, kitchen!.id, edited) };
+    const withEdit = { ...script, shots: withSceneShots(script.shots, kitchen!.id, edited, shotIdsInUse({ id: '' }, [], '')) };
     const rows = reconcileScript(before, after, withEdit.shots, new Set());
     const next = applyReimport(withEdit, V2, rows, { madeSceneIds: new Set() });
     const newKitchen = rows.find(row => row.oldId === kitchen!.id)?.newId ?? kitchen!.id;

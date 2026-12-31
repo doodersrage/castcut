@@ -303,11 +303,12 @@ export function useGalleryBulkActions({
               setRequeueStatus
             )
           )
-          .then(({ queued, failed }) => {
+          .then(({ queued, waiting, failed }) => {
             setSelectedIds([]);
             toastBulkQueueSummary({
               label: 'Bulk variation queue finished',
               queued,
+              waiting,
               failed,
             });
           });

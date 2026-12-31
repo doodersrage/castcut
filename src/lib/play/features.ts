@@ -163,10 +163,13 @@ registerGalleryKeeperHook(entries => {
 
 // The renders the film uses (Scene takes, Day stills, Story takes, Cut's added shots) keep their
 // stored graph and stay through the Gallery's cap and Archive & purge.
-registerGalleryReferenceSource(playGalleryReferences);
+registerGalleryReferenceSource(
+  playGalleryReferences,
+  'the pictures your Shorts, Story and Cut use'
+);
 // So does what a Short's season uses (#691). Seasons are only in this browser, so "where it's used"
 // adds them here to the server's answer.
-registerGalleryReferenceSource(playSeasonReferences);
+registerGalleryReferenceSource(playSeasonReferences, 'the pictures of your seasons');
 registerGalleryLocalUsageSource(playSeasonUses);
 
 // A Scene take's stars, Keep and Approve (Gallery item 5): a kept, approved or 4★+ take stays

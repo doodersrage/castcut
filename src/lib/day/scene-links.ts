@@ -8,6 +8,7 @@ import { parseScript } from '../script/parse';
 import { stableJson } from './shot-hash';
 import { coverMomentShots, withLlmMomentPlan } from './short-scene-edit';
 import { requestShotDraft, scriptMoodIsAdult } from './script-shots-llm';
+import { shotIdsInUse } from './script-shots';
 import { sharedLlmRequestBody } from '../llm/request-options';
 import { loadSettingsCache } from '../settings/cache';
 import { coveredMasterCuts } from './scene-master';
@@ -474,6 +475,9 @@ export function saveDayAsShort(input: {
   };
 }
 
+/** The Shots as saved now. */
+const savedShots = () => loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? [];
+
 /**
  * "Cover this moment" on a Short card (item 5 of the Short brief, 2026-12-03): the moment's
  * scene planned as two or three shots (coverMomentShots) in its script. Its Scenes are made when
@@ -489,7 +493,12 @@ export function coverShortMoment(input: {
   if (!script) return 'Its script is gone.';
   const scene = parseScript(script.source).scenes.find(entry => entry.id === input.sceneId);
   if (!scene) return 'Its scene is gone from the script.';
-  const covered = coverMomentShots(scene, script.shots ?? [], input.leadSpeakers);
+  const covered = coverMomentShots(
+    scene,
+    script.shots ?? [],
+    input.leadSpeakers,
+    shotIdsInUse(script, savedShots(), scene.id)
+  );
   if (!covered) return 'This moment has its shots already.';
   const shots = [...(script.shots ?? []).filter(shot => shot.sceneId !== scene.id), ...covered];
   // In the script's order: this scene's shots where its first one was.
@@ -534,7 +543,7 @@ export async function planShortMomentWithLlm(input: {
   const all = now.shots ?? [];
   const own = all.filter(shot => shot.sceneId === scene.id);
   const at = all.findIndex(shot => shot.sceneId === scene.id);
-  const planned = withLlmMomentPlan(own, llm, scene.id);
+  const planned = withLlmMomentPlan(own, llm, scene.id, shotIdsInUse(now, savedShots(), scene.id));
   const others = all.filter(shot => shot.sceneId !== scene.id);
   const ordered =
     at < 0

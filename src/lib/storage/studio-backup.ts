@@ -1,3 +1,4 @@
+import { assertSavedWorkKnown } from './unread-work';
 import {
   loadLocationBlocklist,
   saveLocationBlocklist,
@@ -190,6 +191,7 @@ function withContributedSettings(settings: SettingsCache): SettingsCache {
 
 /** Returns what to add to "imported" when some of its pictures stay in this browser ('' none). */
 export function importStudioBackup(backup: StudioBackup): string {
+  assertSavedWorkKnown();
   if (!isSupportedStudioBackupVersion(backup.version)) {
     throw new Error('Unsupported backup version.');
   }
