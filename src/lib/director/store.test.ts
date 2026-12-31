@@ -4,7 +4,6 @@ import { resetBrowserStorageCache } from '../storage/browser-storage';
 import { moveBeat } from './edit';
 import { poseBeat, standingFigure } from './poses';
 import {
-  DIRECTIONS_PER_CAST,
   loadAllDirections,
   loadDirections,
   removeDirection,
@@ -82,18 +81,17 @@ describe('restoreDirection (Undo for deleting one saved direction)', () => {
     assert.equal(loadDirections('cast1').length, 2);
   });
 
-  it('refuses when the Cast member is full instead of pushing another out', () => {
+  it('restores past the old limit of 20 per Cast member, pushing no other out', () => {
     saveDirection('cast1', 'Gone', direction());
     const gone = loadAllDirections()[0]!;
     removeDirection('cast1', gone.id);
-    for (let i = 0; i < DIRECTIONS_PER_CAST; i += 1) saveDirection('cast1', `D${i}`, direction());
+    for (let i = 0; i < 20; i += 1) saveDirection('cast1', `D${i}`, direction());
     const before = loadDirections('cast1').map(entry => entry.id);
     const { saved, outcome } = restoreDirection('cast1', gone, 0);
-    assert.equal(outcome, 'full');
+    assert.equal(outcome, 'restored');
     assert.deepEqual(
       saved.map(entry => entry.id),
-      before
+      [gone.id, ...before]
     );
-    assert.equal(saved.some(entry => entry.id === gone.id), false);
   });
 });

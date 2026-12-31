@@ -20,6 +20,16 @@ export function removePosePackQuestion(name: string): LossQuestionInput {
   };
 }
 
+/** Update a pack, asked only while notices (and so its Undo) are off. */
+export function updatePosePackQuestion(name: string): LossQuestionInput {
+  return {
+    what: 'Replace',
+    lost: [`the poses in “${name}” with this short’s poses`],
+    confirmLabel: 'Update pack',
+    testId: 'day-pose-pack-update-confirm',
+  };
+}
+
 /** Forget them: the writer stops learning from your edits; they can't be brought back. */
 export function forgetWriterEditsQuestion(count: number): LossQuestionInput | null {
   if (count <= 0) return null;
