@@ -309,6 +309,8 @@ export default function SystemTray() {
       <div
         ref={rootRef}
         className={`pointer-events-none fixed right-4 flex w-[min(24rem,calc(100vw-2rem))] flex-col ui-tray-stack md:transition-[bottom] md:duration-200 ${
+          showAllNotices ? 'max-h-[calc(100dvh-6rem)] overflow-y-auto' : ''
+        } ${
           modalOpen
             ? // Off the open sheet's footer and close button: the top on a phone (a bottom
               // sheet), bottom-left over the backdrop on desk (a sheet on the right).

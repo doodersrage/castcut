@@ -99,6 +99,18 @@ describe('system tray messages (the one notice store)', async () => {
     );
   });
 
+  it('keeps every notice with buttons even past MAX_VISIBLE (#963)', () => {
+    installWindow();
+    const buttons = [{ label: 'Action', onClick() {} }];
+    for (const text of ['one', 'two', 'three', 'four', 'five', 'six']) {
+      pushSystemTrayMessage({ text, ttlMs: 0, buttons });
+    }
+    assert.deepEqual(
+      getSystemTrayMessages().map(message => message.text),
+      ['six', 'five', 'four', 'three', 'two', 'one']
+    );
+  });
+
   it('one that keeps words is never replaced or pushed out, however many there are', () => {
     installWindow();
     const buttons = [{ label: 'Copy it', onClick() {} }];
