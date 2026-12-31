@@ -148,3 +148,17 @@ describe('clipFromNudeStill', () => {
     );
   });
 });
+
+describe('buildIntimateClipPrompt solo override', () => {
+  it('keeps solo wording when solo is forced even if the beat says "straddles"', () => {
+    const prompt = buildIntimateClipPrompt(
+      'She straddles the edge of the bed, back arched, pulling the belt taut.',
+      4,
+      { nude: true, solo: true }
+    );
+    assert.doesNotMatch(prompt, /rocks her hips slowly on him|he stays under her/i);
+    assert.doesNotMatch(prompt, /Both stay completely nude|Both bodies keep/i);
+    assert.match(prompt, /She stays completely nude as in the first frame\./);
+    assert.match(prompt, /Her body keeps the exact pose/);
+  });
+});

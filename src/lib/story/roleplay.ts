@@ -4,6 +4,7 @@ import type { SpokenLineTone } from '../video/ltx25-renderer';
 import { lastCompletedRoleplayStillUrl } from './roleplay-gallery-takes';
 import {
   POSE_GUIDE_ACTION_LOCK,
+  POSE_GUIDE_SOLO_ACTION_LOCK,
   POSE_GUIDE_ARCHIVE_BENT_LOCK,
   POSE_GUIDE_CABINET_DRAWER_LOCK,
   POSE_GUIDE_CHAIR_BENT_LOCK,
@@ -1029,8 +1030,13 @@ export function withRoleplayPoseGuidePrompt(
     ) ?? parseIntimateLayout(reinforced);
   // Lead with action lock so instruction-edit models don't preserve Image 1 standing pose.
   let next = withPose;
-  if (layout && !withPose.startsWith(POSE_GUIDE_ACTION_LOCK.slice(0, 24))) {
-    next = `${POSE_GUIDE_ACTION_LOCK}\n${withPose}`;
+  const actionLock = guide?.headcount === 1 ? POSE_GUIDE_SOLO_ACTION_LOCK : POSE_GUIDE_ACTION_LOCK;
+  if (
+    layout &&
+    !withPose.startsWith(POSE_GUIDE_ACTION_LOCK.slice(0, 24)) &&
+    !withPose.startsWith(POSE_GUIDE_SOLO_ACTION_LOCK.slice(0, 24))
+  ) {
+    next = `${actionLock}\n${withPose}`;
   }
   if (
     layout === 'wall' &&

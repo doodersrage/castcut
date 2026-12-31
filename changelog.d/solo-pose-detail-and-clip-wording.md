@@ -1,0 +1,3 @@
+- Fixed solo Story beats getting contorting `kneeling upright on both knees` `POSE DETAIL` cues when the text describes straddling a bed edge, arching her back, or digging her heels into sheets.
+- Added a solo-aware pose action lock (`POSE_GUIDE_SOLO_ACTION_LOCK`) so one-person stills do not say "never invent a third person from the schematic".
+- Added a `solo` override to `buildIntimateClipPrompt` and passed it from Story clip queueing when the still is solo, preventing `"she rocks her hips slowly on him"` and `"Both stay completely nude"` on solo beats that mention `"straddles"`.

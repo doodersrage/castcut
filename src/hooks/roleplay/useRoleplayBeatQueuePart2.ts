@@ -333,11 +333,19 @@ export function useRoleplayBeatQueuePart2(
 
       // LTX-2.5 converts image-to-video clips only, and drifts off two-person sex acts — those
       // (and text-to-video / extend) stay on WAN.
+      const stillSaysSolo =
+        !(parentEntry?.prompt ?? '').includes(RAPID_DUO_RECIPE_MARK) &&
+        !(latest.prompt ?? '').includes(RAPID_DUO_RECIPE_MARK) &&
+        (latest.pose?.people === 1 ||
+          /\b(?:Exactly one person in the still|SOLO SUBJECT|Image [23] has one skeleton)\b/i.test(
+            parentEntry?.prompt || latest.prompt || ''
+          ));
       const adultDuo =
         [latest.prompt, parentEntry?.prompt].some(text =>
           (text ?? '').includes(RAPID_DUO_RECIPE_MARK)
         ) ||
         (adultStory &&
+          !stillSaysSolo &&
           Boolean(intimateLayout) &&
           intimateLayout !== 'solo' &&
           intimateLayout !== 'undress' &&
@@ -365,6 +373,7 @@ export function useRoleplayBeatQueuePart2(
         prompt = buildIntimateClipPrompt(clipBeat, 4, {
           ageLine: stillAgeLine,
           nude: stillIsNude,
+          ...(stillSaysSolo ? { solo: true } : {}),
         });
       } else {
         const rawMotion = (stripStillPromptForClip(latest.prompt) || latest.blurb || '').trim();

@@ -70,6 +70,8 @@ export function buildIntimateClipPrompt(
     ageLine?: string | null;
     /** Frame 1 was rendered completely nude — strip stale garment clauses and keep it nude. */
     nude?: boolean;
+    /** Force solo wording even if the beat text contains a posture word like "straddles". */
+    solo?: boolean;
   }
 ): string {
   const twoWomen = options?.twoWomen === true;
@@ -98,7 +100,7 @@ export function buildIntimateClipPrompt(
   const act = options?.nude ? stripClipWardrobeMentions(rawAct) || rawAct : rawAct;
   const sceneAct = act.replace(/[.]{2,}(?=['’"”)]*$)/, '.').trim();
   const layout = parseIntimateLayout(beat);
-  const solo = layout === 'solo';
+  const solo = options?.solo ?? layout === 'solo';
   const ageLine =
     options?.ageLine?.trim() ||
     adultAgeLine({ lead: { noun: twoMen ? 'man' : 'woman' }, people: solo ? 1 : 2 });
@@ -107,7 +109,15 @@ export function buildIntimateClipPrompt(
     `Scene: ${sceneAct}${/[.!?]['’"”)]*$/.test(sceneAct) ? '' : '.'}`,
     // Every person's adult age, right after the scene (WAN runs at CFG 1: the positive says it).
     ageLine,
-    `Motion: ${twoWomen ? twoWomenMotion(layout, beat) : twoMen ? twoMenMotion(layout, beat) : layoutMotion(layout, beat)}`,
+    `Motion: ${
+      solo
+        ? layoutMotion('solo', beat)
+        : twoWomen
+          ? twoWomenMotion(layout, beat)
+          : twoMen
+            ? twoMenMotion(layout, beat)
+            : layoutMotion(layout, beat)
+    }`,
     options?.nude
       ? solo
         ? 'She stays completely nude as in the first frame.'
