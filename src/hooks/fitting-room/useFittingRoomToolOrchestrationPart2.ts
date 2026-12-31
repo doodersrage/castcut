@@ -434,11 +434,9 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
           updateShared({ lockedWardrobeId: record.lockedWardrobeId.trim() });
         }
       } else {
-        // Deep-link Cast id without a roster row — still pin active so notes ownership
-        // matches the look pack (e2e / first-run handoffs). Do not note it as a linked Cast until
-        // the record arrives so we never keep another Cast's look/face/LoRAs under this id.
-        updateShared({ activeCharacterId: characterId });
         if (queryCharacterId) {
+          // New browser before the server's Cast list arrives: do not set activeCharacterId here
+          // or the previous Cast's face/look/locks would stay under the linked Cast's id.
           const freshLink = !isOldAddressNavigation();
           stopLinkedCastWait.current?.();
           stopLinkedCastWait.current = waitForLinkedCast({
@@ -458,6 +456,9 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
               return true;
             },
           });
+        } else {
+          // Non-link Cast id without a roster row — still pin active so notes ownership matches.
+          updateShared({ activeCharacterId: characterId });
         }
       }
     }

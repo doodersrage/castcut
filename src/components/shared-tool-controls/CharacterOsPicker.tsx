@@ -91,6 +91,7 @@ export default function CharacterOsPicker({
   const applyId = (id: string) => {
     const character = characters.find(entry => entry.id === id);
     if (!character) {
+      notePersonPickedCast();
       onApply({
         activeCharacterId: undefined,
         activeLookId: undefined,
@@ -185,6 +186,7 @@ export default function CharacterOsPicker({
       renameActiveLook(record.id, name);
     }
     const saved = getCharacter(record.id);
+    notePersonPickedCast();
     onApply(saved ? applyCharacterRecordFresh(saved) : applyCharacterRecordFresh(record));
     setName('');
   };
@@ -276,6 +278,7 @@ export default function CharacterOsPicker({
                   return;
                 }
                 const snapshot = forgetCastWithStorySession(activeId);
+                notePersonPickedCast();
                 onApply({
                   activeCharacterId: undefined,
                   activeLookId: undefined,
@@ -294,6 +297,7 @@ export default function CharacterOsPicker({
                     undo: () => {
                       const restored = restoreCastWithStorySession(snapshot);
                       if (restored && snapshot.wasActive) {
+                        notePersonPickedCast();
                         onApply(applyCharacterRecordFresh(restored));
                       }
                     },

@@ -91,6 +91,7 @@ import {
 import {
   isOldAddressNavigation,
   noteCastFromLink,
+  notePersonPickedCast,
   waitForLinkedCast,
 } from '@/lib/storage/linked-cast';
 import { crossShotFindings, type RuleShot } from '@/lib/film/continuity-rules';
@@ -493,12 +494,13 @@ export function useCutRoom() {
     const id = new URLSearchParams(window.location.search).get('character')?.trim();
     if (!id || isOldAddressNavigation()) return;
     const apply = () => {
-      if (id === activeCastRef.current?.trim()) return true;
       const record = getCharacter(id);
       if (!record) return false;
       const cast = applyCharacterRecord(record);
       noteCastFromLink(cast);
-      updateShared(cast);
+      if (id !== activeCastRef.current?.trim()) {
+        updateShared(cast);
+      }
       return true;
     };
     if (apply()) return;
@@ -2795,7 +2797,10 @@ export function useCutRoom() {
         // lead becomes the Cast — Cut has no Cast menu, and "pick … as the Cast" led nowhere.
         const leadRecord =
           restored && !sceneCastId && restored.leadId ? getCharacter(restored.leadId) : null;
-        if (leadRecord) updateShared(applyCharacterRecord(leadRecord));
+        if (leadRecord) {
+          notePersonPickedCast();
+          updateShared(applyCharacterRecord(leadRecord));
+        }
         // The cut plays the short only when the cut here is empty: one already made here stays as
         // it was, byte for byte (the reviewer, 2026-12-16) — the short is then under Versions.
         const takeCut = Boolean(leadRecord) && cutIsEmpty(cut.toolSettings);

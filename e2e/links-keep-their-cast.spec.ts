@@ -305,3 +305,102 @@ test('reload /day?character=B keeps A; then clicking B Short on Cast page opens 
     if (prevExtras !== null) await writeServer(page, 'studio-extras', prevExtras);
   }
 });
+
+/** The server's Casts and its active Cast, put back afterwards. */
+async function withServer(page: Page, run: () => Promise<void>) {
+  await ensureAuthenticated(page);
+  const settings = await readServer<SettingsCache>(page, 'settings-cache');
+  const extras = await readServer<StudioExtras>(page, 'studio-extras');
+  await page.addInitScript(flag => localStorage.setItem(flag, '1'), STARTUP_SYNC_KEY);
+  try {
+    await run();
+  } finally {
+    if (settings !== null) await writeServer(page, 'settings-cache', settings);
+    if (extras !== null) await writeServer(page, 'studio-extras', extras);
+  }
+}
+const setServer = async (page: Page, casts: CastRecord[], active: CastRecord, more = {}) => {
+  const extras = await readServer<StudioExtras>(page, 'studio-extras');
+  const settings = await readServer<SettingsCache>(page, 'settings-cache');
+  const at = Date.now();
+  await writeServer(page, 'studio-extras', { ...extras, updatedAt: at, characters: casts });
+  await writeServer(page, 'settings-cache', {
+    ...settings,
+    updatedAt: at,
+    shared: {
+      ...settings?.shared,
+      activeCharacterId: active.id,
+      activeLookId: active.activeLookId,
+      activeCharacterDescriptor: active.descriptor,
+      ...more,
+    },
+  });
+};
+const sharedOf = async (page: Page) =>
+  (await readAppKv<SettingsCache>(page, SETTINGS_KEY))?.shared ?? {};
+const castPair = () =>
+  ['A', 'B'].map(name =>
+    makeCast(`cast-899-${name}-${randomUUID().slice(0, 8)}`, `Used ${name}`, `coat of ${name}`)
+  ) as [CastRecord, CastRecord];
+
+for (const pagePath of ['/day', '/scene', '/fitting', '/cut'] as const) {
+  test(`${pagePath}: a used browser, the linked Cast arrives late: nothing of the other stays (#899)`, async ({
+    page,
+  }) => {
+    await withServer(page, async () => {
+      const [a, b] = castPair();
+      const face = `face-of-${a.id}.png`;
+      await setServer(page, [a], a, { ipAdapterImageFilename: face });
+      await gotoStable(page, pagePath);
+      await expect
+        .poll(async () => (await sharedOf(page)).activeCharacterId, { timeout: 15_000 })
+        .toBe(a.id);
+      await page.goto('/manifest.json');
+      await setServer(page, [a, b], a);
+      // Seen on the way: B's id beside A's look would be A's face under B.
+      await page.addInitScript(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (row: { key?: string; value?: unknown }, ...rest) {
+          if (row?.key === 'comfy-prompt-tool-settings-v1') {
+            const shared = (row.value as { shared?: Record<string, unknown> })?.shared;
+            const seen = JSON.parse(sessionStorage.getItem('seen-899') ?? '[]') as unknown[];
+            seen.push([shared?.activeCharacterId, shared?.activeCharacterDescriptor]);
+            sessionStorage.setItem('seen-899', JSON.stringify(seen));
+          }
+          return put.call(this, row, ...rest);
+        };
+      });
+      await gotoStable(page, `${pagePath}?character=${encodeURIComponent(b.id)}`);
+      await expect
+        .poll(async () => (await sharedOf(page)).activeLookId, { timeout: 20_000 })
+        .toBe(b.activeLookId);
+      const shared = await sharedOf(page);
+      expect(shared.activeCharacterId).toBe(b.id);
+      expect(JSON.stringify(shared)).not.toContain(a.id);
+      expect(shared.activeCharacterDescriptor).toBe(b.descriptor);
+      const seen = await page.evaluate(
+        () => JSON.parse(sessionStorage.getItem('seen-899') ?? '[]') as [string, string][]
+      );
+      expect(seen.filter(([id, text]) => id === b.id && text === a.descriptor)).toEqual([]);
+    });
+  });
+
+  test(`${pagePath}: a used browser with the linked Cast open: it stays, not the server's newer one (#899)`, async ({
+    page,
+  }) => {
+    await withServer(page, async () => {
+      const [a, b] = castPair();
+      await setServer(page, [a, b], b);
+      await gotoStable(page, pagePath);
+      await expect
+        .poll(async () => (await sharedOf(page)).activeCharacterId, { timeout: 15_000 })
+        .toBe(b.id);
+      await page.goto('/manifest.json');
+      await setServer(page, [a, b], a);
+      await gotoStable(page, `${pagePath}?character=${encodeURIComponent(b.id)}`);
+      // Long enough for the start to have read the server.
+      await page.waitForTimeout(6000);
+      expect((await sharedOf(page)).activeCharacterId).toBe(b.id);
+    });
+  });
+}
