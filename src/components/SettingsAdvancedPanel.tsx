@@ -105,6 +105,13 @@ export default function SettingsAdvancedPanel() {
       setStatus('Set PROMPT_DATA_DIR on the server to enable storage sync.');
       return;
     }
+    try {
+      const { assertSavedWorkKnown } = await import('@/lib/storage/unread-work');
+      assertSavedWorkKnown();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Saved work could not be read.');
+      return;
+    }
     await initAppDb();
     const settings = loadSettingsCache();
     const history = loadPromptHistoryStore();
@@ -133,6 +140,13 @@ export default function SettingsAdvancedPanel() {
   async function pushGalleryOnly() {
     if (!storageEnabled) {
       setStatus('Set PROMPT_DATA_DIR on the server to enable storage sync.');
+      return;
+    }
+    try {
+      const { assertSavedWorkKnown } = await import('@/lib/storage/unread-work');
+      assertSavedWorkKnown();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Saved work could not be read.');
       return;
     }
     setGallerySyncBusy(true);

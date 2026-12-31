@@ -1,0 +1,1 @@
+- Gallery: when a list of used pictures can't be read, Purge rest, Archive & purge, and the size limit stop without deleting anything and name the list. The size-limit warning is shown once instead of on every render (#1079).

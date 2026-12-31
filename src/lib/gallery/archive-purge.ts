@@ -11,7 +11,7 @@ import {
   toArchiveEntryDescriptor,
   type GalleryArchiveEntryDescriptor,
 } from './archive-job-client';
-import { partitionGalleryForArchivePurge } from './protected-ids';
+import { nothingToPurgeMessage, partitionGalleryForArchivePurge } from './protected-ids';
 import { adultEntryMayLeave, adultHeldLeftOutMessage, adultParentLookup } from './adult-check';
 
 export type ArchiveThenPurgeResult = {
@@ -320,7 +320,11 @@ async function finishDownloadAndPurge(
     const now = input.readCurrent();
     const inZip = new Set(confirmed);
     const present = now.entries.filter(entry => inZip.has(entry.id));
-    const free = partitionGalleryForArchivePurge(present, now.characters).purgeable.filter(
+    const free = partitionGalleryForArchivePurge(
+      present,
+      now.characters,
+      now.entries
+    ).purgeable.filter(
       entry =>
         JSON.stringify(archivePictureUrls(entry.images)) ===
         JSON.stringify(input.ready.purgePictures?.[entry.id])
@@ -570,10 +574,7 @@ export function purgeGalleryRestOnly(
       kept: kept.length,
       skipped: true,
       zipCount: 0,
-      message:
-        kept.length > 0
-          ? `Nothing to purge — ${kept.length} keeper(s), plate(s) and renders in use stay.`
-          : 'Gallery is empty.',
+      message: nothingToPurgeMessage(kept.length),
     };
   }
   options.removeEntries(purgeable.map(entry => entry.id));
@@ -584,7 +585,7 @@ export function purgeGalleryRestOnly(
     kept: kept.length,
     skipped: false,
     zipCount: 0,
-    message: `Purged ${purgeable.length} without a new archive; ${kept.length} kept (favorites, ratings, plates).`,
+    message: `Purged ${purgeable.length} without a new archive; ${kept.length} kept (favorites, ratings, plates and renders in use).`,
   };
 }
 
@@ -617,10 +618,7 @@ export async function archiveThenPurgeGalleryEntries(
       kept: kept.length,
       skipped: true,
       zipCount: 0,
-      message:
-        kept.length > 0
-          ? `Nothing to purge — ${kept.length} keeper(s), plate(s) and renders in use stay.`
-          : 'Gallery is empty.',
+      message: nothingToPurgeMessage(kept.length),
     };
   }
 

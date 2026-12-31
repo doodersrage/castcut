@@ -27,6 +27,15 @@ import {
 } from '@/lib/clip/talking-clip-framing-client';
 import { isLtx25Model, normalizeSpokenLine, talkingClipPrompt } from '@/lib/video/ltx25-renderer';
 import { ensureCastVoiceClip } from '@/lib/cast/voice';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+import { planWords } from '@/lib/day/late-take';
+import {
+  keepShortInItsScript,
+  landPlan,
+  sayPlanNotLanded,
+  startPlan,
+} from '@/lib/day/late-take-client';
+import { saveDayAsShort } from '@/lib/day/scene-links';
 import { swapDayForCast } from '@/lib/day/cast-park';
 import { loadDayBoard, shortBoardOf } from '@/lib/day/day-board-client';
 import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
@@ -1434,13 +1443,14 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     };
   }, []);
   /** Opens a new board (a press that makes one: Next short, Same look), and queues its stills. */
+  /** `made`: null when it is on the page already. */
   const queueNewBoard = useCallback(
-    (made: Parameters<typeof updateToolSettings>[0], status: string) => {
+    (made: Parameters<typeof updateToolSettings>[0] | null, status: string) => {
       stillsRef.current = [];
       setFilmStatus(status);
       // On the page before its stills are asked for: they go by the board that is open there, and
       // one that changes after that is another Short to them (pressed-board.ts).
-      flushSync(() => updateToolSettings(made));
+      if (made) flushSync(() => updateToolSettings(made));
       const board = pressBoard();
       newBoardRef.current = board;
       setFirstCutCelebrate(false);
@@ -1472,6 +1482,12 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         setError('Pick a Cast character before starting a new short.');
         return;
       }
+      if (!keepShortInItsScript(character.id, character.name)) {
+        setError(
+          "The last change to this Short couldn't be saved in its script, so no new short was started. Try again in a moment."
+        );
+        return;
+      }
       applyRemixDayFilmState(applyOptions);
       dayThemeRef.current = dayThemeById(applyOptions.themeId)?.label;
       const next = loadDayBoard();
@@ -1492,7 +1508,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         status
       );
     },
-    [character?.id, queueNewBoard, setError]
+    [character, queueNewBoard, setError]
   );
 
   // Tomorrow: the next episode of this Cast's season, written to follow on from this Day.
@@ -1507,7 +1523,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     if (writingTomorrow) return;
     const thread = nextDayThread(toolSettings.dayThread, slots);
     const yesterday = thread?.yesterday ?? [];
-    const board = pressBoard();
+    const target = startPlan(castId);
     let beats: DayPremiseBeat[] | null = null;
     setWritingTomorrow(true);
     if (dayPremiseAvailable(toolSettings.dayMood) && yesterday.length > 0) {
@@ -1529,40 +1545,71 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       // Out of the effect that asks for it from Cut (?tomorrow=1): flushSync does nothing in one.
       await null;
     }
-    // (Another Cast or Short is open by now: this one's next day isn't written over it.)
-    if (!board.same()) {
-      setWritingTomorrow(false);
-      setFilmStatus(null);
-      return board.say('next short', false);
-    }
-    const nextSlots = planTomorrowSlots(slots, {
-      beats,
-      yesterday,
-      dayMood: toolSettings.dayMood,
-      intimateMix: toolSettings.intimateMix,
-      allowCompanions: toolSettings.allowCompanions === true,
-    });
-    const episode = nextDayFilmTitleCard(loadPlaySeriesStore(), castId, castName).subtitle;
+    // Off before the new short is on the page: it can be pressed again from then on.
     setWritingTomorrow(false);
+    // On the page before its stills are asked for: they go by the words, event and mood there.
+    const answer = flushSync(() =>
+      landPlan(
+        target,
+        now => {
+          const nextSlots = planTomorrowSlots(now.slots, {
+            beats,
+            yesterday,
+            dayMood: toolSettings.dayMood,
+            intimateMix: toolSettings.intimateMix,
+            allowCompanions: toolSettings.allowCompanions === true,
+          });
+          return {
+            slots: now.day.dayEvent
+              ? clearDayEventSlots(nextSlots, daySlotDefaultLabel)
+              : nextSlots,
+            dayThread: thread,
+            dayEvent: undefined,
+            // A new short: the next day is not this one's script (kept in step both ways, it took the
+            // old short's kept stills back and wrote the new moments over it). Its first edit — this —
+            // makes the new one (useDayShortSync).
+            shortLink: undefined,
+            ...dayStillsCachePatch([], undefined),
+          };
+        },
+        {
+          title: Boolean(toolSettings.dayEvent || beats?.some(beat => beat.title)),
+          time: Boolean(beats?.some(beat => beat.timeOfDay)),
+        },
+        () => keepShortInItsScript(castId, castName)
+      )
+    );
+    if (answer !== 'written') {
+      const words = beats ? planWords(beats) : undefined;
+      sayPlanNotLanded(target, answer, "the next short wasn't kept", words);
+      setFilmStatus(null);
+      return;
+    }
+    if (!pageOpenRef.current) {
+      // This page is gone: what it would send is the short before. Nor does it make this one its
+      // script; without a script and a mark, a Cast change leaves a Short with no stills behind.
+      const made = saveDayAsShort({ day: loadDayBoard(), castId, leadName: castName });
+      if ('link' in made)
+        landPlan(startPlan(castId), () => ({ shortLink: made.link, stillsCharacterId: castId }), {
+          moments: [],
+        });
+      pushSystemTrayMessage({
+        text: `${castName || 'This Cast'}'s next short is written, but its stills aren't made yet.`,
+        href: '/day',
+        actionLabel: 'Open Short',
+        always: true,
+        ttlMs: 0,
+      });
+      return;
+    }
+    const episode = nextDayFilmTitleCard(loadPlaySeriesStore(), castId, castName).subtitle;
     queueNewBoard(
-      {
-        slots: toolSettings.dayEvent
-          ? clearDayEventSlots(nextSlots, daySlotDefaultLabel)
-          : nextSlots,
-        dayThread: thread,
-        dayEvent: undefined,
-        // A new short: the next day is not this one's script (kept in step both ways, it took the
-        // old short's kept stills back and wrote the new moments over it). Its first edit — this —
-        // makes the new one (useDayShortSync).
-        shortLink: undefined,
-        ...dayStillsCachePatch([], undefined),
-      },
+      null,
       `${episode} — ${beats ? 'the next day, following on' : 'a fresh day'}; queueing stills…`
     );
   }, [
     castId,
     castName,
-    pressBoard,
     queueNewBoard,
     setError,
     setFilmStatus,

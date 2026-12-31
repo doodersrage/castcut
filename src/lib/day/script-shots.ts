@@ -350,18 +350,100 @@ export function shotsForScene(
   return (shots ?? []).filter(shot => shot.sceneId === sceneId);
 }
 
-/** A script scene's shots replaced (the draft, or after an edit); the others kept in order. */
+/** The shot ids a script has or had, for a scene's new shots (shotIdsInUse). */
+export type ShotIdsInUse = {
+  /** Its planned shots', and those its Shots still name. */
+  taken: ReadonlySet<string>;
+  /** Of these, the ones a new shot of the scene may ask for again. */
+  again: ReadonlySet<string>;
+};
+
+/**
+ * The shot ids a new shot of this scene can't take. A scene whose planned shots were all removed
+ * gets back those only its own Shots name: a Shot that names no planned shot is left out of the
+ * script's cut (scriptScenesInOrder), so drafting the scene again would keep them out of the film.
+ */
+export function shotIdsInUse(
+  script: { id: string; shots?: readonly Pick<PlannedShot, 'id' | 'sceneId'>[] },
+  scenes: ReadonlyArray<{ fromScript?: { scriptId: string; sceneId: string; shotId?: string } }>,
+  sceneId: string
+): ShotIdsInUse {
+  const planned = script.shots ?? [];
+  const named = scenes.flatMap(scene =>
+    scene.fromScript?.scriptId === script.id && scene.fromScript.shotId
+      ? { id: scene.fromScript.shotId, own: scene.fromScript.sceneId === sceneId }
+      : []
+  );
+  const others = new Set([
+    ...planned.map(shot => shot.id),
+    ...named.flatMap(shot => (shot.own ? [] : shot.id)),
+  ]);
+  const drafted = planned.some(shot => shot.sceneId === sceneId);
+  return {
+    taken: new Set([...others, ...named.map(shot => shot.id)]),
+    again: new Set(drafted ? [] : named.flatMap(shot => (others.has(shot.id) ? [] : shot.id))),
+  };
+}
+
+/**
+ * Ids for a scene's new shots: the one asked for when it is free, else the next `<scene>~<n>`
+ * after `from` that nothing has or had. A scene id is its heading, a shot keeps its id when its
+ * scene gets another heading, so an id a draft counts up can be another scene's shot (#934). None
+ * is given twice, nor one of `given`.
+ */
+export function newShotIds(
+  sceneId: string,
+  inUse: ShotIdsInUse,
+  from = 0,
+  given: Iterable<string> = []
+): (asked?: string, mark?: string) => string {
+  const out = new Set(given);
+  const free = (id: string) => !out.has(id) && (!inUse.taken.has(id) || inUse.again.has(id));
+  let n = from;
+  return (asked, mark = '') => {
+    let id = asked && free(asked) ? asked : '';
+    while (!id) {
+      const next = `${sceneId}~${mark}${++n}`;
+      if (!out.has(next) && !inUse.taken.has(next)) id = next;
+    }
+    out.add(id);
+    return id;
+  };
+}
+
+/**
+ * A script scene's shots replaced (the draft, or after an edit); the others kept in order. A shot
+ * the scene has keeps its id, and one a Shot was made from; a new one takes none that is `inUse`.
+ */
 export function withSceneShots(
   shots: readonly PlannedShot[] | undefined,
   sceneId: string,
-  next: readonly PlannedShot[]
+  list: readonly PlannedShot[],
+  /** shotIdsInUse of the script, for this scene. */
+  inUse: ShotIdsInUse
 ): PlannedShot[] {
   const all = shots ?? [];
+  const own = new Set(shotsForScene(all, sceneId).map(shot => shot.id));
+  const theirs = new Set(all.filter(shot => shot.sceneId !== sceneId).map(shot => shot.id));
+  const kept = new Set<string>();
+  const stays = list.slice(0, SHOTS_PER_SCENE).map(shot => {
+    const free = !inUse.taken.has(shot.id) || inUse.again.has(shot.id);
+    const stay =
+      (own.has(shot.id) || Boolean(shot.madeSceneId) || free) &&
+      !theirs.has(shot.id) &&
+      !kept.has(shot.id);
+    if (stay) kept.add(shot.id);
+    return stay;
+  });
+  const newId = newShotIds(sceneId, inUse, 0, [...own, ...theirs, ...kept]);
+  const next = list
+    .slice(0, SHOTS_PER_SCENE)
+    .map((shot, index) => (stays[index] ? shot : { ...shot, id: newId() }));
   const at = all.findIndex(shot => shot.sceneId === sceneId);
   const others = all.filter(shot => shot.sceneId !== sceneId);
   const insert =
     at < 0 ? others.length : all.slice(0, at).filter(s => s.sceneId !== sceneId).length;
-  return [...others.slice(0, insert), ...next.slice(0, SHOTS_PER_SCENE), ...others.slice(insert)];
+  return [...others.slice(0, insert), ...next, ...others.slice(insert)];
 }
 
 /** A new, empty shot at the end of a scene's list (an id no other shot of it has). */
@@ -381,10 +463,8 @@ export function addedShot(
 
 /** An id for a new shot of a script scene that no shot of the script has. */
 function freeShotId(shots: readonly PlannedShot[], sceneId: string): string {
-  const taken = new Set(shots.map(shot => shot.id));
-  let n = shots.filter(shot => shot.sceneId === sceneId).length + 1;
-  while (taken.has(`${sceneId}~${n}`)) n += 1;
-  return `${sceneId}~${n}`;
+  const inUse = shotIdsInUse({ id: '', shots }, [], sceneId);
+  return newShotIds(sceneId, inUse, shotsForScene(shots, sceneId).length)();
 }
 
 /** A scene's list with a shot moved one place up (-1) or down (1); unchanged at the ends (M9 T2). */

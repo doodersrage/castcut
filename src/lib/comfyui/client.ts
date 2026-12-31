@@ -694,6 +694,7 @@ function injectPromptsIntoWorkflow(
       qwenImage21FourStep: runtime?.qwenImage21FourStep,
       qwenImage21EightStep: runtime?.qwenImage21EightStep,
       qwenImage21KeepEngine: runtime?.qwenImage21KeepEngine,
+      leadIsMan: runtime?.leadIsMan,
       qwenImage21PoseControl: runtime?.qwenImage21PoseControl,
       qwenImage21Noct: runtime?.qwenImage21Noct,
       fibo2: runtime?.fibo2,

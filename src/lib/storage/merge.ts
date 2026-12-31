@@ -1,5 +1,6 @@
 import type { SharedToolSettings, ToolSettingsCache } from '../settings/cache';
 import { CAST_SETTINGS_FIELDS } from '../settings/cast-fields';
+import { keptForLinkedCast } from './linked-cast';
 import { withMergedToolRecords } from './tool-record-merge';
 
 export type LoaderMapDiffSample = {
@@ -381,11 +382,18 @@ export const joinLateSave: StartJoin = (...sides) => startJoin(...sides);
  * to pull first the window is seconds long). `before` is local as the pull started, `latest` as
  * it lands. `before` can be the defaults, read before browser storage was ready: then all that was
  * stored here counts as changed and stays. A LoRA strength cleared meanwhile shows only against
- * `stored`, the settings this browser had.
+ * `stored`, the settings this browser had. `link`: the Cast a link opened on this page counts as
+ * changed here too, also when it was open before the pull (linked-cast.ts).
  */
 export function mergeStartupServerSettings<
   T extends { shared?: Record<string, unknown>; tools?: object },
->(before: T, latest: T, server: T, stored: T = before): T {
+>(
+  before: T,
+  latest: T,
+  server: T,
+  stored: T = before,
+  link: Record<string, unknown> | null = null
+): T {
   const beforeShared = before.shared ?? {};
   const latestShared = latest.shared ?? {};
   const edited: Record<string, unknown> = {};
@@ -394,6 +402,7 @@ export function mergeStartupServerSettings<
       edited[key] = latestShared[key];
     }
   }
+  Object.assign(edited, keptForLinkedCast(link, latestShared, server.shared ?? {}, edited));
   if (edited[STRENGTHS_KEY]) {
     const serverShared = server.shared ?? {};
     edited[STRENGTHS_KEY] = withStrengthsOfWait(

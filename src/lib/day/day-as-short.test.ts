@@ -26,7 +26,9 @@ import {
   createScene,
   keepSceneTake,
   normalizeSavedScenes,
+  sceneCutShots,
   sceneSlotAt,
+  scriptScenesInOrder,
   type SavedScene,
 } from './scenes';
 import { draftShots } from './script-shots';
@@ -778,6 +780,20 @@ describe('a board edit on a moment that is a whole scene (Step 5b-ii)', () => {
     // The one-shot moments are as before.
     assert.equal(again.shots.filter(shot => shot.sceneId !== morning!.id).length, 2);
     assert.equal(new Set(again.scenes.map(scene => scene.id)).size, again.scenes.length);
+  });
+
+  it('its planned shots all removed on Script, then its card changed: its kept Shots play as before', () => {
+    const removed = { ...script, shots: script.shots.filter(shot => shot.sceneId !== morningScene.id) };
+    const line = {
+      ...day,
+      slots: day.slots!.map(slot => (slot.id === 'morning' ? { ...slot, line: 'Coffee, then the world.' } : slot)),
+    } as DayToolCache;
+    const next = dayAsShort({ day: line, castId: 'mara', leadName: 'Mara', now: 3000, existing: { script: removed, scenes } })!;
+    const played = sceneCutShots(
+      scriptScenesInOrder(next.scenes, { ...next.script, shots: next.shots }), 'mara', 3, true
+    ).map(shot => shot.key);
+    assert.ok(extras.length > 0);
+    assert.deepEqual(extras.filter(extra => !played.includes(extra.id)).map(extra => extra.id), []);
   });
 
   it('a moment written anew unkeeps its shots’ takes (kept, the old first shot stuck on the card)', () => {

@@ -1,0 +1,1 @@
+- Short: a line, action or place you change on Shot in another tab is no longer put back by the save of another change that was waiting on a Short card (#1074).

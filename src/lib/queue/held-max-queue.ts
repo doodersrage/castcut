@@ -105,6 +105,33 @@ export function notifyHeldMaxFull(skippedCount = 1): void {
   });
 }
 
+/** Plain words when waiting upscale/clean/refine jobs are removed because their Gallery entry is gone (#959). */
+export function heldMaxDroppedMessage(dropped: number): string {
+  const what = dropped === 1 ? '1 waiting job was' : `${dropped} waiting jobs were`;
+  return `${what} removed because the Gallery entry is no longer there.`;
+}
+
+/** Status line after flushing the waiting list (#959). */
+export function heldMaxFlushStatus(flushed: number, dropped: number): string {
+  const droppedNote = dropped > 0 ? heldMaxDroppedMessage(dropped) : '';
+  if (flushed > 0) {
+    return `Flushed ${flushed} held Best job(s).${droppedNote ? ` ${droppedNote}` : ''}`;
+  }
+  return droppedNote || 'No held Best jobs could be flushed yet.';
+}
+
+/** Always shown (even with Activity notifications off) when waiting jobs are dropped (#959). */
+export function notifyHeldMaxDropped(dropped: number): void {
+  if (dropped <= 0 || typeof window === 'undefined') return;
+  pushSystemTrayMessage({
+    text: heldMaxDroppedMessage(dropped),
+    tone: 'warning',
+    href: '/queue',
+    ttlMs: 0,
+    always: true,
+  });
+}
+
 function writeJobs(jobs: HeldMaxJob[]): void {
   if (typeof window === 'undefined') {
     return;

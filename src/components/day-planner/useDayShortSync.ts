@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CharacterRecord } from '@/lib/character/os';
 import type { DayToolCache } from '@/lib/play/settings';
 import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
@@ -82,8 +82,6 @@ export function useDayShortSync(input: {
   // The latest of everything, for the timer (the page re-renders all the time while it renders;
   // the sync is started by what the short reads, not by every render).
   const latest = useRef({ day, link, updateDay, leadName: character?.name ?? '' });
-  // Short writes its board into its script itself while open: the app-wide writer waits.
-  useEffect(() => shortPageSyncing(), []);
   useEffect(() => {
     latest.current = { day, link, updateDay, leadName: character?.name ?? '' };
   });
@@ -213,6 +211,22 @@ export function useDayShortSync(input: {
   // The board as it last matched its short on this page: a Scene still holding that is the
   // board's to write; one that doesn't was changed elsewhere since (shortScenesWithBoard).
   const inStepRef = useRef<{ scriptId: string; day: DayToolCache } | null>(null);
+  // Short writes its board into its script itself while open: the app-wide writer waits. A new
+  // short that takes the board has what is waiting written first (keepShortInItsScript).
+  const save = useCallback((day: DayToolCache, link: DayShortLink) => {
+    // The board as it last matched the short: a card's base (a Scene changed since, elsewhere,
+    // while the card changed too is two versions to choose from — Scene revision design).
+    const inStep = inStepRef.current?.scriptId === link.scriptId ? inStepRef.current.day : null;
+    const { leadName } = latest.current;
+    return saveDayAsShort({ day, castId: link.castId, leadName, link, inStep });
+  }, []);
+  useEffect(
+    () =>
+      shortPageSyncing(day =>
+        day.shortLink ? save(day, day.shortLink) : { error: 'This Short has no script yet.' }
+      ),
+    [save]
+  );
   useEffect(() => {
     if (script && fingerprint && fingerprint === linkedFingerprint)
       inStepRef.current = { scriptId: script.id, day: latest.current.day };
@@ -240,17 +254,14 @@ export function useDayShortSync(input: {
   useEffect(() => {
     if (!script || !fingerprint || fingerprint === linkedFingerprint) return;
     const timer = window.setTimeout(() => {
-      const { day: now, link: current, updateDay: update, leadName } = latest.current;
+      const { day: now, link: current, updateDay: update } = latest.current;
       if (!current) return;
-      // The board as it last matched the short: a card's base (a Scene changed since, elsewhere,
-      // while the card changed too is two versions to choose from — Scene revision design).
-      const inStep = inStepRef.current?.scriptId === script.id ? inStepRef.current.day : null;
-      const result = saveDayAsShort({ day: now, castId, leadName, link: current, inStep });
+      const result = save(now, current);
       // Changed on Script too: the card's own fields go in, the script's other edits stay.
       if ('link' in result) update({ shortLink: result.link });
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [castId, fingerprint, linkedFingerprint, script]);
+  }, [castId, fingerprint, linkedFingerprint, save, script]);
 
   // No short for this Cast yet: the board's first edit makes it (the Day as it was when the page
   // opened, or the Cast was picked, is the baseline — not an edit).

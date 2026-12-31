@@ -199,6 +199,235 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
     assert.match(out, /pulls his head back.*pressing into his shoulder.*eyes never leaving his/);
   });
 
+  it('rewrites subject "you", verbs, capitalization, two-women pronouns, and leaves unknown partner unchanged (#1076)', () => {
+    const cases: Array<[string, string, string]> = [
+      // 1–8: Two women (she/her/hers/herself)
+      [
+        'two women: sentence-start You stand',
+        'Both are adults. Two women in a kitchen. You stand behind her while your hand rests on the table.',
+        'Both are adults. Two women in a kitchen. She stands behind her while her hand rests on the table.',
+      ],
+      [
+        'two women: You hold',
+        'Both are adults. Two women on a sofa. You hold her close.',
+        'Both are adults. Two women on a sofa. She holds her close.',
+      ],
+      [
+        'two women: You kiss',
+        'Both are adults. Two women in a doorway. You kiss her neck softly.',
+        'Both are adults. Two women in a doorway. She kisses her neck softly.',
+      ],
+      [
+        'two women: You reach',
+        'Both are adults. Two women at a cafe. You reach for her hand.',
+        'Both are adults. Two women at a cafe. She reaches for her hand.',
+      ],
+      [
+        'two women: You smile',
+        'Both are adults. Two women by the window. You smile at her.',
+        'Both are adults. Two women by the window. She smiles at her.',
+      ],
+      [
+        'two women: You are / your',
+        'Both are adults. Two women in a hall. You are watching her, and your coat is yours.',
+        'Both are adults. Two women in a hall. She is watching her, and her coat is hers.',
+      ],
+      [
+        'two women: You lean / yourself',
+        'Both are adults. Two women on the stairs. You lean in and steady yourself.',
+        'Both are adults. Two women on the stairs. She leans in and steady herself.',
+      ],
+      [
+        'two women: object you stays her',
+        'Both are adults. Two women in a room. She looks at you and pulls you near.',
+        'Both are adults. Two women in a room. She looks at her and pulls her near.',
+      ],
+      // 9–16: Man and woman (he/him/his/himself)
+      [
+        'man+woman: sentence-start You stand',
+        'Both are adults. A man and a woman in a kitchen. You stand behind her while your hand rests on her hip.',
+        'Both are adults. A man and a woman in a kitchen. He stands behind her while his hand rests on her hip.',
+      ],
+      [
+        'man+woman: You have / yours',
+        'Both are adults. A man and a woman by the door. You have her keys, and the umbrella is yours.',
+        'Both are adults. A man and a woman by the door. He has her keys, and the umbrella is his.',
+      ],
+      [
+        'man+woman: You watch',
+        'Both are adults. A man and a woman on a balcony. You watch the city with her.',
+        'Both are adults. A man and a woman on a balcony. He watches the city with her.',
+      ],
+      [
+        'man+woman: You pull',
+        'Both are adults. A man and a woman in a garden. You pull her closer.',
+        'Both are adults. A man and a woman in a garden. He pulls her closer.',
+      ],
+      [
+        'man+woman: You are',
+        "Both are adults. A man and a woman in a cafe. You're smiling across the table.",
+        "Both are adults. A man and a woman in a cafe. He's smiling across the table.",
+      ],
+      [
+        'man+woman: You do not',
+        "Both are adults. A man and a woman in a room. You don't look away from her.",
+        "Both are adults. A man and a woman in a room. He doesn't look away from her.",
+      ],
+      [
+        'man+woman: lowercase clause after comma',
+        'Both are adults. A man and a woman standing close, you brush her hair back.',
+        'Both are adults. A man and a woman standing close, he brushes her hair back.',
+      ],
+      [
+        'man+woman: object you becomes him',
+        'Both are adults. A man and a woman in a doorway. She leans against you and holds your hand.',
+        'Both are adults. A man and a woman in a doorway. She leans against him and holds his hand.',
+      ],
+      // 17–19: Two men (he/him/his/himself)
+      [
+        'two men: You hold',
+        'Both are adults. Two men on a porch. You hold his shoulder.',
+        'Both are adults. Two men on a porch. He holds his shoulder.',
+      ],
+      [
+        'two men: You carry',
+        'Both are adults. Two men in a hallway. You carry his bag.',
+        'Both are adults. Two men in a hallway. He carries his bag.',
+      ],
+      [
+        'two men: object you',
+        'Both are adults. Two men by the pier. He stands beside you and smiles at you.',
+        'Both are adults. Two men by the pier. He stands beside him and smiles at him.',
+      ],
+      // 20–21: Modal verbs stay uninflected
+      [
+        'man+woman: You can',
+        'Both are adults. A man and a woman at a table. You can see her smile.',
+        'Both are adults. A man and a woman at a table. He can see her smile.',
+      ],
+      [
+        'two women: You will',
+        'Both are adults. Two women at the station. You will meet her there.',
+        'Both are adults. Two women at the station. She will meet her there.',
+      ],
+      // 22–23: Unknown partner stays untouched
+      [
+        'unknown partner: left alone',
+        'Both are adults. In a kitchen. You stand behind your partner.',
+        'Both are adults. In a kitchen. You stand behind your partner.',
+      ],
+      [
+        'unknown partner: Two adults marker only',
+        'Two adults: you hold your cup and smile.',
+        'Two adults: you hold your cup and smile.',
+      ],
+      // 24: Prompt without "you" stays letter-for-letter the same
+      [
+        'no you: unchanged',
+        'Both are adults. Two women in a kitchen, laughing beside the window.',
+        'Both are adults. Two women in a kitchen, laughing beside the window.',
+      ],
+    ];
+    for (const [label, input, expected] of cases) {
+      assert.equal(toQwenImage21Prompt(input), expected, label);
+    }
+  });
+
+  it('handles causative/perception verbs, adverbs, unknown verbs, and/or chains, and two men (#1076 round 39)', () => {
+    const cases: Array<[string, string, string]> = [
+      // Coordinator's 7 failing sentences on d1616200:
+      [
+        'causative: watches you kneel',
+        'Both are adults. A man and a woman in a room. She watches you kneel.',
+        'Both are adults. A man and a woman in a room. She watches the man kneel.',
+      ],
+      [
+        'causative: helps you stand up and makes you laugh',
+        'Both are adults. A man and a woman in a kitchen. She helps you stand up and makes you laugh.',
+        'Both are adults. A man and a woman in a kitchen. She helps the man stand up and makes the man laugh.',
+      ],
+      [
+        'adverb before verb: You gently hold',
+        'Both are adults. A man and a woman on a sofa. You gently hold her.',
+        'Both are adults. A man and a woman on a sofa. The man gently hold her.',
+      ],
+      [
+        'quantifier before verb: You both laugh',
+        'Both are adults. A man and a woman in a cafe. You both laugh.',
+        'Both are adults. A man and a woman in a cafe. The man both laugh.',
+      ],
+      [
+        'unknown verb: You straddle her',
+        'Both are adults. A man and a woman on a bed. You straddle her.',
+        'Both are adults. A man and a woman on a bed. The man straddle her.',
+      ],
+      [
+        'chained verb with and: You smile and pull',
+        'Both are adults. A man and a woman in a hall. You smile and pull her close.',
+        'Both are adults. A man and a woman in a hall. He smiles and pulls her close.',
+      ],
+      [
+        'two men inferred from He/him',
+        'Both are adults. He sits on the bed. You stand beside him.',
+        'Both are adults. He sits on the bed. He stands beside him.',
+      ],
+      // 10 additional sentences:
+      [
+        'two women: watches you sit',
+        'Both are adults. Two women in a studio. She watches you sit.',
+        'Both are adults. Two women in a studio. She watches the woman sit.',
+      ],
+      [
+        'two women: makes you smile',
+        'Both are adults. Two women in a park. She makes you smile.',
+        'Both are adults. Two women in a park. She makes the woman smile.',
+      ],
+      [
+        'two women: unknown verb You cradle her',
+        'Both are adults. Two women on a rug. You cradle her.',
+        'Both are adults. Two women on a rug. The woman cradle her.',
+      ],
+      [
+        'two women: adverb You softly kiss her',
+        'Both are adults. Two women by the door. You softly kiss her.',
+        'Both are adults. Two women by the door. The woman softly kiss her.',
+      ],
+      [
+        'two women: chained You turn and kiss her',
+        'Both are adults. Two women in a kitchen. You turn and kiss her.',
+        'Both are adults. Two women in a kitchen. She turns and kisses her.',
+      ],
+      [
+        'two women: chained You step forward and take her hand',
+        'Both are adults. Two women in a hallway. You step forward and take her hand.',
+        'Both are adults. Two women in a hallway. She steps forward and takes her hand.',
+      ],
+      [
+        'man+woman: sees you walk in',
+        'Both are adults. A man and a woman at a bar. She sees you walk in.',
+        'Both are adults. A man and a woman at a bar. She sees the man walk in.',
+      ],
+      [
+        'man+woman: lets you lead',
+        'Both are adults. A man and a woman on a dance floor. She lets you lead.',
+        'Both are adults. A man and a woman on a dance floor. She lets the man lead.',
+      ],
+      [
+        'two men: watches you smile',
+        'Both are adults. Two men on a balcony. He watches you smile.',
+        'Both are adults. Two men on a balcony. He watches the man smile.',
+      ],
+      [
+        'unknown partner stays untouched with verb',
+        'Both are adults. You straddle your partner.',
+        'Both are adults. You straddle your partner.',
+      ],
+    ];
+    for (const [label, input, expected] of cases) {
+      assert.equal(toQwenImage21Prompt(input), expected, label);
+    }
+  });
+
   it('adds a wide full-body and limb anchor to freeform Qwen 2.1 duo prompts without touching recipes', async () => {
     const { withFreeformDuoBodyAnchor, QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR } = await import(
       './qwen-image-21-renderer'
@@ -249,6 +478,30 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
         `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR} ${scene}`,
         scene
       );
+  });
+
+  it('omits the male-partner anchor when leadIsMan is passed from Story, and keeps exact text otherwise (#1085)', async () => {
+    const {
+      withFreeformDuoBodyAnchor,
+      QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR,
+      QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR,
+    } = await import('./qwen-image-21-renderer');
+    const scene = 'Both are adults. He leans against the counter. She smiles and pulls him close.';
+    assert.equal(
+      withFreeformDuoBodyAnchor(scene, { leadIsMan: true }),
+      `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR} ${scene}`,
+      'man in Cast known: no "one woman ... and one distinct adult man" sentence'
+    );
+    assert.equal(
+      withFreeformDuoBodyAnchor(scene, { leadIsMan: false }),
+      `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR} ${QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR} ${scene}`,
+      'woman in Cast: exact text letter for letter'
+    );
+    assert.equal(
+      withFreeformDuoBodyAnchor(scene),
+      `${QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR} ${QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR} ${scene}`,
+      'unknown lead: exact text letter for letter'
+    );
   });
 
   it('keeps the framing a scene names (#1085)', async () => {

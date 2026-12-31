@@ -1,0 +1,1 @@
+- Story: a link to a Cast's story also opens that Cast in a browser that has no pictures or history yet, when another Cast was open last on another device. That Cast keeps their own face picture, look and outfit.

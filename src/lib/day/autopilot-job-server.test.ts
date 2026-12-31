@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { closeStudioDb } from '../sqlite/studio-db';
+import { writeKv } from '../sqlite/kv';
+import { createScene, sceneCutShots, scriptScenesInOrder, type SavedScene } from './scenes';
 import { readSceneScripts, writeSceneScript } from '../sqlite/scene-scripts';
 import { readServerNotices } from '../sqlite/server-notices';
 import { restartServerJobsForTest } from '../sqlite/server-jobs';
@@ -173,6 +175,62 @@ describe('the episode autopilot’s steps before the run, on the server (stage 1
     for (const scene of parseScript(script!.source).scenes) {
       assert.ok(shotsForScene(script!.shots, scene.id).length >= 1);
     }
+  });
+
+  it('a scene’s new shots take no id another scene’s shot has, or a Shot the page saved names', async () => {
+    setAutopilotStepsForTest({
+      draft: async scene => {
+        if (scene.heading.includes('NIGHT')) throw new Error('nothing usable');
+        // The café had the harbour's heading when its shots got their ids.
+        if (scene.id === 'int-cafe-day') return [{ ...shot(scene, 1), id: 'ext-harbour-dusk~1' }];
+        const made = createScene({
+          castId: 'cast-nora',
+          name: 'Made before',
+          slot: { id: 'morning', label: 'Made before', location: 'cafe' } as never,
+          fromScript: { scriptId: stored()[0]!.id, sceneId: 'gone', shotId: 'int-cafe-night~1' },
+        });
+        writeKv('global', 'settings-cache', { tools: { scene: { scenes: [made] } } });
+        return [shot(scene, 1), shot(scene, 2)];
+      },
+      read: async () => undefined,
+    });
+    const job = start();
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    const ids = (scene: string) => shotsForScene(stored()[0]!.shots, scene).map(one => one.id);
+    assert.deepEqual(ids('int-cafe-day'), ['ext-harbour-dusk~1']);
+    assert.equal(ids('ext-harbour-dusk').length, 2);
+    assert.ok(ids('int-cafe-night').length >= 1);
+    assert.ok(!ids('int-cafe-night').includes('int-cafe-night~1'), ids('int-cafe-night').join(' '));
+  });
+
+  it('a scene’s new shots take back what its own Shots name, so those play', async () => {
+    let made: SavedScene[] = [];
+    setAutopilotStepsForTest({
+      draft: async scene => {
+        if (scene.id === 'ext-harbour-dusk') {
+          made = [1, 2].map(n => ({
+            ...createScene({
+              castId: 'cast-nora',
+              name: `m${n}`,
+              id: `m${n}`,
+              takes: [{ id: `t${n}`, imageUrl: `/${n}.png`, at: n }],
+              fromScript: { scriptId: stored()[0]!.id, sceneId: scene.id, shotId: `${scene.id}~${n}` },
+              now: n,
+            }),
+            keptTakeId: `t${n}`,
+          }));
+          writeKv('global', 'settings-cache', { tools: { scene: { scenes: made } } });
+        }
+        return [shot(scene, 1), shot(scene, 2)];
+      },
+      read: async () => undefined,
+    });
+    const job = start();
+    await waitFor(() => getAutopilotJob(job.id)?.status === 'ready');
+    assert.deepEqual(
+      sceneCutShots(scriptScenesInOrder(made, stored()[0]!), 'cast-nora', 3, true).map(one => one.key),
+      ['m1', 'm2']
+    );
   });
 
   it('with no page watching, the review point is one notice: what is waiting, nothing rendered', async () => {

@@ -91,10 +91,11 @@ export function useGalleryExperimentGridHandlers({
             setRequeueStatus
           )
         )
-        .then(({ queued, failed }) => {
+        .then(({ queued, waiting, failed }) => {
           toastBulkQueueSummary({
             label: 'Experiment re-queue finished',
             queued,
+            waiting,
             failed,
           });
         });

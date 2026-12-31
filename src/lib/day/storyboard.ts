@@ -30,6 +30,8 @@ export type StoryboardCard = {
 
 export type StoryboardRow = {
   scene: Pick<ScriptScene, 'id' | 'heading' | 'place'>;
+  /** The scene's place in the script: two scenes can share an id. */
+  sceneIndex: number;
   cards: StoryboardCard[];
 };
 
@@ -47,6 +49,7 @@ export function storyboard(input: {
     return [
       {
         scene: { id: scene.id, heading: scene.heading, place: scene.place },
+        sceneIndex,
         cards: shots.map((shot, index): StoryboardCard => {
           const made = shot.madeSceneId ? byId.get(shot.madeSceneId) : undefined;
           const kept = made?.takes.find(take => take.id === made.keptTakeId);

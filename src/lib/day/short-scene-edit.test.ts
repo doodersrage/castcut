@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseScript } from '../script/parse';
-import { draftShots } from './script-shots';
+import { draftShots, shotIdsInUse } from './script-shots';
 import { patchedMomentScene, replannedMomentShots, withLlmMomentPlan } from './short-scene-edit';
 
 const SOURCE = [
@@ -89,7 +89,7 @@ describe('a scene moment edited on its card (Step 5b-ii)', () => {
     })!;
     const moved = parseScript(out.join('\n')).scenes[0]!;
     assert.notEqual(moved.id, scene.id);
-    const after = replannedMomentShots(before, moved, {
+    const after = replannedMomentShots(before, moved, shotIdsInUse({ id: '' }, [], ''), {
       speaker: 'MARA',
       from: 'I said I would.',
       to: 'I always do.',
@@ -109,7 +109,7 @@ describe('a scene moment edited on its card (Step 5b-ii)', () => {
     const before = draftShots(scene).map((shot, index) => ({ ...shot, madeSceneId: `s-${index}` }));
     const gone = patchedMomentScene(lines, scene, { ...base, heading: scene.heading, line: '' })!;
     const fewer = parseScript(gone.join('\n')).scenes[0]!;
-    const after = replannedMomentShots(before, fewer);
+    const after = replannedMomentShots(before, fewer, shotIdsInUse({ id: '' }, [], ''));
     assert.ok(!after.some(shot => shot.speaker === 'MARA' && shot.purpose === 'dialogue'));
     const kept = new Set(after.map(shot => shot.madeSceneId).filter(Boolean));
     const dropped = before.filter(shot => !kept.has(shot.madeSceneId));
@@ -174,7 +174,7 @@ describe('a scene written again whole (Write it, live 2026-11-20)', () => {
   it("gives the old wide's and reaction's Scenes to no new shot, and keeps her same line's", () => {
     const old = draftShots(before).map((shot, index) => ({ ...shot, madeSceneId: `old-${index}` }));
     const oldLine = old.find(shot => shot.line === 'Yeah?')!;
-    const planned = replannedMomentShots(old, after, undefined, before);
+    const planned = replannedMomentShots(old, after, shotIdsInUse({ id: '' }, [], ''), undefined, before);
     assert.equal(planned.find(shot => shot.purpose === 'establishing')!.madeSceneId, undefined);
     assert.ok(planned.filter(shot => shot.purpose === 'reaction').every(shot => !shot.madeSceneId));
     assert.equal(
@@ -182,13 +182,13 @@ describe('a scene written again whole (Write it, live 2026-11-20)', () => {
       oldLine.madeSceneId
     );
     // A board edit (no scene before given) still carries by purpose, as Step 5b-ii does.
-    const edited = replannedMomentShots(old, after);
+    const edited = replannedMomentShots(old, after, shotIdsInUse({ id: '' }, [], ''));
     assert.equal(edited.find(shot => shot.purpose === 'establishing')!.madeSceneId, 'old-0');
   });
 
   it('keeps a wide whose people and action are the same', () => {
     const old = draftShots(after).map((shot, index) => ({ ...shot, madeSceneId: `old-${index}` }));
-    const planned = replannedMomentShots(old, after, undefined, after);
+    const planned = replannedMomentShots(old, after, shotIdsInUse({ id: '' }, [], ''), undefined, after);
     assert.equal(planned.find(shot => shot.purpose === 'establishing')!.madeSceneId, 'old-0');
   });
 });
@@ -201,7 +201,7 @@ describe('an edit re-planned by the rules is said, and the LLM can plan it (2026
 
   it('marks only the shots no shot it had matched; a cover plan is never marked', () => {
     const before = draftShots(scene).map((shot, index) => ({ ...shot, madeSceneId: `s-${index}` }));
-    const after = replannedMomentShots(before, edited(), undefined, undefined, { markByRules: true });
+    const after = replannedMomentShots(before, edited(), shotIdsInUse({ id: '' }, [], ''), undefined, undefined, { markByRules: true });
     const ruled = after.filter(shot => shot.byRules);
     assert.deepEqual(
       ruled.map(shot => [shot.speaker, shot.line, shot.madeSceneId]),
@@ -209,24 +209,24 @@ describe('an edit re-planned by the rules is said, and the LLM can plan it (2026
     );
     assert.ok(after.filter(shot => !shot.byRules).every(shot => shot.madeSceneId));
     // Not asked to mark (Cover this moment's plan), or nothing before: unmarked.
-    assert.ok(!replannedMomentShots(before, edited()).some(shot => shot.byRules));
-    assert.ok(!replannedMomentShots([], edited(), undefined, undefined, { markByRules: true }).some(shot => shot.byRules));
+    assert.ok(!replannedMomentShots(before, edited(), shotIdsInUse({ id: '' }, [], '')).some(shot => shot.byRules));
+    assert.ok(!replannedMomentShots([], edited(), shotIdsInUse({ id: '' }, [], ''), undefined, undefined, { markByRules: true }).some(shot => shot.byRules));
     // A second edit keeps the first one's mark on a shot it carries.
-    const again = replannedMomentShots(after, edited(), undefined, undefined, { markByRules: true });
+    const again = replannedMomentShots(after, edited(), shotIdsInUse({ id: '' }, [], ''), undefined, undefined, { markByRules: true });
     assert.ok(again.find(shot => shot.speaker === 'MARA' && shot.purpose === 'dialogue')!.byRules);
   });
 
   it('Plan with the LLM: the rules’ shots replaced, the kept ones where the LLM has their like', () => {
     const before = draftShots(scene).map((shot, index) => ({ ...shot, madeSceneId: `s-${index}` }));
     const moved = edited();
-    const current = replannedMomentShots(before, moved, undefined, undefined, { markByRules: true });
+    const current = replannedMomentShots(before, moved, shotIdsInUse({ id: '' }, [], ''), undefined, undefined, { markByRules: true });
     const theo = current.find(shot => shot.speaker === 'THEO' && shot.line === 'You came.')!;
     const llm = [
       { ...theo, id: 'llm-1', madeSceneId: undefined, framing: 'close' as const },
       { id: 'llm-2', sceneId: moved.id, purpose: 'insert' as never, framing: 'close' as never, who: [], action: 'Two cups steam on the rail.', seconds: 2 },
       { id: 'llm-3', sceneId: moved.id, purpose: 'dialogue' as const, framing: 'medium' as never, who: ['MARA'], speaker: 'MARA', line: 'I always do.', seconds: 3 },
     ];
-    const planned = withLlmMomentPlan(current, llm as never, moved.id);
+    const planned = withLlmMomentPlan(current, llm as never, moved.id, shotIdsInUse({ id: '' }, [], ''));
     assert.ok(!planned.some(shot => shot.byRules), 'no shot is the rules’ any more');
     // Theo's line kept its shot and its Scene, in the LLM's place for it.
     assert.equal(planned[0]!.id, theo.id);

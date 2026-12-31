@@ -348,18 +348,268 @@ const IMAGE_ORDINALS = [
  */
 const DUO_PROMPT_MARKER_RE = /\b(?:Both are adults|Two adults:|Explicit sex photo)\b/i;
 
-function rewriteDuoSecondPersonPov(prompt: string): string {
-  if (!DUO_PROMPT_MARKER_RE.test(prompt) || !/\byou(?:r|rs|rself)?\b/i.test(prompt)) {
-    return prompt;
+export type DuoPartnerKind = 'man' | 'woman' | 'unknown';
+
+const DUO_SUBJECT_VERBS = new Set([
+  'ask',
+  'breathe',
+  'bring',
+  'brush',
+  'call',
+  'carry',
+  'catch',
+  'close',
+  'come',
+  'do',
+  'fall',
+  'feel',
+  'find',
+  'fix',
+  'follow',
+  'give',
+  'go',
+  'grab',
+  'grin',
+  'grip',
+  'guide',
+  'have',
+  'hear',
+  'help',
+  'hold',
+  'hug',
+  'hurry',
+  'join',
+  'keep',
+  'kiss',
+  'kneel',
+  'know',
+  'laugh',
+  'lead',
+  'lean',
+  'leave',
+  'let',
+  'lie',
+  'lift',
+  'like',
+  'look',
+  'love',
+  'make',
+  'meet',
+  'mix',
+  'move',
+  'need',
+  'nod',
+  'open',
+  'pass',
+  'press',
+  'pull',
+  'push',
+  'put',
+  'reach',
+  'reply',
+  'rest',
+  'rise',
+  'run',
+  'see',
+  'set',
+  'sigh',
+  'sit',
+  'slide',
+  'smile',
+  'speak',
+  'stand',
+  'stare',
+  'start',
+  'stay',
+  'step',
+  'stop',
+  'stroke',
+  'study',
+  'take',
+  'talk',
+  'tell',
+  'touch',
+  'try',
+  'turn',
+  'wait',
+  'walk',
+  'want',
+  'watch',
+  'whisper',
+  'wrap',
+]);
+
+const DUO_MODALS = new Set(['can', 'could', 'may', 'might', 'must', 'should', 'will', 'would']);
+
+const IRREGULAR_3SG: Record<string, string> = {
+  are: 'is',
+  do: 'does',
+  go: 'goes',
+  have: 'has',
+  were: 'was',
+  "aren't": "isn't",
+  "don't": "doesn't",
+  "haven't": "hasn't",
+  "weren't": "wasn't",
+};
+
+function matchPronounCase(source: string, target: string): string {
+  if (source.length > 1 && source === source.toUpperCase()) return target.toUpperCase();
+  if (source[0] === source[0]?.toUpperCase()) {
+    return `${target[0]!.toUpperCase()}${target.slice(1)}`;
   }
-  return prompt
-    .replace(/\byourself\b/gi, 'himself')
-    .replace(/\byours\b/gi, 'his')
-    .replace(/\byour\b/gi, 'his')
-    .replace(/\byou\b/gi, 'him');
+  return target;
 }
 
-export function toQwenImage21Prompt(prompt: string): string {
+function inflect3sg(verb: string): string {
+  const lower = verb.toLowerCase();
+  if (IRREGULAR_3SG[lower]) return IRREGULAR_3SG[lower];
+  if (DUO_MODALS.has(lower)) return lower;
+  if (/(?:s|sh|ch|x|z)$/i.test(lower)) return `${lower}es`;
+  if (/[^aeiou]y$/i.test(lower)) return `${lower.slice(0, -1)}ies`;
+  return `${lower}s`;
+}
+
+export function inferDuoPartnerKind(prompt: string): DuoPartnerKind {
+  if (/\b(?:two women|another woman|the other woman)\b/i.test(prompt)) return 'woman';
+  if (
+    /\b(?:two men|a man|the man|another man|the other man|man and (?:a )?woman|woman and (?:a )?man)\b/i.test(
+      prompt
+    )
+  ) {
+    return 'man';
+  }
+  // Two men written with third-person "He ... You ... him/his" (no woman mentioned).
+  if (
+    /\b(?:he|him|his|himself)\b/i.test(prompt) &&
+    !/\b(?:she|her|hers|woman|women)\b/i.test(prompt)
+  ) {
+    return 'man';
+  }
+  // When only "She" appears with no woman-woman marker, preserve existing #1075 behaviour only
+  // when there is no explicit neutral "partner" wording; otherwise leave unknown words untouched.
+  if (/\bshe\b/i.test(prompt) && !/\bpartner\b/i.test(prompt)) return 'man';
+  return 'unknown';
+}
+
+function partnerKindFromFilenames(filenames: readonly string[]): DuoPartnerKind | undefined {
+  if (filenames.some(name => /(?:^|[/\\])day-partner-woman-/i.test(name.trim()))) return 'woman';
+  if (filenames.some(name => /(?:^|[/\\])day-partner-man-/i.test(name.trim()))) return 'man';
+  return undefined;
+}
+
+const CLAUSE_START_RE = /(?:^|[.!?;:,—–-]\s*)$/;
+const PREPOSITION_BEFORE_RE =
+  /\b(?:at|against|around|behind|beside|between|by|for|from|in|into|near|of|off|on|onto|over|to|toward|towards|under|upon|with|without)\s+$/i;
+const TRANSITIVE_BEFORE_RE =
+  /\b(?:pulls?|pushes?|holds?|kisses?|touches?|hugs?|grabs?|grips?|loves?|likes?|needs?|wants?|knows?|meets?|joins?|follows?|calls?|tells?|asks?|brings?|finds?|catches?|watches?|sees?|hears?|feels?|helps?|makes?|lets?|leaves?|keeps?)\s+$/i;
+const CAUSATIVE_BEFORE_RE = /\b(?:watches?|sees?|hears?|feels?|helps?|makes?|lets?)\s+$/i;
+
+/**
+ * Rewrites second-person POV pronouns ("you"/"your"/"yours"/"yourself") to third person in duo
+ * prompts so image models draw the partner instead of a camera POV (#1075, #1076).
+ *
+ * - "He"/"She" is used only at the start of a sentence or clause directly before a known verb,
+ *   inflecting that verb and a following verb joined by "and" (e.g. "You smile and pull" ->
+ *   "He smiles and pulls").
+ * - Where the role or verb is unclear (causative/perception verbs like "watches you kneel",
+ *   adverbs like "You gently hold", quantifiers like "You both laugh", or unknown verbs like
+ *   "You straddle"), uses the noun ("the man"/"the woman"), never "Him"/"Her"/"Me" as actor.
+ * - Leaves the prompt untouched when there are no second-person words or when the partner is unknown.
+ */
+export function rewriteDuoSecondPersonPronouns(
+  text: string,
+  partner: DuoPartnerKind = inferDuoPartnerKind(text)
+): string {
+  if (partner === 'unknown' || !/\byou(?:r|rs|rself|'re|'ve|'ll|'d)?\b/i.test(text)) {
+    return text;
+  }
+  const subj = partner === 'woman' ? 'she' : 'he';
+  const obj = partner === 'woman' ? 'her' : 'him';
+  const noun = partner === 'woman' ? 'the woman' : 'the man';
+  const possDet = partner === 'woman' ? 'her' : 'his';
+  const possPro = partner === 'woman' ? 'hers' : 'his';
+  const refl = partner === 'woman' ? 'herself' : 'himself';
+
+  let out = text
+    .replace(/\byourself\b/gi, match => matchPronounCase(match, refl))
+    .replace(/\byours\b/gi, match => matchPronounCase(match, possPro))
+    .replace(/\byour\b/gi, match => matchPronounCase(match, possDet))
+    .replace(/\byou'(re|ve)\b/gi, match => matchPronounCase(match, `${subj}'s`))
+    .replace(/\byou'(ll|d)\b/gi, (match, suffix: string) =>
+      matchPronounCase(match, `${subj}'${suffix.toLowerCase()}`)
+    );
+
+  // Clause-start "you <verb> [particle] and <verb>" chains.
+  out = out.replace(
+    /\b(you)(\s+)([a-z']+)((?:\s+(?:in|up|down|out|back|over|forward|away|closer|close))?\s+and\s+)([a-z']+)?/gi,
+    (
+      full,
+      youWord: string,
+      sp: string,
+      w1: string,
+      middle: string,
+      w2: string | undefined,
+      offset: number
+    ) => {
+      const before = out.slice(Math.max(0, offset - 32), offset);
+      const isClauseStart = CLAUSE_START_RE.test(before);
+      const isCausative = CAUSATIVE_BEFORE_RE.test(before);
+      const lower1 = w1.toLowerCase();
+      const known1 =
+        lower1 in IRREGULAR_3SG || DUO_MODALS.has(lower1) || DUO_SUBJECT_VERBS.has(lower1);
+      if (isClauseStart && !isCausative && known1) {
+        const lower2 = w2?.toLowerCase() ?? '';
+        const inflected2 =
+          w2 && (lower2 in IRREGULAR_3SG || DUO_SUBJECT_VERBS.has(lower2))
+            ? inflect3sg(lower2)
+            : (w2 ?? '');
+        return `${matchPronounCase(youWord, subj)}${sp}${inflect3sg(lower1)}${middle}${inflected2}`;
+      }
+      if (isCausative) {
+        return `${matchPronounCase(youWord, noun)}${sp}${w1}${middle}${w2 ?? ''}`;
+      }
+      return full;
+    }
+  );
+
+  out = out.replace(
+    /\b(you)(\s+)([a-z']+)/gi,
+    (full, youWord: string, sp: string, nextWord: string, offset: number) => {
+      const before = out.slice(Math.max(0, offset - 32), offset);
+      const isClauseStart = CLAUSE_START_RE.test(before);
+      const isCausative = CAUSATIVE_BEFORE_RE.test(before);
+      const isObjBefore = PREPOSITION_BEFORE_RE.test(before) || TRANSITIVE_BEFORE_RE.test(before);
+      const lowerNext = nextWord.toLowerCase();
+      const knownVerb =
+        lowerNext in IRREGULAR_3SG || DUO_MODALS.has(lowerNext) || DUO_SUBJECT_VERBS.has(lowerNext);
+
+      if (isCausative) {
+        return `${matchPronounCase(youWord, noun)}${sp}${nextWord}`;
+      }
+      if (isClauseStart && knownVerb) {
+        return `${matchPronounCase(youWord, subj)}${sp}${inflect3sg(lowerNext)}`;
+      }
+      if (isClauseStart) {
+        // Adverb, quantifier ("both"), or unknown verb ("straddle") — use the noun, never "Him"/"Her".
+        return `${matchPronounCase(youWord, noun)}${sp}${nextWord}`;
+      }
+      if (isObjBefore) {
+        return `${matchPronounCase(youWord, obj)}${sp}${nextWord}`;
+      }
+      return `${matchPronounCase(youWord, noun)}${sp}${nextWord}`;
+    }
+  );
+
+  return out.replace(/\byou\b/gi, match => matchPronounCase(match, obj));
+}
+
+function rewriteDuoSecondPersonPov(prompt: string, partner?: DuoPartnerKind): string {
+  if (!DUO_PROMPT_MARKER_RE.test(prompt)) return prompt;
+  return rewriteDuoSecondPersonPronouns(prompt, partner);
+}
+
+export function toQwenImage21Prompt(prompt: string, partner?: DuoPartnerKind): string {
   return rewriteDuoSecondPersonPov(
     prompt
       .replace(/\b[Ii]mage ([1-9])\b/g, '<image$1>')
@@ -372,7 +622,8 @@ export function toQwenImage21Prompt(prompt: string): string {
       )
       .replace(/touching where the skeletons touch,?\s*/gi, match =>
         /\bOpenPose\b|pose map/i.test(prompt) ? match : ''
-      )
+      ),
+    partner
   );
 }
 
@@ -1233,7 +1484,10 @@ function namesCloseFraming(prompt: string): boolean {
  * of the partner ("his wrist", "his throat", "his ribs") — without a wide full-body anchor and
  * distinct partner description, Qwen 2.1 crops the partner off-screen, drops him, or clones <image1>.
  */
-export function withFreeformDuoBodyAnchor(prompt: string): string {
+export function withFreeformDuoBodyAnchor(
+  prompt: string,
+  options?: { leadIsMan?: boolean }
+): string {
   if (
     !/\b(?:Two adults:|Both are adults|Exactly two separate people)\b/i.test(prompt) ||
     /\bExplicit sex photo\b|\bPOSE FIRST:/i.test(prompt) ||
@@ -1247,7 +1501,9 @@ export function withFreeformDuoBodyAnchor(prompt: string): string {
   const hasPartnerPhoto = /<image[2-9]> is the face\b/i.test(cleaned);
   return [
     namesCloseFraming(cleaned) ? null : QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR,
-    !hasPartnerPhoto && isWomanWithMan(cleaned) ? QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR : null,
+    !hasPartnerPhoto && !options?.leadIsMan && isWomanWithMan(cleaned)
+      ? QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR
+      : null,
     cleaned,
   ]
     .filter(Boolean)
@@ -1442,6 +1698,8 @@ export function convertQwenEditWorkflowToImage21(
     qualityProfile?: string | null;
     /** Convert every still, none kept on Rapid's model ("Pick the best engine per pose" off). */
     keepEngine?: boolean;
+    /** The Cast lead is a man (passed from Story so freeform duo anchor skips the female-lead line). */
+    leadIsMan?: boolean;
   } = {}
 ): { workflow: Record<string, unknown>; converted: boolean } {
   const workflow = structuredClone(input) as Workflow;
@@ -1473,7 +1731,8 @@ export function convertQwenEditWorkflowToImage21(
   const soloAttached = !attached.some(
     name => isMultiPersonPoseGuide(name) || isDayPartnerFaceFilename(name)
   );
-  const sourceText = toQwenImage21Prompt(String(encoder.inputs.prompt ?? ''));
+  const attachedPartner = partnerKindFromFilenames(attached);
+  const sourceText = toQwenImage21Prompt(String(encoder.inputs.prompt ?? ''), attachedPartner);
   const lyingBackNude = soloAttached && isLyingBackNudeSolo(sourceText, { ignoreImageWords: true });
   // On her side on a couch / sofa: 2.1 sat her up the same way (night sweep: 3/3 sitting); the
   // side line on the landscape canvas laid her along it 3/3 (2026-10-17).
@@ -1677,9 +1936,12 @@ export function convertQwenEditWorkflowToImage21(
             withoutDroppedReferences(
               withProfilePromptFixes(
                 withCameraFirst(
-                  withNaturalPoses(toQwenImage21Prompt(String(encoder.inputs.prompt ?? '')), {
-                    customPose: referenceFiles.some(isPlayerPoseGuide),
-                  })
+                  withNaturalPoses(
+                    toQwenImage21Prompt(String(encoder.inputs.prompt ?? ''), attachedPartner),
+                    {
+                      customPose: referenceFiles.some(isPlayerPoseGuide),
+                    }
+                  )
                 ),
                 {
                   namePartnerOutfit: profile.namePartnerOutfit,
@@ -1694,7 +1956,8 @@ export function convertQwenEditWorkflowToImage21(
               partnerImage: partnerKept >= 0 ? partnerKept + 1 : null,
               droppedPoseMap: dropped.length > 0,
             }
-          )
+          ),
+          { leadIsMan: options.leadIsMan }
         )
       )
     ),

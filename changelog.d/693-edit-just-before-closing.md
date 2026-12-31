@@ -1,0 +1,1 @@
+- Settings: a change made just before you close or reload a tab is kept also when your settings are very large. If one can’t be kept, the app says so the next time it opens (#693).

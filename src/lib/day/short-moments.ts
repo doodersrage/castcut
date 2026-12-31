@@ -65,6 +65,28 @@ export function shortMomentsOf(
   const byShot = new Map(
     ours.map(scene => [scene.fromScript!.shotId, scene] as const).filter(([shotId]) => shotId)
   );
+  // The scene a Shot was planned in, by the script: a planned shot names the Shot made for it. The
+  // Shot's own link can be older, when another tab saved its copy of the Shots over it (#727).
+  const sceneIds = new Set(parsed.scenes.map(scene => scene.id));
+  const plannedIn = new Map(
+    (script.shots ?? []).flatMap(shot =>
+      shot.madeSceneId && sceneIds.has(shot.sceneId)
+        ? [[shot.madeSceneId, shot.sceneId] as const]
+        : []
+    )
+  );
+  // A card's own Shot may have no planned shot: it goes with the planned ones that say the same
+  // scene as it does, unless those are in two scenes now.
+  const linkedNow = new Map<string, string | undefined>();
+  for (const entry of ours) {
+    const was = entry.fromScript!.sceneId;
+    const now = plannedIn.get(entry.id);
+    if (now) linkedNow.set(was, linkedNow.has(was) && linkedNow.get(was) !== now ? undefined : now);
+  }
+  const sceneOfShot = (entry: SavedScene) =>
+    plannedIn.get(entry.id) ??
+    (entry.fromDaySlot ? linkedNow.get(entry.fromScript!.sceneId) : undefined) ??
+    entry.fromScript!.sceneId;
   return parsed.scenes.map(scene => {
     const action: string[] = [];
     const lines: ShortMomentLine[] = [];
@@ -101,9 +123,7 @@ export function shortMomentsOf(
           ...(kept ? { kept } : {}),
         };
       });
-    const loose = ours.filter(
-      entry => entry.fromScript?.sceneId === scene.id && !used.has(entry.id)
-    );
+    const loose = ours.filter(entry => sceneOfShot(entry) === scene.id && !used.has(entry.id));
     const daySlot = [...shots.map(entry => entry.scene), ...loose].find(
       entry => entry?.fromDaySlot
     )?.fromDaySlot;

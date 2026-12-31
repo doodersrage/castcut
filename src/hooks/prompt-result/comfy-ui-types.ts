@@ -71,6 +71,8 @@ export type SendComfyUiOptions = {
    * "Same seed" redo: change the scene, keep the take.
    */
   seed?: string;
+  /** Cast lead is a man (passed to Qwen-Image 2.1 renderer so it omits the female-lead duo anchor). */
+  leadIsMan?: boolean;
   /** Skip graph enrich passes for tiny fitting draft thumbs. */
   draftPreviewLite?: boolean;
   /** Merged into runtime customTokens before inject (e.g. {{REGION_*}}). */

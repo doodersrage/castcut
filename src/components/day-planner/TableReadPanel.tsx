@@ -170,7 +170,7 @@ export default function TableReadPanel({
             }}
           >
             {parsed.scenes.map((scene, index) => (
-              <option key={scene.id} value={index}>
+              <option key={index} value={index}>
                 {index + 1}. {scene.heading || scene.place}
               </option>
             ))}

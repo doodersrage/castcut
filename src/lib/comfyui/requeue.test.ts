@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   replayGraphPlan,
+  requeueComfyJobs,
   requeueSourceImageUrlFromEntry,
   resolveRequeueSessionLoraIds,
   restoreExactGraphFromComfyHistory,
@@ -173,5 +174,31 @@ describe('replayGraphPlan', () => {
     assert.deepEqual(replayGraphPlan({ exactGraph: false, isVariation: false, graph: 'g' }), {
       workflowFinal: false,
     });
+  });
+});
+
+describe('requeueComfyJobs (#959)', () => {
+  it('counts held jobs as waiting apart from queued and formats the status line with jobsWaitingPart', async () => {
+    const statuses: string[] = [];
+    const results = [
+      { ok: true, promptId: 'p-1' },
+      { ok: true, held: true, message: 'held' },
+      { ok: false, message: 'boom' },
+    ];
+    let i = 0;
+    const summary = await requeueComfyJobs(
+      [
+        { prompt: 'a', tool: 'still' },
+        { prompt: 'b', tool: 'still' },
+        { prompt: 'c', tool: 'still' },
+      ],
+      msg => statuses.push(msg),
+      async () => results[i++]
+    );
+    assert.deepEqual(summary, { queued: 1, waiting: 1, failed: 1 });
+    assert.equal(
+      statuses.at(-1),
+      'Bulk re-queue finished · 1 queued · 1 waiting until ComfyUI is idle · 1 failed'
+    );
   });
 });

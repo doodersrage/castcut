@@ -429,6 +429,8 @@ export function useCachedSettings<K extends keyof ToolSettingsCache>(
     updateToolSettings,
     rereadToolSettings,
     updateStoredToolSettings,
+    /** Saves a change still on its way now, before a late plan is written (day/late-take-client.ts). */
+    flushToolSettings: flushPendingToolPersist,
     setModel: (model: SharedToolSettings['model']) => updateShared({ model }),
     setDetail: (detail: SharedToolSettings['detail']) => updateShared({ detail }),
   };

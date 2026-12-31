@@ -265,4 +265,21 @@ describe("held-max-queue", () => {
     assert.equal(listHeldMaxJobs().length, HELD_MAX_JOBS_LIMIT + 3);
     assert.equal(listHeldMaxJobs()[0]?.id, "sync-0");
   });
+
+  it("reports dropped waiting jobs with a notice and flush status (#959)", async () => {
+    const { heldMaxDroppedMessage, heldMaxFlushStatus, notifyHeldMaxDropped } = await import(
+      "./held-max-queue"
+    );
+    const { getSystemTrayMessages, clearSystemTrayMessages } = await import(
+      "../app/system-tray-messages"
+    );
+    clearSystemTrayMessages();
+    assert.match(heldMaxDroppedMessage(1), /1 waiting job was removed because the Gallery entry/i);
+    assert.match(heldMaxDroppedMessage(3), /3 waiting jobs were removed because the Gallery entry/i);
+    assert.equal(heldMaxFlushStatus(0, 0), "No held Best jobs could be flushed yet.");
+    assert.match(heldMaxFlushStatus(2, 1), /Flushed 2.*1 waiting job was removed/i);
+    notifyHeldMaxDropped(2);
+    const notices = getSystemTrayMessages();
+    assert.ok(notices.some(n => /2 waiting jobs were removed/i.test(n.text)));
+  });
 });

@@ -159,11 +159,11 @@ export function useScenePage(
     return Array.isArray(list) ? normalizeSavedScenes(list) : null;
   }, []);
   const writeStored = useCallback(
-    (next: SavedScene[]) => {
+    (next: SavedScene[], also?: Partial<SceneToolCache>) => {
       storedWritesRef.current += 1;
       setStoredWrites(storedWritesRef.current);
       serverScenesRef.current = next;
-      write({ scenes: next });
+      write({ ...also, scenes: next });
     },
     [write]
   );
@@ -927,6 +927,7 @@ export function useScenePage(
     continueScene,
     continuing,
     makeSceneFrom,
+    writeStored,
     prepareRun,
     updateRun,
     applyServerPatch,

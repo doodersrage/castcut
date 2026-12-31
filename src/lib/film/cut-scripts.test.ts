@@ -87,6 +87,7 @@ describe('a script in a cut', () => {
     const rows = [
       {
         scene: { id: 'int-b', heading: 'INT. B', place: 'B' },
+        sceneIndex: 0,
         cards: [
           { shot: episode.shots[0]!, label: '1A', kind: 'Establishing', text: '', sceneId: 'ep-1' },
           { shot: episode.shots[1]!, label: '1B', kind: 'Action', text: '' },

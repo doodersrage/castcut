@@ -106,6 +106,11 @@ function slug(text: string): string {
   );
 }
 
+/** What a scene is known by: its number, else its heading. Another one with the same gets "-2". */
+export function sceneHeadingKey(scene: Pick<ScriptScene, 'number' | 'heading'>): string {
+  return scene.number ? `scene-${slug(scene.number)}` : slug(scene.heading);
+}
+
 function readHeading(
   raw: string
 ): Pick<ScriptScene, 'heading' | 'number' | 'setting' | 'place' | 'time' | 'dayPart'> {
@@ -307,7 +312,7 @@ export function parseScript(raw: string): ParsedScript {
     const firstText = first.text.trim();
     if (HEADING_RE.test(firstText) && !firstText.startsWith('..')) {
       const read = readHeading(firstText);
-      const key = read.number ? `scene-${slug(read.number)}` : slug(read.heading);
+      const key = sceneHeadingKey(read);
       const seen = headingCounts.get(key) ?? 0;
       headingCounts.set(key, seen + 1);
       current = {

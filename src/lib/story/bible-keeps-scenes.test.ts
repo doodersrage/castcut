@@ -10,6 +10,7 @@ import { getCharacter, loadCharacters, upsertCharacter } from '../character/os';
 import '../play/features';
 import { clearCharacterBio, saveCharacterBio } from '../play/cast';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE } from '../play/settings';
+import { loadToolSettings, saveToolSettings } from '../settings/cache';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
 import { mergeStudioExtrasPush } from '../storage/record-list-sync';
 import {
@@ -22,6 +23,7 @@ import {
   restoreStoryBioForCast,
   snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
+  upsertRoleplayLibrarySession,
 } from './roleplay-library';
 
 const ID = 'cast-wren';
@@ -182,6 +184,39 @@ describe('the bible changed here, scenes added in the other browser (#671)', () 
     for (const browser of everywhere()) {
       assert.deepEqual([browser.scenes, browser.bio], [ALL, BIBLE]);
     }
+  });
+
+  it('Clear bible then Undo restores storyFacts on open and saved Story (#976)', () => {
+    const facts = { text: 'They met at the lighthouse.', throughAt: 123 };
+    const openBefore = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+    saveToolSettings('roleplay', { ...openBefore, activeSessionId: SESSION, storyFacts: facts });
+    const savedBefore = getRoleplayLibrarySession(SESSION)!;
+    upsertRoleplayLibrarySession({
+      ...savedBefore,
+      snapshot: { ...savedBefore.snapshot, storyFacts: facts },
+    });
+    const before = clearBible();
+    // Simulate Clear bible also clearing storyFacts (#964).
+    saveToolSettings('roleplay', {
+      ...loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE),
+      storyFacts: undefined,
+    });
+    const clearedSaved = getRoleplayLibrarySession(SESSION)!;
+    upsertRoleplayLibrarySession({
+      ...clearedSaved,
+      snapshot: { ...clearedSaved.snapshot, storyFacts: undefined },
+    });
+    restoreStoryBioForCast(before);
+    assert.deepEqual(
+      loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).storyFacts,
+      facts,
+      'open Story storyFacts restored'
+    );
+    assert.deepEqual(
+      getRoleplayLibrarySession(SESSION)?.snapshot.storyFacts,
+      facts,
+      'saved Story storyFacts restored'
+    );
   });
 
   it('continuing the Story afterwards keeps the new bible, in either browser', () => {

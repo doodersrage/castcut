@@ -15,6 +15,7 @@ const card = (id: string, seconds: number, sceneId?: string) => ({
 const rows: StoryboardRow[] = [
   {
     scene: { id: 'int-cafe-day', heading: 'INT. CAFE - DAY', place: 'CAFE' },
+    sceneIndex: 0,
     cards: [card('s~1', 3, 'scene-still'), card('s~2', 5, 'scene-clip'), card('s~3', 2), card('s~4', 4, 'scene-no-keep')],
   },
 ];
@@ -55,6 +56,7 @@ describe('the animatic (M9 T4)', () => {
     const talking: StoryboardRow[] = [
       {
         scene: rows[0]!.scene,
+        sceneIndex: 0,
         cards: [
           line('t~1', 'MARA', 'Three years.'),
           line('t~2', 'JONAH', 'I said “sorry”, didn’t I?'),

@@ -26,7 +26,14 @@ import {
   applySceneScriptsPatch,
   loadSceneScriptStore,
   syncSceneScriptsWithServer,
+  takeScriptsFromOtherTab,
 } from '../../lib/day/scene-script-store-client';
+import {
+  createScene,
+  sceneCutShots,
+  scriptScenesInOrder,
+  type SavedScene,
+} from '../../lib/day/scenes';
 import { draftShots } from '../../lib/day/script-shots';
 import { loadCharacters } from '../../lib/character/os';
 import { DEFAULT_FITTING_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../../lib/play/settings';
@@ -193,6 +200,7 @@ function installWindow() {
 type State = ReturnType<typeof import('./useSceneScriptsState').useSceneScriptsState>;
 type Settings = ReturnType<typeof import('../../hooks/useCachedSettings').useCachedSettings>;
 let Reading: typeof import('./SceneScriptReading').SceneScriptReading;
+let Section: typeof import('./SceneScripts').default;
 let hooks: {
   useState_: typeof import('./useSceneScriptsState').useSceneScriptsState;
   useScripts: typeof import('../../hooks/day-planner/useSceneScripts').useSceneScripts;
@@ -241,6 +249,7 @@ before(async () => {
     },
   });
   Reading = (await import('./SceneScriptReading')).SceneScriptReading;
+  Section = (await import('./SceneScripts')).default;
   hooks = {
     useState_: (await import('./useSceneScriptsState')).useSceneScriptsState,
     useScripts: (await import('../../hooks/day-planner/useSceneScripts')).useSceneScripts,
@@ -256,11 +265,12 @@ const internals = (React as unknown as Record<string, { H: Record<string, unknow
  * no state and runs no effects, so both are kept here: the settings' and the store's effects run
  * once (they load what is stored), and `page()` renders again with the state as it is by then.
  */
-async function openScript(over: Record<string, unknown> = {}) {
+async function openScript(over: Record<string, unknown> = {}, drawn = false) {
   const cells: unknown[] = [];
   const effects: Array<() => void> = [];
   let first = true;
   let out!: { s: State; settings: Settings };
+  let html = '';
   const { useSettings, useScripts, useState_ } = hooks;
   function Probe() {
     const real = internals.H;
@@ -293,7 +303,7 @@ async function openScript(over: Record<string, unknown> = {}) {
         updateToolSettings: settings.updateToolSettings as never,
       });
       loading = false;
-      const s = useState_({
+      const props = {
         castId: LEAD,
         castName: 'Nora',
         cast: [],
@@ -301,20 +311,23 @@ async function openScript(over: Record<string, unknown> = {}) {
         update,
         scenes: [],
         makeScene: () => null,
+        showStored: () => {},
         openScene: () => {},
         llmBody: { llmEnabled: true },
         ...over,
-      });
-      out = { s, settings: settings as Settings };
+      };
+      // The section as a function: its own state is kept here too, what it draws is real.
+      if (drawn) return Section(props);
+      out = { s: useState_(props), settings: settings as Settings };
     } finally {
       internals.H = real;
     }
     return null;
   }
   const page = () => {
-    renderToString(React.createElement(Probe));
+    html = renderToString(React.createElement(Probe));
     first = false;
-    return out;
+    return { ...out, html };
   };
   page();
   for (const run of effects) run();
@@ -664,6 +677,48 @@ describe('what you change on Script while it waits stays (#807)', () => {
       assert.match(page().s.autopilotNote!, /no scene in the script has planned shots/);
     });
 
+    /** The harbour's shots as planned, with these Shots saved while they were. */
+    const harbourWith = async (made: (shotId: (n: number) => string, sceneId: string) => SavedScene[], first = () => {}) => {
+      const harbour = parseScript(SOURCE).scenes[1]!.id;
+      const page = await openScript(over);
+      whilePlanning = heading => {
+        if (!heading.startsWith('EXT. HARBOUR')) return;
+        saveToolSettings('scene', { ...DEFAULT_SCENE_TOOL_CACHE, scenes: made(n => `${harbour}~${n}`, harbour) });
+        first();
+      };
+      await page().s.runAutopilot(SOURCE, pilot);
+      const shots = kept()!.shots!;
+      return { harbour, shots, planned: draftShots(parseScript(SOURCE).scenes[1]!), ids: shots.filter(shot => shot.sceneId === harbour).map(shot => shot.id) };
+    };
+    const madeFrom = (id: string, sceneId: string, shotId: string) => ({
+      ...createScene({ castId: LEAD, name: id, id, takes: [{ id: `t-${id}`, imageUrl: `/${id}.png`, at: 1 }], fromScript: { scriptId: kept()!.id, sceneId, shotId }, now: 1 }),
+      keptTakeId: `t-${id}`,
+    });
+
+    it('its shots take no id another scene’s shot has, or a Shot of another scene names', async () => {
+      const { harbour, shots, planned, ids } = await harbourWith(
+        id => [madeFrom('theirs', 'gone', id(2))],
+        // The café had the harbour's heading when its first shot got its id.
+        () => change({ scripts: stored().scripts.map(entry => entry.id === kept()?.id ? { ...entry, shots: entry.shots!.map((shot, at) => (at ? shot : { ...shot, id: `${parseScript(SOURCE).scenes[1]!.id}~1` })) } : entry) })
+      );
+      assert.ok(planned.length > 1);
+      assert.equal(ids.length, planned.length, ids.join(' '));
+      assert.ok(!ids.includes(`${harbour}~1`) && !ids.includes(`${harbour}~2`), ids.join(' '));
+      assert.equal(shots[0]!.id, `${harbour}~1`);
+    });
+
+    it('its shots take back what the scene’s own Shots name, so those play', async () => {
+      let made: SavedScene[] = [];
+      const { planned } = await harbourWith(
+        (id, harbour) => (made = [madeFrom('m0', harbour, id(1)), madeFrom('m1', harbour, id(2))])
+      );
+      assert.ok(planned.length > 1);
+      assert.deepEqual(
+        sceneCutShots(scriptScenesInOrder(made, kept()!), LEAD, 3, true).map(shot => shot.key),
+        ['m0', 'm1']
+      );
+    });
+
     it('its script deleted: no run, and it says why', async () => {
       const page = await openScript(over);
       duringTommy(() => change(removeScriptPatch(stored(), kept()!.id)));
@@ -776,4 +831,18 @@ describe('a script last changed on a computer whose clock runs ahead (#939)', ()
     assert.equal(script()!.shots!.length, all.length);
     assert.equal(held()!.shots?.length, all.length);
   });
+});
+
+it('a script renamed in another tab has its new name on this tab’s list', async () => {
+  installWindow();
+  change({ scripts: [seed('a', 'Act one'), seed('b', 'Other')] });
+  const page = await openScript({}, true);
+  const names = () =>
+    [...page().html.matchAll(/data-testid="script-open-[^"]*"[^>]*>(.*?)<\/button>/g)].map(found =>
+      found[1]!.match(/(?:^|>)([^<]+)/)?.[1]
+    );
+  assert.deepEqual(names().sort(), ['Act one', 'Other']);
+  const renamed = { ...script()!, name: 'Breakfast', updatedAt: Date.now() + 1 };
+  await takeScriptsFromOtherTab({ scripts: [renamed], removedAt: {} });
+  assert.deepEqual(names().sort(), ['Breakfast', 'Other']);
 });

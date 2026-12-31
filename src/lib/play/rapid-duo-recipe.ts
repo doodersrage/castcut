@@ -37,7 +37,10 @@ import {
   rapidDuoSurface,
   sheGivesOral,
 } from '../pose/rapid-oral-pose';
-import { isQwenImage21Model } from '../engine/qwen-image-21-renderer';
+import {
+  isQwenImage21Model,
+  rewriteDuoSecondPersonPronouns,
+} from '../engine/qwen-image-21-renderer';
 import { isQwenRapidAioModel } from '../model/denoise-defaults';
 import {
   RAPID_DUO_RECIPE_MARK,
@@ -789,17 +792,7 @@ export function buildRapidDuoRecipe(input: {
         : twoMenBeat(beat)
       : beat;
   // Image models treat "you"/"your" as the camera (missing partner, disembodied hand, or twin).
-  const pairBeat = twoWomen
-    ? rawPairBeat
-        .replace(/\byourself\b/gi, 'herself')
-        .replace(/\byours\b/gi, 'hers')
-        .replace(/\byour\b/gi, 'her')
-        .replace(/\byou\b/gi, 'her')
-    : rawPairBeat
-        .replace(/\byourself\b/gi, 'himself')
-        .replace(/\byours\b/gi, 'his')
-        .replace(/\byour\b/gi, 'his')
-        .replace(/\byou\b/gi, 'him');
+  const pairBeat = rewriteDuoSecondPersonPronouns(rawPairBeat, twoWomen ? 'woman' : 'man');
   // In a clothed scene only the position goes; the rest stays in the scene's words: clothes the
   // scene names are never removed, and what the code can't tell is kept.
   const besidesPose =

@@ -1,0 +1,1 @@
+- Cast and Outfit: a look plate that is still being made stays with its own Cast. Clearing one Cast's plate no longer cancels another's, and a finished plate goes to the Cast it was made for, not to the one that happens to be open. If that isn't known, or you start a second plate meanwhile, the picture stays in the Gallery and a notice says so (#747).

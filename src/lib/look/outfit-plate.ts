@@ -2,10 +2,12 @@ import { plateUrl } from '@/lib/gallery/shared-plate';
 import { sourcesOf } from '@/lib/media/file-source';
 import { castMarksPlateLine } from '../cast/marks';
 import { castFaceQueueParamsBase, syncSharedIdentityToCast } from '@/lib/character/identity';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import {
   activeLook,
   createLookId,
   getCharacter,
+  isCharacterRemoved,
   upsertCharacter,
   withNewPlateLook,
   type CharacterRecord,
@@ -388,6 +390,15 @@ export function fittingHasSessionPlate(cache: FittingToolCache | null | undefine
   return Boolean(cache?.referenceImageFilename?.trim() || cache?.referenceImageUrl?.trim());
 }
 
+/** A plate is being made for another Cast: this Cast's Clear leaves it alone (#747). */
+function otherCastPlateWaits(
+  fitting: { pendingOutfitPlatePromptId?: string; pendingOutfitPlateCharacterId?: string },
+  characterId: string
+): boolean {
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim();
+  return Boolean(fitting.pendingOutfitPlatePromptId?.trim() && owner && owner !== characterId);
+}
+
 /** Drop the Cast body plate so Look Extract can queue a fresh Outfit plate (keep face lock). */
 export function clearCharacterBodyPlate(characterId?: string | null): boolean {
   const id = characterId?.trim();
@@ -402,7 +413,11 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
   const hasBodyPlate = Boolean(look.reference || character.reference);
   if (!hasBodyPlate) {
     const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
-    if (!fittingHasSessionPlate(previous) && !previous.pendingOutfitPlatePromptId?.trim()) {
+    const keepOtherPending = otherCastPlateWaits(previous, character.id);
+    if (
+      !fittingHasSessionPlate(previous) &&
+      (keepOtherPending || !previous.pendingOutfitPlatePromptId?.trim())
+    ) {
       return false;
     }
     saveToolSettings('fitting', {
@@ -412,9 +427,13 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
       referenceOriginalUrl: undefined,
       referenceOriginalFilename: undefined,
       referenceIsolated: false,
-      pendingOutfitPlatePromptId: undefined,
-      pendingOutfitPlateCharacterId: undefined,
-      pendingOutfitPlateLookId: undefined,
+      ...(keepOtherPending
+        ? {}
+        : {
+            pendingOutfitPlatePromptId: undefined,
+            pendingOutfitPlateCharacterId: undefined,
+            pendingOutfitPlateLookId: undefined,
+          }),
       suppressAutoPlateSeed: true,
     });
     return true;
@@ -431,6 +450,7 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
   });
 
   const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+  const keepOtherPending = otherCastPlateWaits(previous, character.id);
   saveToolSettings('fitting', {
     ...previous,
     referenceImageUrl: undefined,
@@ -438,9 +458,13 @@ export function clearCharacterBodyPlate(characterId?: string | null): boolean {
     referenceOriginalUrl: undefined,
     referenceOriginalFilename: undefined,
     referenceIsolated: false,
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...(keepOtherPending
+      ? {}
+      : {
+          pendingOutfitPlatePromptId: undefined,
+          pendingOutfitPlateCharacterId: undefined,
+          pendingOutfitPlateLookId: undefined,
+        }),
     suppressAutoPlateSeed: true,
   });
   return true;
@@ -478,8 +502,10 @@ export function clearCharacterLookPlate(characterId?: string | null): boolean {
     )
   );
   const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
+  const keepOtherPending = otherCastPlateWaits(previous, character.id);
   const hasFitting =
-    fittingHasSessionPlate(previous) || Boolean(previous.pendingOutfitPlatePromptId?.trim());
+    fittingHasSessionPlate(previous) ||
+    (!keepOtherPending && Boolean(previous.pendingOutfitPlatePromptId?.trim()));
 
   if (!hasReference && !hasFace && !hasFitting) {
     return false;
@@ -507,9 +533,13 @@ export function clearCharacterLookPlate(characterId?: string | null): boolean {
     referenceOriginalUrl: undefined,
     referenceOriginalFilename: undefined,
     referenceIsolated: false,
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
+    ...(keepOtherPending
+      ? {}
+      : {
+          pendingOutfitPlatePromptId: undefined,
+          pendingOutfitPlateCharacterId: undefined,
+          pendingOutfitPlateLookId: undefined,
+        }),
     suppressAutoPlateSeed: true,
   });
   return true;
@@ -680,7 +710,13 @@ export function setPendingOutfitPlatePromptId(
 ): void {
   const previous = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
   const id = promptId?.trim() || undefined;
-  const owner = id ? characterId?.trim() || previous.pendingOutfitPlateCharacterId : undefined;
+  // Only the same plate keeps the Cast it was noted for; a new one doesn't inherit it.
+  const owner = id
+    ? characterId?.trim() ||
+      (previous.pendingOutfitPlatePromptId === id
+        ? previous.pendingOutfitPlateCharacterId
+        : undefined)
+    : undefined;
   const look = id ? lookId?.trim() || undefined : undefined;
   if (
     previous.pendingOutfitPlatePromptId === id &&
@@ -688,6 +724,19 @@ export function setPendingOutfitPlatePromptId(
     previous.pendingOutfitPlateLookId === look
   ) {
     return;
+  }
+  const prevId = previous.pendingOutfitPlatePromptId?.trim();
+  const prevOwner = previous.pendingOutfitPlateCharacterId?.trim();
+  const prevLook = previous.pendingOutfitPlateLookId?.trim();
+  if (id && prevId && prevId !== id && (prevOwner !== owner || prevLook !== look)) {
+    const prevName = (prevOwner && getCharacter(prevOwner)?.name?.trim()) || 'another Cast';
+    pushSystemTrayMessage({
+      text: `A look plate for ${prevName} is still rendering — it stays in the Gallery and can be set from there.`,
+      tone: 'warning',
+      href: '/gallery',
+      ttlMs: 12_000,
+      always: true,
+    });
   }
   saveToolSettings('fitting', {
     ...previous,
@@ -1138,36 +1187,70 @@ export function tryAttachPendingOutfitPlate(characterId?: string): boolean {
   if (!still) {
     return false;
   }
+  const entry = loadComfyGallery().find(item => item.promptId === pendingId);
   const activeId = characterId?.trim() || '';
-  const owner = fitting.pendingOutfitPlateCharacterId?.trim() || activeId;
-  if (owner) {
-    const syncFitting = !activeId || owner === activeId;
-    assignOutfitPlateToCastAndFitting({
-      characterId: owner,
-      imageUrl: still.imageUrl,
-      filename: still.filename,
-      syncFitting,
-      lookId: fitting.pendingOutfitPlateLookId,
+  // Never guess the active Cast when pending has no owner; use the Gallery entry's own Cast (#747).
+  const owner = fitting.pendingOutfitPlateCharacterId?.trim() || entry?.characterId?.trim() || '';
+  const clearPending = () =>
+    saveToolSettings('fitting', {
+      ...fitting,
+      pendingOutfitPlatePromptId: undefined,
+      pendingOutfitPlateCharacterId: undefined,
+      pendingOutfitPlateLookId: undefined,
     });
-    // False when the still belonged to another Cast — their record is updated,
-    // and the Outfit session must not adopt that plate.
-    return syncFitting;
+  if (!owner && !activeId) {
+    // Outfit without a Cast: the plate is the page's own, so try-on can go on.
+    saveToolSettings('fitting', {
+      ...fitting,
+      isolateSubject: true,
+      referenceIsolated: false,
+      referenceImageUrl: still.imageUrl,
+      referenceImageFilename: still.filename,
+      referenceOriginalUrl: still.imageUrl,
+      referenceOriginalFilename: still.filename,
+      pendingOutfitPlatePromptId: undefined,
+      pendingOutfitPlateCharacterId: undefined,
+      pendingOutfitPlateLookId: undefined,
+      suppressAutoPlateSeed: false,
+    });
+    return true;
   }
-  // No Cast id — still clear pending and stamp session plate so try-on can proceed.
-  saveToolSettings('fitting', {
-    ...fitting,
-    isolateSubject: true,
-    referenceIsolated: false,
-    referenceImageUrl: still.imageUrl,
-    referenceImageFilename: still.filename,
-    referenceOriginalUrl: still.imageUrl,
-    referenceOriginalFilename: still.filename,
-    pendingOutfitPlatePromptId: undefined,
-    pendingOutfitPlateCharacterId: undefined,
-    pendingOutfitPlateLookId: undefined,
-    suppressAutoPlateSeed: false,
+  if (!owner) {
+    clearPending();
+    pushSystemTrayMessage({
+      text: 'A finished look plate has no Cast recorded — it stayed in the Gallery and can be set from there.',
+      tone: 'warning',
+      href: '/gallery',
+      ttlMs: 12_000,
+      always: true,
+    });
+    return false;
+  }
+  if (!getCharacter(owner)) {
+    if (isCharacterRemoved(owner)) {
+      clearPending();
+      pushSystemTrayMessage({
+        text: 'A finished look plate belonged to a removed Cast — it stayed in the Gallery.',
+        tone: 'warning',
+        href: '/gallery',
+        ttlMs: 12_000,
+        always: true,
+      });
+    }
+    // Cast hasn't arrived in this browser yet: keep pending waiting.
+    return false;
+  }
+  const syncFitting = !activeId || owner === activeId;
+  assignOutfitPlateToCastAndFitting({
+    characterId: owner,
+    imageUrl: still.imageUrl,
+    filename: still.filename,
+    syncFitting,
+    lookId: fitting.pendingOutfitPlateLookId,
   });
-  return true;
+  // False when the still belonged to another Cast — their record is updated,
+  // and the Outfit session must not adopt that plate.
+  return syncFitting;
 }
 
 export { COMFYUI_GALLERY_UPDATED_EVENT };

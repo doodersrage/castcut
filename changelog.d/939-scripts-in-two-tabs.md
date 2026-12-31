@@ -1,0 +1,1 @@
+- Script: a script you change in one tab is now up to date in Castcut's other open tabs of the same browser, so a change made there next no longer puts the old words back (#939).

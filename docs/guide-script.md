@@ -93,10 +93,14 @@ every step below — see [Make an episode](guide-episode.md).
   never dropped: shots of removed scenes are kept under **Shots from scenes no longer in the
   script** and come back if the scene does. Right after, **Undo — back to the version before**
   puts the old text and every shot back (until the script is changed again).
+  Scenes with the same heading: when a new version adds, removes or swaps one of them and shots
+  hang on them, it isn't put in, and the page names the scenes. Give each its own heading first.
 - **Edit this scene** — in an open scene: change a line, an action or its heading right there and
   **Save the scene**. It goes in as a new version does — the scene's shots and their takes stay
   with it — and **Undo** is offered the same way. If the scene was changed in the script while
-  you had it open here, it isn't saved over: you're told why, and what you typed stays in the box. A shot whose line
+  you had it open here, it isn't saved over: you're told why, and what you typed stays in the box. If
+  the editor closes with something typed in it, that text stays at the top of Script to copy or
+  discard, until you leave the page. A shot whose line
   you changed says **Its line changed in the script** (with _its takes say the old one_ when
   it was made): draft the shots again, or keep it. With the LLM on, **Rewrite this scene**
   takes an instruction (_Jonah lies about where he has been_) and asks the writer for a new

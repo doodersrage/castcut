@@ -40,6 +40,72 @@ describe('a Short’s moments from its script (Step 5a)', () => {
     assert.deepEqual(beach!.loose, []);
   });
 
+  it('a Shot that another scene’s planned shot names is that scene’s, whatever its own link says', () => {
+    const source = 'EXT. PIER - DAY\n\nONE waits.\n\nMARA\nHere.\n\nEXT. HARBOUR - DAY\n\nTWO waits.\n\nMARA\nThere.\n';
+    const [first, second] = parseScript(source).scenes;
+    const shots = [first!, second!].flatMap(scene =>
+      draftShots(scene).map((shot, at) => ({ ...shot, madeSceneId: `${scene.id}-${at}` }))
+    );
+    // All linked to the second scene, as an older copy of the first one's Shots has it.
+    const shot = (id: string, shotId: string) =>
+      createScene({ castId: 'mara', name: id, id, fromScript: { scriptId: 'one', sceneId: second!.id, shotId }, now: 10 });
+    const made = [...shots.map(one => shot(one.madeSceneId, one.id)), shot('replanned', 'gone')];
+    const moments = shortMomentsOf({ id: 'one', source, shots }, made);
+    assert.ok(shots.length >= 4);
+    assert.deepEqual(
+      moments.map(moment => [moment.shots.map(entry => entry.scene?.id), moment.loose.map(one => one.id)]),
+      [first!, second!].map((scene, at) => [
+        shots.filter(one => one.sceneId === scene.id).map(one => one.madeSceneId),
+        at ? ['replanned'] : [],
+      ])
+    );
+    // A planned shot of a scene the script no longer has names nothing: the Shot's own link counts.
+    const left = shots.map(one => (one.sceneId === first!.id ? { ...one, sceneId: 'gone' } : one));
+    const loose = shortMomentsOf({ id: 'one', source, shots: left }, made)[1]!.loose.map(one => one.id);
+    assert.deepEqual(loose, [...shots.filter(one => one.sceneId === first!.id).map(one => one.madeSceneId), 'replanned']);
+  });
+
+  describe('a card’s own Shot that no planned shot names', () => {
+    const source = 'EXT. PIER - DAY\n\nONE waits.\n\nMARA\nHere.\n\nEXT. HARBOUR - DAY\n\nTWO waits.\n\nMARA\nThere.\n';
+    const [first, second] = parseScript(source).scenes.map(scene => scene.id) as [string, string];
+    /** `[Shot, the scene the script plans it in, the scene its own link says]`; a card's Shot: no plan. */
+    const cardsOf = (made: Array<[id: string, planned: string | null, link: string]>) =>
+      shortMomentsOf(
+        {
+          id: 'one',
+          source,
+          shots: made.flatMap(([id, planned]) => (planned ? [{ id: `shot-${id}`, sceneId: planned, madeSceneId: id } as never] : [])),
+        },
+        made.map(([id, planned, sceneId]) =>
+          createScene({
+            castId: 'mara',
+            name: id,
+            id,
+            ...(planned ? {} : { fromDaySlot: id as never }),
+            fromScript: { scriptId: 'one', sceneId, shotId: planned ? `shot-${id}` : `${sceneId}-card` },
+            now: 10,
+          })
+        )
+      ).map(moment => moment.daySlot ?? null);
+
+    it('goes with the planned Shots that say the same scene, wherever the script has those now', () => {
+      assert.deepEqual(cardsOf([['a', first, 'old'], ['b', first, 'old'], ['morning', null, 'old']]), ['morning', null]);
+    });
+    it('goes by its own link when those are in two scenes', () => {
+      assert.deepEqual(cardsOf([['a', first, second], ['b', second, second], ['morning', null, second]]), [null, 'morning']);
+      assert.deepEqual(cardsOf([['a', second, first], ['b', first, first], ['c', second, first], ['morning', null, first]]), ['morning', null]);
+    });
+    it('goes by its own link when nothing else says that scene', () => {
+      assert.deepEqual(cardsOf([['a', first, first], ['morning', null, second]]), [null, 'morning']);
+    });
+    it('goes to the other scene when two changed places', () => {
+      assert.deepEqual(
+        cardsOf([['a', second, first], ['morning', null, first], ['b', first, second], ['night', null, second]]),
+        ['night', 'morning']
+      );
+    });
+  });
+
   it('reads a scene with two speakers and several shots, each shot its own Scene', () => {
     const source = [
       'Title: Rooftop',

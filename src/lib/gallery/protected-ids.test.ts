@@ -146,21 +146,82 @@ describe('production references', () => {
     assert.ok(!galleryEntryIsReferenced(take, new Set()));
   });
 
-  it('protects what a registered source names, and only that', () => {
-    assert.deepEqual([...collectGalleryReferencedEntryIds([take, other])], []);
-    registerGalleryReferenceSource(() => ['prompt-take-1', null, '  ']);
-    registerGalleryReferenceSource(() => {
-      throw new Error('unreadable');
+  it('stops Purge rest, Archive & purge, and size limit when a registered source throws, naming the list (#1079)', async () => {
+    const {
+      clearGalleryReferenceSourcesForTests,
+      resetUnreadReferenceWarningsForTests,
+    } = await import('./reference-sources');
+    const { getSystemTrayMessagesSnapshot, clearSystemTrayMessages } = await import(
+      '../app/system-tray-messages'
+    );
+    const { capGalleryForSavedWork, nothingToPurgeMessage } = await import('./protected-ids');
+    const { archiveThenPurgeGalleryEntries, purgeGalleryRestOnly } = await import(
+      './archive-purge'
+    );
+
+    // Provide a minimal window so pushSystemTrayMessage records the notice.
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const win = Object.assign(new EventTarget(), {
+      setTimeout,
+      clearTimeout,
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     });
-    assert.deepEqual([...collectGalleryReferencedEntryIds([take, other])], [take.id]);
-    const { protected: kept, purgeable } = partitionGalleryForArchivePurge([take, other], []);
-    assert.deepEqual(
-      kept.map(item => item.id),
-      [take.id]
-    );
-    assert.deepEqual(
-      purgeable.map(item => item.id),
-      [other.id]
-    );
+    (globalThis as { window?: unknown }).window = win;
+    try {
+      clearSystemTrayMessages();
+      resetUnreadReferenceWarningsForTests?.();
+      clearGalleryReferenceSourcesForTests?.();
+
+      registerGalleryReferenceSource(() => ['prompt-take-1', null, '  '], 'Healthy list');
+      registerGalleryReferenceSource(() => {
+        throw new Error('unreadable');
+      }, 'Short seasons');
+
+      // 1. partitionGalleryForArchivePurge deletes nothing and names the failed list.
+      const { protected: kept, purgeable } = partitionGalleryForArchivePurge([take, other], []);
+      assert.deepEqual(
+        kept.map(item => item.id),
+        [take.id, other.id]
+      );
+      assert.deepEqual(purgeable, []);
+      assert.match(nothingToPurgeMessage(kept.length), /Short seasons/);
+
+      // 2. Purge rest deletes nothing and names the failed list.
+      const asFull = (item: typeof take) =>
+        ({ ...item, prompt: '', comfyUrl: '', status: 'completed' }) as Parameters<
+          typeof purgeGalleryRestOnly
+        >[0][number];
+      const removedRest: string[] = [];
+      const restResult = purgeGalleryRestOnly([asFull(take), asFull(other)], {
+        characters: [],
+        removeEntries: ids => removedRest.push(...ids),
+      });
+      assert.equal(restResult.purged, 0);
+      assert.deepEqual(removedRest, []);
+      assert.match(restResult.message, /Short seasons/);
+
+      // 3. Archive & purge deletes nothing and names the failed list.
+      const removedArchive: string[] = [];
+      const archiveResult = await archiveThenPurgeGalleryEntries([asFull(take), asFull(other)], {
+        characters: [],
+        readCurrent: () => ({ entries: [asFull(take), asFull(other)], characters: [] }),
+        removeEntries: ids => removedArchive.push(...ids),
+      });
+      assert.equal(archiveResult.purged, 0);
+      assert.deepEqual(removedArchive, []);
+      assert.match(archiveResult.message, /Short seasons/);
+
+      // 4. Size limit trims nothing and notifies once (not on repeated calls).
+      const cap1 = capGalleryForSavedWork([take, other], 1, []);
+      const cap2 = capGalleryForSavedWork([take, other], 1, []);
+      assert.deepEqual(cap1.evicted, []);
+      assert.deepEqual(cap2.evicted, []);
+      assert.equal(cap1.kept.length, 2);
+      const notices = getSystemTrayMessagesSnapshot().filter(m => /Short seasons/.test(m.text));
+      assert.equal(notices.length, 1, 'size-limit warning fires once, not on every render');
+    } finally {
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = prevWindow;
+    }
   });
 });

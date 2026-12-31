@@ -445,6 +445,8 @@ export type ComfyUiRuntimeConfig = {
    * face-down nude solos): "Pick the best engine per pose" is off, so the picked engine renders.
    */
   qwenImage21KeepEngine?: boolean;
+  /** The Cast lead is a man (passed from Story so Qwen 2.1 omits the female-lead duo anchor). */
+  leadIsMan?: boolean;
   /**
    * Settings → "Stronger pose control (slower)": a one-person custom pose also drives the Fun
    * ControlNet Union (only when ComfyUI has its nodes and file).
@@ -1589,6 +1591,7 @@ export function injectPromptsWithFallbacks(
     fibo2?: boolean;
     fibo2Inventory?: import('../engine/fibo2-renderer').Fibo2Inventory | null;
     qwenImage21KeepEngine?: boolean;
+    leadIsMan?: boolean;
     qwenImage21PoseControl?: boolean;
     /** models/controlnet listing — the Union file for qwenImage21PoseControl. */
     availableControlNets?: string[] | null;
@@ -2070,6 +2073,7 @@ export function injectPromptsWithFallbacks(
       eightStep: true,
       eightStepTurbo: true,
       keepEngine: options.qwenImage21KeepEngine === true,
+      leadIsMan: options.leadIsMan === true,
       qualityProfile: options.qualityProfile ?? null,
       ...(fallbackSize ? { fallbackSize } : {}),
     });
@@ -2095,6 +2099,7 @@ export function injectPromptsWithFallbacks(
           eightStepTurbo: true,
           turboCheckpoint,
           keepEngine: options.qwenImage21KeepEngine === true,
+          leadIsMan: options.leadIsMan === true,
           qualityProfile: options.qualityProfile ?? null,
           ...(fallbackSize ? { fallbackSize } : {}),
         });
@@ -2132,6 +2137,7 @@ export function injectPromptsWithFallbacks(
       ...(noct ? { shift: QWEN_IMAGE_21_NOCT_PASS.shift, noctDuoPlacement: true } : {}),
       ...(noctFast ? { shift: QWEN_IMAGE_21_NOCT_FAST_PASS.shift } : {}),
       keepEngine: options.qwenImage21KeepEngine === true,
+      leadIsMan: options.leadIsMan === true,
       qualityProfile: options.qualityProfile ?? null,
       userLoras: qwenImage21UserLoras(options.loraLibrary),
       defaultNsfwLora: (() => {
@@ -2500,6 +2506,9 @@ export function stripEmptyComfyUiRuntime(
   }
   if (runtime.qwenImage21KeepEngine === true) {
     result.qwenImage21KeepEngine = true;
+  }
+  if (runtime.leadIsMan === true) {
+    result.leadIsMan = true;
   }
   if (runtime.qwenImage21PoseControl === true) {
     result.qwenImage21PoseControl = true;

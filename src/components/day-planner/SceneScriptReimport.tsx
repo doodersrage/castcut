@@ -9,6 +9,7 @@ import UploadButton from '@/components/ui/UploadButton';
 import { SCRIPT_SOURCE_MAX, type SavedScript } from '@/lib/day/scene-scripts';
 import { scriptReimportQuestion } from '@/lib/day/script-loss';
 import { applyReimport, reconcileScript, type ReimportStatus } from '@/lib/day/script-reimport';
+import { pairScenes, scenesNotToldApart } from '@/lib/day/script-pairing';
 import { parseScript, type ParsedScript } from '@/lib/script/parse';
 
 const STATUS_LABELS: Record<ReimportStatus, string> = {
@@ -34,25 +35,39 @@ export default function SceneScriptReimport({
   script,
   parsed,
   madeSceneIds,
+  inUse,
   onApply,
   onClose,
   initialText,
+  initialScene,
 }: {
   script: SavedScript;
   parsed: ParsedScript;
   /** Scenes that still exist (a shot made into one of them is kept whatever happens). */
   madeSceneIds: ReadonlySet<string>;
-  onApply: (next: SavedScript) => void;
+  /** The scenes planned shots or Shots hang on (script-pairing.ts). */
+  inUse: ReadonlySet<string>;
+  /** An error to say (the text stays here), or null when it is in. */
+  onApply: (next: SavedScript, map: ReadonlyMap<string, string>) => string | null;
   onClose: () => void;
   /** A new version to review, written already (a script note fixed by the LLM). */
   initialText?: string;
+  /** The place of the one scene that version changes. */
+  initialScene?: number;
 }) {
   const [text, setText] = useState(initialText ?? '');
   const [drop, setDrop] = useState<ReadonlySet<string>>(new Set());
   const next = useMemo(() => (text.trim() ? parseScript(text) : null), [text]);
+  const [error, setError] = useState('');
+  const pairing = useMemo(
+    () => (next ? pairScenes(parsed, next, { known: initialScene, inUse }) : null),
+    [inUse, initialScene, next, parsed]
+  );
+  const map = pairing && 'map' in pairing ? pairing.map : undefined;
+  const unsure = pairing && 'unsure' in pairing ? scenesNotToldApart(pairing) : '';
   const rows = useMemo(
-    () => (next ? reconcileScript(parsed, next, script.shots, madeSceneIds) : []),
-    [madeSceneIds, next, parsed, script.shots]
+    () => (next && map ? reconcileScript(parsed, next, script.shots, madeSceneIds, map) : []),
+    [madeSceneIds, map, next, parsed, script.shots]
   );
   const tooLong = text.length > SCRIPT_SOURCE_MAX;
   const counts = rows.reduce<Record<ReimportStatus, number>>(
@@ -61,7 +76,7 @@ export default function SceneScriptReimport({
   );
 
   const apply = async () => {
-    if (!next || tooLong) return;
+    if (!next || !map || tooLong) return;
     const removedWithShots = rows.filter(row => row.status === 'removed' && row.shots);
     const question = scriptReimportQuestion({
       name: script.name,
@@ -71,12 +86,11 @@ export default function SceneScriptReimport({
       removedWithShots: removedWithShots.length,
     });
     if (question && !(await confirmLoss(question))) return;
-    onApply(
-      applyReimport(script, text.replace(/\r\n?/g, '\n'), rows, {
-        dropPlanned: drop,
-        madeSceneIds,
-      })
-    );
+    const applied = applyReimport(script, text.replace(/\r\n?/g, '\n'), rows, {
+      dropPlanned: drop,
+      madeSceneIds,
+    });
+    setError(onApply(applied, map) ?? '');
   };
 
   return (
@@ -93,7 +107,10 @@ export default function SceneScriptReimport({
         className="h-36 w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] p-2 font-mono text-xs"
         value={text}
         data-testid="script-reimport-text"
-        onChange={event => setText(event.target.value)}
+        onChange={event => {
+          setText(event.target.value);
+          setError('');
+        }}
       />
       <div className="flex flex-wrap items-center gap-2">
         <UploadButton
@@ -110,7 +127,9 @@ export default function SceneScriptReimport({
               ? 'Paste or upload a script first'
               : tooLong
                 ? 'That version is too long to keep'
-                : null
+                : unsure
+                  ? 'Scenes with the same heading can’t be told apart'
+                  : null
           }
           testId="script-reimport-apply"
           onClick={() => void apply()}
@@ -127,6 +146,7 @@ export default function SceneScriptReimport({
           {SCRIPT_SOURCE_MAX.toLocaleString()}).
         </FieldError>
       ) : null}
+      {unsure || error ? <FieldError>{unsure || error}</FieldError> : null}
       {rows.length ? (
         <>
           <p className="type-caption" data-testid="script-reimport-summary">
@@ -134,12 +154,12 @@ export default function SceneScriptReimport({
             removed
           </p>
           <ul className="space-y-1">
-            {rows.map(row => {
+            {rows.map((row, index) => {
               const planned = row.shots - row.made;
               const key = row.oldId ?? row.newId ?? row.heading;
               return (
                 <li
-                  key={`${row.status}-${key}`}
+                  key={`${row.status}-${key}-${index}`}
                   className="flex flex-wrap items-center gap-2 text-sm"
                   data-testid={`script-reimport-row-${key}`}
                   data-status={row.status}

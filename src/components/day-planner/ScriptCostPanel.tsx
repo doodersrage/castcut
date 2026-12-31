@@ -89,7 +89,7 @@ export default function ScriptCostPanel({
       </div>
       <ol className="type-caption space-y-0.5" data-testid="script-cost-scenes">
         {cost.scenes.map((scene, at) => (
-          <li key={scene.sceneId} className="flex gap-2" data-testid={`script-cost-scene-${at}`}>
+          <li key={at} className="flex gap-2" data-testid={`script-cost-scene-${at}`}>
             <span className="min-w-0 flex-1 truncate">
               {at + 1}. {scenes[at]?.heading || scenes[at]?.place}
             </span>

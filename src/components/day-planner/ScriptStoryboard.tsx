@@ -14,7 +14,7 @@ export default function ScriptStoryboard({
 }: {
   rows: readonly StoryboardRow[];
   onOpenScene: (sceneId: string) => void;
-  onMake: (card: StoryboardCard) => void;
+  onMake: (card: StoryboardCard, sceneIndex: number) => void;
 }) {
   if (!rows.length) {
     return (
@@ -26,7 +26,7 @@ export default function ScriptStoryboard({
   return (
     <div className="space-y-4" data-testid="storyboard">
       {rows.map(row => (
-        <section key={row.scene.id} aria-label={row.scene.heading || row.scene.place}>
+        <section key={row.sceneIndex} aria-label={row.scene.heading || row.scene.place}>
           <h4 className="type-caption mb-1.5 font-medium uppercase tracking-wide">
             {row.scene.heading || row.scene.place}
           </h4>
@@ -39,7 +39,9 @@ export default function ScriptStoryboard({
                   data-testid={`storyboard-card-${card.shot.id}`}
                   data-picture={card.picture ?? 'none'}
                   title={card.sceneId ? 'Open its shot' : 'Make it a shot'}
-                  onClick={() => (card.sceneId ? onOpenScene(card.sceneId) : onMake(card))}
+                  onClick={() =>
+                    card.sceneId ? onOpenScene(card.sceneId) : onMake(card, row.sceneIndex)
+                  }
                 >
                   {card.pictureUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- a take's picture

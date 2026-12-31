@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import ScriptBiblePanel from '@/components/day-planner/ScriptBiblePanel';
 import ScriptWardrobePanel from '@/components/day-planner/ScriptWardrobePanel';
 import {
@@ -21,13 +21,10 @@ import type { PlannedShot } from '@/lib/day/script-shots';
 import { tableReadVoices } from '@/lib/day/table-read';
 import { castVoiceIsBase, castVoiceOf } from '@/lib/cast/voice';
 import ScriptSceneEditor from '@/components/day-planner/ScriptSceneEditor';
-import {
-  editedScript,
-  openedScene,
-  sceneSource,
-  sceneToSave,
-  withSceneSource,
-} from '@/lib/day/script-edit';
+import UnsavedSceneTexts, {
+  type UnsavedSceneText,
+} from '@/components/day-planner/UnsavedSceneTexts';
+import { openedScene, sceneSource, sceneToSave } from '@/lib/day/script-edit';
 import { parseScript } from '@/lib/script/parse';
 import { scriptBibleBeforeScene, scriptBibleForPrompt } from '@/lib/day/script-bible';
 import { decideFinding, undecideFinding } from '@/lib/checks/finding-decisions';
@@ -40,7 +37,13 @@ import { storyboard } from '@/lib/day/storyboard';
 import { sceneTextOf } from '@/lib/day/episode-autopilot';
 import { orphanedShots } from '@/lib/day/script-reimport';
 import { requestShotDraft, scriptMoodIsAdult } from '@/lib/day/script-shots-llm';
-import { shotsForScene, withSceneShots } from '@/lib/day/script-shots';
+import { shotIdsInUse, shotsForScene, withSceneShots } from '@/lib/day/script-shots';
+import { scenesInUse } from '@/lib/day/script-pairing';
+import {
+  saveSceneText,
+  saveScriptVersion,
+  undoScriptVersion,
+} from '@/lib/day/script-version-client';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
 import {
@@ -69,6 +72,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     scenes,
     openScene,
     prepareRun,
+    showStored,
     llmBody,
     runPanel,
     setOpenId,
@@ -105,6 +109,9 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
     fixNote,
     prepare,
   } = s;
+  // Typed text whose editor closed, kept while this page is open.
+  const [unsaved, setUnsaved] = useState<readonly UnsavedSceneText[]>([]);
+  const nextUnsaved = useRef(0);
   // The open script as stored now, for what comes after a wait (a draft, a question, an Undo).
   const nowOf = (id: string) => {
     const script = storedScript(id);
@@ -116,6 +123,10 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
   const leadSex = leadSexRaw === 'woman' || leadSexRaw === 'man' ? leadSexRaw : undefined;
   // Item 5: each covered scene's master and its cuts; what is done; this machine's times.
   const sceneById = useMemo(() => new Map(scenes.map(scene => [scene.id, scene])), [scenes]);
+  const inUse = useMemo(
+    () => (open ? scenesInUse(open, scenes) : new Set<string>()),
+    [open, scenes]
+  );
   const masters = useMemo(
     () =>
       scriptMasterMarks(open?.shots, shot =>
@@ -144,6 +155,10 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
   );
   return (
     <>
+      <UnsavedSceneTexts
+        texts={unsaved}
+        onDiscard={id => setUnsaved(texts => texts.filter(entry => entry.id !== id))}
+      />
       {open && openParsed ? (
         <div className="mt-3 space-y-2" data-testid="script-reading">
           <div className="flex flex-wrap items-center gap-2">
@@ -371,8 +386,10 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
           ) : null}
           {reimporting ? (
             <SceneScriptReimport
-              key={reimportText ?? 'by-hand'}
-              initialText={reimportText}
+              key={reimportText?.text ?? 'by-hand'}
+              initialText={reimportText?.text}
+              initialScene={reimportText?.scene}
+              inUse={inUse}
               script={open}
               parsed={openParsed}
               madeSceneIds={madeSceneIds}
@@ -380,15 +397,13 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 setReimporting(false);
                 setReimportText(undefined);
               }}
-              onApply={next => {
-                setReimportUndo({ before: open, applied: next });
-                update({
-                  scripts: (cache.scripts ?? []).map(script =>
-                    script.id === next.id ? next : script
-                  ),
-                });
+              onApply={(next, map) => {
+                const saved = saveScriptVersion({ before: open, applied: next, map }, showStored);
+                if (typeof saved === 'string') return saved;
+                setReimportUndo(saved);
                 setReimporting(false);
                 setReimportText(undefined);
+                return null;
               }}
             />
           ) : null}
@@ -405,17 +420,13 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                 variant="ghost"
                 data-testid="script-reimport-undo"
                 onClick={() => {
-                  const restored = { ...reimportUndo.before, updatedAt: scriptChangedAt(open) };
-                  update({
-                    scripts: (cache.scripts ?? []).map(script =>
-                      script.id === restored.id ? restored : script
-                    ),
-                  });
-                  setReimportUndo(null);
+                  const failed = undoScriptVersion(reimportUndo, showStored);
+                  setReimportUndo(failed ? { ...reimportUndo, error: failed } : null);
                 }}
               >
                 Undo — back to the version before
               </Button>
+              {reimportUndo.error ? <span role="alert">{reimportUndo.error}</span> : null}
             </p>
           ) : null}
           {orphans.length ? (
@@ -456,10 +467,7 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
             <ScriptStoryboard
               rows={storyboard({ scenes: openParsed.scenes, shots: open.shots, made: scenes })}
               onOpenScene={openScene}
-              onMake={card => {
-                const sceneIndex = openParsed.scenes.findIndex(
-                  entry => entry.id === card.shot.sceneId
-                );
+              onMake={(card, sceneIndex) => {
                 const scene = openParsed.scenes[sceneIndex];
                 if (!scene) return;
                 const shotIndex = shotsForScene(open.shots, scene.id).findIndex(
@@ -493,6 +501,10 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                       sceneId={scene.id}
                       text={sceneSource(open.source, scene)}
                       opened={openedScene(open.source, openParsed, scene)}
+                      onUnsaved={(text, { heading }) => {
+                        const id = nextUnsaved.current++;
+                        setUnsaved(texts => [...texts, { id, script: open.name, heading, text }]);
+                      }}
                       onSave={(text, opened) => {
                         // Onto the script as stored now: this page may not have drawn it yet.
                         const now = storedScript(open.id);
@@ -504,20 +516,16 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                         const nowParsed = parseScript(now.source);
                         const target = sceneToSave(now.source, nowParsed, scene.id, opened);
                         if ('reason' in target) return target;
-                        const { script: next } = editedScript(
-                          now,
-                          nowParsed,
-                          withSceneSource(now.source, target, text),
-                          { parse: parseScript, madeSceneIds }
-                        );
-                        update({
-                          scripts: (storedScripts().scripts ?? []).map(script =>
-                            script.id === open.id ? next : script
-                          ),
+                        const saved = saveSceneText({
+                          script: now,
+                          parsed: nowParsed,
+                          at: nowParsed.scenes.indexOf(target),
+                          text,
+                          show: showStored,
                         });
+                        if (typeof saved === 'string') return { reason: saved };
                         setReimportUndo({
-                          before: now,
-                          applied: next,
+                          ...saved,
                           label: `Scene ${sceneIndex + 1} is changed.`,
                         });
                         return null;
@@ -583,7 +591,9 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                         kind ? decideFinding(id, kind) : undecideFinding(id)
                       }
                       {...(llmBody
-                        ? { onFixNote: (finding: ContinuityFinding) => void fixNote(finding) }
+                        ? {
+                            onFixNote: (finding: ContinuityFinding) => void fixNote(finding, scene),
+                          }
                         : {})}
                       fixingNote={fixingNote}
                       scene={scene}
@@ -596,7 +606,16 @@ export function SceneScriptReading({ s }: { s: SceneScriptsState }) {
                         const patch = setScriptShotsPatch(
                           storedScripts(),
                           open.id,
-                          withSceneShots(nowOf(open.id).shots, scene.id, next)
+                          withSceneShots(
+                            nowOf(open.id).shots,
+                            scene.id,
+                            next,
+                            shotIdsInUse(
+                              { id: open.id, shots: nowOf(open.id).shots },
+                              scenes,
+                              scene.id
+                            )
+                          )
                         );
                         if (patch) update(patch);
                       }}

@@ -28,6 +28,7 @@ import {
   listServerJobs,
   readJournaledServerJob,
 } from '../sqlite/server-jobs';
+import { readKv } from '../sqlite/kv';
 import { addServerNotice } from '../sqlite/server-notices';
 import { readSceneScript, readSceneScripts, writeSceneScript } from '../sqlite/scene-scripts';
 import { parseLlmRequestOptions, resolveRequestLlmEnabled } from '../llm/request-options';
@@ -43,11 +44,18 @@ import {
   SCRIPTS_PER_CAST,
   type SavedScript,
 } from './scene-scripts';
+import { savedScenesOf } from './run-saved-scenes-server';
 import { resolveSpeakers, type ScriptCastMember } from './script-cast';
 import { partDisplayName, recurringScriptParts } from './script-new-cast';
 import { parseScriptRead, scriptReadDigest, scriptReadAnswered } from './script-read';
 import { scriptBibleForPrompt, type ScriptBible } from './script-bible';
-import { draftShots, shotsForScene, withSceneShots, type PlannedShot } from './script-shots';
+import {
+  draftShots,
+  shotIdsInUse,
+  shotsForScene,
+  withSceneShots,
+  type PlannedShot,
+} from './script-shots';
 import { sceneForShotDraft, writeShotDraft } from './script-shots-server';
 import { serverWriterPost } from './writer-steps-server';
 
@@ -253,6 +261,10 @@ function saveScript(
   return next;
 }
 
+/** The Shots as the page last saved them; none when it has saved none. */
+const savedShots = (scope: string) =>
+  savedScenesOf(readKv(scope, 'settings-cache'), 0)?.scenes ?? [];
+
 function llmOf(job: Entry): Record<string, unknown> {
   return job.key ? { ...job.input.llm, [KEY_FIELD]: job.key } : job.input.llm;
 }
@@ -433,7 +445,12 @@ async function runSteps(job: Entry): Promise<void> {
       setScriptShotsPatch(
         cache,
         script!.id,
-        withSceneShots(cache.scripts[0]?.shots, scene.id, shots)
+        withSceneShots(
+          cache.scripts[0]?.shots,
+          scene.id,
+          shots,
+          shotIdsInUse(cache.scripts[0]!, savedShots(input.scope), scene.id)
+        )
       )
     );
     job.draftedText[scene.id] = sceneTextOf(scene);

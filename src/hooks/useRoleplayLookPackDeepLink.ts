@@ -32,6 +32,7 @@ import { loadDayBoard } from '@/lib/day/day-board-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/settings';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { sayScenesNotKept } from '@/lib/story/story-notices';
+import { noteCastFromLink } from '@/lib/storage/linked-cast';
 import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 
 type UseRoleplayLookPackDeepLinkOptions = {
@@ -104,7 +105,9 @@ function bindStoryToCast(
   // stored draft: the page showed the picture and a reload had none. So the photo goes in again,
   // queued behind the Cast change (#643).
   const openDraft = (draft: Partial<RoleplayToolCache>) => {
-    updateShared(applyCharacterRecord(record));
+    const cast = applyCharacterRecord(record);
+    if (options.fromQuery) noteCastFromLink(cast);
+    updateShared(cast);
     options.updateToolSettings(draft);
     const photo = draftPhoto(draft, record.id);
     if (photo) {

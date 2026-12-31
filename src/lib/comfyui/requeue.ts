@@ -1842,21 +1842,27 @@ export async function fetchWorkflowPreview(input: {
 
 export async function requeueComfyJobs(
   inputs: RequeueComfyJobInput[],
-  onStatus?: (message: string) => void
-): Promise<{ queued: number; failed: number }> {
+  onStatus?: (message: string) => void,
+  runOne: (input: RequeueComfyJobInput) => ReturnType<typeof requeueComfyJob> = requeueComfyJob
+): Promise<{ queued: number; waiting: number; failed: number }> {
   let queued = 0;
+  let waiting = 0;
   let failed = 0;
 
   for (const [index, input] of inputs.entries()) {
     onStatus?.(`Re-queueing ${index + 1}/${inputs.length}…`);
-    const result = await requeueComfyJob({ ...input, onStatus: undefined });
-    if (result.ok) {
+    const result = await runOne({ ...input, onStatus: undefined });
+    if (result.ok && result.held) {
+      waiting += 1;
+    } else if (result.ok) {
       queued += 1;
     } else {
       failed += 1;
     }
   }
 
-  onStatus?.(`Bulk re-queue finished · ${queued} queued · ${failed} failed`);
-  return { queued, failed };
+  onStatus?.(
+    `Bulk re-queue finished · ${queued} queued${jobsWaitingPart(waiting)} · ${failed} failed`
+  );
+  return { queued, waiting, failed };
 }

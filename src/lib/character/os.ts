@@ -1201,6 +1201,13 @@ export function loadCharacters(): CharacterRecord[] {
   return store.characters;
 }
 
+/** True only when this Cast id is recorded as removed (not merely not yet loaded in this browser). */
+export function isCharacterRemoved(id: string): boolean {
+  const trimmed = id.trim();
+  if (!trimmed) return false;
+  return (readStore().removedIds ?? []).includes(trimmed);
+}
+
 /** Create or refresh a Cast record from a Roleplay library session without clobbering looks. */
 /**
  * The Story session id for a Cast id (as roleplay-library's roleplayLibraryIdForCharacter): a

@@ -12,12 +12,7 @@ import { castMeanwhileNotes, partStands } from '@/lib/day/script-cast-meanwhile'
 import { carryThroughScript } from '@/lib/day/story-carry';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { findingDecisionMap, subscribeFindingDecisions } from '@/lib/checks/finding-decisions';
-import {
-  coverageFindings,
-  coverageSubject,
-  sceneCoverage,
-  unsetPlaceShots,
-} from '@/lib/day/script-coverage';
+import { coverageFindings, sceneCoverage, unsetPlaceShots } from '@/lib/day/script-coverage';
 import { scriptNotes } from '@/lib/day/script-notes';
 import type { ContinuityFinding } from '@/lib/checks/findings';
 import { loadSettingsCache } from '@/lib/settings/cache';
@@ -63,6 +58,7 @@ import {
   draftShots,
   shotSceneDraft,
   shotsForScene,
+  shotIdsInUse,
   withSceneShots,
   type ShotSceneDraft,
 } from '@/lib/day/script-shots';
@@ -115,6 +111,7 @@ import { tryAttachPendingOutfitPlate } from '@/lib/look/outfit-plate';
 import { waitForGalleryPromptIds } from '@/lib/best-of-n/vision-queue';
 import { DEFAULT_FITTING_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
+import type { ScriptVersionUndo, ShowStored } from '@/lib/day/script-version-client';
 import { withWriterEdits, writerEditsBetween } from '@/lib/day/writer-edits';
 
 import { NO_DECISIONS, decisionsSnapshot } from '@/components/day-planner/SceneScriptParts';
@@ -145,6 +142,8 @@ export type SceneScriptsProps = {
     },
     also: (sceneId: string) => ScriptsCache | null
   ) => string | null;
+  /** Hands the page what a script edit saved of the Shots (useScenePage writeStored). */
+  showStored: ShowStored;
   openScene: (sceneId: string) => void;
   /** Prepare a run over the script (M5 W3): its planned shots made into Scenes, nothing rendered. */
   prepareRun?: (
@@ -175,6 +174,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     update,
     scenes,
     makeScene,
+    showStored,
     openScene,
     prepareRun,
     llmBody,
@@ -345,17 +345,22 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   const [error, setError] = useState<string | null>(null);
   const [reimporting, setReimporting] = useState(false);
   /** A new version written by "Fix with the LLM", for the review to show (script-notes.ts). */
-  const [reimportText, setReimportText] = useState<string | undefined>(undefined);
+  const [reimportText, setReimportText] = useState<{ text: string; scene: number } | undefined>(
+    undefined
+  );
   const [fixingNote, setFixingNote] = useState<string | null>(null);
   const [fixError, setFixError] = useState<string | null>(null);
   // The script as it was before the last new version went in, and the version that replaced it:
   // Undo is offered until the script changes again.
-  const [reimportUndo, setReimportUndo] = useState<{
-    before: SavedScript;
-    applied: SavedScript;
-    /** What went in (an edit in place says which scene); unset: a new version. */
-    label?: string;
-  } | null>(null);
+  const [reimportUndo, setReimportUndo] = useState<
+    | (ScriptVersionUndo & {
+        /** Why the last Undo didn't go in. */
+        error?: string;
+        /** What went in (an edit in place says which scene); unset: a new version. */
+        label?: string;
+      })
+    | null
+  >(null);
   const [prepareNote, setPrepareNote] = useState<string | null>(null);
   const [casting, setCasting] = useState<string | null>(null);
   /** Said after Archive or bringing an archived script back (no script need be open). */
@@ -645,7 +650,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
             scene.id,
             sceneShots.map(entry =>
               entry.id === shot.id ? { ...entry, madeSceneId: sceneId } : entry
-            )
+            ),
+            shotIdsInUse(open, scenes, scene.id)
           )
         )
     );
@@ -788,12 +794,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
    * needs, put back in the script, and shown as a new version to review (Reimport) — nothing is
    * replaced until you apply it there.
    */
-  const fixNote = async (finding: ContinuityFinding) => {
+  const fixNote = async (finding: ContinuityFinding, scene: ScriptScene) => {
     if (!open || !openParsed || !llmBody || fixingNote) return;
-    const scene = openParsed.scenes.find(
-      entry => coverageSubject(open.id, entry.id) === finding.subject
-    );
-    if (!scene) return;
     setFixingNote(finding.id);
     setFixError(null);
     try {
@@ -823,7 +825,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         '',
         ...lines.slice(scene.to),
       ].join('\n');
-      setReimportText(next);
+      setReimportText({ text: next, scene: openParsed.scenes.indexOf(scene) });
       setReimporting(true);
     } catch (error) {
       setFixError(
@@ -979,7 +981,17 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       if (reason) ruled[scene.id] = reason;
       else delete ruled[scene.id];
       if (!shots.length) shots = draftShots(scene);
-      const planned = withSceneShots(now().shots, scene.id, shots);
+      const planned = withSceneShots(
+        now().shots,
+        scene.id,
+        shots,
+        // The Shots as saved now: the page may have changed since this began.
+        shotIdsInUse(
+          now(),
+          loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes ?? [],
+          scene.id
+        )
+      );
       apply(setScriptShotsPatch(storedScripts(), script.id, planned));
     }
     // Voices before the run (stage 1, 2026-12-07): a Cast member in the script who speaks and has
@@ -1313,6 +1325,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     update,
     scenes,
     makeScene,
+    showStored,
     openScene,
     prepareRun,
     llmBody,

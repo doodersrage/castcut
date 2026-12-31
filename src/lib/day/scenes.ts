@@ -2558,7 +2558,10 @@ function shotFromServerRun(
   // Your name, kept take, notes… since the run last sent it stay yours (a base with `own`).
   const yours =
     base?.own && base.sceneId === server.id ? withYourFields(runs, page, base.own) : null;
-  const serverRest = yours?.scene ?? runs;
+  // An older run's answer says nothing of what is yours: at least the scene of the script it hangs
+  // on is the page's, as Script may have given that another id since.
+  const { fromScript } = page;
+  const serverRest = yours?.scene ?? (fromScript ? { ...runs, fromScript } : runs);
   const flagged = yours?.runKept ? { runKept: yours.runKept } : {};
   const kept: SavedScene = page.pendingEdit
     ? { ...serverRest, pendingEdit: page.pendingEdit }
