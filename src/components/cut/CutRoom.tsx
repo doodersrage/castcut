@@ -922,6 +922,7 @@ export default function CutRoom() {
                     shape={preview.shape}
                     loaded={preview.loaded}
                     building={preview.building}
+                    loadProgress={preview.loadProgress}
                     error={preview.error}
                     playing={preview.playing}
                     time={preview.time}
