@@ -155,7 +155,7 @@ test('an edit made just before closing is kept, with very large settings', async
   expect(await beatOf(page)).toBe('before');
 
   await openShort(page);
-  await expect.poll(() => beatOf(page), { timeout: 30_000 }).toBe('after');
+  await expect.poll(() => beatKept(page), { timeout: 30_000 }).toBe('after');
   const { size, day } = await storedTools(page);
   expect(size).toBeGreaterThan(1_500_000);
   expect(day?.parkedDays?.[BEA]?.slots?.[0]?.sceneHints).toBe('second plan');
