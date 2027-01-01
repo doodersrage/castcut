@@ -13,6 +13,7 @@ import {
   looksOf,
   removeLook,
   restoreLookPlate,
+  roleplaySessionIdForCast,
   upsertCharacter,
   withNewPlateLook,
   type CharacterRecord,
@@ -25,6 +26,7 @@ import {
 import {
   keptOutfitHasPhoto,
   lookOutfitSwitchPatch,
+  storyShoesPatch,
   type KeptLookOutfit,
 } from '@/lib/fitting/outfit-handoff';
 import {
@@ -192,14 +194,15 @@ export function followLookOutfitInSessions(
   if ((activeId && activeId !== characterId) || (!previous && !next && !after)) {
     return;
   }
-  applyLookOutfitSwitch(previous, next, after);
+  applyLookOutfitSwitch(previous, next, { ...after, storyOf: characterId });
 }
 
 /**
  * Another Cast member takes over Outfit, Day and Story: the outfit the previous person's look
  * put in goes, the new person's look's kept outfit comes in (hand-picked clothes stay). Without
  * it a man lead picked on Day wore the previous Cast's dress and heels (overnight sweep
- * 2026-10-15). Called before the new Cast is applied.
+ * 2026-10-15). Called before the new Cast is applied. A saved story still in Story's draft keeps its
+ * clothes: it isn't the new person's, and theirs opens with its own.
  */
 export function followCastOutfitInSessions(
   previous: CharacterRecord | null | undefined,
@@ -215,7 +218,12 @@ export function followCastOutfitInSessions(
 function applyLookOutfitSwitch(
   previous: KeptLookOutfit | null | undefined,
   next: KeptLookOutfit | null | undefined,
-  after?: { record: CharacterRecord; dayNotice?: boolean }
+  options: {
+    record?: CharacterRecord;
+    dayNotice?: boolean;
+    /** The Cast whose story is dressed too. None: only a draft that is no saved story yet. */
+    storyOf?: string;
+  } = {}
 ): void {
   const fitting = loadToolSettings('fitting', DEFAULT_FITTING_TOOL_CACHE);
   const fittingPatch = lookOutfitSwitchPatch(fitting, previous, next);
@@ -225,17 +233,17 @@ function applyLookOutfitSwitch(
   // The Short as its short has it (step 4c): not old moments written back over its Scenes.
   const day = loadDayBoard();
   const dayPatch = lookOutfitSwitchPatch(day, previous, next);
-  if (after) {
-    const look = activeLook(after.record);
+  if (options.record) {
+    const look = activeLook(options.record);
     saveToolSettings('day', {
       ...day,
       ...dayAfterOutfitHandoff(day, {
         ...(dayPatch ? { picks: dayPatch } : {}),
         kitId: look.lockedWardrobeId,
         activeLookId: look.id,
-        lookIds: looksOf(after.record).map(entry => entry.id),
+        lookIds: looksOf(options.record).map(entry => entry.id),
         at: Date.now(),
-        notice: after.dayNotice !== false,
+        notice: options.dayNotice !== false,
       }),
     });
   } else if (dayPatch) {
@@ -244,6 +252,11 @@ function applyLookOutfitSwitch(
   }
   const story = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
   const storyPatch = lookOutfitSwitchPatch(story, previous, next);
+  const session = story.activeSessionId?.trim();
+  if (session && (!options.storyOf || session !== roleplaySessionIdForCast(options.storyOf))) {
+    if (storyPatch) saveToolSettings('roleplay', { ...story, ...storyShoesPatch(storyPatch) });
+    return;
+  }
   const storyKit = next?.wardrobeId?.trim();
   if (storyPatch || (storyKit && story.wardrobeId !== storyKit)) {
     saveToolSettings('roleplay', {

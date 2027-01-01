@@ -20,6 +20,8 @@ import {
   type CharacterRecord,
 } from '../character/os';
 import { withCharacterQuery } from '../app/mobile-studio';
+import { followCastOutfitInSessions } from '../cast/plate-switch';
+import { handOffOutfitPicks } from '../fitting/outfit-handoff';
 import {
   clearSystemTrayMessages,
   getSystemTrayMessages,
@@ -37,7 +39,11 @@ import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
 import { pullNamespaceFromServer, resetServerStorageFingerprints } from '../storage/sync';
 import type { RoleplayStoryBeat } from './roleplay';
-import { saveRoleplayLibrary, type RoleplayLibrarySession } from './roleplay-library';
+import {
+  getRoleplayLibrarySession,
+  saveRoleplayLibrary,
+  type RoleplayLibrarySession,
+} from './roleplay-library';
 
 mock.module('next/navigation', {
   namedExports: {
@@ -590,6 +596,147 @@ for (const [name, page] of [
       const saved = await stories();
       assert.deepEqual(saved['cast-lead-0']?.words, TOLD);
       assert.deepEqual(saved['cast-lead-2']?.words, TOLD);
+    });
+  });
+}
+
+/** What a story wears: its clothing photo with its words, or its kit. */
+type Clothes = Pick<
+  RoleplayToolCache,
+  'customGarmentImageUrl' | 'customGarmentImageFilename' | 'customGarmentDescription' | 'wardrobeId'
+>;
+const photo = (what: string): Clothes => ({
+  customGarmentImageUrl: `/made-up/${what}.png`,
+  customGarmentImageFilename: `${what}.png`,
+  customGarmentDescription: `a ${what} coat`,
+});
+const clothesOf = (from: Clothes | undefined) => ({
+  url: from?.customGarmentImageUrl,
+  file: from?.customGarmentImageFilename,
+  words: from?.customGarmentDescription,
+  kit: from?.wardrobeId,
+});
+const savedClothes = (index: number) =>
+  clothesOf(getRoleplayLibrarySession(`cast-lead-${index}`)?.snapshot);
+
+for (const [name, page] of [
+  ['desk', DeskStory],
+  ['phone', PhoneStory],
+] as const) {
+  describe(`${name}: a story keeps its own clothes when another Cast is picked elsewhere (#1123)`, () => {
+    /** Casts whose look keeps `looks`, each with a saved story that wears `worn`. Lead 2's is open. */
+    async function dressed(looks: Clothes[], worn: Clothes[]) {
+      openBrowser();
+      saveCharacters(
+        NAMES.map((_, index) => {
+          const keptOutfit = looks[index];
+          const look = { id: `look-${index}`, name: 'Look', createdAt: 1, ...(keptOutfit ? { keptOutfit } : {}) };
+          return { ...lead(index), looks: [look], activeLookId: look.id };
+        })
+      );
+      saveRoleplayLibrary(
+        NAMES.map((_, index) => {
+          const saved = savedStory(index);
+          return { ...saved, snapshot: { ...saved.snapshot, ...worn[index] } };
+        })
+      );
+      activate('lead-2');
+      await load();
+      await linkTo(page, 2);
+      await autosave();
+      assert.deepEqual(clothesOf(story!.draft), clothesOf(worn[2]), 'open as saved');
+      await leave();
+    }
+    /** As the Cast picker on Short, Outfit and Film does (CharacterOsPicker). */
+    function pickElsewhere(index: number) {
+      const active = getCharacter(loadSettingsCache().shared.activeCharacterId!);
+      followCastOutfitInSessions(active, getCharacter(`lead-${index}`));
+      activate(`lead-${index}`);
+    }
+    async function openLink(index: number) {
+      await linkTo(page, index);
+      await autosave();
+    }
+
+    for (const then of [2, 1]) {
+      it(`a Cast without a photo, then the link to Lead ${then}: Lead 2's story keeps its photo and words`, async () => {
+        await dressed([{}, {}, photo('red')], [{}, {}, photo('red')]);
+        pickElsewhere(0);
+        await openLink(then);
+        assert.deepEqual(savedClothes(2), clothesOf(photo('red')));
+        await openLink(2);
+        assert.deepEqual(clothesOf(story!.draft), clothesOf(photo('red')));
+      });
+
+      it(`a Cast with another photo, then the link to Lead ${then}: Lead 2's story keeps its own`, async () => {
+        await dressed([photo('blue'), {}, photo('red')], [{}, {}, photo('red')]);
+        pickElsewhere(0);
+        await openLink(then);
+        assert.deepEqual(savedClothes(2), clothesOf(photo('red')));
+        await openLink(2);
+        assert.deepEqual(clothesOf(story!.draft), clothesOf(photo('red')));
+      });
+
+      it(`a story without a photo gets none from a Cast that has one (link to Lead ${then})`, async () => {
+        await dressed([photo('blue'), {}, {}], [{}, {}, {}]);
+        pickElsewhere(0);
+        await openLink(then);
+        assert.deepEqual(savedClothes(2), clothesOf({}));
+        await openLink(2);
+        assert.deepEqual(clothesOf(story!.draft), clothesOf({}));
+      });
+    }
+
+    it('a story’s kit stays when a Cast with another kit is picked', async () => {
+      await dressed([{ wardrobeId: 'kit-b' }, {}, {}], [{}, {}, { wardrobeId: 'kit-a' }]);
+      pickElsewhere(0);
+      await openLink(1);
+      assert.deepEqual(savedClothes(2), clothesOf({ wardrobeId: 'kit-a' }));
+    });
+
+    it('away and back: a photo picked in Story is not replaced by the look’s own', async () => {
+      await dressed([{}, {}, photo('red')], [{}, {}, photo('green')]);
+      pickElsewhere(0);
+      pickElsewhere(2);
+      await openLink(2);
+      assert.deepEqual(clothesOf(story!.draft), clothesOf(photo('green')));
+      assert.deepEqual(savedClothes(2), clothesOf(photo('green')));
+    });
+
+    it('clothes picked in Outfit for another Cast don’t go into the story still open', async () => {
+      await dressed([{}, {}, {}], [{}, {}, photo('red')]);
+      pickElsewhere(0);
+      await handOffOutfitPicks(photo('blue'), { characterId: 'lead-0' });
+      await openLink(1);
+      assert.deepEqual(savedClothes(2), clothesOf(photo('red')));
+    });
+
+    it('clothes picked in Outfit for the story’s own Cast still go into it', async () => {
+      await dressed([{}, {}, {}], [{}, {}, photo('red')]);
+      await handOffOutfitPicks(photo('blue'), { characterId: 'lead-2' });
+      await openLink(2);
+      assert.deepEqual(savedClothes(2), clothesOf(photo('blue')));
+    });
+
+    it('a photo changed or taken out in Story is saved, and stays so', async () => {
+      await dressed([{}, {}, photo('red')], [{}, {}, photo('red')]);
+      for (const edit of [photo('green'), {}]) {
+        await openLink(2);
+        await act(async () =>
+          story!.edit({
+            customGarmentImageUrl: undefined,
+            customGarmentImageFilename: undefined,
+            customGarmentDescription: undefined,
+            ...edit,
+          })
+        );
+        await autosave();
+        assert.deepEqual(savedClothes(2), clothesOf(edit));
+        await leave();
+        pickElsewhere(0);
+        await openLink(1);
+        assert.deepEqual(savedClothes(2), clothesOf(edit), 'after another Cast');
+      }
     });
   });
 }
