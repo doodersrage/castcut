@@ -1,3 +1,4 @@
+import { oldEntryFoundAgain } from './stalled-recovery';
 import { galleryNeedsLookReasons } from './needs-look';
 import type { ComfyOutputImage, ComfyOutputMediaKind } from '../comfyui/outputs';
 import {
@@ -1047,7 +1048,12 @@ export function updateComfyGalleryByPromptId(
     return null;
   }
 
-  if (patch.status === 'completed' && prior && prior.status !== 'completed') {
+  if (
+    patch.status === 'completed' &&
+    prior &&
+    prior.status !== 'completed' &&
+    !oldEntryFoundAgain(prior)
+  ) {
     celebrateSystemTray('job');
     // Features follow up on a finished job (Play: the Day face-restore — play-features.ts).
     for (const hook of jobCompletedHooks) {
