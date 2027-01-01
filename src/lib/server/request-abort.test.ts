@@ -8,6 +8,7 @@ import { POST as generatePost } from '@/app/api/generate/route';
 import { POST as hookGeneratePost } from '@/app/api/hooks/generate/route';
 import { POST as embeddingsPost } from '@/app/api/search/embeddings/route';
 import { decideAdultGate } from '@/lib/adult/adult-appearance-gate';
+import { STUDIO_ONLY_API_ROUTES } from '@/lib/app/profile';
 import { chatCompletion, visionCompletion } from '@/lib/llm/client';
 import {
   acquireLlmSlot,
@@ -265,6 +266,10 @@ describe('abandoned requests release the LLM (issue #142)', () => {
   ];
   for (const { route, body } of LATER_ROUTES) {
     it(`an abandoned /api/${route} call frees its LLM slot, answers 499 and logs nothing`, async () => {
+      // Pet and Background answer only in Prompt Studio: asked here as it runs them.
+      mock.module('./studio-only-route', {
+        namedExports: { studioOnlyRoute: <T>(handler: T) => handler },
+      });
       const warnings = mock.method(console, 'warn', () => undefined);
       const errors = mock.method(console, 'error', () => undefined);
       const { POST } = (await import(`@/app/api/${route}/route`)) as {
@@ -444,7 +449,12 @@ describe('the inline LLM routes are wrapped (issue #142)', () => {
         join(process.cwd(), 'src', 'app', 'api', ...route.split('/'), 'route.ts'),
         'utf8'
       );
-      assert.match(source, /^export const POST = stopsWithPage\(handlePost\);$/m);
+      assert.match(
+        source,
+        STUDIO_ONLY_API_ROUTES.includes(`/api/${route}`)
+          ? /^export const POST = studioOnlyRoute\(stopsWithPage\(handlePost\)\);$/m
+          : /^export const POST = stopsWithPage\(handlePost\);$/m
+      );
       assert.doesNotMatch(source, /export async function POST\b/);
     });
   }

@@ -284,7 +284,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 ## Automation & integrations {#automation}
 
 - **Quieter Settings** — Essentials ComfyUI shows engine / connection / assets / queue; maps & patching live under Show all with **Reliable / Studio / Raw** queue profiles and collapsed Expert maps; Cast-active IP-Adapter soft-hides
-- **Automation hub** (Settings → Automation) — webhooks, avoided tokens, browser/server scheduled batch; links to ComfyUI notifications and Profile email campaigns
+- **Automation hub** (Settings → Automation) — webhooks, avoided tokens, server scheduled batch; links to ComfyUI notifications and Profile email campaigns
 
 - **Completion notifications** — optional browser notifications when ComfyUI jobs finish (Settings → ComfyUI): each render, and the long jobs — a clip tool (Restyle, Remove, Finish…) or Make it 30 s — done or failed
 - **Notification center** — in-app alerts bell in sidebar when jobs complete
@@ -293,7 +293,7 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Webhook event log** — Settings shows recent webhook deliveries with retry
 - **Webhook log UI** — event filter and payload preview on Settings
 - **Webhook templates** — Discord/Slack rich payload formats in Settings
-- **Scheduled batch** — Settings configures periodic random-scene/topics generation (+ optional ComfyUI queue)
+- **Scheduled batch** (Prompt Studio) — Settings configures periodic random-scene/topics generation (+ optional ComfyUI queue)
 - **Server scheduled batch** — `SERVER_SCHEDULED_BATCH=true` or manual `POST /api/scheduled-batch/run`
 - **Best-of-N campaigns** — scheduled profile or Automation tab runs optionally over-generate (2–4×) and LLM-rank prompts by text quality before queue; with **Vision-rank** enabled, queues all variants then vision-scores outputs and culls losers from the gallery; Profile server campaigns and headless server batch support the same path; `/api/best-of-n/rank-images` ranks generated images with `LLM_VISION_MODEL`
 - **Prompt recipes API** — `POST /api/recipes/run` `{ prompt, steps, model? }` runs lint, fix, compact and queue on the server, the same steps and messages as the page, and answers `{ prompt, log, queued }` (CLI: `node scripts/qwen-prompt.mjs recipes-run --prompt "…" --steps lint,fix,compact,queue`). With sign-in on it needs a session, your `pt_` key or `PROMPT_API_TOKEN`, and LLM API access; a recipe with a queue step also needs ComfyUI API access. The queue step sends the prompt to the server's own ComfyUI (`COMFYUI_API_URL` or its pool; a request can't name another address) with the server's workflow, and `queued` lists each job's prompt id. Unlike the page it doesn't use your browser's workflow and LoRA settings, hold a Best job until ComfyUI is idle, or file the job in your Gallery (Gallery → Import & queue tools → Import completed host jobs brings it in). If the caller goes away mid-recipe, no further step runs and a job queued as it left is taken off ComfyUI's queue (issue #134)
