@@ -93,11 +93,10 @@ export function useDayShortSync(input: {
     const was = prevCastIdRef.current;
     prevCastIdRef.current = castId;
     if (!was || !castId || was === castId) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
+    // Let the timer run on even if the user leaves Short early; the write is safe to repeat.
+    window.setTimeout(() => {
       void import('@/lib/day/short-write-through')
         .then(({ writeParkedBoardsIntoShorts }) => {
-          if (cancelled) return;
           try {
             writeParkedBoardsIntoShorts();
           } catch {
@@ -108,10 +107,6 @@ export function useDayShortSync(input: {
           /* the next change tries again */
         });
     }, SYNC_AFTER_MS);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
   }, [castId]);
 
   // Short ← short: the short's kept takes as the Day's stills.

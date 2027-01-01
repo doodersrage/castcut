@@ -1,8 +1,8 @@
 /**
  * On Short, switching Cast starts the parked-board write once after SYNC_AFTER_MS (1500 ms), so
  * the first Cast's words reach their script within 2 seconds with nothing else saved after the
- * switch, and the second Cast's script is unchanged (#1031). Leaving Short before 1.5 s cancels
- * that timer.
+ * switch, and the second Cast's script is unchanged (#1031). Leaving Short before 1.5 s lets the
+ * timer finish so the words still reach their script.
  */
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
@@ -59,6 +59,7 @@ before(async () => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  globalThis.fetch = (async () => new Response('{}')) as typeof fetch;
   ({ createRoot } = await import('react-dom/client'));
   ({ useDayShortSync } = await import('./useDayShortSync'));
 });
@@ -161,7 +162,7 @@ describe('useDayShortSync writes parked board after Cast change (#1031)', () => 
     assert.doesNotMatch(scriptB.source, /Alice final words\./);
   });
 
-  it('leaving Short within 1.5 s cancels the hook timer (ShortScriptWatcher handles it on next change)', async () => {
+  it('leaving Short within 1.5 s lets the parked-board write finish so the words still arrive', async () => {
     const { a, b, dayA, dayB, linkA, linkB } = seedTwoCasts();
     const container = Object.assign(new EventTarget(), {
       nodeType: 1,
@@ -203,6 +204,6 @@ describe('useDayShortSync writes parked board after Cast change (#1031)', () => 
     await pause(1600);
 
     const scriptA = loadSceneScriptStore().scripts.find(s => s.id === linkA.scriptId)!;
-    assert.doesNotMatch(scriptA.source, /Alice final words\./);
+    assert.match(scriptA.source, /Alice final words\./);
   });
 });
