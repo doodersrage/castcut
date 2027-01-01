@@ -65,6 +65,22 @@ const INSTRUCTION_EDIT_CLOSER: Record<TurboEditStrength, string> = {
   strong: 'The requested change is required — do not return an unchanged photo.',
 };
 
+/**
+ * Compose, when another picture supplies the person, pose or scene (SendComfyUiOptions
+ * `anotherPictureLeads`): the same three strengths, without holding Image 1's face or framing.
+ */
+const ANOTHER_LEADS_OPENER: Record<TurboEditStrength, string> = {
+  gentle: 'Make only this change:',
+  balanced: 'Edit Image 1:',
+  strong: 'Carry out this change fully, even if lighting, wardrobe, or background must change:',
+};
+
+const ANOTHER_LEADS_CLOSER: Record<TurboEditStrength, string> = {
+  gentle: 'Everything not named here stays the same.',
+  balanced: 'Keep everything not named here.',
+  strong: 'The requested change is required — do not return an unchanged photo.',
+};
+
 const Z_IMAGE_OPENER: Record<TurboEditStrength, string> = {
   gentle: 'Light img2img on Image 1. Only this change:',
   balanced: 'Edit Image 1 via img2img:',
@@ -79,6 +95,8 @@ const Z_IMAGE_CLOSER: Record<TurboEditStrength, string> = {
 
 /** Legacy wraps + Compose keep-prefixes that used to cancel the strength chips. */
 const STRIP_PREFIXES = [
+  ANOTHER_LEADS_OPENER.gentle,
+  ANOTHER_LEADS_OPENER.strong,
   'Carry out this change on Image 1 even if lighting, wardrobe, or background must change. Keep facial likeness only:',
   'Do not restyle Image 1. Only this change:',
   'Stronger img2img on Image 1. Apply this change clearly. Keep facial likeness only:',
@@ -101,6 +119,8 @@ const STRIP_PREFIXES = [
 ].sort((a, b) => b.length - a.length);
 
 const STRIP_CLOSERS = [
+  ANOTHER_LEADS_CLOSER.gentle,
+  ANOTHER_LEADS_CLOSER.balanced,
   'Everything else stays the same — pose, lighting, wardrobe, and background.',
   'Keep facial identity.',
   'Everything else stays the same — pose, framing, lighting, wardrobe, and background.',
@@ -285,8 +305,14 @@ const FRAME_FREE_CLOSER: Record<string, string> = {
 export function applyTurboEditStrengthToPrompt(
   prompt: string,
   model?: string | null,
-  strength?: unknown
+  strength?: unknown,
+  options?: { anotherPictureLeads?: boolean }
 ): string {
+  const words = options?.anotherPictureLeads ? stripTurboEditStrengthWrap(prompt) : '';
+  if (words && usesInstructionEditWrap(model)) {
+    const id = normalizeTurboEditStrength(strength);
+    return `${ANOTHER_LEADS_OPENER[id]} ${words} ${ANOTHER_LEADS_CLOSER[id]}`;
+  }
   const wrapped = applyTurboEditStrengthWrap(prompt, model, strength);
   if (!promptHasPickedCamera(prompt)) return wrapped;
   for (const [closer, free] of Object.entries(FRAME_FREE_CLOSER)) {
