@@ -77,6 +77,28 @@ export default function SpokenLineField({
   const inputRef = useRef<HTMLInputElement>(null);
   const replyRef = useRef<HTMLInputElement>(null);
   const [replyValue, setReplyValue] = useState(reply ?? '');
+  const [shownReply, setShownReply] = useState(reply ?? '');
+  if ((reply ?? '') !== shownReply) {
+    setShownReply(reply ?? '');
+    if (replyValue === shownReply) setReplyValue(reply ?? '');
+  }
+  const mountedRef = useRef(true);
+  const latestValueRef = useRef(value);
+  const latestLineRef = useRef(line ?? '');
+  const latestReplyRef = useRef(replyValue);
+  const latestReplyPropRef = useRef(reply ?? '');
+  useEffect(() => {
+    latestValueRef.current = value;
+    latestLineRef.current = line ?? '';
+    latestReplyRef.current = replyValue;
+    latestReplyPropRef.current = reply ?? '';
+  });
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const commitReply = (raw = replyValue) => {
     const next = normalizeSpokenLine(raw);
     setReplyValue(next);
@@ -84,15 +106,30 @@ export default function SpokenLineField({
   };
   const askReply = async () => {
     if (!onSuggestReply || !value.trim()) return;
+    const before = replyValue;
+    const beforeProp = reply ?? '';
     setAsking(true);
     setError(null);
     try {
-      commitReply(await onSuggestReply(value.trim()));
+      const next = await onSuggestReply(value.trim());
+      if (
+        !mountedRef.current ||
+        latestReplyRef.current !== before ||
+        latestReplyPropRef.current !== beforeProp
+      ) {
+        if (mountedRef.current) setError('Reply changed while writing — suggestion not used.');
+        return;
+      }
+      commitReply(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not suggest a reply.');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not suggest a reply.');
+      }
     } finally {
-      refocusRef.current = replyRef;
-      setAsking(false);
+      if (mountedRef.current) {
+        refocusRef.current = replyRef;
+        setAsking(false);
+      }
     }
   };
   const [asking, setAsking] = useState(false);
@@ -113,17 +150,32 @@ export default function SpokenLineField({
   const offered = suggestion?.trim() && suggestion.trim() !== value.trim() ? suggestion.trim() : '';
   const ask = async () => {
     if (!onSuggest) return;
+    const before = value;
+    const beforeProp = line ?? '';
     setAsking(true);
     setError(null);
     try {
-      commit(await onSuggest());
+      const next = await onSuggest();
+      if (
+        !mountedRef.current ||
+        latestValueRef.current !== before ||
+        latestLineRef.current !== beforeProp
+      ) {
+        if (mountedRef.current) setError('Line changed while writing — suggestion not used.');
+        return;
+      }
+      commit(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not suggest a line.');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not suggest a line.');
+      }
     } finally {
-      // The tapped button was disabled while writing, which drops focus out of the sheet (and
-      // Escape stops closing it) — put it back in the field once it is enabled again.
-      refocusRef.current = inputRef;
-      setAsking(false);
+      if (mountedRef.current) {
+        // The tapped button was disabled while writing, which drops focus out of the sheet (and
+        // Escape stops closing it) — put it back in the field once it is enabled again.
+        refocusRef.current = inputRef;
+        setAsking(false);
+      }
     }
   };
   return (

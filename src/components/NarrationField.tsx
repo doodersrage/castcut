@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CardAction } from '@/components/ui/clickables';
 import { FieldLabel, TextArea } from '@/components/ui/Field';
 
@@ -21,20 +21,50 @@ export default function NarrationField({
   onSuggest?: () => Promise<string>;
 }) {
   const [draft, setDraft] = useState(value);
+  const [shownValue, setShownValue] = useState(value);
+  if (value !== shownValue) {
+    setShownValue(value);
+    if (draft === shownValue) setDraft(value);
+  }
+  const mountedRef = useRef(true);
+  const latestDraftRef = useRef(draft);
+  const latestValueRef = useRef(value);
+  useEffect(() => {
+    latestDraftRef.current = draft;
+    latestValueRef.current = value;
+  });
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const suggest = async () => {
     if (!onSuggest) return;
+    const before = draft;
+    const beforeProp = value;
     setAsking(true);
     setError(null);
     try {
       const next = await onSuggest();
+      if (
+        !mountedRef.current ||
+        latestDraftRef.current !== before ||
+        latestValueRef.current !== beforeProp
+      ) {
+        if (mountedRef.current) setError('Narration changed while writing — suggestion not used.');
+        return;
+      }
       setDraft(next);
       onSave(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not suggest narration.');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Could not suggest narration.');
+      }
     } finally {
-      setAsking(false);
+      if (mountedRef.current) setAsking(false);
     }
   };
   return (
@@ -65,7 +95,7 @@ export default function NarrationField({
         onBlur={() => {
           const next = draft.replace(/\s+/g, ' ').trim();
           setDraft(next);
-          onSave(next);
+          if (next !== value) onSave(next);
         }}
       />
       <span className="type-caption text-[var(--text-muted)]">
