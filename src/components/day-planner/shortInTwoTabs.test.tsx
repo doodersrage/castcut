@@ -16,6 +16,7 @@ import type { Root } from 'react-dom/client';
 import { sceneListGroups } from '@/lib/day/scene-list';
 import { parseScript } from '@/lib/script/parse';
 import type { TabSyncMessage } from '@/lib/storage/tab-sync';
+import { scriptsNotOnServer } from '@/lib/day/__tests__/scripts-not-on-server';
 
 const router = { push() {}, replace() {}, prefetch() {} };
 mock.module('next/navigation', {
@@ -263,7 +264,7 @@ describe('Short open in two tabs', () => {
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const { pathname } = new URL(String(input), 'http://localhost');
       if (init?.method && init.method !== 'GET') sent.push(`${init.method} ${pathname}`);
-      return Response.json({ ok: true });
+      return scriptsNotOnServer(input, init) ?? Response.json({ ok: true });
     }) as typeof fetch;
     await import('@/lib/play/features');
     play = await import('@/lib/play/settings');

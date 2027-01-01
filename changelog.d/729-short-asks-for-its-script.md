@@ -1,0 +1,3 @@
+- Short: changes on a Short's cards no longer go over what another browser wrote in its script. Castcut asks the server for the newest script first. Both changes go in; where both changed the same words, yours wait on the Shot for you to choose, and where both changed the mood, the script keeps its own and you're told.
+- Short: when the server can't be reached, your changes stay on the cards, you're told after a minute, and they go into the script by themselves once it can.
+- Short: a scene removed, or a script deleted or archived, in another browser no longer comes back with the next change to a card.

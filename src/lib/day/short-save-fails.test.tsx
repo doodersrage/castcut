@@ -12,6 +12,8 @@ import { act, createElement, useEffect, type ReactElement } from 'react';
 import type { Root } from 'react-dom/client';
 import type { DayToolCache } from '../play/settings';
 import type { DaySlot } from './planner';
+import type { SavedScript } from './scene-scripts';
+import type { SavedScene } from './scenes';
 
 const router = { push() {}, replace() {}, prefetch() {} };
 mock.module('next/navigation', {
@@ -751,4 +753,504 @@ describe('a Short that can’t be saved into its script', () => {
       assert.equal(count.sent, 0);
       assert.ok(made && 'error' in made && made.error.includes(`The ${store} can’t be written.`));
     });
+});
+
+/** The server's copies, and another browser's change to Bea's script there. */
+const onServer = async (query = '') =>
+  (await scriptsRoute.GET(new Request(`http://localhost/api/scene-scripts${query}`))).json();
+const beaThere = async () =>
+  (await onServer()).scripts.find((entry: SavedScript) => entry.castId === bea) as
+    SavedScript | undefined;
+const changedThere = async (change: (script: SavedScript) => Partial<SavedScript>, ahead = 1) => {
+  const now = (await beaThere())!;
+  const updatedAt = Math.max(Date.now(), now.updatedAt) + ahead;
+  const script = { ...now, ...change(now), updatedAt };
+  const body = JSON.stringify({ script });
+  const url = 'http://localhost/api/scene-scripts';
+  assert.ok((await scriptsRoute.POST(new Request(url, { method: 'POST', body }))).ok);
+};
+const wordsThere = (from: string, to: string) => (script: SavedScript) => {
+  assert.ok(script.source.includes(from), script.source);
+  return { source: script.source.replace(from, to) };
+};
+const moodHere = (dayMood: string) => {
+  const now = board();
+  const parked = { ...now.parkedDays![bea]!, dayMood } as never;
+  return act(async () =>
+    cache.saveToolSettings('day', { ...now, parkedDays: { ...now.parkedDays, [bea]: parked } })
+  );
+};
+/** Both browsers' copies have the words. */
+const inScript = async (...words: string[]) => {
+  const there = await beaThere();
+  for (const text of words) {
+    assert.ok(scriptsOf(bea)[0]?.source.includes(text), `here: ${text}`);
+    assert.ok(there?.source.includes(text), `on the server: ${text}`);
+  }
+};
+/** Our change to the script doesn't get there, and there is a newer one there. */
+const unsentHere = async () => {
+  answers = method => (method === 'POST' ? Response.json({}, { status: 500 }) : null);
+  const own = scriptsOf(bea)[0]!;
+  await act(async () =>
+    scripts.applySceneScriptsPatch({
+      scripts: scripts
+        .loadSceneScriptStore()
+        .scripts.map(entry =>
+          entry.id === own.id ? { ...own, name: 'Our name', updatedAt: Date.now() } : entry
+        ),
+    })
+  );
+  await wait(200);
+  await changedThere(wordsThere(`${bea} in the night`, 'bea dances'));
+};
+const REACH =
+  "Bea's Short isn't in its script yet: the server's copy of it can't be read right now. Your changes are on its cards.";
+const BOTH =
+  "Bea's Short isn't in its script yet: its script was changed here and in another browser. Your changes are on its cards.";
+
+describe('a put-away Short whose script another browser changed', () => {
+  beforeEach(async () => {
+    await setUp();
+    await openCast(ada);
+    await wait(SETTLED);
+    Object.assign(count, { writes: 0, sent: 0 });
+  });
+  afterEach(tearDown);
+
+  for (const [clock, ahead] of [
+    ['', 1],
+    [', its clock an hour ahead', 3_600_000],
+  ] as const)
+    it(`another scene there${clock}: both changes are in the script, a second one here too`, async () => {
+      await changedThere(wordsThere(`${bea} in the night`, 'bea dances'), ahead);
+      await write(bea, 'bea walks');
+      await wait(SETTLED);
+      await inScript('bea walks', 'bea dances');
+      await write(bea, 'bea walks on');
+      await wait(SETTLED);
+      await inScript('bea walks on', 'bea dances');
+      assert.equal(shotOf(bea).pendingEdit, undefined);
+      assert.deepEqual(notices(), []);
+    });
+
+  it('the same words there: theirs are in the script, ours wait on the Shot', async () => {
+    await changedThere(wordsThere(`${bea} in the morning`, 'bea dances'));
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    await inScript('bea dances');
+    assert.equal(shotOf(bea).pendingEdit?.slot?.sceneHints, 'bea walks');
+    await wait(12_000);
+    await inScript('bea dances');
+  });
+
+  it('only the mood there: it stays, and nothing is said', async () => {
+    await changedThere(() => ({ mood: 'sport' }));
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    await inScript('bea walks');
+    assert.equal((await beaThere())!.mood, 'sport');
+    assert.deepEqual(notices(), []);
+  });
+
+  it('the mood only here: it goes in', async () => {
+    await moodHere('vacation');
+    await wait(SETTLED);
+    assert.equal((await beaThere())!.mood, 'vacation');
+    assert.deepEqual(notices(), []);
+  });
+
+  it('the mood in both: the script’s stays, the board keeps its own, said once', async () => {
+    await changedThere(() => ({ mood: 'sport' }));
+    await moodHere('vacation');
+    await wait(SETTLED);
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    await inScript('bea walks');
+    assert.equal((await beaThere())!.mood, 'sport');
+    assert.equal(board().parkedDays![bea]!.dayMood, 'vacation');
+    assert.deepEqual(notices(), [
+      "Bea's Short: the mood was changed in two places. The script keeps Sport, the Short shows Vacation.",
+    ]);
+  });
+
+  it('a scene removed there doesn’t come back', async () => {
+    const night = /(INT|EXT)[^\n]*NIGHT[\s\S]*$/;
+    await changedThere(({ source }) => ({ source: source.replace(night, '') }));
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    await inScript('bea walks');
+    assert.ok(!(await beaThere())!.source.includes('NIGHT'));
+  });
+
+  for (const what of ['removed', 'renamed'])
+  it(`its scene was ${what} on Script, then its card changed: the words wait on its Shot, and stay there`, async () => {
+    const tool = cache.loadToolSettings('scene', play.DEFAULT_SCENE_TOOL_CACHE);
+    const take = { id: 'take-1', promptId: 'take-1', imageUrl: '/view/1.png', createdAt: 1 };
+    const kept = { takes: [take], keptTakeId: take.id } as never as Partial<SavedScene>;
+    await act(async () =>
+      cache.saveToolSettings('scene', {
+        ...tool,
+        scenes: tool.scenes!.map(scene =>
+          scene.id === shotOf(bea).id ? { ...scene, ...kept } : scene
+        ),
+      })
+    );
+    const own = scriptsOf(bea)[0]!;
+    const heading = own.source.match(/^.*MORNING$/m)![0];
+    const source =
+      what === 'renamed'
+        ? own.source.replace(heading, 'INT. CAFE - MORNING')
+        : own.source.replace(/(INT|EXT)[^\n]*MORNING[\s\S]*?(?=(INT|EXT))/, '');
+    assert.notEqual(source, own.source);
+    // As Script saves it.
+    const { editedScript } = await import('./script-edit');
+    const { parseScript } = await import('../script/parse');
+    const { script } = editedScript(own, parseScript(own.source), source, {
+      parse: parseScript,
+      madeSceneIds: new Set(shots(bea).map(({ id }) => id)),
+    });
+    await act(async () =>
+      scripts.applySceneScriptsPatch({
+        scripts: scripts
+          .loadSceneScriptStore()
+          .scripts.map(entry => (entry.id === own.id ? script : entry)),
+      })
+    );
+    await wait(SETTLED);
+    const shot = shotOf(bea);
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    const waits = () => {
+      const now = shots(bea).find(({ id }) => id === shot.id)!;
+      assert.equal(now.pendingEdit?.slot?.sceneHints, 'bea walks');
+      assert.equal(now.slot.sceneHints, shot.slot.sceneHints, 'its own words stay');
+      assert.equal(now.keptTakeId, 'take-1');
+      assert.deepEqual(
+        scriptsOf(bea)[0]!.source.match(/^.*MORNING$/gm) ?? [],
+        what === 'renamed' ? ['INT. CAFE - MORNING'] : [],
+        'the scene as Script has it'
+      );
+    };
+    waits();
+    // Bea's Short opened and saved again, then the page loaded anew.
+    await openCast(bea);
+    await openShort();
+    await wait(SETTLED);
+    const night = short!.slots.find(slot => slot.id === 'night')!;
+    await act(async () => short!.updateSlot(night.id, { sceneHints: 'bea dances' }));
+    await wait(SETTLED);
+    waits();
+    await inScript('bea dances');
+    await closeApp();
+    // (No browser database here: what is stored, as text, is all the new page gets.)
+    const stored = [
+      cache.SETTINGS_CACHE_KEY,
+      cache.SETTINGS_TOOLS_SIDECAR_KEY,
+      'castcut-scene-scripts-v1',
+    ].map(key => [key, JSON.stringify(storage.readBrowserValue(key) ?? null)] as const);
+    storage.resetBrowserStorageCache();
+    cache.invalidateSettingsCache();
+    assert.deepEqual(shots(bea), [], 'nothing left in memory');
+    for (const [key, text] of stored) {
+      if (text !== 'null') storage.writeBrowserValue(key, JSON.parse(text));
+    }
+    cache.invalidateSettingsCache();
+    await openApp();
+    await openShort();
+    await wait(SETTLED);
+    waits();
+    // "Keep this page's", as the Shot page does it (useScenePage chooseVersion).
+    const { chooseSceneVersion } = await import('./scenes');
+    const { source: before } = scriptsOf(bea)[0]!;
+    await act(async () => {
+      const tool = cache.loadToolSettings('scene', play.DEFAULT_SCENE_TOOL_CACHE);
+      const { patch, chosen } = chooseSceneVersion(tool, shot.id, 'page')!;
+      cache.saveToolSettings('scene', { ...tool, ...patch });
+      links.writeCardEditIntoShort(chosen);
+    });
+    await wait(12_000);
+    const now = shots(bea).find(({ id }) => id === shot.id)!;
+    assert.equal(now.pendingEdit, undefined);
+    assert.equal(now.slot.sceneHints, 'bea walks');
+    assert.equal(now.keptTakeId, 'take-1');
+    assert.equal(scriptsOf(bea)[0]!.source, before);
+    assert.equal((await beaThere())!.source, before);
+  });
+
+  it('the script deleted there doesn’t come back, the words stay on the card', async () => {
+    const { id, updatedAt } = (await beaThere())!;
+    const url = `http://localhost/api/scene-scripts?id=${id}&at=${updatedAt + 1000}`;
+    assert.ok((await scriptsRoute.DELETE(new Request(url, { method: 'DELETE' }))).ok);
+    await write(bea, 'bea walks');
+    await wait(12_000);
+    assert.equal(await beaThere(), undefined);
+    assert.deepEqual(scriptsOf(bea), []);
+    assert.equal(count.sent, 0);
+    assert.equal(cardOf(bea), 'bea walks');
+  });
+
+  it('the script archived there stays archived, the words stay on the card', async () => {
+    await changedThere(() => ({ archivedAt: Date.now() }));
+    await write(bea, 'bea walks');
+    await wait(12_000);
+    assert.equal((await onServer('?archived=1')).archived.length, 1);
+    assert.deepEqual(scriptsOf(bea), []);
+    assert.equal(count.sent, 0);
+    assert.equal(cardOf(bea), 'bea walks');
+  });
+
+  const noAnswer: Record<string, typeof answers> = {
+    'out of reach': () => Promise.reject(new TypeError('Failed to fetch')),
+    'without an answer': (_method, _id, signal) =>
+      new Promise((_, no) => signal?.addEventListener('abort', () => no(signal.reason))),
+    'signed out': () => Response.json({ error: 'Sign in' }, { status: 401 }),
+    'still starting (503)': () => Response.json({ error: 'Not yet' }, { status: 503 }),
+    'answering something else': () => Response.json({ ok: true }),
+  };
+  for (const [what, answer] of Object.entries(noAnswer))
+    it(`the server ${what}: nothing is written, and it is said after a minute; back, written once`, async () => {
+      await changedThere(wordsThere(`${bea} in the night`, 'bea dances'));
+      answers = (method, id, signal) => (method === 'GET' ? answer(method, id, signal) : null);
+      await write(bea, 'bea walks');
+      await wait(20_000);
+      assert.deepEqual(notices(), []);
+      if (/^(out|without)/.test(what)) {
+        await wait(70_000);
+        assert.deepEqual(notices(), [REACH]);
+      }
+      assert.deepEqual(count, { writes: 0, sent: 0 });
+      assert.equal(cardOf(bea), 'bea walks');
+      answers = () => null;
+      await wait(45_000);
+      await inScript('bea walks', 'bea dances');
+      assert.equal(count.sent, 1);
+      assert.deepEqual(notices(), []);
+    });
+
+  for (const event of ['focus', 'online'])
+    it(`the server is back, and "${event}" comes first: written at once`, async () => {
+      answers = method => (method === 'GET' ? Promise.reject(new TypeError('no')) : null);
+      await write(bea, 'bea walks');
+      await wait(SETTLED);
+      assert.equal(count.writes, 0);
+      answers = () => null;
+      window.dispatchEvent(new Event(event));
+      await wait(SETTLED);
+      await inScript('bea walks');
+    });
+
+  it('two put-away Shorts, one gets no answer: the other is written', async () => {
+    await openCast(cat);
+    await wait(SETTLED);
+    const { id } = scriptsOf(bea)[0]!;
+    answers = (method, asked) =>
+      method === 'GET' && asked === id ? Response.json({}, { status: 500 }) : null;
+    await write(bea, 'bea walks');
+    await write(ada, 'ada walks');
+    await wait(SETTLED);
+    savedWith(ada, 'ada walks');
+    assert.ok(!scriptsOf(bea)[0]!.source.includes('bea walks'));
+  });
+
+  it('server storage off: written as before', async () => {
+    storageEnabled = false;
+    answers = () => Response.json({ error: 'off' }, { status: 503 });
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    savedWith(bea, 'bea walks');
+  });
+
+  it('a script the server never had: written and sent', async () => {
+    const { id } = scriptsOf(bea)[0]!;
+    process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'empty-'));
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    await inScript('bea walks');
+    assert.equal((await beaThere())!.id, id);
+  });
+
+  it('new words while the answer is on its way: those are written', async () => {
+    let answered = () => {};
+    const held = new Promise<void>(done => (answered = done));
+    await changedThere(wordsThere(`${bea} in the night`, 'bea dances'));
+    const there = await onServer(`?id=${scriptsOf(bea)[0]!.id}`);
+    answers = method => (method === 'GET' ? held.then(() => Response.json(there)) : null);
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    await write(bea, 'bea walks on');
+    assert.equal(count.writes, 0);
+    answers = () => null;
+    await act(async () => answered());
+    await wait(SETTLED);
+    await inScript('bea walks on', 'bea dances');
+    assert.equal(count.sent, 1);
+  });
+
+  it('another Cast is opened while the answer is on its way: each script has its own words', async () => {
+    let answered = () => {};
+    const held = new Promise<void>(done => (answered = done));
+    const url = `http://localhost/api/scene-scripts?id=${scriptsOf(bea)[0]!.id}`;
+    answers = method =>
+      method === 'GET' ? held.then(() => scriptsRoute.GET(new Request(url))) : null;
+    await write(bea, 'bea walks');
+    await wait(SETTLED);
+    await openCast(bea);
+    answers = () => null;
+    await act(async () => answered());
+    await wait(6000);
+    await inScript('bea walks');
+    assert.ok(scriptsOf(ada)[0]!.source.includes(`${ada} in the morning`));
+    assert.ok(!scriptsOf(ada)[0]!.source.includes('bea'));
+    assert.equal(cardOf(bea), 'bea walks');
+  });
+
+  it('a script change here never got there, and there is a newer one: this writes nothing, and says why', async () => {
+    await unsentHere();
+    Object.assign(count, { writes: 0 });
+    await write(bea, 'bea walks');
+    await wait(100_000);
+    assert.equal(count.writes, 0);
+    assert.equal(scriptsOf(bea)[0]!.name, 'Our name');
+    assert.ok((await beaThere())!.source.includes('bea dances'));
+    assert.equal(cardOf(bea), 'bea walks');
+    assert.deepEqual(notices(), [BOTH]);
+    // (Sent after all, or its next try would keep the test open.)
+    answers = () => null;
+    scripts.applySceneScriptsPatch({});
+    await wait(500);
+  });
+
+  it('the reason changes while it waits: said a minute after it began, with the newest reason', async () => {
+    await unsentHere();
+    const post = answers;
+    answers = () => Promise.reject(new TypeError('Failed to fetch'));
+    await write(bea, 'bea walks');
+    await wait(33_000);
+    answers = post;
+    // Asked again by now: another reason.
+    await wait(15_000);
+    assert.deepEqual(notices(), []);
+    await wait(20_000);
+    assert.deepEqual(notices(), [BOTH], 'about a minute after it began');
+    // And once said it stays said.
+    answers = () => Promise.reject(new TypeError('Failed to fetch'));
+    for (let waited = 0; waited < 40; waited += 1) {
+      await wait(1000);
+      assert.equal(notices().length, 1);
+    }
+    assert.deepEqual(notices(), [REACH]);
+    answers = () => null;
+    scripts.applySceneScriptsPatch({});
+    await wait(500);
+  });
+});
+
+/** The app writes a Short into its script by itself in three places (#729). */
+const OWN_WRITES: Record<string, () => Promise<unknown>> = {
+  'the open board, Short closed': async () => {
+    await write(bea, 'bea walks');
+  },
+  'Short open': async () => {
+    await openShort();
+    await wait(SETTLED);
+    await write(bea, 'bea walks');
+  },
+  // Short's own write after that (#1031), with nothing else on the page to do it.
+  'another Cast picked on Short right after': async () => {
+    await closeApp();
+    await openShort();
+    await wait(SETTLED);
+    await write(bea, 'bea walks');
+    // What the page's own Cast list does (CharacterOsPicker).
+    await act(async () => short!.updateShared(os.applyCharacterRecordFresh(os.getCharacter(ada)!)));
+  },
+};
+
+describe('the app’s own write of a Short, its script changed in another browser', () => {
+  beforeEach(setUp);
+  afterEach(tearDown);
+
+  for (const [where, type] of Object.entries(OWN_WRITES)) {
+    it(`${where}: both changes are in the script`, async () => {
+      await changedThere(wordsThere(`${bea} in the night`, 'bea dances'));
+      await type();
+      await wait(6000);
+      await inScript('bea walks', 'bea dances');
+      assert.equal(cardOf(bea), 'bea walks');
+      assert.equal(shotOf(bea).pendingEdit, undefined);
+    });
+
+    it(`${where}: the same words there stay in the script, ours wait on the Shot`, async () => {
+      await changedThere(wordsThere(`${bea} in the morning`, 'bea dances'));
+      await type();
+      await wait(6000);
+      await inScript('bea dances');
+      const waits = [shotOf(bea).pendingEdit?.slot?.sceneHints, shotOf(bea).slot.sceneHints];
+      assert.ok(waits.includes('bea walks'), 'ours are kept');
+    });
+
+    it(`${where}: no answer from the server, nothing is written`, async () => {
+      await changedThere(wordsThere(`${bea} in the night`, 'bea dances'));
+      answers = method => (method === 'GET' ? Promise.reject(new TypeError('no')) : null);
+      Object.assign(count, { writes: 0, sent: 0 });
+      await type();
+      await wait(6000);
+      assert.deepEqual(count, { writes: 0, sent: 0 });
+      assert.equal(cardOf(bea), 'bea walks');
+      assert.ok((await beaThere())!.source.includes('bea dances'));
+    });
+
+    it(`${where}: only the mood changed there, it stays`, async () => {
+      await changedThere(() => ({ mood: 'sport' }));
+      await type();
+      await wait(6000);
+      await inScript('bea walks');
+      assert.equal((await beaThere())!.mood, 'sport');
+      assert.deepEqual(notices(), []);
+    });
+  }
+
+  for (const event of ['focus', 'online'])
+    it(`Short open, the server is back, and "${event}" comes first: written at once`, async () => {
+      await closeApp();
+      await openShort();
+      await wait(SETTLED);
+      answers = method => (method === 'GET' ? Promise.reject(new TypeError('no')) : null);
+      Object.assign(count, { writes: 0, sent: 0 });
+      await write(bea, 'bea walks');
+      await wait(SETTLED);
+      assert.equal(count.writes, 0);
+      answers = () => null;
+      window.dispatchEvent(new Event(event));
+      await wait(1000);
+      await inScript('bea walks');
+    });
+
+  it('Short open, the server back after a while: written by itself, its notice gone', async () => {
+    await closeApp();
+    await openShort();
+    await wait(SETTLED);
+    answers = method => (method === 'GET' ? Promise.reject(new TypeError('no')) : null);
+    await write(bea, 'bea walks');
+    await wait(70_000);
+    assert.deepEqual(notices(), [REACH]);
+    answers = () => null;
+    await wait(35_000);
+    await inScript('bea walks');
+    assert.deepEqual(notices(), []);
+  });
+
+  it('Short left while it waits for the server: the app writes it', async () => {
+    await closeApp();
+    await openShort();
+    await wait(SETTLED);
+    answers = method => (method === 'GET' ? new Promise(() => undefined) : null);
+    await write(bea, 'bea walks');
+    await wait(2500);
+    await leave();
+    answers = () => null;
+    await wait(20_000);
+    await inScript('bea walks');
+  });
 });

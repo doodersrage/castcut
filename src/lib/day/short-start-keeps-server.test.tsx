@@ -954,12 +954,14 @@ describe('The Short page, open before the server’s settings are here', () => {
       });
       await pass(1000);
       await type('changed here');
-      await pass(way === 'late' || way === 'answers' ? 6000 : 3500);
+      // (Late: each of the two answers takes its time.)
+      await pass(way === 'late' ? 9000 : way === 'answers' ? 6000 : 3500);
       await sync.autoPushStorageDebounced();
       const after = await onServerScripts();
       assert.deepEqual(words(board()), ['changed here', 'ada sleeps']);
-      // One change: asked once, and for this script only.
-      assert.deepEqual(scriptsAsked, [`?id=${made.link}`]);
+      // One change: asked once, and for this script only. Here at last, it is asked for once more
+      // right before the change goes into it (#729).
+      assert.deepEqual(scriptsAsked, Array(way === 'late' ? 2 : 1).fill(`?id=${made.link}`));
       if (way === 'answers') {
         assert.equal(after.scripts.length, 1);
         assert.notEqual(after.link, made.link);
@@ -1020,7 +1022,8 @@ describe('The Short page, open before the server’s settings are here', () => {
       assert.deepEqual(await onServerScripts(), made);
       assert.match(JSON.stringify(scripts()), /changed here/);
       const asked = scriptsAsked.length;
-      assert.equal(asked, 2);
+      // No answer, the script, and once more right before the change goes into it (#729).
+      assert.equal(asked, 3);
       await pass(3000);
       assert.equal(scriptsAsked.length, asked);
     });

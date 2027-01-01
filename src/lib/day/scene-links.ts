@@ -4,6 +4,7 @@
  * on the other side is not mounted, so these write its settings directly; it reads them when it
  * opens. The rules are day/scenes.ts.
  */
+import { pushSystemTrayMessage } from '../app/system-tray-messages';
 import { parseScript } from '../script/parse';
 import { stableJson } from './shot-hash';
 import { coverMomentShots, withLlmMomentPlan } from './short-scene-edit';
@@ -47,6 +48,7 @@ import {
   type SavedScript,
 } from './scene-scripts';
 import { scriptsCacheOf } from './scene-script-store';
+import { moodToKeep } from './short-mood-keep';
 import {
   applySceneScriptsPatch,
   bringSceneScript,
@@ -453,6 +455,7 @@ export function saveDayAsShort(input: {
   // The scripts to write, once everything is worked out: after the Shots (saveShortStores).
   let write: ScriptsCache | null = null;
   const boardChanged = fingerprint !== input.link?.fingerprint;
+  const mood = linked && input.link ? moodToKeep(input.day, input.link, linked) : null;
   if (linked && !boardChanged) {
     // As it is: nothing new on the board.
     scriptId = linked.id;
@@ -474,6 +477,7 @@ export function saveDayAsShort(input: {
             cardBase: inStep ?? null,
             // Changed on Script since the board last went in (Short's "edited since").
             scriptEditedSince: linked.updatedAt > (input.link?.syncedAt ?? 0),
+            keepScriptMood: Boolean(mood),
           }
         : {}),
     });
@@ -561,6 +565,15 @@ export function saveDayAsShort(input: {
     write
   );
   if (failed) return { error: failed };
+  if (boardChanged && mood?.clash) {
+    const name = input.leadName.trim();
+    pushSystemTrayMessage({
+      text: `${name ? `${name}'s` : 'A'} Short: the mood was changed in two places. ${mood.clash}`,
+      tone: 'warning',
+      ttlMs: 0,
+      always: true,
+    });
+  }
   return {
     scriptId,
     ...(run ? { runId: run.id } : {}),

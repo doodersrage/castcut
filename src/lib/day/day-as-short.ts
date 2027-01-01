@@ -150,6 +150,15 @@ export function dayShortFingerprint(day: DayToolCache): string {
   );
 }
 
+/**
+ * The mood a board had when its short last took it: its link's fingerprint ends with it ('' for a
+ * board without one). Undefined for a link that doesn't say.
+ */
+export function shortLinkMood(link: { fingerprint?: string } | undefined): string | undefined {
+  const print = link?.fingerprint ?? '';
+  return print.startsWith('[') ? print.slice(print.lastIndexOf(']') + 1) : undefined;
+}
+
 export type DayAsShort = {
   script: SavedScript;
   shots: PlannedShot[];
@@ -188,6 +197,8 @@ export function dayAsShort(input: {
    * Unknown (false): the script's text isn't taken for an edit, and the card's goes in.
    */
   scriptEditedSince?: boolean;
+  /** The script's own mood stays, whatever the board's is. */
+  keepScriptMood?: boolean;
   /**
    * Moments that keep their Shots' kept takes, written anew or not: kept there since the board was
    * put away (parkedMoments).
@@ -363,7 +374,7 @@ export function dayAsShort(input: {
     ? {
         ...prior.script,
         source: fresh.source,
-        ...(mood ? { mood } : {}),
+        ...(mood && !input.keepScriptMood ? { mood } : {}),
         updatedAt: scriptChangedAt(prior.script, now),
       }
     : fresh;

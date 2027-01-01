@@ -14,6 +14,7 @@ import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { saveSharedSettings, saveToolSettings, loadSettingsCache } from '@/lib/settings/cache';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '@/lib/storage/browser-storage';
+import { scriptsNotOnServer } from '@/lib/day/__tests__/scripts-not-on-server';
 
 let useDayShortSync: typeof import('./useDayShortSync').useDayShortSync;
 let createRoot: typeof import('react-dom/client').createRoot;
@@ -59,7 +60,8 @@ before(async () => {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
-  globalThis.fetch = (async () => new Response('{}')) as typeof fetch;
+  globalThis.fetch = (async (input: string, init?: RequestInit) =>
+    scriptsNotOnServer(input, init) ?? new Response('{}')) as typeof fetch;
   ({ createRoot } = await import('react-dom/client'));
   ({ useDayShortSync } = await import('./useDayShortSync'));
 });
