@@ -41,6 +41,7 @@ import {
 } from '@/lib/day/late-take-client';
 import { saveDayAsShort } from '@/lib/day/scene-links';
 import { swapDayForCast } from '@/lib/day/cast-park';
+import { mergeDubbedSlots } from '@/lib/day/dub-merge';
 import { loadDayBoard, shortBoardOf, withStoredHiddenSlots } from '@/lib/day/day-board-client';
 import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
@@ -764,47 +765,63 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const dubDay = useCallback(
     async (language: string | null): Promise<string> => {
       const target = normalizeDubLanguage(language ?? '');
-      const spoken = slots.filter(slot => normalizeSpokenLine(slot.lineOriginal || slot.line));
+      const spoken = slots.filter(slot =>
+        normalizeSpokenLine(slot.lineOriginal || slot.line || slot.replyOriginal || slot.replyLine)
+      );
       if (spoken.length === 0) throw new Error('No moment has a spoken line to dub.');
       const current = spoken.find(slot => slot.lineLanguage)?.lineLanguage;
       if ((target ?? null) === (current ?? null)) {
         return target ? `Already in ${target}.` : 'The lines are already as written.';
       }
+      const wasDubbed = Boolean(current);
       const board = pressBoard(true);
       setBusy(true);
       setError(null);
       try {
-        const sources = spoken.map(slot => ({
-          line: normalizeSpokenLine(slot.lineOriginal || slot.line),
-          reply: normalizeSpokenLine(slot.replyOriginal || slot.replyLine),
-        }));
+        const sources = spoken.map(slot => {
+          const alreadyDubbed = Boolean(slot.lineLanguage);
+          return {
+            line: normalizeSpokenLine(slot.lineOriginal || slot.line),
+            reply: normalizeSpokenLine(slot.replyOriginal || slot.replyLine),
+            dubLine: !alreadyDubbed || Boolean(normalizeSpokenLine(slot.line)),
+            dubReply: !alreadyDubbed || Boolean(normalizeSpokenLine(slot.replyLine)),
+          };
+        });
         let changed: DaySlot[];
         if (!target) {
           changed = spoken.map((slot, index) => ({
             ...slot,
-            line: sources[index]!.line,
+            line: sources[index]!.line || undefined,
             replyLine: sources[index]!.reply || undefined,
             lineLanguage: undefined,
             lineOriginal: undefined,
             replyOriginal: undefined,
           }));
         } else {
-          const translated = await requestDubLines(
-            sources.flatMap(source => (source.reply ? [source.line, source.reply] : [source.line])),
-            target,
-            sharedLlmRequestBody(loadSettingsCache().shared)
-          );
+          const toTranslate = sources.flatMap(source => [
+            ...(source.dubLine && source.line ? [source.line] : []),
+            ...(source.dubReply && source.reply ? [source.reply] : []),
+          ]);
+          const translated = toTranslate.length
+            ? await requestDubLines(
+                toTranslate,
+                target,
+                sharedLlmRequestBody(loadSettingsCache().shared)
+              )
+            : [];
           let next = 0;
           changed = spoken.map((slot, index) => {
             const source = sources[index]!;
-            const line = normalizeSpokenLine(translated[next++]);
-            const reply = source.reply ? normalizeSpokenLine(translated[next++]) : '';
+            const line =
+              source.dubLine && source.line ? normalizeSpokenLine(translated[next++]) : '';
+            const reply =
+              source.dubReply && source.reply ? normalizeSpokenLine(translated[next++]) : '';
             return {
               ...slot,
-              line,
+              line: line || undefined,
               replyLine: reply || undefined,
               lineLanguage: target,
-              lineOriginal: source.line,
+              lineOriginal: source.line || undefined,
               replyOriginal: source.reply || undefined,
             };
           });
@@ -813,20 +830,34 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           board.say('dub', false);
           return '';
         }
-        const byId = new Map(changed.map(slot => [slot.id, slot]));
+        const nextSlots = mergeDubbedSlots(latestSlotsRef.current, spoken, changed);
+        latestSlotsRef.current = nextSlots;
         updateToolSettings({
-          slots: withStoredHiddenSlots(
-            slots.map(slot => byId.get(slot.id) ?? slot),
-            {
-              sceneMode,
-              castId: shared.activeCharacterId,
-              scriptId: toolSettings.shortLink?.scriptId,
-            }
-          ),
+          slots: withStoredHiddenSlots(nextSlots, {
+            sceneMode,
+            castId: shared.activeCharacterId,
+            scriptId: toolSettings.shortLink?.scriptId,
+          }),
         });
         let remade = 0;
-        const talking = changed.filter(
-          slot => stillsRef.current.find(entry => entry.slotId === slot.id)?.status === 'completed'
+        const appliedIds = new Set(
+          changed
+            .filter(dubbed => {
+              const now = nextSlots.find(entry => entry.id === dubbed.id);
+              return Boolean(
+                now &&
+                now.line === dubbed.line &&
+                now.replyLine === dubbed.replyLine &&
+                now.lineLanguage === dubbed.lineLanguage
+              );
+            })
+            .map(entry => entry.id)
+        );
+        const talking = nextSlots.filter(
+          slot =>
+            appliedIds.has(slot.id) &&
+            Boolean(normalizeSpokenLine(slot.line) || normalizeSpokenLine(slot.replyLine)) &&
+            stillsRef.current.find(entry => entry.slotId === slot.id)?.status === 'completed'
         );
         await board.inTurn(talking, 'talking clips', async slot => {
           const clip = await animateSlot(slot, { manageBusy: false, quiet: true });
@@ -837,7 +868,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         const clips = remade
           ? ` — ${remade} talking clip${remade === 1 ? '' : 's'} queued again`
           : ' — Animate the moments to hear them';
-        return target ? `${lines} in ${target}${clips}.` : `${lines} back as written${clips}.`;
+        const undoNote = wasDubbed ? ' Undo brings your changes back (not the clips).' : '';
+        return target
+          ? `${lines} in ${target}${clips}.${undoNote}`
+          : `${lines} back as written${clips}.${undoNote}`;
       } finally {
         setBusy(false);
       }
@@ -1916,6 +1950,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       filename?: string;
       asPackshot?: boolean;
     }) => {
+      const board = pressBoard(true);
+      const wardrobeAtStart = new Map(slots.map(slot => [slot.id, slot.wardrobeId]));
       setGarmentUploading(true);
       setGarmentScanStatus(null);
       setError(null);
@@ -1930,11 +1966,21 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           onStatus: setGarmentScanStatus,
           onSoftError: setError,
         });
+        if (!board.same()) {
+          board.say('clothing photo', false);
+          return;
+        }
+        const nextSlots = latestSlotsRef.current.map(slot =>
+          wardrobeAtStart.has(slot.id) && slot.wardrobeId === wardrobeAtStart.get(slot.id)
+            ? { ...slot, wardrobeId: undefined }
+            : slot
+        );
+        latestSlotsRef.current = nextSlots;
         updateToolSettings({
           customGarmentImageFilename: result.filename,
           customGarmentImageUrl: result.previewUrl,
           customGarmentDescription: result.description,
-          slots: slots.map(slot => ({ ...slot, wardrobeId: undefined })),
+          slots: nextSlots,
         });
         updateShared({ lockedWardrobeId: undefined });
         setFilmStatus(`Using clothing photo for the short's stills.`);
@@ -1946,6 +1992,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     [
       actions,
       character?.activeLookId,
+      pressBoard,
       scanCustomGarmentDescription,
       setError,
       setFilmStatus,
