@@ -21,6 +21,7 @@ import {
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
+import { sceneTakeNotSaved } from '@/lib/story/scene-take-notices';
 import {
   extendClipGalleryChecks,
   extendLinesHeardWrongNote,
@@ -146,17 +147,19 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         if (job.faceDropped?.trim())
           pushAppToast({ text: job.faceDropped.trim(), tone: 'warning' });
         const queueNotes = extendGalleryQueueNotes(job);
-        const kept = await keepClipInGallery({
-          url: job.url!,
-          kind: 'extend',
-          prompt,
-          tool: 'day',
-          sourcePromptId: latest.clipPromptId,
-          // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
-          // check couldn't look at: unchecked, with why — never clean.
-          ...(keyframeChecks ? { checks: keyframeChecks } : {}),
-          ...(queueNotes ? { queueNotes } : {}),
-        });
+        const keep = () =>
+          keepClipInGallery({
+            url: job.url!,
+            kind: 'extend',
+            prompt,
+            tool: 'day',
+            sourcePromptId: latest.clipPromptId,
+            // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
+            // check couldn't look at: unchecked, with why — never clean.
+            ...(keyframeChecks ? { checks: keyframeChecks } : {}),
+            ...(queueNotes ? { queueNotes } : {}),
+          });
+        const kept = await keep();
         patchStill(slotId, {
           clipUrl: kept.url,
           // The kept copy's entry, so the gallery sync keeps showing it.
@@ -164,6 +167,14 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
           clipRenderPromptId: latest.clipRenderPromptId ?? latest.clipPromptId,
           extendJobId: undefined,
         });
+        if (!kept.promptId) {
+          return sceneTakeNotSaved({
+            title: slotId,
+            kind: 'clip',
+            what: 'the longer clip',
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         return null;
       } catch (error) {
         patchStill(slotId, { extendJobId: undefined });
