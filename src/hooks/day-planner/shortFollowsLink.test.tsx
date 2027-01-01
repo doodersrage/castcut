@@ -98,6 +98,7 @@ before(async () => {
     value: true,
     configurable: true,
   });
+  await import('../../lib/play/features');
   ({ useDayPlannerToolOrchestration: useShort } = await import(
     '../useDayPlannerToolOrchestration'
   ));
@@ -227,5 +228,65 @@ describe('Short follows ?character= while open (#951)', () => {
     await act(async () => root!.render(createElement(ShortPage)));
     await pause(40);
     assert.equal(short.character?.id, b.id);
+  });
+
+  it('keeps words typed for A right before switching to B in A’s Short, and nothing of A in B’s (#951)', async () => {
+    const a = { ...createBlankCharacter('Alice'), id: 'cast-a' };
+    const b = { ...createBlankCharacter('Bea'), id: 'cast-b' };
+    saveCharacters([a, b]);
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: a.id });
+    go(`/day?character=${a.id}`);
+
+    const container = Object.assign(new EventTarget(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      tagName: 'DIV',
+      namespaceURI: 'http://www.w3.org/1999/xhtml',
+      ownerDocument: document,
+    });
+    root = createRoot(container as never);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(40);
+    assert.equal(short.character?.id, a.id);
+
+    // Type words into A's first slot right before following the link to B (< 1 s)
+    const firstSlotId = short.slots[0]?.id;
+    assert.ok(firstSlotId, 'Short has a first slot');
+    await act(async () => {
+      short.updateSlot(firstSlotId, { sceneHints: 'Alice secret kitchen note' });
+    });
+    await pause(10);
+
+    // Pre-seed B with its own parked plan so we confirm A's words never leak into B's plan
+    saveToolSettings('day', {
+      ...loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE),
+      stillsCharacterId: a.id,
+      parkedDays: {
+        [b.id]: {
+          at: Date.now() - 1000,
+          slots: [{ id: firstSlotId, label: 'Morning', location: 'rooftop', sceneHints: 'Bea rooftop plan' }],
+        },
+      },
+    });
+    await pause(20);
+
+    go(`/day?character=${b.id}`);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(120);
+    assert.equal(short.character?.id, b.id);
+
+    // Inspect what cast-change stored after following link to B
+    const storedNow = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    const bWords = JSON.stringify(short.slots);
+    assert.equal(
+      bWords.includes('Alice secret kitchen note'),
+      false,
+      `leaked into B: slot0=${short.slots[0]?.sceneHints} parked=${Object.keys(storedNow.parkedDays ?? {}).join(',')}`
+    );
+
+    // A's words are kept in A's parked Short (or active slots if single-board)
+    const stored = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    const aKept = JSON.stringify(stored.parkedDays?.[a.id] ?? stored.slots ?? '');
+    assert.match(aKept, /Alice secret kitchen note/);
   });
 });
