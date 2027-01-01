@@ -1481,6 +1481,13 @@ let reloadCount = 0;
 const lastReload = new Map<string, number>();
 
 /**
+ * How the settings rows were read. `kept here`: one was changed here and isn't stored yet, so this
+ * tab's copy of it stays. `not saved`: one couldn't be saved from here. `unread`: one couldn't be
+ * read. With either of the last two, all four stay as they are here.
+ */
+export type SettingsRead = 'read' | 'kept here' | 'not saved' | 'unread';
+
+/**
  * Another tab saved these keys: read them again. This tab's copy stays until every read has ended.
  * Dropped first, an edit made meanwhile was built from empty settings and saved over everything
  * stored (#719). A key keeps this tab's copy when its read failed, or when it was changed here
@@ -1491,11 +1498,11 @@ const lastReload = new Map<string, number>();
  * IndexedDB that has no record: the database was emptied (the browser's data cleared). None of
  * those reloaded is ever removed on purpose; "Reset local data" stores defaults.
  *
- * False when the settings rows couldn't be read, or one of them couldn't be saved from here.
+ * Says how the settings rows were read; the other keys don't count.
  */
-export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise<boolean> {
+export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise<SettingsRead> {
   if (typeof window === 'undefined' || keys.length === 0) {
-    return true;
+    return 'read';
   }
 
   reloadCount += 1;
@@ -1523,7 +1530,14 @@ export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise
   );
 
   // One this tab couldn't save isn't read either: its copy here is older than what is stored.
-  settingsUnread ||= keys.some(key => settingsRows.includes(key) && failedKeys.has(key));
+  const rows = keys.filter(key => settingsRows.includes(key));
+  const notSaved = rows.some(key => failedKeys.has(key));
+  settingsUnread ||= notSaved;
+  const keptHere = rows.some(
+    key =>
+      changedHere(key) ||
+      !reads.some(read => read?.key === key && read.had === localWrites.get(key))
+  );
   for (const read of reads) {
     if (
       !read ||
@@ -1558,5 +1572,7 @@ export async function reloadBrowserStorageKeys(keys: readonly string[]): Promise
       mirrorToLocalStorageIfAllowed(key);
     }
   }
-  return !settingsUnread;
+  if (notSaved) return 'not saved';
+  if (settingsUnread) return 'unread';
+  return keptHere ? 'kept here' : 'read';
 }
