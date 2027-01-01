@@ -496,6 +496,39 @@ export function withMergedToolRecords<T extends object | undefined | null>(
   return (next ?? primary) as T;
 }
 
+/**
+ * `mine` with what only `theirs` has, for two copies of the same time: nothing says whose is newer,
+ * so a record here stays as it is. Only a Short that comes in brings its Shots as they are there.
+ */
+export function withOnlyTheirRecords<T extends object>(
+  mine: T,
+  theirs: object | undefined | null,
+  openCast = ''
+): T {
+  if (!isRec(mine) || !isRec(theirs)) return mine;
+  const day = isRec(mine.day) ? mine.day : {};
+  const joined = withMergedToolRecords({ day }, { day: theirs.day }, openCast).day;
+  const had = isRec(day.parkedDays) ? day.parkedDays : {};
+  const now = isRec(joined.parkedDays) ? joined.parkedDays : {};
+  const comesIn = (cast: unknown) =>
+    typeof cast === 'string' && Object.hasOwn(now, cast) && !Object.hasOwn(had, cast);
+  const other: Rec = { ...theirs };
+  for (const { tool, field, removedField } of TOOL_RECORD_LISTS) {
+    const from = other[tool];
+    if (!isRec(from) || !Array.isArray(from[field])) continue;
+    const here = isRec(mine[tool]) ? mine[tool][field] : undefined;
+    const ids = new Set(Array.isArray(here) ? here.map(idOf) : []);
+    other[tool] = {
+      ...from,
+      [field]: from[field].filter(
+        entry => !ids.has(idOf(entry)) || (isRec(entry) && comesIn(entry.castId))
+      ),
+      [removedField]: undefined,
+    };
+  }
+  return withMergedToolRecords(mine, other, openCast);
+}
+
 /** The records either side had that the merged list dropped for a delete: each its newest copy. */
 function removedByMerge(
   primary: unknown,

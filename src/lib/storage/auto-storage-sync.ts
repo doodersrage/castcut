@@ -18,7 +18,7 @@ import {
   withStoragePullMemo,
 } from './sync';
 import { withLocalWritesPreserved, withSuppressedDurableSyncPush } from './browser-storage';
-import { withMergedToolRecords, withOpenCastShort } from './tool-record-merge';
+import { withOnlyTheirRecords, withOpenCastShort } from './tool-record-merge';
 import {
   clearLocalResetPullFirst,
   isLocalResetPullFirst,
@@ -483,8 +483,8 @@ export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELA
 }
 
 /**
- * What only the server's copy has of Shorts, shots, scripts and Cut versions is added here, by the
- * rule the server itself joins a save with. For a start that finds no difference: a save the
+ * What only the server's copy has of Shorts, shots, scripts and Cut versions is added here; what
+ * is here already stays (withOnlyTheirRecords). For a start that finds no difference: a save the
  * server joined leaves both copies with the same time, and this browser never showed what the
  * server has besides — a new Short for such a Cast then replaced hers. The open Cast's own goes on
  * the board, also after a merge (`server` null).
@@ -492,7 +492,7 @@ export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELA
 function joinServerToolRecords(server: SettingsCache | null): void {
   const local = loadSettingsCache();
   const cast = local.shared.activeCharacterId?.trim() ?? '';
-  const tools = withOpenCastShort(withMergedToolRecords(local.tools, server?.tools, cast), cast);
+  const tools = withOpenCastShort(withOnlyTheirRecords(local.tools, server?.tools, cast), cast);
   // The lists come back as new ones, equal or not.
   if (tools === local.tools || JSON.stringify(tools) === JSON.stringify(local.tools)) return;
   // A page drawn before this joins what it saves late, as after a merge.

@@ -415,6 +415,71 @@ describe('two browsers with different Casts keep every Short', () => {
     assert.deepEqual(shortsHere(app), ['mia']);
     assert.equal(day(app).slots?.[0]?.sceneHints, 'newer pours tea, morning');
   });
+
+  /** The morning of this Cast's Short changed on the board, and in its script's Shot. */
+  function editMorning(app: Modules, id: string, said: string) {
+    open(app, id);
+    const board = app.stored.loadDayBoard();
+    const slots = board.slots?.map(slot => (slot.id === 'morning' ? { ...slot, sceneHints: said } : slot));
+    app.cache.saveToolSettings('day', { ...board, slots } as never);
+    const made = app.links.saveDayAsShort({ day: day(app), castId: id, leadName: id, link: board.shortLink });
+    assert.ok('link' in made);
+    app.cache.saveToolSettings('day', { shortLink: made.link });
+  }
+  const morning = (app: Modules) => app.stored.loadDayBoard().slots?.[0]?.sceneHints;
+
+  it('the same moment of the same Short changed in both within a minute: a start takes neither browser its own', async () => {
+    const app = await begin();
+    await fill(app, 'A', ['mia'], { lora: false, script: true });
+    await start(app, 'A');
+    await save(app);
+    await close(app, 'A');
+    disks.set('B', structuredClone(disks.get('A')!));
+    ahead += 60 * MINUTE;
+    await start(app, 'A');
+    editMorning(app, 'mia', 'said in A');
+    await save(app);
+    await close(app, 'A');
+    ahead += 10_000;
+    await load(app, 'B');
+    editMorning(app, 'mia', 'said in B');
+    await close(app, 'B');
+    for (const browser of ['B', 'A', 'B', 'A']) {
+      ahead += 10 * MINUTE;
+      await start(app, browser);
+      await save(app);
+      assert.equal(morning(app), `said in ${browser}`);
+      await close(app, browser);
+    }
+  });
+
+  it('a Short that comes in brings its newer Shots with it', async () => {
+    const app = await begin();
+    await fill(app, 'A', ['nora'], { lora: false, script: true });
+    await start(app, 'A');
+    await save(app);
+    await close(app, 'A');
+    disks.set('B', structuredClone(disks.get('A')!));
+    ahead += 60 * MINUTE;
+    // B has her Shots as they were, and not her Short.
+    await load(app, 'B');
+    const cache = app.cache.loadSettingsCache();
+    app.cache.saveSettingsCache({ ...cache, tools: { scene: cache.tools.scene } });
+    open(app, 'mia');
+    write(app, 'mia', { lora: false, script: true });
+    await close(app, 'B');
+    ahead += 10_000;
+    await start(app, 'A');
+    editMorning(app, 'nora', 'said later');
+    await save(app);
+    await close(app, 'A');
+    ahead += 10 * MINUTE;
+    await start(app, 'B');
+    assert.equal(day(app).parkedDays?.nora?.slots?.[0]?.sceneHints, 'said later');
+    await save(app);
+    open(app, 'nora');
+    assert.equal(morning(app), 'said later');
+  });
 });
 
 describe('one browser: nothing comes back or is put away twice', () => {
