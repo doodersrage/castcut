@@ -965,6 +965,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
           intimateMix: toolSettings.intimateMix,
           allowCompanions: toolSettings.allowCompanions === true,
           keepSettings: sceneMode,
+          dayLength: toolSettings.dayLength,
         });
         // A Look with no notes leaves the notes alone: the ones read here can be Scene's.
         const notesPatch = sceneMode
@@ -2028,6 +2029,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       intimateMix: mix,
       allowCompanions,
       keepSettings: sceneMode,
+      dayLength: toolSettings.dayLength,
     });
     // A theme dresses from its own pool: kits picked under another mood (a suit on a Cosplay
     // day, overalls on Date night) are dropped so the queue picks a fitting one.
@@ -2271,6 +2273,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
             intimateMix: mix,
             allowCompanions,
             keepSettings: sceneMode,
+            dayLength: toolSettings.dayLength,
           })
         : alignDaySlotsToPeople(slots, { dayMood: rawMood, people: mix, keepSettings: sceneMode });
       updateMoodByHand({
@@ -2294,6 +2297,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         intimateMix: mix,
         allowCompanions: toolSettings.allowCompanions === true,
         keepSettings: sceneMode,
+        dayLength: toolSettings.dayLength,
       });
       updateMoodByHand({
         intimateMix: mix,
