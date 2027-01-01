@@ -23,7 +23,7 @@ import { castVideoReferences } from '@/lib/character/plate';
 import { getCharacter } from '@/lib/character/os';
 import { useStoryTakeRemoval } from '@/hooks/roleplay/useStoryTakeRemoval';
 import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
-import { saySceneTake, sceneTakeNotAdded } from '@/lib/story/scene-take-notices';
+import { saySceneTake, sceneTakeNotAdded, sceneTakeNotSaved } from '@/lib/story/scene-take-notices';
 import { SCENE_FULL, sceneAtWork, sceneFull, type SceneTakeKind } from '@/lib/story/scene-takes';
 import {
   useStoryBeatMediaTools,
@@ -339,6 +339,14 @@ export function useStoryBeatEdit({
         const kept = await keep();
         const after =
           storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? now;
+        if (!kept.promptId) {
+          return sceneTakeNotSaved({
+            title: after.title,
+            kind: 'clip',
+            what: 'the new clip with sound',
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         if (sceneFull(after, 'clip')) {
           return sceneTakeNotAdded({
             title: after.title,
@@ -462,6 +470,15 @@ export function useStoryBeatEdit({
           });
         const kept = await keep();
         const after = storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at);
+        if (!kept.promptId) {
+          patchBeat(beat, { extendJobId: undefined });
+          return sceneTakeNotSaved({
+            title: (after ?? now).title,
+            kind: 'clip',
+            what: 'the longer clip',
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         if (after && sceneFull(after, 'clip')) {
           patchBeat(beat, { extendJobId: undefined });
           return sceneTakeNotAdded({
