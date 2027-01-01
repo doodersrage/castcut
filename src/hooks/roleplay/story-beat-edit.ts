@@ -166,10 +166,27 @@ export async function isAnotherTabWritingClip(key: string): Promise<'locked' | '
   }
 }
 
-/** Hold an exclusive Web Lock while writing a scene’s clip when supported (#754). */
+/**
+ * Hold a Web Lock while writing a scene’s clip when supported, so other tabs can see it (#754).
+ * Shared, so it only tells: a send never waits for another that hasn’t answered. No lock to be
+ * had: the clip is made without one.
+ */
 export async function withClipWriteLock<T>(key: string, work: () => Promise<T>): Promise<T> {
   if (typeof navigator === 'undefined' || !navigator.locks?.request) return work();
-  return navigator.locks.request(`${CLIP_WRITE_LOCK_PREFIX}${key}`, { mode: 'exclusive' }, work);
+  let started = false;
+  try {
+    return await navigator.locks.request(
+      `${CLIP_WRITE_LOCK_PREFIX}${key}`,
+      { mode: 'shared' },
+      () => {
+        started = true;
+        return work();
+      }
+    );
+  } catch (error) {
+    if (started) throw error;
+    return work();
+  }
 }
 
 /**

@@ -118,4 +118,36 @@ describe('stuck clip writing Retry (#754)', () => {
       if (orig) Object.defineProperty(globalThis, 'navigator', orig);
     }
   });
+
+  // With the runtime's own locks: the stand-in above lets everyone in.
+  it('a send never waits for another on the same scene that has not answered (#754)', async () => {
+    const { withClipWriteLock, isAnotherTabWritingClip } = await import('./story-beat-edit');
+    let answer = () => {};
+    const first = withClipWriteLock('b9:1', () => new Promise<void>(done => (answer = done)));
+    const second = await Promise.race([
+      withClipWriteLock('b9:1', async () => 'sent'),
+      new Promise(done => setTimeout(() => done('waited'), 1000)),
+    ]);
+    assert.equal(second, 'sent');
+    assert.equal(await isAnotherTabWritingClip('b9:1'), 'locked', 'the first is still writing');
+    answer();
+    await first;
+    assert.equal(await isAnotherTabWritingClip('b9:1'), 'free');
+  });
+
+  it('no lock to be had: the clip is made once, without one (#754)', async () => {
+    const { withClipWriteLock } = await import('./story-beat-edit');
+    const orig = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { locks: { request: async () => Promise.reject(new Error('not allowed')) } },
+    });
+    try {
+      let made = 0;
+      assert.equal(await withClipWriteLock('b9:2', async () => ++made), 1);
+      assert.equal(made, 1);
+    } finally {
+      if (orig) Object.defineProperty(globalThis, 'navigator', orig);
+    }
+  });
 });

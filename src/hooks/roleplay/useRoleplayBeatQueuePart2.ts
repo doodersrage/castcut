@@ -225,12 +225,12 @@ export function useRoleplayBeatQueuePart2(
         ? beginRoleplayClipRetryPatch(latest)
         : { clipStatus: 'writing' as const };
       noteClipWrittenHere(latest);
+      // Said at once: the lock is given a moment later, and a second press must find it writing.
+      updateToolSettings({
+        story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
+      });
       await withClipWriteLock(storyBeatKey(latest), async () => {
         try {
-          updateToolSettings({
-            story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
-          });
-
           /** The clip can't be made: said, and its scene is as it was, also with another story open. */
           const stop = (why: string) => {
             clipWriteEnded(latest);
