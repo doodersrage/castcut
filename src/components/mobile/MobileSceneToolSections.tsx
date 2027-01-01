@@ -545,9 +545,16 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 data-testid="scene-continue"
                 title="A new shot that starts where this clip ends: its last frame becomes the new shot's kept take, with the same people, outfit and place — write what happens next and Animate it."
                 onClick={() => {
-                  void page.continueScene().then(error => {
-                    if (error) page.setNote(error);
-                  });
+                  void page
+                    .continueScene()
+                    .then(error => {
+                      if (error) page.setNote(error);
+                    })
+                    .catch(error =>
+                      page.setNote(
+                        error instanceof Error ? error.message : 'Could not continue the shot.'
+                      )
+                    );
                 }}
               >
                 Continue shot
