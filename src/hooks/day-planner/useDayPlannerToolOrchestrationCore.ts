@@ -22,6 +22,7 @@ import {
 } from '@/lib/location/picture';
 import { withCastPlace } from '@/lib/cast/places';
 import { applyDayNarration } from '@/lib/day/narration';
+import { withStoredHiddenSlots } from '@/lib/day/day-board-client';
 import type { KeyedShot } from '@/lib/film/cut-plan';
 import { lineCastOf, lineSpeakerNames } from '@/lib/film/cut-lines';
 
@@ -945,10 +946,19 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       updateShared({ lockedWardrobeId: dayKit });
     }
     // Theirs left as they are, the notice about the last Cast's cards goes: it isn't about these.
+    const keepHidden = (next: DaySlot[]) =>
+      withStoredHiddenSlots(next, {
+        sceneMode,
+        castId: shared.activeCharacterId,
+        scriptId: toolSettings.shortLink?.scriptId,
+      });
     const handedPatch = (
-      slots: DaySlot[],
+      nextSlots: DaySlot[],
       outfitHandoffKept: typeof toolSettings.outfitHandoffKept
-    ) => (cardsAreTheirs ? { slots, outfitHandoffKept } : { outfitHandoffKept: undefined });
+    ) =>
+      cardsAreTheirs
+        ? { slots: keepHidden(nextSlots), outfitHandoffKept }
+        : { outfitHandoffKept: undefined };
     if (wardrobeId && !pack) {
       const handed = handOff(normalizeDaySlots(toolSettings.slots));
       updateToolSettings(handedPatch(handed.slots, handed.outfitHandoffKept));
@@ -2057,7 +2067,15 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
               : {}),
           }
         : {}),
-      ...(aligned.changed || kitsChanged || whole.leaves ? { slots: redressed } : {}),
+      ...(aligned.changed || kitsChanged || whole.leaves
+        ? {
+            slots: withStoredHiddenSlots(redressed, {
+              sceneMode,
+              castId: shared.activeCharacterId,
+              scriptId: toolSettings.shortLink?.scriptId,
+            }),
+          }
+        : {}),
       ...(whole.leaves ? { dayEvent: undefined } : {}),
     });
   };
@@ -2275,11 +2293,24 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
             keepSettings: sceneMode,
             dayLength: toolSettings.dayLength,
           })
-        : alignDaySlotsToPeople(slots, { dayMood: rawMood, people: mix, keepSettings: sceneMode });
+        : alignDaySlotsToPeople(slots, {
+            dayMood: rawMood,
+            people: mix,
+            keepSettings: sceneMode,
+            dayLength: toolSettings.dayLength,
+          });
       updateMoodByHand({
         intimateMix: mix,
         allowCompanions,
-        ...(aligned.changed ? { slots: aligned.slots } : {}),
+        ...(aligned.changed
+          ? {
+              slots: withStoredHiddenSlots(aligned.slots, {
+                sceneMode,
+                castId: shared.activeCharacterId,
+                scriptId: toolSettings.shortLink?.scriptId,
+              }),
+            }
+          : {}),
       });
     },
     intimateMix: normalizeDayIntimateMix(toolSettings.intimateMix),
@@ -2301,7 +2332,15 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       });
       updateMoodByHand({
         intimateMix: mix,
-        ...(aligned.changed ? { slots: aligned.slots } : {}),
+        ...(aligned.changed
+          ? {
+              slots: withStoredHiddenSlots(aligned.slots, {
+                sceneMode,
+                castId: shared.activeCharacterId,
+                scriptId: toolSettings.shortLink?.scriptId,
+              }),
+            }
+          : {}),
       });
     },
     suggestDayScenes,

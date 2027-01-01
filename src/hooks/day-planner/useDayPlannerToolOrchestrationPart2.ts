@@ -350,6 +350,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           allowCompanions: toolSettings.allowCompanions === true,
           dayMood: toolSettings.dayMood,
           intimateMix: toolSettings.intimateMix,
+          dayLength: toolSettings.dayLength,
         });
         const queueSlots = diversified.slots;
         if (moodAligned.changed || diversified.changed) {
