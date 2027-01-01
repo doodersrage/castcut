@@ -1,0 +1,1 @@
+- **Cut: narration and widened stills stay with the Short they were made for.** If you opened another Cast, or started a new Short, while a film was being prepared in Cut, they landed on the Short that was open by then, and one Short could take another's place. The film still has them, and Cut says which narration isn't on its Short (#856).
