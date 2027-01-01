@@ -36,14 +36,13 @@ import StillPromptCheckNote from '@/components/StillPromptCheckNote';
 import { adultCheckWaits, adultHoldMessage } from '@/lib/adult/adult-appearance-gate';
 import OpenInComfyButton from '@/components/OpenInComfyButton';
 import StoryBeatSheet from '@/components/roleplay/sections/StoryBeatSheet';
-import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
+import { storyBeatKey } from '@/lib/play/pose-targets';
 import { SCENE_AT_WORK, SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { useStoryBeatEditActions } from '@/components/roleplay/StoryBeatEditContext';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
   storyBeatAwaitsRewrite,
   canRetryStuckClipWrite,
-  storyBeatKey,
   storyBeatTextLocked,
 } from '@/hooks/roleplay/story-beat-edit';
 import { RoleplayStillFrame } from '@/components/roleplay/sections/RoleplayStillFrame';
@@ -157,8 +156,9 @@ export function RoleplayStoryBeatCard({
   const jobProgress = useClipJobProgress('story');
   const [sketchOpen, setSketchOpen] = useState(false);
   const media = edit?.media;
-  // The media tools name a scene their own way, also in the jobs they keep.
-  const mediaBusyHere = media?.busy?.key === mediaSceneKey(beat);
+  const mediaBusyHere = media?.busy?.key === storyBeatKey(beat);
+  const mediaWait =
+    media?.busy && !mediaBusyHere ? 'Wait until the other tool finishes.' : undefined;
   const runMedia = (work: Promise<string | null>, done: string) => {
     setMediaNote(null);
     void work.then(error => setMediaNote(error ?? done));
@@ -395,7 +395,7 @@ export function RoleplayStoryBeatCard({
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
                   disabled={busy || media.busy !== null || stillsFull}
-                  title={stillsFull ? SCENE_FULL.still : undefined}
+                  title={stillsFull ? SCENE_FULL.still : mediaWait}
                   data-testid="story-beat-relight"
                   onClick={() => setMediaSheet('relight')}
                 >
@@ -407,7 +407,7 @@ export function RoleplayStoryBeatCard({
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
                   disabled={busy || media.busy !== null || stillsFull}
-                  title={stillsFull ? SCENE_FULL.still : undefined}
+                  title={stillsFull ? SCENE_FULL.still : mediaWait}
                   data-testid="story-beat-upscale"
                   onClick={() =>
                     runMedia(
@@ -452,7 +452,7 @@ export function RoleplayStoryBeatCard({
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
                   disabled={busy || media.busy !== null || clipsFull}
-                  title={clipsFull ? SCENE_FULL.clip : undefined}
+                  title={clipsFull ? SCENE_FULL.clip : mediaWait}
                   data-testid="story-beat-moves"
                   onClick={() => setMediaSheet('moves')}
                 >
@@ -467,7 +467,8 @@ export function RoleplayStoryBeatCard({
                   title={
                     clipsFull
                       ? SCENE_FULL.clip
-                      : "Pose a few beats on the 3D body (or pick ready-made moves): the scene's person acts them out."
+                      : (mediaWait ??
+                        "Pose a few beats on the 3D body (or pick ready-made moves): the scene's person acts them out.")
                   }
                   data-testid="story-beat-director"
                   onClick={() => setDirecting(true)}
@@ -480,7 +481,7 @@ export function RoleplayStoryBeatCard({
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
                   disabled={busy || media.busy !== null || clipsFull}
-                  title={clipsFull ? SCENE_FULL.clip : undefined}
+                  title={clipsFull ? SCENE_FULL.clip : mediaWait}
                   data-testid="story-beat-dance"
                   onClick={() => setMediaSheet('dance')}
                 >
@@ -492,7 +493,7 @@ export function RoleplayStoryBeatCard({
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
                   disabled={busy || media.busy !== null || clipsFull}
-                  title={clipsFull ? SCENE_FULL.clip : undefined}
+                  title={clipsFull ? SCENE_FULL.clip : mediaWait}
                   data-testid="story-beat-lip-sync"
                   onClick={() => setMediaSheet('lip-sync')}
                 >
@@ -520,7 +521,7 @@ export function RoleplayStoryBeatCard({
                   type="button"
                   className={SHOT_CARD_MENU_ITEM_CLASS}
                   disabled={busy || media.busy !== null || clipHeld !== null || clipsFull}
-                  title={clipHeld ?? (clipsFull ? SCENE_FULL.clip : undefined)}
+                  title={clipHeld ?? (clipsFull ? SCENE_FULL.clip : mediaWait)}
                   data-testid="story-beat-finish"
                   onClick={() =>
                     runMedia(media.finish(beat), 'Done — the clip is sharper and smoother.')
@@ -538,7 +539,8 @@ export function RoleplayStoryBeatCard({
                     clipHeld ??
                     (clipsFull
                       ? SCENE_FULL.clip
-                      : 'Re-render the clip at low strength on WAN 2.2 for real skin, water and detail; motion and framing stay — several minutes.')
+                      : (mediaWait ??
+                        'Re-render the clip at low strength on WAN 2.2 for real skin, water and detail; motion and framing stay — several minutes.'))
                   }
                   data-testid="story-beat-realism"
                   onClick={() =>
@@ -560,7 +562,8 @@ export function RoleplayStoryBeatCard({
                     clipHeld ??
                     (clipsFull
                       ? SCENE_FULL.clip
-                      : 'Repaint the clip in a look (anime, film noir… or your own words); its scene and motion stay — several minutes.')
+                      : (mediaWait ??
+                        'Repaint the clip in a look (anime, film noir… or your own words); its scene and motion stay — several minutes.'))
                   }
                   data-testid="story-beat-restyle"
                   onClick={() =>
@@ -767,6 +770,15 @@ export function RoleplayStoryBeatCard({
               }
             />
           ) : null}
+          {mediaWait ? (
+            <p
+              className="type-caption text-[var(--text-muted)]"
+              role="status"
+              data-testid="story-beat-media-wait"
+            >
+              {mediaWait}
+            </p>
+          ) : null}
           {mediaBusyHere || mediaNote ? (
             <p
               className="type-caption text-[var(--text-muted)]"
@@ -774,7 +786,7 @@ export function RoleplayStoryBeatCard({
               data-testid="story-beat-media-note"
             >
               {mediaBusyHere
-                ? `Working on it… ${jobProgress[mediaSceneKey(beat)] ? `— ${jobProgress[mediaSceneKey(beat)]}` : '(a few minutes)'}`
+                ? `Working on it… ${jobProgress[storyBeatKey(beat)] ? `— ${jobProgress[storyBeatKey(beat)]}` : '(a few minutes)'}`
                 : mediaNote}
             </p>
           ) : null}
