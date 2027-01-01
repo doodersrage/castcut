@@ -23,6 +23,7 @@ import {
 import { normalizeSavedScenes, takeAsStill, type SavedScene } from './scenes';
 // Also registers the sync merge's keeper of a card whose Scene was deleted on another device.
 import { isSlimSlot } from './day-board-merge';
+import type { ParkedDay } from './cast-park';
 
 /** Each card's Scene in the board's short (by the card it is tied to). */
 function tiedScenes(
@@ -252,17 +253,38 @@ function savedScenes(): SavedScene[] {
   return normalizeSavedScenes(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes);
 }
 
+/** Stored slim, as only an open board is here: a Cast change puts a Short away whole. */
+const isStoredSlim = (entry: ParkedDay): boolean =>
+  Boolean(entry?.shortLink?.scriptId) &&
+  ((Array.isArray(entry.slots) && entry.slots.some(isSlimSlot)) ||
+    (Array.isArray(entry.stills) && entry.stills.some(isTakeStill)));
+
+const putAwayWhole = (parked: Record<string, ParkedDay>, scenes: readonly SavedScene[]) =>
+  Object.fromEntries(
+    Object.entries(parked).map(([cast, entry]) => [
+      cast,
+      isStoredSlim(entry) ? wholeDayBoard(entry, scenes) : entry,
+    ])
+  );
+
 // Read on every load: the last one kept while the stored board and the Scenes are the same.
 let last: { stored: unknown; scenes: unknown; whole: unknown } | null = null;
 
 registerToolStoreCodec('day', {
   fromStore: stored => {
-    if (!stored?.shortLink?.scriptId) return stored;
+    const linked = Boolean(stored?.shortLink?.scriptId);
+    const slimAway = Object.values(stored?.parkedDays ?? {}).some(isStoredSlim);
+    if (!stored || (!linked && !slimAway)) return stored;
     const scenesStored = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes;
     if (last && last.stored === stored && last.scenes === scenesStored) {
       return last.whole as typeof stored;
     }
-    const whole = wholeDayBoard(stored, normalizeSavedScenes(scenesStored));
+    const scenes = normalizeSavedScenes(scenesStored);
+    const board = linked ? wholeDayBoard(stored, scenes) : stored;
+    // The other browser's open board, put away by the server as it was stored there.
+    const whole = slimAway
+      ? { ...board, parkedDays: putAwayWhole(stored.parkedDays!, scenes) }
+      : board;
     last = { stored, scenes: scenesStored, whole };
     return whole;
   },

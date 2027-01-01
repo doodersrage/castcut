@@ -611,24 +611,44 @@ describe('A browser with its own work, but no Short yet', () => {
 });
 
 describe('What a start does as before', () => {
-  for (const own of [false, true])
-    it(`a board emptied on purpose stays empty${own ? ', in a browser with its own work' : ''}`, async () => {
-      await serverHas(SERVER_DAY);
-      await startWhile(() => {});
-      assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
-      if (own)
-        savePromptHistoryStore([
-          { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
-        ] as never);
-      await serverHas(SERVER_DAY);
-      newPage();
-      await startWhile(() =>
-        saveToolSettings('day', { ...board(), slots: [], stills: [], shortLink: undefined, dayThread: undefined })
-      );
-      const { day } = (await onServer()).tools;
-      assert.deepEqual([words(day), pictures(day), day.shortLink], [[], [], undefined]);
-      assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
-    });
+  /** Ada's Short is here as on the server; then, as the next start waits, its board is emptied. */
+  const emptiedWithItsLink = async (own: boolean) => {
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {});
+    assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+    if (own)
+      savePromptHistoryStore([
+        { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
+      ] as never);
+    await serverHas(SERVER_DAY);
+    newPage();
+    await startWhile(() =>
+      saveToolSettings('day', { ...board(), slots: [], stills: [], shortLink: undefined, dayThread: undefined })
+    );
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([words(day), pictures(day), day.shortLink], [[], [], undefined]);
+    return day;
+  };
+
+  it('a board emptied on purpose stays empty, in a browser with its own work', async () => {
+    const day = await emptiedWithItsLink(true);
+    assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
+  });
+
+  it('a board emptied with its link gone: the old Short is put away, and is back at the next start', async () => {
+    // To the server it looks as in a browser that never had her Short: kept rather than lost.
+    const { ada, ...others } = (await emptiedWithItsLink(false)).parkedDays ?? {};
+    assert.deepEqual(json(others), json(SERVER_DAY.parkedDays));
+    assert.equal(ada?.at, 0);
+    assert.deepEqual([words(ada), pictures(ada)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+    assert.deepEqual(json(ada?.shortLink), SERVER_DAY.shortLink);
+    newPage();
+    await startWhile(() => {});
+    for (const day of [board(), (await onServer()).tools.day]) {
+      assert.deepEqual([words(day), pictures(day)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+      assert.deepEqual(Object.keys(day.parkedDays ?? {}).sort(), ['bea', 'cy']);
+    }
+  });
 
   it('a Short changed during the wait: the change counts, nothing is kept aside', async () => {
     await serverHas(SERVER_DAY);
@@ -1271,6 +1291,33 @@ describe('The Short page, open before the server’s settings are here', () => {
     await pass(1500);
     assert.deepEqual(short.slots.map(entry => entry.sceneHints), ['ada reads', 'ada sleeps']);
     assert.equal(board().setAsideDay, undefined);
+  });
+
+  it('a start that only adds the Short of the Cast open here: a line typed before it is drawn stays, and so does the Short', async () => {
+    casts();
+    savePromptHistoryStore([
+      { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
+    ] as never);
+    pick('bea');
+    // Bea was opened here without a Short: Ada's cards are still on the board.
+    const ada = away('ada');
+    saveToolSettings('day', { ...board(), slots: ada.slots, parkedDays: { ada } } as never);
+    // Both copies have the same time: nothing is merged.
+    const here = loadSettingsCache();
+    const day = { ...here.tools.day, parkedDays: { ada, bea: away('bea') } };
+    await store('settings-cache', { ...here, tools: { ...here.tools, day } });
+    await startWhile(async () => {
+      await openShort();
+      fieldUnsaved = true;
+    });
+    assert.deepEqual(words(board()), ['bea reads', 'bea sleeps']);
+    assert.deepEqual(short.slots.map(entry => entry.sceneHints).filter(Boolean), ['ada reads', 'ada sleeps'], 'not drawn yet');
+    await act(async () => short.updateSlot('morning' as never, { line: 'typed line' }));
+    fieldUnsaved = false;
+    await pass(300);
+    assert.deepEqual((board().slots ?? []).map(entry => entry.line).filter(Boolean), ['typed line']);
+    assert.deepEqual([words(board().setAsideDay), pictures(board().setAsideDay)], [['bea reads', 'bea sleeps'], ['/view/bea.png']]);
+    assert.deepEqual(words(board().parkedDays?.ada), ['ada reads', 'ada sleeps']);
   });
 
   it('Shot’s settings saved from the same page don’t take back that a Short arrived', async () => {

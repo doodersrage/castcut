@@ -64,15 +64,20 @@ export default function BackupRestoreFlow({
     try {
       const { downloadStudioBackup, importStudioBackup } =
         await import('@/lib/storage/studio-backup');
-      if (keepCopy) downloadStudioBackup();
-      const note = importStudioBackup(pending.backup);
-      setPending(null);
-      onRestored(
-        (keepCopy
-          ? 'Backup restored — a copy of what was here downloaded first. Reload to finish.'
-          : 'Backup restored. Reload to finish.') + note
-      );
+      const { restoreThenReload } = await import('@/lib/storage/restore-finish');
+      const notice = keepCopy
+        ? 'Backup restored — a copy of what was here downloaded first.'
+        : 'Backup restored.';
+      const said = await restoreThenReload(() => {
+        if (keepCopy) downloadStudioBackup();
+        const note = importStudioBackup(pending.backup);
+        setPending(null);
+        return note;
+      }, notice);
+      onRestored(`${said} Reloading…`);
     } catch (error) {
+      // What went wrong is said on the page behind the question.
+      setPending(null);
       onError?.(error instanceof Error ? error.message : 'Could not restore that backup.');
     } finally {
       setBusy(false);
@@ -183,8 +188,13 @@ export default function BackupRestoreFlow({
                 className="type-caption text-[var(--tint-warning-text)]"
                 data-testid={`${testId}-losing`}
               >
-                Restoring replaces what is here: the file has less of{' '}
-                {losing.map(row => row.label.toLowerCase()).join(', ')}.
+                This file has fewer of these:{' '}
+                {losing
+                  .map(row => (row.label === 'Cast' ? row.label : row.label.toLowerCase()))
+                  .join(', ')}
+                . Restoring replaces what is in this browser. Where the file has a Short of the same
+                Cast, the file’s replaces the server’s. Other Shorts, shots and scripts on the
+                server stay.
               </p>
             ) : null}
             {pending.file.rendersNotKept > 0 ? (
