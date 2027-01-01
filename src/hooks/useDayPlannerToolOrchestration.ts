@@ -94,6 +94,7 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
     openCast;
   const planHistory = useDayPlanHistory({
     slots: core.slots,
+    latestSlotsRef: core.latestSlotsRef,
     // Over at the pick, and again when the opened Cast's board is on the page.
     owner: `${boardCast}|${openCast}`,
     applySlots: applyPlanSlots,

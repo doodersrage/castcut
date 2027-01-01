@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { DaySlot } from '@/lib/day/planner';
 import {
   EMPTY_PLAN_HISTORY,
@@ -21,10 +21,11 @@ const BURST_MS = 1000;
  */
 export function useDayPlanHistory(input: {
   slots: DaySlot[];
+  latestSlotsRef?: MutableRefObject<DaySlot[]>;
   owner: string;
   applySlots: (slots: DaySlot[]) => void;
 }) {
-  const { slots, owner, applySlots } = input;
+  const { slots, latestSlotsRef, owner, applySlots } = input;
   // The ref is the truth (undo / redo read and write it outside render); the state re-renders.
   const historyRef = useRef<DayPlanHistory>(EMPTY_PLAN_HISTORY);
   const [history, setHistory] = useState<DayPlanHistory>(EMPTY_PLAN_HISTORY);
@@ -45,13 +46,17 @@ export function useDayPlanHistory(input: {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    const before = burstStartRef.current;
+    const current = latestSlotsRef?.current ?? previousRef.current;
+    const before =
+      burstStartRef.current ??
+      (!samePlan(previousRef.current, current) ? previousRef.current : null);
     burstStartRef.current = null;
+    previousRef.current = current;
     setEditing(false);
-    if (before && !samePlan(before, previousRef.current)) {
+    if (before && !samePlan(before, current)) {
       commit(recordPlanStep(historyRef.current, before));
     }
-  }, [commit]);
+  }, [commit, latestSlotsRef]);
 
   useEffect(() => {
     if (ownerRef.current !== owner) {
