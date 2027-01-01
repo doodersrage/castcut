@@ -1592,7 +1592,7 @@ export function useCutRoom() {
       if (!outcome) {
         if (patch.status === 'ready' && patch.url) {
           pushSystemTrayMessage({
-            text: `A bridge finished after it was removed from the cut. It stays removed; its clip is ${lateCutClipFileLabel(patch.url)}.`,
+            text: `A bridge finished, but it isn’t in the cut that is open. Its clip is ${lateCutClipFileLabel(patch.url)}.`,
             tone: 'warning',
             ttlMs: 0,
             always: true,
@@ -2096,7 +2096,7 @@ export function useCutRoom() {
       if (!outcome) {
         if (patch.status === 'ready' && patch.url) {
           pushSystemTrayMessage({
-            text: `A longer copy or take finished after it was removed from the cut. It stays removed; its clip is ${lateCutClipFileLabel(patch.url)}.`,
+            text: `A longer copy or new take finished, but it isn’t in the cut that is open. Its clip is ${lateCutClipFileLabel(patch.url)}.`,
             tone: 'warning',
             ttlMs: 0,
             always: true,
@@ -3283,6 +3283,7 @@ export function useCutRoom() {
     cut.toolSettings.options,
     cut.toolSettings.sources,
     day.toolSettings,
+    dayCastId,
     dayStills,
     keyAliases,
     options.shotEdits,
@@ -3365,6 +3366,12 @@ export function useCutRoom() {
     ): Promise<boolean> => {
       const question = otherShortQuestion(shortCheck, into);
       if (!question) return true;
+      // The other Short's shots may be left out of this film (the problems dialog).
+      const { notOpen } = shortCheck;
+      if (film && notOpen?.length) {
+        const theirs = new Set(notOpen.map(key => aliasedCutKey(key, keyAliases)));
+        if (!film.some(shot => theirs.has(shot.key))) return true;
+      }
       const about =
         film && JSON.stringify([question.body, dayCastId, slots, film.map(shot => shot.url)]);
       if (about && about === saidYesTo.current) return true;
@@ -3372,7 +3379,7 @@ export function useCutRoom() {
       if (yes && about) saidYesTo.current = about;
       return yes;
     },
-    [dayCastId, shortCheck, slots]
+    [dayCastId, keyAliases, shortCheck, slots]
   );
   /** Whether a render takes the animatic cards (cutNow). */
   const cardsRendered = useCallback(

@@ -1074,6 +1074,24 @@ describe('#981: a new planned shot does not take over a removed shot’s cut set
       ],
     };
     assert.notEqual(addedShot(fewer, kitchen, cutReservedShotKeys(versionCut)).id, removed.id);
+
+    for (const matched of [
+      { options: { matchToKey: removedKey } },
+      { options: {}, versions: [{ options: { matchToKey: removedKey } }] },
+    ])
+      assert.notEqual(addedShot(fewer, kitchen, cutReservedShotKeys(matched)).id, removed.id);
+  });
+
+  it('the second half of a split shot has a name of its own too', () => {
+    const initial = two();
+    const removed = initial[1]!;
+    const cut = {
+      options: { shotEdits: { shots: { [`script:${animaticShotKey(removed.id)}`]: { include: false } } } },
+    };
+    const { next: fewer } = removePlannedShotAt(initial, removed.id);
+    const halves = splitShot(fewer, fewer, fewer[0]!.id, cutReservedShotKeys(cut));
+    assert.equal(halves.length, 2);
+    assert.notEqual(halves[1]!.id, removed.id);
   });
 
   it('Undo of the removal gives the old shot back with its settings', () => {

@@ -510,7 +510,8 @@ function halves(text: string | undefined): [string, string] | null {
 export function splitShot(
   allShots: readonly PlannedShot[],
   sceneShots: readonly PlannedShot[],
-  id: string
+  id: string,
+  reservedKeys?: ReadonlySet<string>
 ): PlannedShot[] {
   const at = sceneShots.findIndex(shot => shot.id === id);
   const shot = sceneShots[at];
@@ -527,7 +528,7 @@ export function splitShot(
   };
   const second: PlannedShot = {
     ...rest,
-    id: freeShotId(allShots, shot.sceneId),
+    id: freeShotId(allShots, shot.sceneId, reservedKeys),
     ...(priority ? { priority } : {}),
     seconds: Math.max(1, shot.seconds - firstSeconds),
   };

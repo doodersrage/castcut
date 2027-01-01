@@ -107,7 +107,7 @@ import { useCutAudition, useCutAuditionMonitor } from '@/hooks/useCutAudition';
 import FilmCutShotList from '@/components/FilmCutShotList';
 import FilmRecutPanel from '@/components/character/FilmRecutPanel';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { Tabs } from '@/components/ui/clickables';
+import { StepButton, Tabs } from '@/components/ui/clickables';
 import { FieldError } from '@/components/ui/Field';
 import { ToolActionRow, ToolLayout, ToolSection } from '@/components/ui/ToolPageShell';
 import { isUnmadeCard, useCutRoom } from '@/hooks/useCutRoom';
@@ -572,14 +572,16 @@ export default function CutRoom() {
       {way && 'why' in way ? <p className="type-caption mb-2">{way.why}</p> : null}
       <div className="flex flex-wrap gap-2">
         {notOpen ? (
-          <Button
+          <StepButton
             size="sm"
-            disabled={busy}
+            disabledReason={
+              busy ? 'The film is being checked or made. This works again when it is done.' : null
+            }
             onClick={() => void vm.useOpenShortPictures()}
-            data-testid="cut-use-open-short"
+            testId="cut-use-open-short"
           >
             Use the open Short’s pictures
-          </Button>
+          </StepButton>
         ) : null}
         {way && 'href' in way ? (
           <ButtonLink

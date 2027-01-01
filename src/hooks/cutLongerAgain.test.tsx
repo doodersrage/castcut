@@ -615,6 +615,21 @@ describe('a render that ends after Cut was left and opened again (#828)', () => 
     assert.equal(cut().options!.credits, 'Tea');
     assert.deepEqual(film(), ['l1', 'two']);
   });
+  it('another version is open by then: it is left alone, and the notice says so', async () => {
+    world('day');
+    await openCut();
+    await act(async () => page.saveVersion('Before'));
+    await longer('day:morning', 'l1', true);
+    await act(async () => page.openVersion(page.versions[0]!.id));
+    clearSystemTrayMessages();
+    const was = film();
+    await act(async () => finish('l1', { url: U('l1') }));
+    await pause(20);
+    assert.deepEqual(film(), was);
+    const notices = getSystemTrayMessages().map(({ text }) => text);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0]!, /^A longer copy or new take finished, but it isn’t in the cut that is open\. Its clip is .+ in ComfyUI\.$/);
+  });
   it('two that end together are both in the film', async () => {
     world('day');
     await openCut();

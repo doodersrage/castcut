@@ -9,6 +9,7 @@ import { saveCharacters } from '../lib/character/os';
 import { applySceneScriptsPatch } from '../lib/day/scene-script-store-client';
 import { applyCutShotEdits, type CutShotEdits } from '../lib/film/cut-plan';
 import { DEFAULT_CUT_TOOL_CACHE } from '../lib/film/cut-room';
+import { saveComfyGallery } from '../lib/gallery/comfyui-gallery';
 import { savePlaySeriesStore } from '../lib/play/series';
 import { DEFAULT_DAY_TOOL_CACHE } from '../lib/play/settings';
 import { loadSettingsCache, loadToolSettings, saveSharedSettings, saveToolSettings } from '../lib/settings/cache';
@@ -344,6 +345,28 @@ describe('it asks before every film', () => {
       assert.deepEqual(await again(), [2, 3]);
     });
   }
+
+  it('no question when the other Short’s shots are left out in the problems dialog; one when another is', async () => {
+    for (const [flagged, asks] of [['A-morning', 0], ['B-afternoon', 1]] as const) {
+      episodeOfA();
+      openShort(short('B'));
+      saveCut({ options: { titles: false, shotEdits: { shots: { 'day:morning': pinsOfA.shots!['day:morning'] } } } });
+      saveComfyGallery([
+        { id: flagged, promptId: flagged, status: 'completed', queuedAt: 1, prompt: '', tool: 'day', playChecks: { poseMiss: true } },
+      ] as never);
+      await openCut();
+      assert.deepEqual(said(), { otherWords: EPISODE });
+      await act(async () => page.cutFilm());
+      await pause(20);
+      assert.equal(page.problems?.length, 1, flagged);
+      await act(async () => void (await page.resolveProblems('leave-out')));
+      await pause(20);
+      assert.deepEqual([questions.length, asked.length], [asks, 1 - asks], flagged);
+      questions.length = asked.length = 0;
+      await leave();
+    }
+    saveComfyGallery([]);
+  });
 
   it('after a no it asks again', async () => {
     await open(false);

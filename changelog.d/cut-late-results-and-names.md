@@ -1,0 +1,4 @@
+- Cut: a longer copy, new take or bridge that finishes after you went on editing no longer undoes what you changed meanwhile, also when you left Cut and came back. If it isn't in the cut that is open, a notice says where its clip is.
+- Cut: when its pictures are from another Short than the one that is open, the page says so, and making, queueing or exporting the film asks first. You can use the open Short's pictures instead, or go to the other Short. The autopilot makes no such film and says why.
+- Script: a shot you add, or the second half of one you split, no longer takes over the place, length or hidden mark that a removed shot had in Cut. Drafting a scene's shots again can still do that.
+- Gallery: a finished take whose copy has waited for more than a week gets one last try, and a notice if it fails. It was dropped without a word.
