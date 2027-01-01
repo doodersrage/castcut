@@ -1,0 +1,1 @@
+- Short: a still that finished while you had another Cast open no longer stays on "rendering" when you come back (#876).
