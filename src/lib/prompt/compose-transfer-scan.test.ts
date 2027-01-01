@@ -65,7 +65,28 @@ describe('Compose transfer recipes', () => {
   it('people: names who goes, who comes, and who is not in the photo', () => {
     assert.equal(
       composeRecipeInstruction(parts(woman, man), 'pose-from-1-people-from-rest'),
-      'Keep the pose, framing and white kitchen from Image 1. Replace the woman with the man from Image 2: white beard and round glasses, green hooded rain jacket and brown trousers. The woman is not in the photo.'
+      'Keep the pose, framing and white kitchen from Image 1. Replace the woman with the man from Image 2: white beard and round glasses, green hooded rain jacket and brown trousers. The man has the pose from Image 1: standing with arms crossed. The woman is not in the photo.'
+    );
+  });
+
+  it('your own words: the pose of Image 1 is named when they keep it, and not otherwise', () => {
+    const complete = (words: string) =>
+      composeCompletedInstruction(
+        words,
+        parts(woman, man),
+        composeMovesFromWords(words, [2]).moves
+      ).prompt;
+    assert.match(
+      complete('Keep the pose from Image 1. Replace the person with the person from Image 2.'),
+      /The man has the pose from Image 1: standing with arms crossed\. The woman is not in the photo\.$/
+    );
+    assert.doesNotMatch(
+      complete('Replace the person with the person from Image 2.'),
+      /has the pose from/
+    );
+    assert.doesNotMatch(
+      complete('Replace the person with the person from Image 2, in the pose of Image 2.'),
+      /has the pose from/
     );
   });
 

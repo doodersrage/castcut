@@ -472,7 +472,8 @@ type Sentence = { text: string; names: string };
 /** One sentence per move, each with what goes and what comes. A move the pictures can't name has none. */
 function moveSentences(
   moves: ComposeMove[],
-  factsOf: Map<number, ComposePictureFacts>
+  factsOf: Map<number, ComposePictureFacts>,
+  keepsPose: boolean
 ): { sentences: Sentence[]; unnamed: number[] } {
   const one = factsOf.get(1);
   const sentences: Sentence[] = [];
@@ -512,6 +513,13 @@ function moveSentences(
         : `Add ${single}.`
       : `Replace ${the(leaving)} with ${single}.`;
     say(arriving[0]!.move.image, text, joins ? '' : leaving.join(' '), comes.join(' '));
+    // "Keep the pose" alone left the new person in their own photo's pose (0 of 3, named 3 of 3).
+    const pose = replaced[0]?.pose.replace(/\b(?:his|her|their)\s+/gi, '');
+    const posed = moves.some(move => move.kind === 'pose');
+    if (keepsPose && !joins && !posed && pose && arriving.length === 1 && replaced.length === 1) {
+      const { who } = arriving[0]!.person;
+      sentences.push({ text: `The ${who} has the pose from Image 1: ${pose}.`, names: pose });
+    }
   }
 
   for (const { image, kind, parts, words } of moves) {
@@ -651,7 +659,9 @@ export function composeRecipeInstruction(
       ? `Keep the ${who} from Image 1: the same ${list([...rest])}.`
       : `Keep the ${who} from Image 1.`;
   }
-  return [keep, ...moveSentences(moves, factsByImage(parts)).sentences.map(s => s.text)].join(' ');
+  return [keep, ...moveSentences(moves, factsByImage(parts), true).sentences.map(s => s.text)].join(
+    ' '
+  );
 }
 
 const contentWords = (text: string) =>
@@ -668,7 +678,11 @@ export function composeCompletedInstruction(
   parts: ComposeTransferScanPart[],
   moves: ComposeMove[]
 ): { prompt: string; unnamed: number[] } {
-  const { sentences, unnamed } = moveSentences(moves, factsByImage(parts));
+  const { sentences, unnamed } = moveSentences(
+    moves,
+    factsByImage(parts),
+    /\b(?:pose|posture|stance|action)\b[^.]*\bimage 1\b/i.test(words)
+  );
   const said = new Set(contentWords(words));
   const added = sentences.filter(({ text, names }) => {
     if (!names) return !words.toLowerCase().includes(text.toLowerCase().slice(0, -1));

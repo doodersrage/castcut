@@ -21,6 +21,13 @@ describe('room on the GPU for a local LLM (phase 6)', () => {
       ),
       true
     );
+    // LM Studio, when the model fitted but the picture didn't (live 2027-01-01).
+    assert.equal(
+      isLlmGpuRoomFailure(
+        '{"error":{"code":500,"message":"failed to process mtmd chunk","type":"server_error"}}'
+      ),
+      true
+    );
     assert.equal(isLlmGpuRoomFailure('model not found'), false);
     assert.equal(isLlmGpuRoomFailure('failed to decode: kv cache full'), false);
   });
