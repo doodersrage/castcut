@@ -512,6 +512,8 @@ makes the talking clips again with the lines said in that language — lip-synce
 Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese.
 
 - The translated lines show in each moment's **Line** — fix any wording there and Animate again.
+- Another **Dub** or **As written** replaces edits you made to dubbed lines (Short says so beside the button first); **Undo** brings your edits back until you leave the page (not the clips).
+- A dubbed line or reply you empty stays empty on the next **Dub**, with no clip made for it. **As written** still brings the original line back.
 - **As written** puts the original lines back.
 
 !!! tip "Use a capable LLM"

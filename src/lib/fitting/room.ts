@@ -351,7 +351,17 @@ export function withRoleplayLookPlateFromCast(
   }
   const hasRef = Boolean(cache.referenceImageUrl?.trim() || cache.referenceImageFilename?.trim());
   if (hasRef && options?.force !== true) {
-    return { ...cache, playAs: 'photo' };
+    const owner = character?.id?.trim();
+    const sameRef = Boolean(
+      fields.referenceImageUrl && cache.referenceImageUrl?.trim() === fields.referenceImageUrl
+    );
+    return {
+      ...cache,
+      playAs: 'photo',
+      ...(owner && sameRef && cache.referenceCharacterId && cache.referenceCharacterId !== owner
+        ? { referenceCharacterId: owner }
+        : {}),
+    };
   }
   return { ...cache, ...fields };
 }

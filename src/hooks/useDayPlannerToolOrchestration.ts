@@ -30,6 +30,7 @@ import { useDayClipQualityCheck } from '@/hooks/day-planner/useDayClipQualityChe
 import { useDayEndPose } from '@/hooks/day-planner/useDayEndPose';
 import { useDayAdultGate } from '@/hooks/day-planner/useDayAdultGate';
 import { useDayOutfitScope } from '@/hooks/day-planner/useDayOutfitScope';
+import { loadSettingsCache } from '@/lib/settings/cache';
 import { applyCharacterRecordFresh } from '@/lib/character/os';
 import {
   dayChecksRunBeforeFaceFinish,
@@ -234,7 +235,9 @@ export function useDayPlannerToolOrchestration(variant: DayEngineVariant = 'day'
           isolate: true,
           model: sharedModel,
         });
-        updateShared(applyCharacterRecordFresh(result.character));
+        if (loadSettingsCache().shared.activeCharacterId?.trim() === characterId) {
+          updateShared(applyCharacterRecordFresh(result.character));
+        }
       } catch (err) {
         setPlateUploadError(err instanceof Error ? err.message : 'Could not upload that plate.');
       } finally {

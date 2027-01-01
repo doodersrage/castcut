@@ -63,6 +63,11 @@ export default function DayDubControl({
           {running ? 'Dubbing…' : pick ? `Dub into ${pick}` : 'Back to as written'}
         </StepButton>
       ) : null}
+      {changed && language ? (
+        <span className="type-caption text-[var(--text-muted)]" data-testid="day-dub-replace-note">
+          Changes to the dubbed lines are replaced. Undo brings them back until you leave the page.
+        </span>
+      ) : null}
       {note ? (
         <span
           className="type-caption text-[var(--text-muted)]"

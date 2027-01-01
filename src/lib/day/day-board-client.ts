@@ -9,9 +9,10 @@ import {
   DEFAULT_SCENE_TOOL_CACHE,
   type DayToolCache,
 } from '../play/settings';
-import { loadToolSettings, saveToolSettings } from '../settings/cache';
+import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settings/cache';
 import './day-board-store';
 import { dayBoardFromShort } from './day-as-short';
+import { daySlotsForLength, withHiddenDaySlots, type DaySlot } from './planner';
 import { normalizeSavedScenes, type SavedScene } from './scenes';
 
 /** A Short as its short has it (a parked one keeps no link: as it is). */
@@ -29,6 +30,29 @@ export function shortBoardOf<T extends Parameters<typeof dayBoardFromShort>[0]>(
 /** The open Short as its short has it. */
 export function loadDayBoard(): DayToolCache {
   return shortBoardOf(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE));
+}
+
+/**
+ * What a job saves of the moments it was given: those, and the ones the Short hides as they are
+ * stored now. Never from the page's own copy: a job outlives it, and the Short can have been made
+ * shorter since, or be another one (`of`: the Cast and script the job started with). On a Scene
+ * nothing is hidden.
+ */
+export function withStoredHiddenSlots(
+  shown: DaySlot[],
+  of: { sceneMode: boolean; castId?: string; scriptId?: string }
+): DaySlot[] {
+  if (of.sceneMode) return shown;
+  const stored = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+  const cast = loadSettingsCache().shared.activeCharacterId;
+  if ((cast || '') !== (of.castId || '')) return shown;
+  if (of.scriptId && stored.shortLink?.scriptId !== of.scriptId) return shown;
+  if (stored.dayLength == null) return shown;
+  const inShort = new Set(daySlotsForLength(stored.dayLength).map(slot => slot.id));
+  return withHiddenDaySlots(
+    shown,
+    stored.slots?.filter(slot => !inShort.has(slot.id))
+  );
 }
 
 /**
