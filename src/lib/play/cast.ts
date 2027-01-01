@@ -103,7 +103,20 @@ export function addCharacterLookPack(
   if (!character || pack.version !== 1) {
     return character;
   }
-  const label = readName(name) || 'Look pack';
+  const existing = lookPacksOf(character);
+  if (existing.length >= MAX_LOOK_PACKS) {
+    throw new Error(
+      `This Cast already has ${MAX_LOOK_PACKS} look packs — remove one before adding another.`
+    );
+  }
+  const base = readName(name) || 'Look pack';
+  const taken = new Set(existing.map(item => item.name.trim().toLowerCase()));
+  let label = base;
+  if (taken.has(label.toLowerCase())) {
+    let n = 2;
+    while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
+    label = `${base} ${n}`;
+  }
   const saved: LookPack = {
     ...pack,
     source: 'saved',
@@ -116,11 +129,10 @@ export function addCharacterLookPack(
     savedAt: saved.savedAt,
     pack: saved,
   };
-  const existing = lookPacksOf(character);
   upsertCharacter({
     ...character,
     looks: looksOf(character),
-    lookPacks: [entry, ...existing.filter(item => item.name !== label)].slice(0, MAX_LOOK_PACKS),
+    lookPacks: [entry, ...existing],
     updatedAt: Date.now(),
   });
   return getCharacter(characterId);

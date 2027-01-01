@@ -1,0 +1,6 @@
+- Short: Undo pressed right after typing takes back what you just typed.
+- Short and Shot: a suggested line, reply or narration, a place photo, or a pose read from a photo no longer replaces what you changed while it was on its way. The field says it wasn't used.
+- Short: a still that finished while another Cast was open no longer stays on "rendering" when you come back.
+- Cast: a look pack with a name already in use gets a number instead of replacing the other one. At 16 look packs the next one is refused, and the page says so; before, the oldest one went without a word.
+- Shot: before you remove a take, the page says when Recently deleted is full and its oldest file will go.
+- Inpaint: adding a pose keeps your negative prompt. In some workflows the other prompt took its place.

@@ -7,12 +7,22 @@ const KEY = 'comfy-last-tool-route-v1';
 
 const BLOCKED_PREFIXES = ['/login', '/forbidden', '/api'];
 
-function isAllowedRoute(href: string): boolean {
-  const path = (href.split('?')[0] || '/').trim() || '/';
-  if (BLOCKED_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`))) {
-    return false;
+/** The address as a page of this app, resolved as a browser does, or null. */
+function pageHere(href: string): string | null {
+  const base = 'http://this-app.invalid';
+  if (!href.startsWith('/')) return null;
+  let url: URL;
+  try {
+    url = new URL(href, base);
+  } catch {
+    return null;
   }
-  return path.startsWith('/');
+  if (url.origin !== base || url.pathname.startsWith('//')) return null;
+  const path = url.pathname;
+  if (BLOCKED_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`))) {
+    return null;
+  }
+  return `${path}${url.search}${url.hash}`;
 }
 
 /** Whether a deep link is allowed for the user's feature set (nav, onboarding, palette). */
@@ -33,8 +43,9 @@ export function resolveLandingRoute(input: {
   const candidates = [input.explicitNext, input.remembered, ...LANDING_PAGES];
 
   for (const candidate of candidates) {
-    const href = candidate ? movedHref(candidate.trim()) : '';
-    if (!href || !isAllowedRoute(href) || isMissingNsfwGeneratorHref(href)) {
+    const page = pageHere(candidate?.trim() ?? '');
+    const href = page && movedHref(page);
+    if (!href || isMissingNsfwGeneratorHref(href)) {
       continue;
     }
     if (routeAllowedForFeatures(href, allowed)) {
@@ -63,22 +74,19 @@ export function saveLastToolRoute(href: string): void {
   if (typeof window === 'undefined') {
     return;
   }
-  const trimmed = href.trim();
-  if (!isAllowedRoute(trimmed)) {
+  const page = pageHere(href.trim());
+  if (!page) {
     return;
   }
-  writeBrowserString(KEY, trimmed);
+  writeBrowserString(KEY, page);
 }
 
 export function loadLastToolRoute(): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  const value = readBrowserString(KEY)?.trim();
-  if (!value || !isAllowedRoute(value)) {
-    return null;
-  }
-  return movedHref(value);
+  const page = pageHere(readBrowserString(KEY)?.trim() ?? '');
+  return page && movedHref(page);
 }
 
 export function clearLastToolRoute(): void {

@@ -102,8 +102,8 @@ function nextWorkflowNodeId(workflow: Record<string, unknown>): string {
 
 type PrimarySamplerCondLinks = {
   samplerId: string;
-  positiveLinkId: string;
-  negativeLinkId: string;
+  positiveLink: [string, number];
+  negativeLink: [string, number];
 };
 
 function findPrimarySamplerCondLinks(
@@ -123,8 +123,8 @@ function findPrimarySamplerCondLinks(
     ) {
       return {
         samplerId,
-        positiveLinkId: positive[0],
-        negativeLinkId: negative[0],
+        positiveLink: [positive[0], typeof positive[1] === 'number' ? positive[1] : 0],
+        negativeLink: [negative[0], typeof negative[1] === 'number' ? negative[1] : 0],
       };
     }
   }
@@ -251,8 +251,8 @@ export function insertControlNetChainIfMissing(
       strength,
       start_percent: 0,
       end_percent: 1,
-      positive: [chain.positiveLinkId, 0],
-      negative: [chain.negativeLinkId, 0],
+      positive: chain.positiveLink,
+      negative: chain.negativeLink,
       control_net: [loaderId, 0],
       image: [imageSourceId, 0],
       ...(vaeRef ? { vae: vaeRef } : {}),
@@ -399,8 +399,8 @@ export function insertControlNetStack(
         strength,
         start_percent: 0,
         end_percent: 1,
-        positive: [chain.positiveLinkId, 0],
-        negative: [chain.negativeLinkId, 0],
+        positive: chain.positiveLink,
+        negative: chain.negativeLink,
         control_net: [loaderId, 0],
         image: [imageSourceId, 0],
         ...(vaeRef ? { vae: vaeRef } : {}),

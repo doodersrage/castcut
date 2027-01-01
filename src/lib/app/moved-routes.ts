@@ -30,7 +30,7 @@ export const LANDING_PAGES: readonly string[] = [
 ].filter(appHasRoute);
 
 export function routeAllowedForFeatures(href: string, allowed: AppFeatureId[] | 'all'): boolean {
-  const feature = featureForPath(href.split('?')[0] || '/');
+  const feature = featureForPath(href.split(/[?#]/)[0] || '/');
   return !feature || allowed === 'all' || allowed.includes(feature);
 }
 

@@ -54,6 +54,7 @@ describe('what is saved with the Dashboard in it', () => {
   it('after sign-in: Film, or the first page the person may open', () => {
     assert.equal(appHasRoute('/dashboard'), false);
     assert.equal(resolveLandingRoute({ explicitNext: '/dashboard?x=1' }), '/play');
+    assert.equal(resolveLandingRoute({ explicitNext: '/x/../dashboard#a' }), '/play');
     assert.equal(resolveLandingRoute({}), '/play');
     const viewer: AppFeatureId[] = ['dashboard', 'gallery', 'studio'];
     for (const asked of [{ explicitNext: '/dashboard' }, { remembered: '/dashboard' }, {}]) {

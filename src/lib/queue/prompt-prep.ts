@@ -440,6 +440,8 @@ export function applyQueuePromptSteering(rawInput: {
   anatomyMode?: AnatomyGuardMode;
   tool?: string;
   turboEditStrength?: TurboEditStrength;
+  /** Compose: another picture supplies the person, pose or scene (turbo-edit-strength.ts). */
+  anotherPictureLeads?: boolean;
 }): { positive: string; negative?: string } {
   // Adult content safeguards on every path (adult-age-safeguard.ts): an adult / sexual / nude
   // prompt never goes out with youth-coded words or without an age sentence (Day and Story put
@@ -524,7 +526,8 @@ export function applyQueuePromptSteering(rawInput: {
       positive: applyTurboEditStrengthToPrompt(
         withSkin.positive,
         String(input.model),
-        turboEditStrength
+        turboEditStrength,
+        { anotherPictureLeads: input.anotherPictureLeads }
       ),
     };
   };
@@ -851,6 +854,8 @@ export async function prepareQueuePrompts(input: {
   /** SD/SDXL textual inversion stems; appended as embedding:name. */
   embeddingTokens?: string[];
   turboEditStrength?: TurboEditStrength;
+  /** Compose: another picture supplies the person, pose or scene (turbo-edit-strength.ts). */
+  anotherPictureLeads?: boolean;
   /**
    * The settings to prepare with, instead of this browser's (FINISHING_PLAN Phase 3, step 6: the
    * server's synced copies). Realism, anatomy guard, wildcards and the negative come from these.
@@ -937,6 +942,7 @@ export async function prepareQueuePrompts(input: {
     anatomyMode,
     tool: input.tool,
     turboEditStrength: input.turboEditStrength,
+    anotherPictureLeads: input.anotherPictureLeads,
   });
 }
 

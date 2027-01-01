@@ -110,6 +110,8 @@ export type ServerTakeDeps = {
   /** The run's own dressed plates (merged back by the patch queue). */
   dressPlateStore: DressPlateStore;
   readVram?: (comfyUrl?: string) => Promise<VramSnapshot | null>;
+  /** Was the run stopped (why)? A clip's line waiting for the graphics card ends then. */
+  shouldStop?: () => string | null | undefined;
   fetchImpl?: Fetch;
   status?: (promptId: string) => Promise<ComfyPromptStatus>;
   sleep?: (ms: number) => Promise<void>;

@@ -303,11 +303,17 @@ export function usePlayCampaignWizardOrchestration({
         setStatus(`Created Cast "${record.name}" from share link.`);
         return;
       }
-      const saved = addCharacterLookPack(character.id, portable.name || 'Shared look', {
-        ...portable.pack,
-        characterId: character.id,
-        source: 'saved',
-      });
+      let saved: ReturnType<typeof addCharacterLookPack>;
+      try {
+        saved = addCharacterLookPack(character.id, portable.name || 'Shared look', {
+          ...portable.pack,
+          characterId: character.id,
+          source: 'saved',
+        });
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : 'Could not import shared look pack.');
+        return;
+      }
       const entry = saved ? lookPacksOf(saved)[0] : undefined;
       saveLookPack({ ...portable.pack, characterId: character.id, source: 'saved' });
       if (entry) {
@@ -315,7 +321,8 @@ export function usePlayCampaignWizardOrchestration({
           `/play?character=${encodeURIComponent(character.id)}&lookPack=${encodeURIComponent(entry.id)}`
         );
       }
-      setStatus(`Imported shared look pack onto ${character.name}.`);
+      const importedName = entry?.name || portable.name || 'Shared look';
+      setStatus(`Imported shared look pack "${importedName}" onto ${character.name}.`);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mounted]);

@@ -229,4 +229,38 @@ describe("patchControlNetInWorkflow", () => {
     assert.ok(json.includes("control_canny.pth"));
     assert.ok(!json.includes(DEFAULT_CONTROL_IMAGE_TOKEN));
   });
+
+  it("keeps linked output indices when one inpaint node supplies both positive and negative (#711)", () => {
+    const workflow = {
+      "1": {
+        class_type: "InpaintModelConditioning",
+        inputs: {},
+      },
+      "2": {
+        class_type: "KSampler",
+        inputs: {
+          seed: 1,
+          steps: 20,
+          cfg: 7,
+          model: ["0", 0],
+          positive: ["1", 0],
+          negative: ["1", 1],
+          latent_image: ["1", 2],
+        },
+      },
+    };
+    const result = patchControlNetInWorkflow(workflow, {
+      controlImageFilename: "pose.png",
+      controlNetModelFilename: "control_pose.pth",
+      availableNodeTypes: ["ControlNetApplyAdvanced", "ControlNetLoader", "LoadImage"],
+    });
+    const applyNode = Object.values(result.workflow).find(
+      (node) =>
+        node &&
+        typeof node === "object" &&
+        (node as { class_type?: string }).class_type === "ControlNetApplyAdvanced",
+    ) as { inputs: { positive: [string, number]; negative: [string, number] } };
+    assert.deepEqual(applyNode.inputs.positive, ["1", 0]);
+    assert.deepEqual(applyNode.inputs.negative, ["1", 1]);
+  });
 });

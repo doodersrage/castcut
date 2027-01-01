@@ -1206,6 +1206,7 @@ export async function runSceneRunOnServer(
       noteVoiceClips(sceneId, queued);
       if (!queued.promptId) {
         settled(false);
+        if (deps.shouldStop?.()) return failed('stopped');
         log('redo', `${name}: its clip didn't queue${queued.error ? ` — ${queued.error}` : ''}`);
         return failed('not-queued', queued.error);
       }

@@ -25,7 +25,11 @@ import {
   readLineWithVoiceEngine,
   voiceEngineReady,
 } from '../audio/voice-engine-server';
-import { freeComfyAndSettle, isGpuMemoryError } from '../server/heavy-graph-server';
+import {
+  freeComfyAndSettle,
+  freeComfyWhenIdle,
+  isGpuMemoryError,
+} from '../server/heavy-graph-server';
 import {
   buildNarrationGraph,
   NARRATION_REQUIRED_NODES,
@@ -50,8 +54,13 @@ export function sceneLineInstruct(delivery: string | undefined): string {
  * Why an engine-only read gave nothing (#366): "not running" only when the engine wasn't up;
  * when it ran and failed, what it said — a user sent to start a running engine was misled.
  */
-export function voiceEngineFailure(engineReached: boolean, error: unknown): string {
-  if (!engineReached) return 'The voice engine is not running.';
+export function voiceEngineFailure(
+  engineReached: boolean,
+  error: unknown,
+  /** Why it wasn't up (voice-engine-install.ts voiceEngineAbsentReason). */
+  absent = 'The voice engine is not running.'
+): string {
+  if (!engineReached) return absent;
   const said = (error instanceof Error ? error.message : typeof error === 'string' ? error : '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -60,6 +69,14 @@ export function voiceEngineFailure(engineReached: boolean, error: unknown): stri
   // Already in the app's words (voice-engine-server.ts): passed on as said, not wrapped again.
   if (/^(The voice engine|That voice sample)\b/.test(said)) return `${said}.`;
   return `The voice engine failed: ${said}.`;
+}
+
+/** The run this line is read for was stopped while it waited: no clip is queued for it. */
+export class ReadStoppedError extends Error {
+  constructor() {
+    super('The run was stopped.');
+    this.name = 'ReadStoppedError';
+  }
 }
 
 export async function renderNarration(input: {
@@ -81,6 +98,12 @@ export async function renderNarration(input: {
   comfyUrl?: string;
   /** The request's signal: aborted, this run's prompt is taken off ComfyUI's queue. */
   signal?: AbortSignal;
+  /**
+   * A server run's read: was the run stopped? With it, a full card waits for ComfyUI's jobs before
+   * the second try (freeComfyWhenIdle) and throws ReadStoppedError once it was. Unset (the page's
+   * own route): no wait.
+   */
+  runStopped?: () => boolean;
 }): Promise<{ url: string; seconds?: number; cutShort?: boolean }> {
   const line = normalizeNarration(input.line);
   if (!line) throw new Error('Write the narration line first.');
@@ -126,14 +149,23 @@ export async function renderNarration(input: {
       console.warn('[narration] voice engine failed:', error);
       // No graphics memory left: ComfyUI can keep the last picture's model loaded, and a second try
       // straight away meets the same full card. Freed only while ComfyUI has no jobs
-      // (free-server.ts); with one running, tried again as before.
+      // (free-server.ts); with one running, a server run waits for it, and a page's read is tried
+      // again as before.
       const said = error instanceof Error ? error.message : String(error);
       if (attempt === 0 && isGpuMemoryError(said) && !input.signal?.aborted) {
-        await freeComfyAndSettle(input.comfyUrl);
+        if (!input.runStopped) await freeComfyAndSettle(input.comfyUrl);
+        else if ((await freeComfyWhenIdle(baseUrl, input.runStopped)) === 'stopped') {
+          throw new ReadStoppedError();
+        }
       }
     }
   }
-  if (input.engineOnly) throw new Error(voiceEngineFailure(engineReached, engineError));
+  if (input.engineOnly) {
+    const absent = engineReached
+      ? undefined
+      : (await import('../audio/voice-engine-install')).voiceEngineAbsentReason();
+    throw new Error(voiceEngineFailure(engineReached, engineError, absent));
+  }
   const voiceSample = input.voiceBase ? undefined : input.voiceSample;
   for (const node of NARRATION_REQUIRED_NODES) {
     const check = await checkComfyNode(baseUrl, [node]);
