@@ -86,6 +86,34 @@ export function useDayShortSync(input: {
     latest.current = { day, link, updateDay, leadName: character?.name ?? '' };
   });
 
+  // Start ShortScriptWatcher's parked-board write once after a Cast change on Short so the
+  // previous Cast's last words reach their script without waiting for another save (#1031).
+  const prevCastIdRef = useRef(castId);
+  useEffect(() => {
+    const was = prevCastIdRef.current;
+    prevCastIdRef.current = castId;
+    if (!was || !castId || was === castId) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void import('@/lib/day/short-write-through')
+        .then(({ writeParkedBoardsIntoShorts }) => {
+          if (cancelled) return;
+          try {
+            writeParkedBoardsIntoShorts();
+          } catch {
+            /* the next change tries again; Short writes it when opened */
+          }
+        })
+        .catch(() => {
+          /* the next change tries again */
+        });
+    }, SYNC_AFTER_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [castId]);
+
   // Short ← short: the short's kept takes as the Day's stills.
   const stillsKey = JSON.stringify(
     stills.map(still => [still.slotId, still.promptId, still.status])
