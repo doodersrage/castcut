@@ -168,6 +168,7 @@ export function useRoleplayToolOrchestration() {
     updateToolSettings,
     actions,
     setError,
+    replacedCastRef,
   });
 
   useRoleplayStorySync(storyRef, patch => updateToolSettings(patch));

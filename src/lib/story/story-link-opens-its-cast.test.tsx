@@ -630,7 +630,7 @@ for (const [name, page] of [
       saveCharacters(
         NAMES.map((_, index) => {
           const keptOutfit = looks[index];
-          const look = { id: `look-${index}`, name: 'Look', createdAt: 1, ...(keptOutfit ? { keptOutfit } : {}) };
+          const look = { id: `look-${index}`, name: 'Look', createdAt: 1, ...(keptOutfit ? { keptOutfit, lockedWardrobeId: keptOutfit.wardrobeId } : {}) };
           return { ...lead(index), looks: [look], activeLookId: look.id };
         })
       );
@@ -690,8 +690,42 @@ for (const [name, page] of [
     it('a story’s kit stays when a Cast with another kit is picked', async () => {
       await dressed([{ wardrobeId: 'kit-b' }, {}, {}], [{}, {}, { wardrobeId: 'kit-a' }]);
       pickElsewhere(0);
+      assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'kit-b', 'worn by that Cast');
       await openLink(1);
       assert.deepEqual(savedClothes(2), clothesOf({ wardrobeId: 'kit-a' }));
+      await openLink(2);
+      assert.deepEqual(savedClothes(2), clothesOf({ wardrobeId: 'kit-a' }));
+    });
+
+    it('a story without a kit gets none from a Cast that has one', async () => {
+      await dressed([{ wardrobeId: 'kit-b' }, {}, {}], [{}, {}, {}]);
+      pickElsewhere(0);
+      await openLink(2);
+      assert.deepEqual(clothesOf(story!.draft), clothesOf({}));
+      assert.deepEqual(savedClothes(2), clothesOf({}));
+    });
+
+    it('a Cast with a kit, then the link to a story with a photo: it gets no kit over its photo', async () => {
+      await dressed([{ wardrobeId: 'kit-b' }, {}, {}], [{}, photo('red'), {}]);
+      pickElsewhere(0);
+      await openLink(1);
+      assert.deepEqual(savedClothes(1), clothesOf(photo('red')));
+    });
+
+    it('a Cast picked while Story is open: their story gets no kit over its photo', async () => {
+      await dressed([{}, { wardrobeId: 'kit-b' }, {}], [{}, photo('red'), {}]);
+      await openLink(2);
+      await act(async () => await story!.pick('lead-1'));
+      await settled();
+      await autosave();
+      assert.deepEqual(clothesOf(story!.draft), clothesOf(photo('red')));
+      assert.deepEqual(savedClothes(1), clothesOf(photo('red')));
+    });
+
+    it('a story without clothes still starts in its own Cast’s kit', async () => {
+      await dressed([{ wardrobeId: 'kit-b' }, {}, {}], [{}, {}, {}]);
+      await openLink(0);
+      assert.deepEqual(clothesOf(story!.draft), clothesOf({ wardrobeId: 'kit-b' }));
     });
 
     it('away and back: a photo picked in Story is not replaced by the look’s own', async () => {

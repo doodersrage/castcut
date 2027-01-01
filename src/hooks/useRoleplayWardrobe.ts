@@ -1,9 +1,9 @@
 'use client';
 
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
 import { parseCharacterHints } from '@/lib/character/hints';
-import { getCharacter } from '@/lib/character/os';
+import { getCharacter, roleplaySessionIdForCast } from '@/lib/character/os';
 import { subjectGenderToClothingGender } from '@/lib/wardrobe/clothing-gender';
 import { fetchClothingSelectOptions } from '@/lib/wardrobe/clothing-catalog-client';
 import { applyCustomGarmentUpload } from '@/lib/fitting/custom-garment-apply';
@@ -36,6 +36,8 @@ type UseRoleplayWardrobeOptions = {
   updateToolSettings: (partial: Partial<RoleplayToolCache>) => void;
   actions: PromptActions;
   setError: (message: string | null) => void;
+  /** The Cast a link has just replaced (useRoleplayLookPackDeepLink): the page still has their kit. */
+  replacedCastRef: RefObject<string | null>;
 };
 
 export function useRoleplayWardrobe({
@@ -45,6 +47,7 @@ export function useRoleplayWardrobe({
   updateToolSettings,
   actions,
   setError,
+  replacedCastRef,
 }: UseRoleplayWardrobeOptions) {
   const character = useMemo(() => {
     const id = shared.activeCharacterId?.trim();
@@ -100,13 +103,30 @@ export function useRoleplayWardrobe({
     };
   }, [clothingGender, wardrobeOptionsKey]);
 
-  // Seed Story kit from shared Look/Day lock when unset.
+  // Seed Story kit from shared Look/Day lock when unset. Only once the page has the open Cast's own
+  // story: the lock is theirs, and it went onto the story just opened, over its photo (#1123).
   useEffect(() => {
+    const castId = shared.activeCharacterId?.trim();
+    if (
+      castId &&
+      (castId === replacedCastRef.current ||
+        toolSettings.activeSessionId !== roleplaySessionIdForCast(castId))
+    ) {
+      return;
+    }
     const locked = shared.lockedWardrobeId?.trim();
     if (!toolSettings.wardrobeId?.trim() && locked && !hasCustomGarment) {
       updateToolSettings({ wardrobeId: locked });
     }
-  }, [hasCustomGarment, shared.lockedWardrobeId, toolSettings.wardrobeId, updateToolSettings]);
+  }, [
+    hasCustomGarment,
+    replacedCastRef,
+    shared.activeCharacterId,
+    shared.lockedWardrobeId,
+    toolSettings.activeSessionId,
+    toolSettings.wardrobeId,
+    updateToolSettings,
+  ]);
 
   const scanCustomGarmentDescription = useCallback(
     async (image: File) => {
