@@ -220,7 +220,7 @@ test('Film steps: Cast, Short and Cut are counted; the optional steps are named'
   await expect(page.getByTestId('play-campaign-step-moodboard')).toHaveCount(0);
 });
 
-test('a tool’s page keeps the film in view: its step in the bar, whose film it is under More', async ({
+test('a tool’s page keeps the film in view: its steps in the bar, whose film it is under More', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -234,8 +234,11 @@ test('a tool’s page keeps the film in view: its step in the bar, whose film it
   });
   await gotoStable(page, '/inpaint');
   await dismissBlockingOverlays(page);
-  const header = page.locator('header').first();
-  await expect(header).toContainText('of 3', { timeout: 30_000 });
+  const steps = page.getByRole('navigation', { name: 'Film sections' });
+  for (const step of ['Film', 'Short', 'Shot', 'Cut'])
+    await expect(steps.getByRole('link', { name: step, exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
   const about = page.getByTestId('more-film-about');
   await expect(about).toHaveText('Film about Audit Cast', { timeout: 30_000 });
   await page.getByTestId('play-kiosk-more').click();
