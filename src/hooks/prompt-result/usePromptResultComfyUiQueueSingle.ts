@@ -198,6 +198,7 @@ export function usePromptResultComfyUiQueueSingle(
           embeddingTokens: loadSettingsCache().shared.sessionEmbeddingTokens,
           turboEditStrength:
             options?.turboEditStrength ?? loadSettingsCache().shared.turboEditStrength,
+          anotherPictureLeads: options?.anotherPictureLeads,
         });
         failedQueueSnapshot = {
           prompt: preparedPrompt,

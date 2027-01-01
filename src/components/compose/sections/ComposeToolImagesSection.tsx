@@ -4,6 +4,7 @@ import VisionScanButton from '@/components/VisionScanButton';
 import { galleryPickPath } from '@/lib/gallery/handoff';
 import { FieldLabel } from '@/components/ui/Field';
 import { ChipButton } from '@/components/ui/Field';
+import { StepButton } from '@/components/ui/clickables';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import type { useComposeToolOrchestration } from '@/hooks/useComposeToolOrchestration';
 import { COMPOSE_TRANSFER_RECIPE_OPTIONS } from '@/lib/prompt/compose-transfer-scan-shared';
@@ -21,6 +22,9 @@ type Props = Pick<
   | 'transferScanRecipe'
   | 'setTransferScanRecipe'
   | 'scanTransferWithVision'
+  | 'namesPictures'
+  | 'replacedWords'
+  | 'putWordsBack'
 > & {
   slots: ComposeSlot[];
   assignFigure: ReturnType<typeof useComposeToolOrchestration>['assignFigure'];
@@ -40,6 +44,9 @@ export function ComposeToolImagesSection({
   scanTransferWithVision,
   transferScanRecipe,
   setTransferScanRecipe,
+  namesPictures,
+  replacedWords,
+  putWordsBack,
 }: Props) {
   const filledDonorCount = slots.slice(1).filter(slot => slot.file || slot.previewUrl).length;
   const canTransferScan = Boolean(slots[0]?.file || slots[0]?.previewUrl) && filledDonorCount > 0;
@@ -178,8 +185,16 @@ export function ComposeToolImagesSection({
       >
         <p className="text-sm font-medium text-[var(--text-primary)]">Transfer scan</p>
         <p className="type-caption text-[var(--text-muted)]">
-          Vision-reads every filled slot, then writes a transfer instruction into the prompt box.
+          Reads every filled picture, then writes an instruction that names what goes and what comes
+          into the prompt box.
         </p>
+        {namesPictures ? (
+          <p className="type-caption text-[var(--text-muted)]">
+            Writing your own? This model only swaps what the words name, so Castcut reads the
+            pictures when you queue and adds the names. Your words decide what moves; the choice
+            below counts only when they don’t say.
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {COMPOSE_TRANSFER_RECIPE_OPTIONS.map(option => (
             <ChipButton
@@ -204,6 +219,16 @@ export function ComposeToolImagesSection({
         >
           Scan all images → instruction
         </Button>
+        {replacedWords !== null ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="type-caption text-[var(--text-muted)]">
+              The scan replaced your instruction.
+            </p>
+            <StepButton size="sm" onClick={putWordsBack}>
+              Put my words back
+            </StepButton>
+          </div>
+        ) : null}
         {!canTransferScan ? (
           <p className="type-caption text-[var(--text-muted)]">
             Need Image 1 plus at least one of Images 2–4.

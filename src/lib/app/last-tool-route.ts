@@ -15,16 +15,26 @@ const FALLBACK_LANDING_CANDIDATES = [
   '/settings',
 ] as const;
 
-function isAllowedRoute(href: string): boolean {
-  const path = (href.split('?')[0] || '/').trim() || '/';
-  if (BLOCKED_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`))) {
-    return false;
+/** The address as a page of this app, resolved as a browser does, or null. */
+function pageHere(href: string): string | null {
+  const base = 'http://this-app.invalid';
+  if (!href.startsWith('/')) return null;
+  let url: URL;
+  try {
+    url = new URL(href, base);
+  } catch {
+    return null;
   }
-  return path.startsWith('/');
+  if (url.origin !== base || url.pathname.startsWith('//')) return null;
+  const path = url.pathname;
+  if (BLOCKED_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`))) {
+    return null;
+  }
+  return `${path}${url.search}${url.hash}`;
 }
 
 function routeAllowedForFeatures(href: string, allowed: AppFeatureId[] | 'all'): boolean {
-  const feature = featureForPath(href.split('?')[0] || '/');
+  const feature = featureForPath(href.split(/[?#]/)[0] || '/');
   if (!feature) {
     return true;
   }
@@ -52,8 +62,8 @@ export function resolveLandingRoute(input: {
   const candidates = [input.explicitNext, input.remembered, ...FALLBACK_LANDING_CANDIDATES];
 
   for (const candidate of candidates) {
-    const href = candidate?.trim();
-    if (!href || !isAllowedRoute(href) || isMissingNsfwGeneratorHref(href)) {
+    const href = pageHere(candidate?.trim() ?? '');
+    if (!href || isMissingNsfwGeneratorHref(href)) {
       continue;
     }
     if (routeAllowedForFeatures(href, allowed)) {
@@ -82,22 +92,18 @@ export function saveLastToolRoute(href: string): void {
   if (typeof window === 'undefined') {
     return;
   }
-  const trimmed = href.trim();
-  if (!isAllowedRoute(trimmed)) {
+  const page = pageHere(href.trim());
+  if (!page) {
     return;
   }
-  writeBrowserString(KEY, trimmed);
+  writeBrowserString(KEY, page);
 }
 
 export function loadLastToolRoute(): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  const value = readBrowserString(KEY)?.trim();
-  if (!value || !isAllowedRoute(value)) {
-    return null;
-  }
-  return value;
+  return pageHere(readBrowserString(KEY)?.trim() ?? '');
 }
 
 export function clearLastToolRoute(): void {

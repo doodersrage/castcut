@@ -66,7 +66,12 @@ export function usePromptResultTransforms(config: PromptResultActionsConfig, dep
   );
 
   const copyPromptPair = useCallback(
-    async (prompt: string, sport?: AthleticSport | null, explicitNegative?: string) => {
+    async (
+      prompt: string,
+      sport?: AthleticSport | null,
+      explicitNegative?: string,
+      anotherPictureLeads?: boolean
+    ) => {
       if (!prompt) {
         return;
       }
@@ -81,6 +86,7 @@ export function usePromptResultTransforms(config: PromptResultActionsConfig, dep
           explicitNegative,
           embeddingTokens: loadSettingsCache().shared.sessionEmbeddingTokens,
           turboEditStrength: loadSettingsCache().shared.turboEditStrength,
+          anotherPictureLeads,
         });
         const text = formatPromptPair({
           positive,
@@ -250,6 +256,7 @@ export function usePromptResultTransforms(config: PromptResultActionsConfig, dep
         identityLock?: boolean;
         identityLockStrength?: number;
         identityKind?: import('@/lib/prompt/compose-identity-lock').ComposeIdentityKind;
+        anotherPictureLeads?: boolean;
       }
     ) => {
       if (!prompt.trim()) {
@@ -292,7 +299,7 @@ export function usePromptResultTransforms(config: PromptResultActionsConfig, dep
         }
 
         setPipelineStatus('Copying prompt pair…');
-        await copyPromptPair(current, options?.sport);
+        await copyPromptPair(current, options?.sport, undefined, options?.anotherPictureLeads);
 
         if (options?.queueComfyUi) {
           setPipelineStatus('Queueing ComfyUI…');
@@ -310,6 +317,7 @@ export function usePromptResultTransforms(config: PromptResultActionsConfig, dep
             identityLock: options?.identityLock,
             identityLockStrength: options?.identityLockStrength,
             identityKind: options?.identityKind,
+            anotherPictureLeads: options?.anotherPictureLeads,
           });
           setPipelineStatus('Pipeline complete · pair copied · queued');
         } else {
