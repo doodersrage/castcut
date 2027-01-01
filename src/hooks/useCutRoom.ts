@@ -31,7 +31,7 @@ import { normalizeFilmCredits } from '@/lib/video/polish';
 import type { ShotSubtitleCue } from '@/lib/media/kind';
 import { planReel, type ReelLength } from '@/lib/video/cut-reel';
 import { requeueComfyJobFromEntry } from '@/lib/comfyui/requeue';
-import { loadSettingsCache } from '@/lib/settings/cache';
+import { loadSettingsCache, loadToolSettings } from '@/lib/settings/cache';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { startClipExtend, waitForClipExtend } from '@/lib/clip/extend';
 import type { CutGeneratedStatus } from '@/lib/video/cut-generate';
@@ -215,6 +215,7 @@ import {
   type MissingShotOutcome,
 } from '@/lib/film/cut-missing-export';
 import type { CutProblemsAction } from '@/components/CutProblemsDialog';
+import { lateCutClipFileLabel, withCutLateRender } from '@/lib/film/cut-late-result';
 import {
   isNarrationStopped,
   queueLabelWithUnread,
@@ -1539,33 +1540,37 @@ export function useCutRoom() {
   // first. It renders in the background (~2–3 min on H3); the film uses it once it is ready.
   const [bridgeBusy, setBridgeBusy] = useState<string | null>(null);
   const waitingBridges = useRef(new Set<string>());
-  /** A bridge's result, written without an undo step (the render is not an edit). */
+  /** A bridge's result, applied to the stored edit without an undo step (#828). */
   const settleBridge = useCallback(
     (key: string, patch: { status: CutBridgeStatus; url?: string }) => {
-      const bridgeExtra = stateRef.current.extras.find(
-        extra => extra.key === key && extra.kind === 'bridge'
-      );
-      if (!bridgeExtra || bridgeExtra.kind !== 'bridge') return;
-      const nextExtras = stateRef.current.extras.map(extra =>
-        extra.key === key ? { ...bridgeExtra, ...patch } : extra
-      );
-      // Ready: a hard cut out of it into the next shot (its last frame is that shot's first).
-      const options =
-        patch.status === 'ready'
-          ? {
-              ...stateRef.current.options,
-              shotEdits: {
-                ...stateRef.current.options.shotEdits,
-                shots: cutBridgeJoinEdits(
-                  stateRef.current.options.shotEdits?.shots,
-                  bridgeExtra.to,
-                  { ready: true }
-                ),
-              },
-            }
-          : stateRef.current.options;
-      stateRef.current = { ...stateRef.current, extras: nextExtras, options };
-      updateCut({ extras: nextExtras, options });
+      const stored = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE);
+      const outcome = withCutLateRender(stored, key, patch);
+      if (!outcome) {
+        if (patch.status === 'ready' && patch.url) {
+          pushSystemTrayMessage({
+            text: `A bridge finished after it was removed from the cut. It stays removed; its clip is ${lateCutClipFileLabel(patch.url)}.`,
+            tone: 'warning',
+            ttlMs: 0,
+            always: true,
+          });
+        }
+        return;
+      }
+      if (outcome.edit === stored) return;
+      if (outcome.targetGone && patch.status === 'ready' && patch.url) {
+        pushSystemTrayMessage({
+          text: `A bridge finished, but the shot it leads into was removed. Its clip is ${lateCutClipFileLabel(patch.url)}.`,
+          tone: 'warning',
+          ttlMs: 0,
+          always: true,
+        });
+      }
+      stateRef.current = {
+        ...stateRef.current,
+        extras: outcome.edit.extras ?? [],
+        options: outcome.edit.options ?? stateRef.current.options,
+      };
+      updateCut({ extras: outcome.edit.extras, options: outcome.edit.options });
     },
     [updateCut]
   );
@@ -2035,48 +2040,45 @@ export function useCutRoom() {
   const waitingExtends = useRef(new Set<string>());
   const settleExtend = useCallback(
     (key: string, patch: { status: CutGeneratedStatus; url?: string }) => {
-      const found = stateRef.current.extras.find(
-        extra => extra.key === key && extra.kind === 'extended'
-      );
-      if (!found || found.kind !== 'extended') return;
-      const settled = { ...found, ...patch };
-      const ready = patch.status === 'ready';
-      const playable = ready ? playableCutCopy(settled, stateRef.current.extras) : null;
-      const nextExtras = stateRef.current.extras.map(extra =>
-        extra.key === key ? (playable ?? settled) : extra
-      );
-      if (ready && !playable) {
-        // Nothing takes the original's place, so it stays in the film.
-        const file = new URL(patch.url ?? '', 'http://localhost').searchParams.get('filename');
+      const stored = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE);
+      const found = stored.extras?.find(extra => extra.key === key && extra.kind === 'extended');
+      const outcome = withCutLateRender(stored, key, patch, {
+        playableCopy: (settled, list) => playableCutCopy(settled, list),
+      });
+      if (!outcome) {
+        if (patch.status === 'ready' && patch.url) {
+          pushSystemTrayMessage({
+            text: `A longer copy or take finished after it was removed from the cut. It stays removed; its clip is ${lateCutClipFileLabel(patch.url)}.`,
+            tone: 'warning',
+            ttlMs: 0,
+            always: true,
+          });
+        }
+        return;
+      }
+      if (outcome.edit === stored) return;
+      if (outcome.unplayable && patch.status === 'ready') {
+        const label = found && found.kind === 'extended' && found.take ? 'new take' : 'longer copy';
         pushSystemTrayMessage({
-          text: `The ${found.take ? 'new take' : 'longer copy'} is ready, but Cut can’t play it yet. The film stays as it was. Its file is ${file || patch.url} in ComfyUI.`,
+          text: `The ${label} is ready, but Cut can’t play it yet. The film stays as it was. Its file is ${lateCutClipFileLabel(patch.url)}.`,
+          tone: 'warning',
+          ttlMs: 0,
+          always: true,
+        });
+      } else if (outcome.targetGone && patch.status === 'ready' && patch.url) {
+        pushSystemTrayMessage({
+          text: `A longer copy or take finished after its shot was removed. It stays removed; its clip is ${lateCutClipFileLabel(patch.url)}.`,
           tone: 'warning',
           ttlMs: 0,
           always: true,
         });
       }
-      const edits = stateRef.current.options.shotEdits;
-      const options = playable
-        ? {
-            ...stateRef.current.options,
-            shotEdits: {
-              ...edits,
-              shots: {
-                ...edits?.shots,
-                // It keeps the original's place and settings; the original sits out. Only a new take
-                // keeps the end trim: the seconds a longer copy adds are past it.
-                [key]: {
-                  ...edits?.shots?.[found.of],
-                  include: true,
-                  ...(found.take ? {} : { trimEndSec: undefined }),
-                },
-                [found.of]: { ...edits?.shots?.[found.of], include: false },
-              },
-            },
-          }
-        : stateRef.current.options;
-      stateRef.current = { ...stateRef.current, extras: nextExtras, options };
-      updateCut({ extras: nextExtras, options });
+      stateRef.current = {
+        ...stateRef.current,
+        extras: outcome.edit.extras ?? [],
+        options: outcome.edit.options ?? stateRef.current.options,
+      };
+      updateCut({ extras: outcome.edit.extras, options: outcome.edit.options });
     },
     [updateCut]
   );
