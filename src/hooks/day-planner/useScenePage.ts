@@ -83,7 +83,8 @@ import { daySlotsForScene } from '@/lib/day/scenes';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { unkeptTakeRemoveLoss } from '@/lib/day/shot-loss';
-import { addToTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
+import { withGalleryTrashCapNote } from '@/lib/gallery/gallery-loss';
+import { addToTrash, loadTrash, sceneTakeTrashItem, takeFromTrash } from '@/lib/gallery/trash';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
 type DayEngineView = ReturnType<typeof useDayPlannerToolOrchestration>;
@@ -818,16 +819,21 @@ export function useScenePage(
         addToTrash([trashItem]);
         writeStored(upsertScene(stored, removeSceneTake(scene, removeId)));
       };
+      const trashCount = loadTrash().length;
       // The kept take is what Cut and Make it move use: ask first (R7). Others act with Undo.
       if (take.id === active.keptTakeId) {
         const ok = await confirmAction({
           title: `Remove the kept take (take ${index + 1})?`,
-          body: [
-            'It stays in Recently deleted; ordinary takes stay in the Gallery and cuts from a scene’s master stay in ComfyUI’s output folder, but this shot has no kept take until you keep another.',
-            cutNoteFor(active),
-          ]
-            .filter(Boolean)
-            .join(' '),
+          body: withGalleryTrashCapNote(
+            [
+              'It stays in Recently deleted; ordinary takes stay in the Gallery and cuts from a scene’s master stay in ComfyUI’s output folder, but this shot has no kept take until you keep another.',
+              cutNoteFor(active),
+            ]
+              .filter(Boolean)
+              .join(' '),
+            trashCount,
+            1
+          ),
           confirmLabel: 'Remove take',
           tone: 'danger',
           testId: 'scene-remove-kept-confirm',
@@ -835,13 +841,15 @@ export function useScenePage(
         if (ok) act();
         return;
       }
+      const loss = unkeptTakeRemoveLoss(index + 1);
       void loseWithUndo({
         act,
         undo: () => {
           // Back under a new id: the one to remove when it asks after all.
           if (trashId) removeId = restoreTakeRef.current(trashId) ?? removeId;
         },
-        ...unkeptTakeRemoveLoss(index + 1),
+        text: loss.text,
+        ask: { ...loss.ask, kept: withGalleryTrashCapNote(loss.ask.kept ?? '', trashCount, 1) },
       });
     },
     [active, cutNoteFor, storedScenes, writeStored]
