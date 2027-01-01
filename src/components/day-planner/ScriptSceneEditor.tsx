@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
@@ -47,7 +46,6 @@ export default function ScriptSceneEditor({
   onRewrite?: (instruction: string) => Promise<string>;
 }) {
   const id = useId();
-  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(current);
   const [instruction, setInstruction] = useState('');
@@ -116,11 +114,11 @@ export default function ScriptSceneEditor({
             }
             setRefused(null);
             setEditing(false);
-            router.push(`${dest.pathname}${dest.search}${dest.hash}`);
+            window.location.assign(`${dest.pathname}${dest.search}${dest.hash}`);
           } else if (answer === 'alternate') {
             unsaved.current = null;
             setEditing(false);
-            router.push(`${dest.pathname}${dest.search}${dest.hash}`);
+            window.location.assign(`${dest.pathname}${dest.search}${dest.hash}`);
           }
         })
         .finally(() => {
@@ -133,7 +131,7 @@ export default function ScriptSceneEditor({
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('click', onClick, true);
     };
-  }, [dirty, router]);
+  }, [dirty]);
 
   if (!editing) {
     return (
