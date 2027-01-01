@@ -1,7 +1,7 @@
 'use client';
 
 import { SETTINGS_SYNCED_WITH_SERVER_EVENT } from '@/lib/settings/push-flush';
-import { loadSettingsCache } from '@/lib/settings/cache';
+import { loadSettingsCache, SETTINGS_CACHE_UPDATED_EVENT } from '@/lib/settings/cache';
 import { isPlayStoryLocked } from '@/lib/play/step-machine';
 
 import { loadLocalObservability } from '@/lib/server/local-observability';
@@ -9,8 +9,8 @@ import { loadLookPack } from '@/lib/look/pack';
 import { playEffectiveProgressLabel } from '@/lib/play/campaign';
 import { FILM_SCRIPT_EVENTS, readFilmScript } from '@/lib/play/film-script-client';
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import BrandMark from '@/components/BrandMark';
 import UiIcon from '@/components/ui/UiIcon';
 import AppStatusLine from '@/components/AppStatusLine';
@@ -21,8 +21,21 @@ import PlayContinueChip from '@/components/PlayContinueChip';
 import { canAccessNavFeature, useAuth } from '@/hooks/useAuth';
 import { useBottomDockRef } from '@/hooks/useBottomDockRef';
 import { featureForPath } from '@/lib/auth/features';
-import { APP_NAV_PROFILE_LINK, APP_NAV_SETTINGS_LINK } from '@/lib/app/nav-catalog';
-import { ROLEPLAY_FOCUS_ESCAPE_HREF, saveWorkspaceMode } from '@/lib/app/workspace-mode';
+import {
+  APP_NAV_PROFILE_LINK,
+  APP_NAV_SETTINGS_LINK,
+  type AppNavLink,
+} from '@/lib/app/nav-catalog';
+import { commandPaletteShortcutLabel, openCommandPalette } from '@/lib/app/command-palette-events';
+import { followNavClick, resolveNavHref } from '@/lib/app/nav-links';
+import { moreMenuTools, openablePages } from '@/lib/play/more-tools';
+import { CHARACTERS_UPDATED_EVENT, getCharacter } from '@/lib/character/os';
+import NotificationBell from '@/components/NotificationBell';
+import VisitedPageRecorder from '@/components/play/VisitedPageRecorder';
+import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
+import { useNavFavorites } from '@/hooks/useNavFavorites';
+import { usePluginNavLinks } from '@/hooks/usePluginNavLinks';
+import { useEndImpersonation } from '@/hooks/useEndImpersonation';
 import { galleryNavHref } from '@/lib/gallery/session-state';
 import { accentForPath } from '@/lib/app/tool-theme';
 import { loadActivePlayCampaign, PLAY_CAMPAIGN_UPDATED_EVENT } from '@/lib/play/campaign';
@@ -52,19 +65,86 @@ function tabIsActive(href: string, pathname: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** A menu item: full width, and a thumb's height below lg (phones and tablets). */
+const MENU_ITEM = `${ACTION_MENU_ITEM_CLASS} max-lg:!min-h-11 whitespace-nowrap`;
+
+/** One page under More's Tools heading, with its pin. */
+function ToolRow({
+  page,
+  active,
+  pinned,
+  onTogglePin,
+}: {
+  page: AppNavLink;
+  active: boolean;
+  pinned: boolean;
+  onTogglePin: () => void;
+}) {
+  const router = useRouter();
+  // The phone view opens on the film (as this menu always did), not on its Cast page.
+  const phoneView = page.href === '/m';
+  const baseHref = phoneView ? '/m/film' : page.href;
+  const href = resolveNavHref(baseHref, loadSettingsCache().shared.activeCharacterId);
+  return (
+    <div className="flex items-center gap-0.5" data-testid="more-tool">
+      <Link
+        href={href}
+        title={page.description}
+        aria-current={active ? 'page' : undefined}
+        data-testid={phoneView ? 'film-phone-view' : undefined}
+        className={`${MENU_ITEM} min-w-0 flex-1 aria-[current=page]:!bg-[var(--accent-muted)] aria-[current=page]:!text-[var(--accent-text)]`}
+        onClick={event => {
+          // A phone remembers it (lib/app/phone-view.ts).
+          if (phoneView) choosePhoneView();
+          followNavClick(event, href, baseHref, next => router.push(next));
+        }}
+      >
+        {page.label}
+      </Link>
+      <button
+        type="button"
+        // Beside the item: reached with Tab, and the menu stays open.
+        data-menu-aside
+        aria-pressed={pinned}
+        aria-label={`Pin ${page.label}`}
+        title={pinned ? 'Unpin' : 'Pin: show it first'}
+        className={`inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-sm transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] max-lg:min-h-11 max-lg:min-w-11 ${
+          pinned ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
+        }`}
+        onClick={event => {
+          event.stopPropagation();
+          onTogglePin();
+        }}
+      >
+        <span aria-hidden>{pinned ? '★' : '☆'}</span>
+      </button>
+    </div>
+  );
+}
+
+const MENU_RULE = 'my-1 border-t border-[var(--border-subtle)]';
+
+/** Castcut's one bar, on every page: the film's steps, the status line, alerts and More. */
 export default function PlayKioskShell() {
-  const dockRef = useBottomDockRef<HTMLElement>();
+  const dockRef = useBottomDockRef<HTMLElement>('app');
   const pathname = usePathname() ?? '/play';
   const galleryHref = galleryNavHref('/gallery');
   const accent = accentForPath(pathname);
   const auth = useAuth();
   const allowed = auth?.allowedFeatures ?? 'all';
+  const moreControls = useWorkspaceMode() === 'studio';
   const [firstFilmDone, setFirstFilmDone] = useState(false);
   const [progressLabel, setProgressLabel] = useState('Film · start');
+  const [castName, setCastName] = useState('');
   const moreMenu = useRef<ActionMenuHandle>(null);
+  const addedLinks = usePluginNavLinks(Boolean(auth));
+  const { favorites, toggleFavorite } = useNavFavorites();
+  const endImpersonation = useEndImpersonation();
 
   useEffect(() => {
     const refresh = () => {
+      const castId = loadSettingsCache().shared.activeCharacterId?.trim() || '';
+      setCastName((castId && getCharacter(castId)?.name?.trim()) || '');
       const metrics = loadPlayMetrics();
       const campaign = loadActivePlayCampaign(loadSettingsCache().shared.activeCharacterId);
       // Story's tab: after the first cut, or once a whole Day of stills has rendered.
@@ -88,9 +168,13 @@ export default function PlayKioskShell() {
     window.addEventListener('focus', refresh);
     // The picked Cast can land after mount (server sync): re-read whose film it is.
     window.addEventListener(SETTINGS_SYNCED_WITH_SERVER_EVENT, refresh);
-    for (const name of FILM_SCRIPT_EVENTS) window.addEventListener(name, refresh);
+    // The film's own changes, and whose film it is (the Cast list loads after the first paint).
+    const events = [...FILM_SCRIPT_EVENTS, CHARACTERS_UPDATED_EVENT, SETTINGS_CACHE_UPDATED_EVENT];
+    // Read a moment later: the Cast list is filled right after its news goes out.
+    const later = () => scheduleAfterCommit(refresh);
+    for (const name of events) window.addEventListener(name, later);
     return () => {
-      for (const name of FILM_SCRIPT_EVENTS) window.removeEventListener(name, refresh);
+      for (const name of events) window.removeEventListener(name, later);
       window.removeEventListener(PLAY_METRICS_UPDATED_EVENT, refresh);
       window.removeEventListener(PLAY_CAMPAIGN_UPDATED_EVENT, refresh);
       window.removeEventListener('storage', refresh);
@@ -102,12 +186,13 @@ export default function PlayKioskShell() {
   const visibleTabs = useMemo(
     () =>
       PLAY_KIOSK_TABS.filter(entry => {
-        if (entry.requiresFirstFilm && !firstFilmDone) {
+        // Story waits for the first film; with more controls it never did.
+        if (entry.requiresFirstFilm && !firstFilmDone && !moreControls) {
           return false;
         }
         return canAccessNavFeature(allowed, featureForPath(entry.href));
       }),
-    [allowed, firstFilmDone]
+    [allowed, firstFilmDone, moreControls]
   );
   // The bottom dock: the film's steps from 640 px to lg, the `phone` five below 640 px (Gallery
   // is both a phone tab and, from 640 px, a More item). CSS picks each width's set.
@@ -123,12 +208,32 @@ export default function PlayKioskShell() {
     [visibleTabs]
   );
   const settingsVisible = canAccessNavFeature(allowed, 'settings');
-  // More sits in the same row on phones — counted, or it wrapped onto a second row.
+  // Signed out (sign-in on): no tools, no alerts, a way to sign in — as the sidebar had it.
+  const signedOut = Boolean(auth?.authEnabled && !auth.user);
+  const ready = Boolean(auth && !auth.loading) && !signedOut;
+  const pages = useMemo(
+    () =>
+      ready
+        ? openablePages(addedLinks, href =>
+            canAccessNavFeature(allowed, featureForPath(href.split('?')[0] || '/'))
+          )
+        : [],
+    [ready, addedLinks, allowed]
+  );
+  const { pinned, tools } = useMemo(() => moreMenuTools(pages, favorites), [pages, favorites]);
+  const isPinned = (href: string) => pinned.some(page => page.href === href);
   const phoneMoreTabs = moreTabs.filter(entry => !entry.phone);
-  const colClass = dockGridColsClass(phoneTabCount, wideTabCount, phoneMoreTabs.length > 0);
+  // More sits in the same row on phones — counted, or it wrapped onto a second row. Always there:
+  // it is the phone's only way to Settings and the tools.
+  const colClass = dockGridColsClass(phoneTabCount, wideTabCount, true);
   // The More button is on phones only: a page under More there lights it up and names it.
   const moreOpenPage = phoneMoreTabs.find(entry => tabIsActive(entry.href, pathname));
-  const moreActive = Boolean(moreOpenPage);
+  // A tool's page lights it too, under its own word: a name like "Character stills" doesn't fit.
+  const openTool = [...tools, ...pinned].find(page =>
+    tabIsActive(page.href.split('?')[0] || '/', pathname)
+  );
+  const moreActive = Boolean(moreOpenPage ?? openTool);
+  const moreOpenName = (moreOpenPage ?? openTool)?.label;
   const deskTabs = useMemo(
     () => visibleTabs.filter(entry => entry.primary || entry.desk),
     [visibleTabs]
@@ -136,6 +241,11 @@ export default function PlayKioskShell() {
 
   return (
     <div data-accent={accent}>
+      {ready ? (
+        <Suspense fallback={null}>
+          <VisitedPageRecorder pages={pages} />
+        </Suspense>
+      ) : null}
       <header className="fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[color-mix(in_oklab,var(--bg-base)_88%,transparent)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2">
           <BrandMark size={28} />
@@ -164,14 +274,14 @@ export default function PlayKioskShell() {
               const active = tabIsActive(entry.href, pathname);
               const href = entry.href === '/gallery' ? galleryHref : entry.href;
               const firstAfterSteps = !entry.primary && deskTabs[index - 1]?.primary;
+              // Cast and Gallery are in More at 1024–1279 px: with the bell, the film's step, the
+              // tabs and Continue no longer fit there together.
               return (
                 <li
                   key={entry.href}
-                  className={
-                    firstAfterSteps
-                      ? 'ml-2 border-l border-[var(--border-subtle)] pl-3 lg:max-xl:ml-1 lg:max-xl:pl-1.5'
-                      : undefined
-                  }
+                  className={`${entry.primary ? '' : 'max-xl:hidden'} ${
+                    firstAfterSteps ? 'ml-2 border-l border-[var(--border-subtle)] pl-3' : ''
+                  }`}
                 >
                   <Link
                     href={href}
@@ -179,7 +289,7 @@ export default function PlayKioskShell() {
                     aria-current={active ? 'page' : undefined}
                     className={[
                       // Padded less at 1024–1279 px, where the status line needs the room (4C).
-                      'block rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium transition lg:max-xl:px-1.5',
+                      'block rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium transition lg:max-xl:px-1.5 xl:max-[90rem]:px-2',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                       active
                         ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
@@ -201,15 +311,29 @@ export default function PlayKioskShell() {
           {/* On a phone: the compact form, one tap opening the jobs panel, no ▾ (owner, #286 C). */}
           <AppStatusLine phoneCompact />
           <PlayContinueChip variant="secondary" />
+          {ready ? <NotificationBell opens="below" /> : null}
           <ActionMenu
             label="More"
             caret={false}
-            summaryClassName="ui-btn-secondary px-3 py-2 text-xs"
+            // On a phone the dock's own More opens it: the bell and the status need the room here.
+            summaryClassName="ui-btn-secondary px-3 py-2 text-xs max-sm:!hidden"
+            panelClassName="!min-w-[15rem] max-sm:top-7"
             handleRef={moreMenu}
             triggerTestId="play-kiosk-more"
             panelTestId="play-kiosk-more-menu"
           >
+            {castName ? (
+              <p
+                className="type-caption max-w-[14rem] shrink-0 truncate px-4 pt-1 text-[var(--text-muted)]"
+                data-testid="more-film-about"
+                title={castName}
+              >
+                Film about {castName}
+              </p>
+            ) : null}
             {moreTabs.map(entry => {
+              // Pinned: it is under Tools, first.
+              if (isPinned(entry.href)) return null;
               const href = entry.href === '/gallery' ? galleryHref : entry.href;
               const active = tabIsActive(entry.href, pathname);
               // A step is on the dock from 640 px (so in More on phones only); a phone tab is on
@@ -217,7 +341,7 @@ export default function PlayKioskShell() {
               const hide = [
                 entry.primary ? 'sm:!hidden' : '',
                 entry.phone ? 'max-sm:!hidden' : '',
-                entry.desk ? 'lg:!hidden' : '',
+                entry.desk ? 'xl:!hidden' : '',
               ]
                 .filter(Boolean)
                 .join(' ');
@@ -228,7 +352,7 @@ export default function PlayKioskShell() {
                   aria-current={active ? 'page' : undefined}
                   className={[
                     hide,
-                    ACTION_MENU_ITEM_CLASS,
+                    MENU_ITEM,
                     // The open page below lg (the desk's menu is unchanged).
                     active
                       ? 'max-lg:!bg-[var(--accent-muted)] max-lg:!text-[var(--accent-text)]'
@@ -241,35 +365,77 @@ export default function PlayKioskShell() {
                 </Link>
               );
             })}
-            {settingsVisible ? (
-              <Link href={APP_NAV_SETTINGS_LINK.href} className={ACTION_MENU_ITEM_CLASS}>
+            {pinned.length + tools.length > 0 ? (
+              <div
+                role="group"
+                aria-labelledby="more-tools-heading"
+                className="flex flex-col gap-0.5"
+                data-testid="more-tools"
+              >
+                <p id="more-tools-heading" className="type-overline px-4 pb-1 pt-2">
+                  Tools
+                </p>
+                {[...pinned, ...tools].map(page => (
+                  <ToolRow
+                    key={page.href}
+                    page={page}
+                    active={tabIsActive(page.href.split('?')[0] || '/', pathname)}
+                    pinned={isPinned(page.href)}
+                    onTogglePin={() => toggleFavorite(page.href)}
+                  />
+                ))}
+              </div>
+            ) : null}
+            <div className={MENU_RULE} role="separator" />
+            <button
+              type="button"
+              className={`${MENU_ITEM} !justify-between gap-3`}
+              data-testid="nav-search"
+              onClick={openCommandPalette}
+            >
+              Search or jump to…
+              <kbd className="ui-kbd" suppressHydrationWarning>
+                {commandPaletteShortcutLabel(
+                  typeof navigator === 'undefined' ? undefined : navigator.platform
+                )}
+              </kbd>
+            </button>
+            {settingsVisible && !isPinned(APP_NAV_SETTINGS_LINK.href) ? (
+              <Link href={APP_NAV_SETTINGS_LINK.href} className={MENU_ITEM}>
                 Settings
               </Link>
             ) : null}
-            <Link href={APP_NAV_PROFILE_LINK.href} className={ACTION_MENU_ITEM_CLASS}>
+            <Link href={APP_NAV_PROFILE_LINK.href} className={MENU_ITEM}>
               Profile
             </Link>
-            {/* The way back after Desk on a phone (lib/app/phone-view.ts). */}
-            <Link
-              href="/m/film"
-              className={`${ACTION_MENU_ITEM_CLASS} lg:!hidden`}
-              data-testid="film-phone-view"
-              onClick={() => choosePhoneView()}
-            >
-              Phone view
-            </Link>
-            <ReportBugLink className={ACTION_MENU_ITEM_CLASS} />
-            <Link
-              href={ROLEPLAY_FOCUS_ESCAPE_HREF}
-              className={`${ACTION_MENU_ITEM_CLASS} border-t !border-t-[var(--border-subtle)]`}
-              data-testid="film-all-tools"
-              onClick={() => {
-                // A real switch: Film sends "/" back to Play, so leaving it means Studio.
-                saveWorkspaceMode('studio');
-              }}
-            >
-              All tools
-            </Link>
+            <ReportBugLink className={MENU_ITEM} />
+            {auth?.authEnabled ? <div className={MENU_RULE} role="separator" /> : null}
+            {auth?.authEnabled && auth.user ? (
+              <>
+                <p
+                  className="type-caption max-w-[14rem] shrink-0 truncate px-4 pt-1 text-[var(--text-muted)]"
+                  title={auth.user.username}
+                >
+                  Signed in as {auth.user.username}
+                </p>
+                {auth.impersonating ? (
+                  <button
+                    type="button"
+                    className={MENU_ITEM}
+                    onClick={() => void endImpersonation()}
+                  >
+                    Exit impersonation
+                  </button>
+                ) : null}
+                <button type="button" className={MENU_ITEM} onClick={() => void auth.logout()}>
+                  Sign out
+                </button>
+              </>
+            ) : signedOut ? (
+              <Link href="/login" className={MENU_ITEM}>
+                Sign in
+              </Link>
+            ) : null}
           </ActionMenu>
         </div>
       </header>
@@ -313,30 +479,30 @@ export default function PlayKioskShell() {
               </li>
             );
           })}
-          {phoneMoreTabs.length > 0 ? (
-            <li className="sm:hidden">
-              <button
-                type="button"
-                data-active={moreActive ? 'true' : 'false'}
-                // The label names the open page; the name keeps "More".
-                aria-label={moreOpenPage ? `More, ${moreOpenPage.label} open` : undefined}
-                className={[
-                  'flex min-h-11 min-w-11 w-full flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
-                  // Above its neighbours: with no gap the next tab's fill would cover the ring.
-                  'relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
-                  moreActive
-                    ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
-                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-                ].join(' ')}
-                onClick={() => moreMenu.current?.open()}
-              >
-                <UiIcon name="more" size={20} />
-                <span className="text-xs font-medium min-[400px]:text-sm">
-                  {moreOpenPage ? moreOpenPage.label : 'More'}
-                </span>
-              </button>
-            </li>
-          ) : null}
+          <li className="sm:hidden">
+            <button
+              type="button"
+              aria-haspopup="true"
+              data-testid="play-kiosk-dock-more"
+              data-active={moreActive ? 'true' : 'false'}
+              // The label names the open page; the name keeps "More".
+              aria-label={moreOpenName ? `More, ${moreOpenName} open` : undefined}
+              className={[
+                'flex min-h-11 min-w-11 w-full flex-col items-center justify-center gap-0.5 rounded-[var(--radius-md)] px-0.5 py-1 text-center transition',
+                // Above its neighbours: with no gap the next tab's fill would cover the ring.
+                'relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
+                moreActive
+                  ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
+                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+              ].join(' ')}
+              onClick={() => moreMenu.current?.open()}
+            >
+              <UiIcon name="more" size={20} />
+              <span className="text-xs font-medium min-[400px]:text-sm">
+                {moreOpenPage ? moreOpenPage.label : 'More'}
+              </span>
+            </button>
+          </li>
         </ul>
       </nav>
     </div>

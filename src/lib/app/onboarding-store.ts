@@ -8,7 +8,7 @@ import {
   HEAL_READY_HREF,
   HEAL_READY_STEP,
 } from './setup-copy';
-import { appHasRoute } from './profile';
+import { APP_HAS_PLAY, appHasRoute } from './profile';
 
 export type OnboardingStep = {
   id: string;
@@ -80,7 +80,9 @@ const ALL_ONBOARDING_STEPS: Omit<OnboardingStep, 'done'>[] = [
   },
   {
     id: 'pin-tool',
-    label: 'Pin a favorite tool in the sidebar (☆)',
+    label: APP_HAS_PLAY
+      ? 'Pin a favorite tool in the More menu (☆)'
+      : 'Pin a favorite tool in the sidebar (☆)',
   },
 ];
 

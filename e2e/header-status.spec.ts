@@ -23,7 +23,7 @@ import {
 test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
   await ensureAuthenticated(page);
-  // The Film kiosk's header (the Studio sidebar keeps its own chips).
+  // The Film kiosk's header (on every page).
   await ensureFilmWorkspace(page);
 });
 
@@ -441,7 +441,8 @@ test('phone 390: every state, the compact form, whole, inside the header, no ▾
     const [box, headerBox, more] = await Promise.all([
       compact.boundingBox(),
       header.boundingBox(),
-      page.getByTestId('play-kiosk-more').boundingBox(),
+      // More is the dock's there; the bell ends the header's row.
+      page.getByTestId('notification-bell').boundingBox(),
     ]);
     // Inside the header, up and down as well as across; a thumb's tap area.
     expect.soft(box!.y, `${at}: inside the header (top)`).toBeGreaterThanOrEqual(headerBox!.y - 0.5);
@@ -451,7 +452,7 @@ test('phone 390: every state, the compact form, whole, inside the header, no ▾
     expect.soft(box!.x, `${at}: on screen`).toBeGreaterThanOrEqual(0);
     expect.soft(box!.height, `${at}: a thumb's tap area`).toBeGreaterThanOrEqual(44);
     expect.soft(box!.width, `${at}: a thumb's tap area`).toBeGreaterThanOrEqual(44);
-    expect.soft(more!.x + more!.width, `${at}: More on screen`).toBeLessThanOrEqual(PHONE.width);
+    expect.soft(more!.x + more!.width, `${at}: the bell on screen`).toBeLessThanOrEqual(PHONE.width);
     headerHeight ??= headerBox!.height;
     expect.soft(headerBox!.height, `${at}: the header's height`).toBe(headerHeight);
     const overflow = await page.evaluate(

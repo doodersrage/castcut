@@ -11,7 +11,7 @@ import PlayContinueChip from '@/components/PlayContinueChip';
 import PlayHabitNudgeBanner from '@/components/PlayHabitNudgeBanner';
 import PlayGalleryEmptyPanel from '@/components/play/PlayGalleryEmptyPanel';
 import PlayChecksReadinessRows from '@/components/play/PlayChecksReadinessRows';
-import PlayStudioFilmContext from '@/components/play/PlayStudioFilmContext';
+import ImpersonationNotice from '@/components/play/ImpersonationNotice';
 import ReadyToCutBanner from '@/components/play/ReadyToCutBanner';
 import PlayGuideMeSetting from '@/components/play/PlayGuideMeSetting';
 import { ScriptNotOnServerNotice } from '@/components/day-planner/ScriptNotOnServerNotice';
@@ -62,8 +62,8 @@ registerAppSlot('shell.overlays', 'play-clip-background', ClipBackgroundHost, 1)
 // Motion brush (opened by clip/motion-open.ts from a Gallery still's Make it move).
 registerAppSlot('shell.overlays', 'play-motion-brush', MotionBrushHost, 2);
 
-// Studio sidebar: the film in progress (Cast, progress, next step, back to Film).
-registerAppSlot('nav.top', 'play-film-context', PlayStudioFilmContext, 0);
+// Any page: an administrator is viewing the app as someone else.
+registerAppSlot('shell.banners', 'impersonation', ImpersonationNotice, -1);
 
 // Profile → Appearance: "Guide me through the steps" (habit nudge, countdowns, celebrate).
 registerAppSlot('profile.preferences', 'play-guide-me', PlayGuideMeSetting, 0);

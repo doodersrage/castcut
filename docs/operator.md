@@ -37,7 +37,7 @@ The shortest path from a blank install to a character reel:
 3. **Rate** — In Gallery, favorite or rate the still/clip so avoidance and recommender learn.
 4. **Cast** — Create a character on **Play** (or save a look from Generate / Character home / Story). Continue the reel with Outfit / Short / Story as needed.
 
-Stay in **Simple** for Essentials (Dashboard, Generate, Cast, Story, Gallery, Queue). Studio history, Video, Refine, and specialty Scene tools sit under **More tools** / ⌘K.
+The film's steps, Cast and Gallery are in the top bar on every page; Video, Refine, Compose and the other tools sit under **More**.
 
 ### UX updates (1.3.x+)
 
@@ -51,7 +51,7 @@ Recent releases tightened first-run and day-to-day polish:
 - **Phone film loop** — `/m` (Phone view) is a first-class Cast → Outfit → Short → Cut path, with Story after the first cut (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
 - **Vision uploads** — Scan with vision and Image → Prompt send JSON data URLs (avoids intermittent multipart FormData parse failures).
 - **Simple Essentials** — Studio history moved under More; Outfit / Short / Look preferred near the top of More.
-- **Film happy path** — Film workspace sidebar lists Film + Look before Outfit/Short; lean chrome collapses draft-preview and animate extras until you open them.
+- **Film happy path** — the top bar lists the film's steps in order; lean chrome collapses draft-preview and animate extras until you open them.
 
 ### Play / Film walkthrough
 

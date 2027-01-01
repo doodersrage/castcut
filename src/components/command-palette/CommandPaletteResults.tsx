@@ -1,6 +1,7 @@
 import BrandStudioIllustration from '@/components/BrandStudioIllustration';
 import { isNavFavorite, toggleNavFavorite } from '@/lib/app/nav-favorites';
 import type { CommandItem } from '@/components/command-palette/types';
+import { APP_HAS_PLAY } from '@/lib/app/profile';
 import { Button } from '@/components/ui/Button';
 
 type CommandPaletteResultsProps = {
@@ -63,7 +64,15 @@ export default function CommandPaletteResults({
                   <Button
                     variant="quiet"
                     type="button"
-                    aria-label={favorited ? 'Unpin from sidebar' : 'Pin to sidebar'}
+                    aria-label={
+                      APP_HAS_PLAY
+                        ? favorited
+                          ? 'Unpin from More'
+                          : 'Pin to More'
+                        : favorited
+                          ? 'Unpin from sidebar'
+                          : 'Pin to sidebar'
+                    }
                     title={favorited ? 'Unpin' : 'Pin'}
                     className="shrink-0 rounded-[var(--radius-md)] px-2 py-2 text-sm transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
                     onClick={event => {

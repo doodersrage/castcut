@@ -12,7 +12,7 @@ Next.js App Router under `src/app/`, shared UI in `src/components/`, domain logi
 | **Server (`src/app/api/**`)** | LLM calls, ComfyUI `/prompt` proxy + inject/preflight, auth/session/ACL, optional SQLite under `PROMPT_DATA_DIR` |
 | **Edge gate**                 | `src/proxy.ts` — auth, rate limit, usage log before route handlers                                               |
 
-Shell (`src/app/layout.tsx`) wraps pages with `AuthProvider`, `AppNav`, gallery background poller, and storage sync.
+Shell (`src/app/layout.tsx`) wraps pages with `AuthProvider`, the top bar (`PlayKioskShell`; Prompt Studio, which passes none, gets the `AppNav` sidebar), gallery background poller, and storage sync.
 
 ## Persistence
 
@@ -130,7 +130,7 @@ Roles (`src/lib/auth/types.ts`): `admin` | `user` | `viewer`.
 
 Feature IDs and page/API maps: `src/lib/auth/features.ts` (e.g. `/` → `generate`, `/api/comfyui` → `comfyui-api`, LLM routes → `llm-api`).
 
-Gate path: `src/proxy.ts` → `authorizeAppRequest` (`src/lib/auth/access.ts`). Nav filters by `allowedFeatures` from `/api/auth/session` (`src/hooks/useAuth.tsx`, `src/components/AppNav.tsx`).
+Gate path: `src/proxy.ts` → `authorizeAppRequest` (`src/lib/auth/access.ts`). Nav filters by `allowedFeatures` from `/api/auth/session` (`src/hooks/useAuth.tsx`, `src/lib/play/more-tools.ts` for the More menu, `src/components/AppNav.tsx` for Prompt Studio's sidebar).
 
 Session cookie `prompt-studio-session`; also Bearer / `x-prompt-api-token` / per-user API keys.
 
@@ -149,7 +149,7 @@ Client Dexie manifests (`src/lib/plugin/manifest.ts`) plus an optional **server 
 }
 ```
 
-- Nav merges into the sidebar catalog
+- Nav merges into the catalog the More menu (Prompt Studio: the sidebar) reads
 - Browser queue hooks run via `runPluginQueuePreflight` before Comfy queue
 - **Server** plugins with privileges run inside `queuePromptToComfyUi` (`queue-preflight` / `queue-post`) with allowlisted prompt / params / workflow JSON rewrite
 - Custom tools render at `/plugins/[id]` (`src/app/plugins/[id]/page.tsx`)

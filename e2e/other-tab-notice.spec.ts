@@ -9,7 +9,7 @@ import { isolateServerStorage } from './helpers/storage';
 
 const notice = (page: Page) => page.getByTestId('other-tab-notice');
 
-/** `film`: in Film view, with its own fixed header; the desk pages have the sidebar. */
+/** `film`: with fewer controls, as a new install has it. */
 async function open(page: Page, path: string, film = false): Promise<Page> {
   await isolateServerStorage(page);
   await ensureAuthenticated(page);
