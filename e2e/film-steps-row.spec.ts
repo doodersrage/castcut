@@ -156,8 +156,6 @@ test('a Cast with a script: its own row, what each step made, and where each ope
   await expect(run).toHaveAttribute('data-warn', 'true');
   await expect(page.getByTestId('play-campaign-step-run')).toHaveAttribute('data-state', 'current');
   await expect(page.getByTestId('play-campaign-step-cut-made')).toHaveText('0 of 3 shots kept');
-  // The top bar's line counts the script's steps.
-  await expect(page.locator('header').getByText('Film · 3 of 4 · Run')).toBeVisible();
 
   // Run continues on Script's run panel for this script (keyboard: focus and Enter).
   const continueRun = page.getByRole('button', { name: 'Continue: Run' });

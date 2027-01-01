@@ -92,10 +92,8 @@ for (const [name, size] of [['desk', DESK]] as const) {
         'ComfyUI ready · nothing rendering'
       );
       await expect(line).toHaveAccessibleName('ComfyUI ready, nothing rendering. Open the Queue');
-      // Nothing going: no ▾. Where the film is (Film item 3) stays under the name from sm up;
-      // on a phone the bottom tabs mark the step.
+      // Nothing going: no ▾.
       await expect(page.locator('[data-testid="active-jobs-chip"]:visible')).toHaveCount(0);
-      await expect(page.getByTestId('play-kiosk-progress')).toHaveText(/^Film · /);
       await expectFits(page, size.width);
 
       await expect(async () => {
@@ -234,9 +232,8 @@ for (const width of [1024, 1280, 1440] as const) {
       await expect(line).toHaveAttribute('data-tone', tone, { timeout: 20_000 });
       await expect(page.locator('header [data-testid="play-continue-chip"]:visible')).toHaveCount(1);
       await page.waitForTimeout(300);
-      // Where the film is (Film item 3) stays beside the line, whole.
-      const caption = page.getByTestId('play-kiosk-progress');
-      await expect(caption).toHaveText(/^Film · /);
+      // The app's name stays beside the line, whole.
+      const caption = page.getByTestId('app-name');
       expect(
         await caption.evaluate(n => n.scrollWidth <= n.clientWidth),
         `${width} ${next}: caption whole`
@@ -335,7 +332,7 @@ for (const width of [1024, 1280, 1440] as const) {
       await expect(continueChip).toHaveCount(1);
       await page.waitForTimeout(300);
       const [caption, film, last, lineBox, cont] = await Promise.all([
-        page.getByTestId('play-kiosk-progress').boundingBox(),
+        page.getByTestId('app-name').boundingBox(),
         tabs.first().boundingBox(),
         tabs.last().boundingBox(),
         wrap.boundingBox(),
@@ -348,7 +345,7 @@ for (const width of [1024, 1280, 1440] as const) {
         .toBeLessThan(film!.x);
       expect
         .soft(
-          await page.getByTestId('play-kiosk-progress').evaluate(n => n.scrollWidth <= n.clientWidth),
+          await page.getByTestId('app-name').evaluate(n => n.scrollWidth <= n.clientWidth),
           `${at}: caption whole`
         )
         .toBe(true);

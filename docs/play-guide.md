@@ -83,7 +83,7 @@ is always left out, so making a short doesn't switch the row. An older short's s
 told apart from a written one, though, so it can switch the row. When a film names its own script,
 this rule will go.
 
-With a script, the header counts its four steps (*Film · 3 of 4 · Run*). Cut is never marked done
+With a script, the Film page counts its four steps. Cut is never marked done
 on that row, because nothing records that a script was cut. The Outfit count comes from each
 person's kept outfit; a wardrobe plan comes with a later Outfit change. If the scripts can't be
 read, the row stays the Short's and says so.

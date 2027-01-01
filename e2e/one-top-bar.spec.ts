@@ -70,7 +70,7 @@ for (const [controls, prepare] of [
 }
 
 for (const width of [1440, 1100]) {
-  test(`at ${width} px the steps are in the same place on every page, with Continue or without, whatever the film's line says`, async ({
+  test(`at ${width} px the steps are in the same place on every page, with Continue or without, and the name says no step`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -84,7 +84,6 @@ for (const width of [1440, 1100]) {
     const film = page
       .getByRole('navigation', { name: 'Film sections' })
       .getByRole('link', { name: 'Film', exact: true });
-    const line = page.getByTestId('play-kiosk-progress');
     const at: Record<string, number> = {};
     const chips: Record<string, number> = {};
     for (const path of ['/compose', '/cut', '/play']) {
@@ -94,12 +93,8 @@ for (const width of [1440, 1100]) {
       await page.waitForTimeout(500);
       chips[path] = await page.locator('header [data-testid="play-continue-chip"]:visible').count();
       at[path] = Math.round((await film.boundingBox())!.x);
-      // The shortest and the longest the line can be (lib/play/step-machine.ts).
-      for (const words of ['Film', 'Film · Outfit (optional)']) {
-        await line.evaluate((node, text) => (node.textContent = text), words);
-        at[`${path} ${words}`] = Math.round((await film.boundingBox())!.x);
-        expect(await line.evaluate(n => n.scrollWidth <= n.clientWidth), `${words}: whole`).toBe(true);
-      }
+      // The highlighted step says where you are; "Film · 3 of 3 · Cut" said it again.
+      await expect(page.locator('header').getByText(/^Film · /)).toHaveCount(0);
     }
     expect(new Set(Object.values(chips)).size, `with and without Continue: ${JSON.stringify(chips)}`).toBe(2);
     expect(new Set(Object.values(at)).size, JSON.stringify(at)).toBe(1);
