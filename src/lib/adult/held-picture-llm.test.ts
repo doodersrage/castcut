@@ -14,6 +14,11 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:t
 import sharp from 'sharp';
 
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+// Image → Prompt and ControlNet answer only in Prompt Studio, which wraps these route files: asked
+// here as it runs them (studio-only-route.test.ts has Castcut's answer).
+mock.module('../server/studio-only-route', {
+  namedExports: { studioOnlyRoute: <T>(handler: T) => handler },
+});
 
 import { closeStudioDb } from '../sqlite/studio-db';
 import { markEntryConfirmed } from './server-verdict-server';

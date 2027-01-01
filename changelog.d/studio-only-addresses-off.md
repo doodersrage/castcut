@@ -1,0 +1,1 @@
+- Six server addresses that only Prompt Studio uses (ControlNet, Logo, Image → Prompt, Background, Pet, Fantasy) are off in Castcut. A script that calls one gets "not in Castcut".

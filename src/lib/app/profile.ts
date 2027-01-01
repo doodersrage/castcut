@@ -74,3 +74,13 @@ export function appHasRoute(href: string): boolean {
 export function appOffersRoute(href: string): boolean {
   return appHasRoute(href);
 }
+
+/** API routes only Prompt Studio's pages use: off in Castcut (lib/server/studio-only-route.ts). */
+export const STUDIO_ONLY_API_ROUTES: readonly string[] = [
+  '/api/background',
+  '/api/controlnet',
+  '/api/fantasy',
+  '/api/image-prompt',
+  '/api/logo',
+  '/api/pet',
+];
