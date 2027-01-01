@@ -216,6 +216,7 @@ export function releaseInterruptedStoryWrites(
       };
     }
     if (beat.stillStatus !== 'writing' || beat.prompt?.trim()) return beat;
+    if (writtenHere.has(storyBeatKey(beat))) return beat;
     changed = true;
     return {
       ...beat,

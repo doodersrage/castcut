@@ -235,4 +235,30 @@ describe('a scene left writing by a closed page', () => {
     assert.equal(released!.stillTakeIndex, 0);
     assert.equal(released!.promptId, 'p1');
   });
+
+  it('first still still being written in this tab is NOT called interrupted (#922)', async () => {
+    const {
+      forgetStillsWrittenHereForTest,
+      noteStillWrittenHere,
+      releaseInterruptedStoryWrites,
+      stillWriteEnded,
+    } = await import('../../hooks/roleplay/story-beat-edit');
+    const writingFirst = {
+      id: 'first-in-tab',
+      at: 100,
+      title: 'First',
+      blurb: 'first',
+      stillStatus: 'writing' as const,
+    };
+    noteStillWrittenHere(writingFirst);
+    try {
+      assert.equal(releaseInterruptedStoryWrites([writingFirst], 500), null);
+    } finally {
+      stillWriteEnded(writingFirst);
+    }
+    forgetStillsWrittenHereForTest();
+    const [released] = releaseInterruptedStoryWrites([writingFirst], 500)!;
+    assert.equal(released?.stillStatus, 'error');
+    assert.equal(released?.stillWriteInterrupted, true);
+  });
 });
