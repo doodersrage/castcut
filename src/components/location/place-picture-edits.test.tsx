@@ -18,10 +18,16 @@ import {
 // sets is in the next tree.
 let states: unknown[] = [];
 let at = 0;
+// What a component does when it is closed (its effects' cleanups).
+let closing: Array<() => void> = [];
 mock.module('react', {
   namedExports: {
     ...Object.fromEntries(Object.entries(React).filter(([key]) => key !== 'default')),
     useRef: (current: unknown) => ({ current }),
+    useEffect: (effect: () => void | (() => void)) => {
+      const close = effect();
+      if (close) closing.push(close);
+    },
     useState: (initial: unknown) => {
       const index = at++;
       if (!(index in states)) states[index] = initial;
@@ -128,6 +134,7 @@ beforeEach(() => {
   });
   resetBrowserStorageCache();
   states = [];
+  closing = [];
   notices.length = 0;
   updateSlot.mock.resetCalls();
   saveLocation(cafe);
@@ -193,6 +200,30 @@ for (const { way, page, start, gone } of ways) {
     });
   });
 }
+
+describe("a photo added on a Short's card that is closed meanwhile", () => {
+  const addAndClose = async () => {
+    pick(shortCard(), 'day-slot-setting-photo-input');
+    await settle();
+    closing.forEach(close => close());
+  };
+
+  it('still goes onto the place', async () => {
+    await addAndClose();
+    finish('new.png');
+    await settle();
+    assert.equal(stored()?.photo, 'new.png');
+    assert.deepEqual(notices, []);
+  });
+
+  it('says so in a notice when the place was deleted', async () => {
+    await addAndClose();
+    deleteLocation(cafe.id, []);
+    finish('new.png');
+    await settle();
+    assert.deepEqual(notices, ["The photo wasn't kept: Corner café was deleted meanwhile."]);
+  });
+});
 
 it("a Short's card doesn't say what was done to a photo it couldn't keep", async () => {
   pick(shortCard(), 'day-slot-setting-photo-input');

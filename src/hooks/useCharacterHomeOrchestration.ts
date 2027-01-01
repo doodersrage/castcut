@@ -374,8 +374,16 @@ export function useCharacterHomeOrchestration(characterId: string) {
         setLookPackStatus('That file is not a Castcut look pack.');
         return;
       }
-      addCharacterLookPack(character.id, portable.name || 'Imported look', portable.pack);
-      setLookPackStatus(`Imported "${portable.name || 'look pack'}".`);
+      let saved: ReturnType<typeof addCharacterLookPack>;
+      try {
+        saved = addCharacterLookPack(character.id, portable.name || 'Imported look', portable.pack);
+      } catch (err) {
+        setLookPackStatus(err instanceof Error ? err.message : 'Could not import look pack.');
+        return;
+      }
+      const entry = saved ? lookPacksOf(saved)[0] : undefined;
+      const importedName = entry?.name || portable.name || 'look pack';
+      setLookPackStatus(`Imported "${importedName}".`);
     });
   };
 

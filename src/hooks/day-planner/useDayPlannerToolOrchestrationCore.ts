@@ -1178,7 +1178,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
     sync();
     return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, sync);
-  }, [anotherCastsBoard, shared.activeCharacterId, updateToolSettings]);
+  }, [anotherCastsBoard, stillsOwner, shared.activeCharacterId, updateToolSettings]);
 
   const wardrobeLabelFor = useCallback(
     (wardrobeId?: string) =>

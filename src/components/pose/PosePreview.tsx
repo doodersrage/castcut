@@ -233,8 +233,22 @@ export default function PosePreview({
     onChange({ poseCamera: cameraChoiceIsSet(next) ? next : undefined });
   };
 
+  const poseKey = JSON.stringify([picks.poseLayout, picks.poseVariant, picks.posePhoto]);
+  const mountedRef = useRef(true);
+  const latestPoseKeyRef = useRef(poseKey);
+  useEffect(() => {
+    latestPoseKeyRef.current = poseKey;
+  });
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const readPhoto = async (file: File | undefined) => {
     if (!file) return;
+    const startPoseKey = poseKey;
     setPhotoBusy(true);
     setPhotoError(false);
     setPhotoStatus('Reading the pose…');
@@ -242,16 +256,25 @@ export default function PosePreview({
       // Loaded on demand: pulls in ComfyUI upload + DWPose.
       const { readPoseFromPhoto } = await import('@/lib/pose/library-import');
       const { pose, note } = fitPhotoPoseToHeadcount(await readPoseFromPhoto(file), photoPeople);
+      if (!mountedRef.current || latestPoseKeyRef.current !== startPoseKey) {
+        if (mountedRef.current) {
+          setPhotoError(true);
+          setPhotoStatus('The pose changed while reading the photo — not applied.');
+        }
+        return;
+      }
       onChange({ posePhoto: pose, poseLayout: undefined, poseVariant: undefined });
       if (thumbUrlRef.current) URL.revokeObjectURL(thumbUrlRef.current);
       thumbUrlRef.current = URL.createObjectURL(file);
       setPhotoThumb({ url: thumbUrlRef.current, pose });
       setPhotoStatus(note);
     } catch (error) {
-      setPhotoError(true);
-      setPhotoStatus(error instanceof Error ? error.message : 'Could not read that photo.');
+      if (mountedRef.current) {
+        setPhotoError(true);
+        setPhotoStatus(error instanceof Error ? error.message : 'Could not read that photo.');
+      }
     } finally {
-      setPhotoBusy(false);
+      if (mountedRef.current) setPhotoBusy(false);
     }
   };
 
