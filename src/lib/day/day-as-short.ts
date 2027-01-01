@@ -1270,6 +1270,59 @@ export function sceneMoodOf(
   };
 }
 
+/** A Shot's scene in its script, and who says her lines there. Null: not in it. */
+function ownMomentScene(
+  script: Pick<SavedScript, 'id' | 'source' | 'castMap'>,
+  scene: Pick<SavedScene, 'castId' | 'fromScript'>
+) {
+  const link = scene.fromScript;
+  if (!link || link.scriptId !== script.id) return null;
+  const own = parseScript(script.source).scenes.find(entry => entry.id === link.sceneId);
+  if (!own) return null;
+  const mapped = Object.entries(script.castMap ?? {})
+    .filter(([, id]) => id === scene.castId)
+    .map(([speaker]) => speaker.toUpperCase());
+  // No one cast yet (Who's who): a card's moment has only her lines — its first speaker is her.
+  const first = own.elements.find(element => element.kind === 'dialogue')?.speaker?.toUpperCase();
+  const leads = mapped.length ? mapped : first ? [first] : [];
+  const said = own.elements.find(
+    element => element.kind === 'dialogue' && leads.includes((element.speaker ?? '').toUpperCase())
+  )?.text;
+  return { own, leads, said };
+}
+
+/**
+ * What a Shot's script says now where the saved Shot says something else: the heading, the beat,
+ * her line ('': nothing there). "Keep this page's" writes over all three (shortScriptWithCard), so
+ * the question shows them. Pure.
+ */
+export function momentInScriptNow(
+  script: Pick<SavedScript, 'id' | 'source' | 'castMap'>,
+  scene: Pick<SavedScene, 'castId' | 'slot' | 'fromScript'>
+): Partial<Record<MomentField, string>> {
+  const found = ownMomentScene(script, scene);
+  if (!found) return {};
+  const { slot } = scene;
+  const flat = (text: string | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const { heading } = found.own;
+  const actions = found.own.elements.filter(element => element.kind === 'action');
+  const beat = flat(actions[0]?.text);
+  const all = flat(actions.map(element => element.text).join(' '));
+  const line = flat(found.said);
+  const saved = flat(slot.sceneHints);
+  // A card without a beat is written as "She is here."
+  const sameBeat = saved
+    ? saved === beat || saved === all
+    : !beat || /^.{1,80} is here\.$/.test(all);
+  return {
+    ...(heading === dayMomentHeading(slot) || heading === longMomentHeading(slot)
+      ? {}
+      : { heading }),
+    ...(sameBeat ? {} : { beat }),
+    ...(line === flat(slot.line) ? {} : { line }),
+  };
+}
+
 /**
  * "Keep this page's" on a Short card's pending edit (Scene revision design, step 3): the card's
  * heading, beat and line — now the Scene's shot — written into its short's script as well, in
@@ -1282,22 +1335,11 @@ export function shortScriptWithCard(
   scene: Pick<SavedScene, 'id' | 'castId' | 'slot' | 'fromScript'>,
   now = Date.now()
 ): SavedScript | null {
-  const link = scene.fromScript;
-  if (!link || link.scriptId !== script.id) return null;
-  const own = parseScript(script.source).scenes.find(entry => entry.id === link.sceneId);
-  if (!own) return null;
-  const mapped = Object.entries(script.castMap ?? {})
-    .filter(([, id]) => id === scene.castId)
-    .map(([speaker]) => speaker.toUpperCase());
-  // No one cast yet (Who's who): a card's moment has only her lines — its first speaker is her.
-  const first = own.elements.find(element => element.kind === 'dialogue')?.speaker?.toUpperCase();
-  const leads = mapped.length ? mapped : first ? [first] : [];
+  const found = ownMomentScene(script, scene);
+  if (!found) return null;
+  const { own, leads, said } = found;
   const leadCue = leads[0] ?? 'HER';
   const speakers = leads.length ? leads : [leadCue];
-  const said = own.elements.find(
-    element =>
-      element.kind === 'dialogue' && speakers.includes((element.speaker ?? '').toUpperCase())
-  )?.text;
   const lines = script.source.split('\n');
   const patched = patchedMomentScene(lines, own, {
     heading: dayMomentHeading(scene.slot),
@@ -1318,7 +1360,7 @@ export function shortScriptWithCard(
     ...(script.shots
       ? {
           shots: script.shots.map(shot =>
-            shot.madeSceneId === scene.id && shot.sceneId === link.sceneId
+            shot.madeSceneId === scene.id && shot.sceneId === scene.fromScript?.sceneId
               ? {
                   ...shot,
                   ...(beat ? { action: beat.slice(0, 400) } : {}),
