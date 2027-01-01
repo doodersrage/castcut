@@ -277,15 +277,11 @@ describe("Shorts of different Casts in two copies of the settings", () => {
     assert.deepEqual(Object.keys(cleared.parkedDays ?? {}), ['mia']);
   });
 
-  it('a Short with a script emptied while its Cast is open doesn’t come back', () => {
-    const theirs = { slots: slots('mia'), ...pictures('mia'), parkedDays: { nora: away('nora') } };
-    const emptied = { slots: [], stills: [], shortLinkedFor: ['mia'] };
-    const day = joined(emptied, theirs, 'mia');
-    assert.deepEqual(day.slots, []);
-    assert.deepEqual(Object.keys(day.parkedDays ?? {}), ['nora']);
-    // Not hers: she was opened here with the last Cast's cards, and her Short is on the other side.
-    const left = { slots: slots('ivy'), shortLinkedFor: ['mia'], parkedDays: { ivy: away('ivy') } };
-    assert.deepEqual(Object.keys(joined(left, theirs, 'mia').parkedDays ?? {}).sort(), ['ivy', 'mia', 'nora']);
+  it('a Cast only noted as opened here, with a blank board, still gets their Short from the other side', () => {
+    // Short notes a Cast by itself soon after they are opened, also when there is nothing to keep.
+    const mine = { slots: [], stills: [], shortLinkedFor: ['mia'] };
+    const day = joined(mine, { slots: slots('mia'), ...pictures('mia') }, 'mia');
+    assert.deepEqual(Object.keys(day.parkedDays ?? {}), ['mia']);
   });
 
   it('that a Short once had its script comes with it, for the Casts added', () => {

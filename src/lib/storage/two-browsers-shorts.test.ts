@@ -327,6 +327,33 @@ describe('two browsers with different Casts keep every Short', () => {
     });
   }
 
+  it('a Short put away by the server as the other browser stored it reads whole before it is opened', async () => {
+    const app = await begin();
+    const { castFileDay } = await import('../cast/transfer');
+    const { normalizeSavedScenes, sendSceneToDayPatch } = await import('../day/scenes');
+    const way = { lora: false, script: true };
+    await fill(app, 'B', ['nora'], way);
+    ahead += 10 * MINUTE;
+    await fill(app, 'A', ['mia'], way);
+    await start(app, 'A');
+    await save(app);
+    ahead += 10 * MINUTE;
+    await start(app, 'B');
+    const said = (slots: unknown) =>
+      (slots as Array<{ sceneHints?: string }>).map(slot => slot.sceneHints).filter(Boolean);
+    const both = ['nora pours tea, morning', 'nora pours tea, evening'];
+    assert.deepEqual(said(castFileDay(day(app).parkedDays?.nora)?.slots), both, 'her Cast file');
+    // One of her Shots sent to her Short leaves its other moments as they are.
+    const shot = normalizeSavedScenes(app.cache.loadSettingsCache().tools.scene?.scenes).find(
+      scene => scene.castId === 'nora' && scene.fromDaySlot === 'morning'
+    );
+    const sent = sendSceneToDayPatch(day(app), shot!, 'morning', 'mia');
+    assert.ok('patch' in sent);
+    app.cache.saveToolSettings('day', sent.patch as never);
+    open(app, 'nora');
+    assert.deepEqual(said(app.stored.loadDayBoard().slots), both, 'on the board');
+  });
+
   it('more than six stay, also when another Cast is opened', async () => {
     const app = await begin();
     const way = { lora: true, script: false };
@@ -528,8 +555,14 @@ describe('a start adds what only the server has, also when both copies have the 
       noraIsHere(app, way);
     });
 
-    for (const had of [[], ['mia'], ['mia', 'ivy']]) {
-      it(`Nora opened here while only the server has her Short, ${had.length} here: ${name(way)}`, async () => {
+    for (const [had, noted] of [
+      [[], false],
+      [['mia'], false],
+      [['mia', 'ivy'], false],
+      [[], true],
+      [['mia'], true],
+    ] as Array<[string[], boolean]>) {
+      it(`Nora opened here while only the server has her Short, ${had.length} here${noted ? ', and noted by the page' : ''}: ${name(way)}`, async () => {
         const app = await begin();
         await fill(app, 'A', had, way);
         await start(app, 'A');
@@ -547,6 +580,8 @@ describe('a start adds what only the server has, also when both copies have the 
         await load(app, 'B');
         app.pushes.markSettingsSyncedWithServer();
         open(app, 'nora');
+        // What Short writes by itself soon after a Cast is opened with nothing of theirs to keep.
+        if (noted) app.cache.saveToolSettings('day', { shortLinkedFor: [...had, 'nora'] });
         await save(app);
         assert.deepEqual(shortsOnServer().sort(), [...had, 'nora'].sort());
         await close(app, 'B');

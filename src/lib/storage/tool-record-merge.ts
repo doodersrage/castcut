@@ -421,9 +421,7 @@ const castsLinked = (day: Rec): string[] => stringList(day.shortLinkedFor);
  */
 function withOtherShorts(mine: Rec, theirs: Rec, openCast: string): Rec {
   const have = isRec(mine.parkedDays) ? mine.parkedDays : {};
-  // Blank, and her Short once had its script here: emptied on purpose, so it isn't brought back.
-  const emptied = !boardPlan(mine) && castsLinked(mine).includes(openCast);
-  const open = boardCast(mine) || (boardIsLeftOver(mine) && !emptied ? '' : openCast);
+  const open = boardCast(mine) || (boardIsLeftOver(mine) ? '' : openCast);
   const lacks = (cast: string) => Boolean(cast) && cast !== open && !Object.hasOwn(have, cast);
   const added: Rec = {};
   for (const [cast, entry] of Object.entries(isRec(theirs.parkedDays) ? theirs.parkedDays : {})) {
