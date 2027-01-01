@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { SplitAction } from '@/components/ui/SplitAction';
 import { useDayShortSync } from '@/components/day-planner/useDayShortSync';
+import { ScriptNotOnServerNotice } from '@/components/day-planner/ScriptNotOnServerNotice';
 import type { EpisodeAutopilot } from '@/lib/day/episode-autopilot';
 import { storyArcCheck } from '@/lib/day/story-shape';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
@@ -630,6 +631,7 @@ export function DayShortPanel({
         />
       ) : null}
       {short.review ? <AnimaticReview short={short} /> : null}
+      {scriptId ? <ScriptNotOnServerNotice scriptId={scriptId} /> : null}
       {short.arcNote ? (
         <p
           className="type-caption text-[var(--text-muted)]"

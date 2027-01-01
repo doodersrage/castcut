@@ -14,8 +14,10 @@ describe('sceneScriptNotOnServerMessage (#926)', () => {
           unreachable: number;
           removed?: number;
           names?: string[];
+          ids?: string[];
+          refusedIds?: string[];
         },
-        options?: { showNames?: boolean }
+        options?: { showNames?: boolean; scriptId?: string }
       ) => string | null;
     };
     assert.equal(typeof mod.sceneScriptNotOnServerMessage, 'function');
@@ -43,5 +45,30 @@ describe('sceneScriptNotOnServerMessage (#926)', () => {
       '';
     assert.match(removal, /1 script removal hasn’t reached the server yet/);
     assert.doesNotMatch(removal, /saved in this browser/i);
+
+    // Filtered by open scriptId: shows for the refused script, hides for another script or when saved
+    const mixed = {
+      count: 2,
+      refused: 1,
+      unreachable: 1,
+      ids: ['s-refused', 's-away'],
+      refusedIds: ['s-refused'],
+    };
+    assert.match(
+      mod.sceneScriptNotOnServerMessage!(mixed, { scriptId: 's-refused' }) ?? '',
+      /refused to save this script/
+    );
+    assert.match(
+      mod.sceneScriptNotOnServerMessage!(mixed, { scriptId: 's-away' }) ?? '',
+      /saved in this browser, but not on the server yet/
+    );
+    assert.equal(mod.sceneScriptNotOnServerMessage!(mixed, { scriptId: 's-healthy' }), null);
+    assert.equal(
+      mod.sceneScriptNotOnServerMessage!(
+        { count: 0, refused: 0, unreachable: 0, ids: [], refusedIds: [] },
+        { scriptId: 's-refused' }
+      ),
+      null
+    );
   });
 });

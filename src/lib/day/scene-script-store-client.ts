@@ -114,6 +114,7 @@ export type SceneScriptServerStatus = {
   removed: number;
   names: string[];
   ids: string[];
+  refusedIds: string[];
 };
 
 let statusSnapshot: SceneScriptServerStatus = {
@@ -123,6 +124,7 @@ let statusSnapshot: SceneScriptServerStatus = {
   removed: 0,
   names: [],
   ids: [],
+  refusedIds: [],
 };
 const statusListeners = new Set<() => void>();
 
@@ -134,14 +136,17 @@ function emitScriptServerStatus(): void {
   let removed = 0;
   const names: string[] = [];
   const ids: string[] = [];
+  const refusedIds: string[] = [];
   for (const [id, entry] of unsent.entries()) {
     const script = byId.get(id);
     if (!script || store.removedAt[id]) {
       removed += 1;
       continue;
     }
-    if (entry.refused) refused += 1;
-    else unreachable += 1;
+    if (entry.refused) {
+      refused += 1;
+      refusedIds.push(id);
+    } else unreachable += 1;
     ids.push(id);
     names.push(script.name?.trim() || 'Untitled script');
   }
@@ -151,11 +156,12 @@ function emitScriptServerStatus(): void {
     refused === statusSnapshot.refused &&
     unreachable === statusSnapshot.unreachable &&
     removed === statusSnapshot.removed &&
-    ids.join(',') === statusSnapshot.ids.join(',')
+    ids.join(',') === statusSnapshot.ids.join(',') &&
+    refusedIds.join(',') === statusSnapshot.refusedIds.join(',')
   ) {
     return;
   }
-  statusSnapshot = { count, refused, unreachable, removed, names, ids };
+  statusSnapshot = { count, refused, unreachable, removed, names, ids, refusedIds };
   for (const listener of statusListeners) listener();
 }
 
@@ -173,9 +179,18 @@ export function sceneScriptNotOnServerMessage(
   status: Pick<SceneScriptServerStatus, 'count' | 'refused' | 'unreachable'> & {
     removed?: number;
     names?: string[];
+    ids?: string[];
+    refusedIds?: string[];
   },
-  options?: { showNames?: boolean }
+  options?: { showNames?: boolean; scriptId?: string }
 ): string | null {
+  if (options?.scriptId !== undefined) {
+    if (!options.scriptId || !status.ids?.includes(options.scriptId)) return null;
+    const isRefused = status.refusedIds?.includes(options.scriptId) ?? status.refused > 0;
+    return isRefused
+      ? 'The server refused to save this script, so it is only in this browser. Trying again won’t fix it by itself.'
+      : 'This script is saved in this browser, but not on the server yet.';
+  }
   const parts: string[] = [];
   const named =
     options?.showNames && status.names?.length
