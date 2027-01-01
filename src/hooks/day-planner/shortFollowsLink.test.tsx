@@ -2,7 +2,7 @@
  * Short follows ?character= when the address changes while Short is open (#951).
  */
 import assert from 'node:assert/strict';
-import { after, before, beforeEach, describe, it, mock } from 'node:test';
+import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement } from 'react';
 import { createBlankCharacter, loadCharacters, saveCharacters } from '../../lib/character/os';
 import { DEFAULT_DAY_TOOL_CACHE } from '../../lib/play/settings';
@@ -54,6 +54,8 @@ const go = (href: string) => {
 };
 
 before(async () => {
+  // An open channel to other tabs keeps the test process running (as in newBoardQueues.test.tsx).
+  Object.assign(globalThis, { BroadcastChannel: undefined });
   const kept = new Map<string, string>();
   const storage = {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -86,6 +88,8 @@ before(async () => {
       removeAttribute() {},
       style: {},
     }),
+    querySelector: () => null,
+    querySelectorAll: () => [],
   });
   Object.defineProperty(globalThis, 'window', { value: view, configurable: true });
   Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
@@ -106,8 +110,11 @@ beforeEach(() => {
   go('/day');
 });
 
-after(async () => {
-  if (root) await act(async () => root?.unmount());
+afterEach(async () => {
+  if (root) {
+    await act(async () => root?.unmount());
+    root = null;
+  }
 });
 
 describe('Short follows ?character= while open (#951)', () => {
@@ -152,5 +159,73 @@ describe('Short follows ?character= while open (#951)', () => {
     // Both Cast records remain intact
     assert.equal(loadCharacters().length, 2);
     assert.equal(typeof loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE), 'object');
+  });
+
+  it('cancels the wait for an absent Cast C when a link to B follows (#951)', async () => {
+    const a = { ...createBlankCharacter('Alice'), id: 'cast-a' };
+    const b = { ...createBlankCharacter('Bea'), id: 'cast-b' };
+    const c = { ...createBlankCharacter('Cara'), id: 'cast-c' };
+    saveCharacters([a, b]);
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: a.id });
+    go(`/day?character=${a.id}`);
+
+    const container = Object.assign(new EventTarget(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      tagName: 'DIV',
+      namespaceURI: 'http://www.w3.org/1999/xhtml',
+      ownerDocument: document,
+    });
+    root = createRoot(container as never);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(40);
+    assert.equal(short.character?.id, a.id);
+
+    // Link to C (not here yet), then link to B (here)
+    go(`/day?character=${c.id}`);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(20);
+    go(`/day?character=${b.id}`);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(20);
+    assert.equal(short.character?.id, b.id);
+
+    // Now C arrives late: the cancelled wait must NOT switch off B
+    saveCharacters([a, b, c]);
+    await pause(40);
+    assert.equal(short.character?.id, b.id);
+  });
+
+  it('clears lastLinkCharacterId when visiting /day without a Cast so clicking B again works (#951)', async () => {
+    const a = { ...createBlankCharacter('Alice'), id: 'cast-a' };
+    const b = { ...createBlankCharacter('Bea'), id: 'cast-b' };
+    saveCharacters([a, b]);
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: a.id });
+    go(`/day?character=${b.id}`);
+
+    const container = Object.assign(new EventTarget(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      tagName: 'DIV',
+      namespaceURI: 'http://www.w3.org/1999/xhtml',
+      ownerDocument: document,
+    });
+    root = createRoot(container as never);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(40);
+    assert.equal(short.character?.id, b.id);
+
+    // Address drops ?character=
+    go('/day');
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(20);
+    // Switch active Cast back to A manually
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: a.id });
+    await pause(20);
+    // Clicking B again must work
+    go(`/day?character=${b.id}`);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(40);
+    assert.equal(short.character?.id, b.id);
   });
 });

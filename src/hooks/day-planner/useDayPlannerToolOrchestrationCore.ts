@@ -1012,12 +1012,18 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
   ]);
 
   // Follow ?character= when an in-app link changes it while Short stays open (#951).
-  // Does not re-run wardrobe or look-pack handoff for an old address.
+  // Does not re-run wardrobe or look-pack handoff for an old address, and leaves Shot as it was.
   const searchCharacterId = searchParams?.get('character')?.trim() || '';
   useEffect(() => {
-    if (!mounted || !deepLinkHandled.current) return;
-    if (!searchCharacterId || searchCharacterId === lastLinkCharacterId.current) return;
+    if (!mounted || !deepLinkHandled.current || sceneMode) return;
+    if (!searchCharacterId) {
+      lastLinkCharacterId.current = null;
+      return;
+    }
+    if (searchCharacterId === lastLinkCharacterId.current) return;
     lastLinkCharacterId.current = searchCharacterId;
+    stopLinkedCastWait.current?.();
+    stopLinkedCastWait.current = null;
     const record = getCharacter(searchCharacterId);
     if (record) {
       try {
@@ -1031,7 +1037,6 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       }
       return;
     }
-    stopLinkedCastWait.current?.();
     stopLinkedCastWait.current = waitForLinkedCast({
       subscribe: subscribeCharacters,
       tryApply: () => {
@@ -1049,7 +1054,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         return true;
       },
     });
-  }, [mounted, searchCharacterId, updateShared]);
+  }, [mounted, sceneMode, searchCharacterId, updateShared]);
 
   useEffect(() => {
     let cancelled = false;
