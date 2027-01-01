@@ -12,7 +12,7 @@ export function isMovedDashboard(href: string): boolean {
 
 /**
  * A saved address (a pin, the last page, a link to sign in for) as it opens now: the Dashboard's
- * is Film. What is saved isn't changed.
+ * is Film. It is kept as Film when it is next saved.
  */
 export function movedHref(href: string): string {
   return isMovedDashboard(href) ? FILM : href;
