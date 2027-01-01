@@ -360,4 +360,20 @@ describe('sounds are never silently dropped past CUT_EFFECTS_MAX (#838)', () => 
     );
     assert.equal(tooManyHeardEffectsMessage(make(61, true)), null);
   });
+
+  it('a muted Sounds track with 61 sounds is left out by withMutedTracksLeftOut and passes (#838)', async () => {
+    const { tooManyHeardEffectsMessage, withMutedTracksLeftOut } = await import('./cut-sound');
+    const options = {
+      sound: {
+        mutedTracks: ['effects' as const],
+        effects: Array.from({ length: 61 }, (_, i) => ({
+          id: `fx-${i}`,
+          url: `/s/${i}.wav`,
+          atSec: i,
+        })),
+      },
+    };
+    const { options: cutOptions } = withMutedTracksLeftOut(options, []);
+    assert.equal(tooManyHeardEffectsMessage(cutOptions.sound), null);
+  });
 });

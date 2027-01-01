@@ -99,12 +99,16 @@ export default function CutFoley({
       );
       return;
     }
+    let allOk = true;
     for (const suggestion of suggestions.slice(0, fit)) {
-      if (!(await make(suggestion))) break;
+      if (!(await make(suggestion))) {
+        allOk = false;
+        break;
+      }
     }
-    if (over > 0) {
+    if (allOk && over > 0) {
       setError(
-        `${over} foley sound${over === 1 ? '' : 's'} didn't fit within the ${CUT_EFFECTS_MAX}-sound limit and ${over === 1 ? 'was' : 'were'} not made.`
+        `${over} foley sound${over === 1 ? '' : 's'} didn’t fit within the ${CUT_EFFECTS_MAX}-sound limit and ${over === 1 ? 'was' : 'were'} not made.`
       );
     }
   };

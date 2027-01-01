@@ -54,7 +54,7 @@ export default function CutRoomTone({
       setDone(result.made);
       if (skipped > 0)
         setError(
-          `${skipped} room tone${skipped === 1 ? '' : 's'} didn't fit within the ${CUT_EFFECTS_MAX}-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
+          `${skipped} room tone${skipped === 1 ? '' : 's'} didn’t fit within the ${CUT_EFFECTS_MAX}-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
         );
     }
     setBusy(null);

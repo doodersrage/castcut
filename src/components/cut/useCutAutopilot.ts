@@ -64,8 +64,12 @@ export function useCutAutopilot(input: {
       const keptCount = (options.sound?.effects ?? []).filter(
         effect => !effect.id.startsWith(TEMP_MUSIC_CUE_PREFIX)
       ).length;
-      const { fit } = cutEffectsBatchFits(keptCount, cues.length);
-      if (fit > 0) {
+      const { fit, skipped } = cutEffectsBatchFits(keptCount, cues.length);
+      if (cues.length && fit === 0) {
+        setNote(
+          `Autopilot: this cut already has ${keptCount} other sounds, the limit — cutting without music by scene.`
+        );
+      } else if (fit > 0) {
         const made = await makeTempMusic(
           cues.slice(0, fit),
           (id, effect) => setEffect(id, effect, true),
@@ -74,6 +78,10 @@ export function useCutAutopilot(input: {
         );
         if (made.error)
           setNote(`Autopilot: music stopped (${made.error}) — cutting without the rest.`);
+        else if (skipped > 0)
+          setNote(
+            `Autopilot: ${skipped} music cue${skipped === 1 ? '' : 's'} didn’t fit within the 60-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
+          );
       }
       setReadyToCut(true);
     })();

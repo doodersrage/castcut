@@ -61,7 +61,7 @@ export default function CutTempMusic({
     if (result.error) setError(result.error);
     else if (skipped > 0)
       setError(
-        `${skipped} music cue${skipped === 1 ? '' : 's'} didn't fit within the ${CUT_EFFECTS_MAX}-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
+        `${skipped} music cue${skipped === 1 ? '' : 's'} didn’t fit within the ${CUT_EFFECTS_MAX}-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
       );
     setBusy(null);
   };

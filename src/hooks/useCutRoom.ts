@@ -3207,7 +3207,7 @@ export function useCutRoom() {
       setAssembling(true);
       setError(null);
       setGuideHref(null);
-      const tooManySounds = tooManyHeardEffectsMessage(options.sound);
+      const tooManySounds = tooManyHeardEffectsMessage(cutOptions.sound);
       if (tooManySounds) {
         setError(tooManySounds);
         setAssembling(false);
