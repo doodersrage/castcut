@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CharacterRecord } from '@/lib/character/os';
 import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings';
 import type { DaySlot, DaySlotId, DaySlotStill } from '@/lib/day/planner';
-import { loadToolSettings } from '@/lib/settings/cache';
+import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
+import { loadDayBoard } from '@/lib/day/day-board-client';
 import { normalizeSavedScenes } from '@/lib/day/scenes';
 import {
+  ensureLinkedShortScript,
   openDaySlotAsScene,
   saveDayAsShort,
   scenePagePath,
@@ -26,22 +28,47 @@ export function useDayOpenAsScene(input: {
   slots: DaySlot[];
   stills: DaySlotStill[];
   setError: (message: string | null) => void;
-}): ((slotId: DaySlotId) => void) | undefined {
+}): ((slotId: DaySlotId) => Promise<void>) | undefined {
   const router = useRouter();
   const { character, toolSettings, slots, stills, setError } = input;
   const castId = character?.id;
   const leadName = character?.name ?? '';
+  const openingRef = useRef(false);
   const open = useCallback(
-    (slotId: DaySlotId) => {
-      if (!castId) return;
-      const day = { ...toolSettings, slots, stills };
+    async (slotId: DaySlotId) => {
+      if (!castId || openingRef.current) return;
+      let day: DayToolCache = { ...toolSettings, slots, stills };
       const link = day.shortLink?.castId === castId ? day.shortLink : undefined;
       if (link) {
+        openingRef.current = true;
+        let checked: Awaited<ReturnType<typeof ensureLinkedShortScript>>;
+        try {
+          checked = await ensureLinkedShortScript(link, castId);
+        } finally {
+          openingRef.current = false;
+        }
+        if (!checked.ok) {
+          setError(checked.error);
+          return;
+        }
+        const activeNow = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
+        if (activeNow && activeNow !== castId) return;
+        if (checked.asked) day = loadDayBoard();
         // The board's latest edit into its short first, so the Scene opens as the card reads now.
-        const saved = saveDayAsShort({ day, castId, leadName, link });
+        const saved = saveDayAsShort({
+          day,
+          castId,
+          leadName,
+          link,
+          ...(checked.linkGone ? { linkGone: true } : {}),
+        });
         if ('error' in saved) {
           setError(saved.error);
           return;
+        }
+        if (saved.link.scriptId !== link.scriptId) {
+          saveToolSettings('day', { shortLink: saved.link });
+          day = { ...day, shortLink: saved.link };
         }
         const scenes = normalizeSavedScenes(
           loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes

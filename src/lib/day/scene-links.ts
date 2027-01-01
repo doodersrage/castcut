@@ -47,7 +47,11 @@ import {
   type SavedScript,
 } from './scene-scripts';
 import { scriptsCacheOf } from './scene-script-store';
-import { applySceneScriptsPatch, loadSceneScriptStore } from './scene-script-store-client';
+import {
+  applySceneScriptsPatch,
+  bringSceneScript,
+  loadSceneScriptStore,
+} from './scene-script-store-client';
 import type { DaySlotId } from './planner';
 import {
   shortFollowAskCount,
@@ -317,6 +321,36 @@ const sameScriptIgnoringTime = (a: SavedScript, b: SavedScript): boolean =>
  * went in; before that, nothing was written until "Use it as it is" or "Copy again"). `fresh`: a new copy whatever the link says. A short's script never counts in the 12
  * a Cast keeps, and this never replaces a run on Scene.
  */
+/**
+ * Ensure a Short's linked script is present locally before saving (#962).
+ * Calls `bringSceneScript(link.scriptId)` when the script is missing locally and not marked removed:
+ * - `true`  -> `{ ok: true, linkGone: false, asked: true }`
+ * - `false` -> `{ ok: true, linkGone: true, asked: true }` (server confirmed gone / archived)
+ * - `null`  -> `{ ok: false, error: "This Short's script couldn't be loaded, try again." }`
+ */
+export async function ensureLinkedShortScript(
+  link: DayShortLink | undefined,
+  castId: string
+): Promise<{ ok: true; linkGone: boolean; asked: boolean } | { ok: false; error: string }> {
+  if (!link || link.castId !== castId || !link.scriptId) {
+    return { ok: true, linkGone: false, asked: false };
+  }
+  const store = loadSceneScriptStore();
+  const here = scriptsCacheOf(store).scripts?.some(
+    entry => entry.id === link.scriptId && entry.castId === castId
+  );
+  if (here || store.removedAt?.[link.scriptId]) {
+    return { ok: true, linkGone: false, asked: false };
+  }
+  const brought = await bringSceneScript(link.scriptId);
+  if (brought === true) return { ok: true, linkGone: false, asked: true };
+  if (brought === false) return { ok: true, linkGone: true, asked: true };
+  return {
+    ok: false,
+    error: "This Short's script couldn't be loaded, try again.",
+  };
+}
+
 export function saveDayAsShort(input: {
   day: DayToolCache;
   castId: string;
@@ -333,6 +367,8 @@ export function saveDayAsShort(input: {
   inStep?: DayToolCache | null;
   /** Moments that keep their Shots' kept takes, written anew or not (dayAsShort). */
   keepTakes?: readonly DaySlotId[];
+  /** True once the server confirmed the linked script is gone or archived (#962). */
+  linkGone?: boolean;
 }): { scriptId: string; runId?: string; link: DayShortLink } | { error: string } {
   const castId = input.castId.trim();
   // One run at a time on Scene: one going (or paused, or listed) is never replaced.
@@ -355,14 +391,14 @@ export function saveDayAsShort(input: {
       : undefined;
   if (
     !input.fresh &&
+    !input.linkGone &&
     input.link?.castId === castId &&
     input.link.scriptId &&
     !linked &&
     !rawStore.removedAt?.[input.link.scriptId]
   ) {
     return {
-      error:
-        'This Short’s script isn’t in this browser yet — wait for it to load (or reload the page) and try again. No new script was made.',
+      error: "This Short's script couldn't be loaded, try again. No new script was made.",
     };
   }
   const fingerprint = dayShortFingerprint(input.day);
