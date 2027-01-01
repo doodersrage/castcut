@@ -9,7 +9,7 @@ import { castBibleWriterAppearance, clearCharacterBio } from '@/lib/play/cast';
 import { useEffect, useRef, useState } from 'react';
 import RoleplayBibleEditor from '@/components/RoleplayBibleEditor';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { pushAppToast } from '@/lib/app/toast';
 import { castBibleClearLoss } from '@/lib/character/cast-loss';
@@ -23,7 +23,13 @@ import {
   upsertCharacter,
   type CharacterRecord,
 } from '@/lib/character/os';
-import { castNameKeptNote, saveCharacterBio } from '@/lib/play/cast';
+import {
+  castNameKeptNote,
+  castNamesOf,
+  putCastNameBack,
+  saveCharacterBio,
+  type CastNames,
+} from '@/lib/play/cast';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import { FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
 import { buildRoleplayRequestBody, type RoleplayApiPayload } from '@/lib/story/roleplay-play-core';
@@ -95,6 +101,18 @@ export default function CharacterBibleSection({
   /** Lines of this Cast's pasted bible that found no field, said until its next save (#650). */
   const [pasteLeftOut, setPasteLeftOut] = useState({ castId: '', lines: [] as string[] });
   const leftOut = pasteLeftOut.castId === character.id ? pasteLeftOut.lines : [];
+  /** The names a pasted or rewritten bible replaced, offered back until this Cast's next save (#730, #743). */
+  const [pasteRenamed, setPasteRenamed] = useState<{
+    castId: string;
+    from: CastNames;
+    to: string;
+  } | null>(null);
+  // Renamed again since (in the Name field, or in another tab): nothing to put back.
+  const renamed =
+    pasteRenamed?.castId === character.id && pasteRenamed.to === character.name
+      ? pasteRenamed
+      : null;
+  const statusLine = useRef<HTMLParagraphElement>(null);
   const [rewriting, setRewriting] = useState(false);
   const [describing, setDescribing] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
@@ -125,8 +143,9 @@ export default function CharacterBibleSection({
     if (question && !question.still()) question.close.abort();
   });
 
-  const persistBio = (nextBio: RoleplayBio) => {
+  const persistBio = (nextBio: RoleplayBio, offerUndo = false) => {
     setError(null);
+    const before = getCharacter(character.id);
     const saved = saveCharacterBio(character.id, nextBio);
     if (!saved?.bio) {
       setError('Could not save the bible on Cast — try again.');
@@ -137,9 +156,39 @@ export default function CharacterBibleSection({
     onUpdated?.(saved);
     setEditorOpen(false);
     setPasteLeftOut({ castId: '', lines: [] });
+    // Pasted or rewritten again while the offer stands: still back to the name before the first change.
+    const from = renamed?.from ?? (before && castNamesOf(before));
+    setPasteRenamed(
+      offerUndo && from && from.name !== saved.name
+        ? { castId: character.id, from, to: saved.name }
+        : null
+    );
     setStatus(
       `${UI_LABELS.castBibleTab} saved on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
     );
+  };
+
+  const putNameBack = () => {
+    if (!renamed) return;
+    // The button goes away: keep the keyboard's place.
+    statusLine.current?.focus();
+    setError(null);
+    const saved = putCastNameBack(character.id, renamed.from);
+    setPasteRenamed(null);
+    if (!saved) {
+      if (!getCharacter(character.id)) {
+        setError('Could not put the name back — try again.');
+        return;
+      }
+      setStatus(
+        `“${renamed.from.name}” is another Cast’s name now, so this Cast is still called “${character.name}”.`
+      );
+      return;
+    }
+    syncRoleplayLibraryBioFromCharacter(saved);
+    setSavedBio(saved.bio);
+    onUpdated?.(saved);
+    setStatus(`The name is “${saved.name}” again. The rest of the bible is kept.`);
   };
 
   const castPicture = castReferenceImage(character);
@@ -292,7 +341,7 @@ export default function CharacterBibleSection({
           'The writer (LLM) gave no bible — it is off, busy, or its answer was incomplete. The bible was not changed; try Rewrite again.'
         );
       }
-      persistBio(data.bio);
+      persistBio(data.bio, true);
       setStatus(
         `${UI_LABELS.castBibleTab} rewritten on Cast — Story will continue from this.${castNameKeptNote(character.id)}`
       );
@@ -572,10 +621,29 @@ export default function CharacterBibleSection({
           {error}
         </p>
       ) : null}
-      {status ? (
-        <p className="type-caption mt-2 text-[var(--text-muted)]" data-testid="cast-bible-status">
-          {status}
-        </p>
+      {/* Always in the page, so a new message is read out. */}
+      <p
+        ref={statusLine}
+        tabIndex={-1}
+        role="status"
+        className="type-caption mt-2 break-words text-[var(--text-muted)] empty:mt-0 focus:outline-none"
+        data-testid="cast-bible-status"
+      >
+        {status}
+        {renamed ? ` The name changed from “${renamed.from.name}” to “${renamed.to}”.` : null}
+      </p>
+      {/* Not over an open editor: it starts afresh when the name changes. */}
+      {renamed && !editorOpen ? (
+        <StepButton
+          size="sm"
+          className="mt-1 max-w-full"
+          // Both save the bible they started with, its name included.
+          busy={rewriting || describing}
+          testId="cast-bible-name-back"
+          onClick={putNameBack}
+        >
+          <span className="min-w-0 break-words">Put back “{renamed.from.name}”</span>
+        </StepButton>
       ) : null}
       {leftOut.length > 0 ? (
         <div

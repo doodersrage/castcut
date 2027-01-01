@@ -304,3 +304,56 @@ test('a pasted bible says which lines it left out, until the next save (#650)', 
   await expect.poll(text).toContain('Catchphrase: notes first,\nthen tea');
   await expect(leftOut).toHaveCount(0);
 });
+
+test('a paste that changes the name says so, and puts the old one back (#730)', async ({ page }) => {
+  await gotoStable(page, `/characters/${FRIEND}`);
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  await page.getByTestId('cast-bible-edit').click();
+  const bible = page.getByTestId('cast-bible-section');
+  await bible.getByText('Or paste a whole bible…').click();
+  await bible
+    .getByRole('textbox', { name: 'Paste a bible' })
+    .fill('The Night Keeper\n\nLook: a red coat\nPersonality: dry');
+  await bible.getByRole('button', { name: 'Use pasted bible' }).click();
+  const status = page.getByTestId('cast-bible-status');
+  await expect(status).toContainText(
+    'The name changed from “Bible Friend” to “The Night Keeper”.'
+  );
+  await bible.getByRole('button', { name: 'Put back “Bible Friend”' }).click();
+  await expect(status).toHaveText('The name is “Bible Friend” again. The rest of the bible is kept.');
+  await expect(status).toBeFocused();
+  const text = () => page.getByTestId('cast-bible-preview').evaluate(el => el.textContent);
+  await expect.poll(text).toBe('Bible Friend\na red coat\ndry');
+  await expect(page.getByTestId('cast-bible-name-back')).toHaveCount(0);
+});
+
+test('a rewrite that changes the name says so, and puts the old one back (#743)', async ({
+  page,
+}) => {
+  await page.route('**/api/roleplay', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        provider: 'llm',
+        bio: {
+          name: 'Another Name',
+          look: 'a blue scarf',
+          personality: 'Warm.',
+        },
+      }),
+    })
+  );
+  await gotoStable(page, `/characters/${FRIEND}`);
+  await openBible(page);
+  await page.getByTestId('cast-bible-jump-bible').click();
+  const bible = page.getByTestId('cast-bible-section');
+  await bible.getByTestId('cast-bible-rewrite').click();
+  const status = page.getByTestId('cast-bible-status');
+  await expect(status).toContainText('The name changed from “Bible Friend” to “Another Name”.');
+  await bible.getByRole('button', { name: 'Put back “Bible Friend”' }).click();
+  await expect(status).toHaveText('The name is “Bible Friend” again. The rest of the bible is kept.');
+  await expect(status).toBeFocused();
+  await expect(page.getByTestId('cast-bible-name-back')).toHaveCount(0);
+});
