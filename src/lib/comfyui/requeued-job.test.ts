@@ -360,8 +360,8 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
 
   it('one whose failed entry was looked at before is read like a new take, old or recent', async t => {
     for (const [id, queuedAt] of [
-      ['take-20', undefined],
-      ['take-21', Date.now() - 60_000],
+      ['take-24', undefined],
+      ['take-25', Date.now() - 60_000],
     ] as const) {
       await lostAndQueuedAgain(id);
       const { found, entry, until } = await lookAgainAt(id, t, {
