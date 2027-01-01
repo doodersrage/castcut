@@ -826,8 +826,22 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         latestSlotsRef.current = nextSlots;
         updateToolSettings({ slots: nextSlots });
         let remade = 0;
-        const talking = changed.filter(
+        const appliedIds = new Set(
+          changed
+            .filter(dubbed => {
+              const now = nextSlots.find(entry => entry.id === dubbed.id);
+              return Boolean(
+                now &&
+                now.line === dubbed.line &&
+                now.replyLine === dubbed.replyLine &&
+                now.lineLanguage === dubbed.lineLanguage
+              );
+            })
+            .map(entry => entry.id)
+        );
+        const talking = nextSlots.filter(
           slot =>
+            appliedIds.has(slot.id) &&
             Boolean(normalizeSpokenLine(slot.line) || normalizeSpokenLine(slot.replyLine)) &&
             stillsRef.current.find(entry => entry.slotId === slot.id)?.status === 'completed'
         );
@@ -1922,6 +1936,8 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       filename?: string;
       asPackshot?: boolean;
     }) => {
+      const board = pressBoard(true);
+      const slotIdsAtStart = new Set(slots.map(slot => slot.id));
       setGarmentUploading(true);
       setGarmentScanStatus(null);
       setError(null);
@@ -1936,11 +1952,18 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           onStatus: setGarmentScanStatus,
           onSoftError: setError,
         });
+        if (!board.same()) {
+          return;
+        }
+        const nextSlots = latestSlotsRef.current.map(slot =>
+          slotIdsAtStart.has(slot.id) ? { ...slot, wardrobeId: undefined } : slot
+        );
+        latestSlotsRef.current = nextSlots;
         updateToolSettings({
           customGarmentImageFilename: result.filename,
           customGarmentImageUrl: result.previewUrl,
           customGarmentDescription: result.description,
-          slots: slots.map(slot => ({ ...slot, wardrobeId: undefined })),
+          slots: nextSlots,
         });
         updateShared({ lockedWardrobeId: undefined });
         setFilmStatus(`Using clothing photo for the short's stills.`);
@@ -1952,6 +1975,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     [
       actions,
       character?.activeLookId,
+      pressBoard,
       scanCustomGarmentDescription,
       setError,
       setFilmStatus,

@@ -272,4 +272,142 @@ describe('Dub keeps emptied lines empty and Undo restores corrections (#849)', (
     await pause(30);
     assert.equal(short.slots.find(s => s.id === 'morning')?.line, 'My better French line.');
   });
+
+  it('moment with only a reply stays empty after clearing and restores on As written (#849)', async () => {
+    seed([
+      {
+        id: 'morning',
+        label: 'Morning',
+        location: 'kitchen',
+        sceneHints: 'Tea.',
+        replyLine: 'Oui.',
+        replyOriginal: 'Yes.',
+        lineLanguage: 'French',
+      },
+      { id: 'night', label: 'Night', location: 'bedroom', sceneHints: 'Sleep.' },
+    ]);
+    await mount();
+    // Clear the reply only
+    await act(async () => {
+      short.updateSlot('morning', { replyLine: undefined });
+    });
+    await pause(20);
+    // Dub into German: reply stays empty, no request sent for it
+    await act(async () => {
+      await short.dubDay('German');
+    });
+    await pause(20);
+    assert.deepEqual(sentLines, []);
+    assert.equal(short.slots.find(s => s.id === 'morning')?.replyLine, undefined);
+    assert.equal(short.slots.find(s => s.id === 'morning')?.replyOriginal, 'Yes.');
+    // As written restores it
+    await act(async () => {
+      await short.dubDay(null);
+    });
+    await pause(20);
+    assert.equal(short.slots.find(s => s.id === 'morning')?.replyLine, 'Yes.');
+    assert.equal(short.slots.find(s => s.id === 'morning')?.lineLanguage, undefined);
+  });
+
+  it('edits typed while Dub runs stay, and no translated clip is queued for edited line (#862)', async () => {
+    seed([
+      {
+        id: 'morning',
+        label: 'Morning',
+        location: 'kitchen',
+        sceneHints: 'Tea.',
+        line: 'Hello.',
+      },
+      {
+        id: 'night',
+        label: 'Night',
+        location: 'bedroom',
+        sceneHints: 'Sleep.',
+      },
+    ]);
+    // Put a completed still on morning so dubDay would queue a clip if it didn't check nextSlots.
+    saveToolSettings('day', {
+      ...loadSettingsCache(),
+      ...DEFAULT_DAY_TOOL_CACHE,
+      dayLength: 2,
+      stillsCharacterId: 'cast-a',
+      slots: [
+        {
+          id: 'morning',
+          label: 'Morning',
+          location: 'kitchen',
+          sceneHints: 'Tea.',
+          line: 'Hello.',
+        },
+        {
+          id: 'night',
+          label: 'Night',
+          location: 'bedroom',
+          sceneHints: 'Sleep.',
+        },
+      ],
+      stills: [
+        {
+          slotId: 'morning',
+          promptId: 'p-1',
+          status: 'completed',
+          imageUrl: '/api/comfyui/view?filename=m.png&type=output',
+          createdAt: 1,
+        },
+      ],
+    } as never);
+    const origFetch = globalThis.fetch;
+    let releaseDub!: () => void;
+    const gate = new Promise<void>(resolve => {
+      releaseDub = resolve;
+    });
+    const fetchCalls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      fetchCalls.push(url);
+      if (url.includes('/api/dub-lines')) {
+        await gate;
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          lines: string[];
+          language: string;
+        };
+        sentLines.push(body.lines);
+        return Response.json({
+          lines: body.lines.map(l => `[${body.language}] ${l}`),
+        });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+    try {
+      await mount();
+      fetchCalls.length = 0;
+      let dubPromise!: Promise<string>;
+      await act(async () => {
+        dubPromise = short.dubDay('German');
+      });
+      // Type in another moment, in the same moment's beat, and in the dubbed line while Dub runs.
+      await act(async () => {
+        short.updateSlot('night', { sceneHints: 'New night beat.' });
+        short.updateSlot('morning', { sceneHints: 'New morning beat.' });
+        short.updateSlot('morning', { line: 'Edited while dubbing.' });
+      });
+      let note = '';
+      await act(async () => {
+        releaseDub();
+        note = await dubPromise;
+      });
+      await pause(30);
+      assert.equal(short.slots.find(s => s.id === 'night')?.sceneHints, 'New night beat.');
+      assert.equal(short.slots.find(s => s.id === 'morning')?.sceneHints, 'New morning beat.');
+      assert.equal(short.slots.find(s => s.id === 'morning')?.line, 'Edited while dubbing.');
+      assert.match(note, /Animate the moments to hear them/);
+      assert.equal(
+        fetchCalls.some(url => url.includes('/api/video-prompt') || url.includes('/api/comfyui')),
+        false,
+        'no clip should be queued with translated words for an edited moment'
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
