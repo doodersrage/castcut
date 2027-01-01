@@ -67,8 +67,9 @@ export function useDayAddVoice(ctx: DayPlannerToolOrchestrationCore) {
             clipRenderPromptId: now.clipRenderPromptId ?? now.clipPromptId,
           }),
         });
+        // The clip is on its moment: done. Not in the Gallery is its own notice, with a button (#956).
         if (!kept.promptId) {
-          return sceneTakeNotSaved({
+          sceneTakeNotSaved({
             title: slot.label,
             kind: 'clip',
             what: 'the new clip with sound',

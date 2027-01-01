@@ -355,8 +355,9 @@ export function useStoryBeatEdit({
             clipRenderPromptId: after.clipRenderPromptId ?? after.clipPromptId,
           }),
         });
+        // The clip is on its scene: done. Not in the Gallery is its own notice, with a button (#956).
         if (!kept.promptId) {
-          return sceneTakeNotSaved({
+          sceneTakeNotSaved({
             title: after.title,
             kind: 'clip',
             what: 'the new clip with sound',
@@ -486,8 +487,9 @@ export function useStoryBeatEdit({
           clipRenderPromptId: now.clipRenderPromptId ?? now.clipPromptId,
           extendJobId: undefined,
         });
+        // The clip is on its scene: done. Not in the Gallery is its own notice, with a button (#956).
         if (!kept.promptId) {
-          return sceneTakeNotSaved({
+          sceneTakeNotSaved({
             title: (after ?? now).title,
             kind: 'clip',
             what: 'the longer clip',

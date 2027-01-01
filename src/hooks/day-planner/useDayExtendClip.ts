@@ -167,13 +167,14 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
           clipRenderPromptId: latest.clipRenderPromptId ?? latest.clipPromptId,
           extendJobId: undefined,
         });
+        // The clip is on its moment: done. Not in the Gallery is its own notice, with a button (#956).
         if (!kept.promptId) {
           const fromPrompt = prompt.includes(' · ')
             ? prompt.split(' · ').slice(1).join(' · ').trim()
             : '';
           const title =
             slots.find(entry => entry.id === slotId)?.label?.trim() || fromPrompt || slotId;
-          return sceneTakeNotSaved({
+          sceneTakeNotSaved({
             title,
             kind: 'clip',
             what: 'the longer clip',
