@@ -354,6 +354,38 @@ describe('two browsers with different Casts keep every Short', () => {
     assert.deepEqual(said(app.stored.loadDayBoard().slots), both, 'on the board');
   });
 
+  it('one of her Shots deleted here, her open Short only on the server: its card keeps its words', async () => {
+    const app = await begin();
+    const { deleteScenePatch } = await import('../day/scenes');
+    const way = { lora: false, script: true };
+    await fill(app, 'A', ['nora'], way);
+    await start(app, 'A');
+    await save(app);
+    await close(app, 'A');
+    disks.set('B', structuredClone(disks.get('A')!));
+    ahead += 10 * MINUTE;
+    // B has her Shots but not her Short: an earlier version let another browser's save drop it.
+    await load(app, 'B');
+    const cache = app.cache.loadSettingsCache();
+    app.cache.saveSettingsCache({ ...cache, tools: { scene: cache.tools.scene } });
+    open(app, 'mia');
+    write(app, 'mia', way);
+    const scene = app.cache.loadToolSettings('scene', app.play.DEFAULT_SCENE_TOOL_CACHE);
+    const shot = scene.scenes?.find(it => it.castId === 'nora' && it.fromDaySlot === 'morning');
+    app.cache.saveToolSettings('scene', { ...scene, ...deleteScenePatch(scene, shot!.id) });
+    await close(app, 'B');
+    ahead += 10 * MINUTE;
+    await start(app, 'B');
+    assert.ok(!app.cache.loadSettingsCache().tools.scene?.scenes?.some(it => it.id === shot!.id));
+    const said = (slots?: Array<{ sceneHints?: string }>) =>
+      slots?.map(slot => slot.sceneHints).filter(Boolean);
+    const both = ['nora pours tea, morning', 'nora pours tea, evening'];
+    assert.deepEqual(said(day(app).parkedDays?.nora?.slots), both, 'put away');
+    await save(app);
+    open(app, 'nora');
+    assert.deepEqual(said(app.stored.loadDayBoard().slots), both, 'on the board');
+  });
+
   it('more than six stay, also when another Cast is opened', async () => {
     const app = await begin();
     const way = { lora: true, script: false };
