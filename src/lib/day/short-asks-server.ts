@@ -12,7 +12,11 @@ import {
 } from '../app/system-tray-messages';
 import { loadCharacters } from '../character/os';
 import { tellSettingsRead } from '../settings/read-again';
-import { askServerForScript, type ServerScriptAnswer } from './scene-script-store-client';
+import {
+  askServerForScript,
+  shortWrittenAt,
+  type ServerScriptAnswer,
+} from './scene-script-store-client';
 import {
   shortsAhead,
   writeBoardIntoShort,
@@ -21,17 +25,37 @@ import {
 
 /** A Short that waits this long is said to. */
 const SAY_AFTER_MS = 60_000;
+/** How long cards wait for the newer script they went into, when nothing else is in the way. */
+const NEWER_SCRIPT_MS = 60_000;
 
 type Why = Exclude<ServerScriptAnswer, 'ready'>;
 const REASON: Record<Why, string> = {
   'not read': "the server's copy of it can't be read right now",
   'tab not read': "what another tab saved can't be read right now",
+  'older than its cards': "a newer script than the one here hasn't come from another tab",
   'changed in both': 'its script was changed here and in another browser',
 };
 
 /** The Casts whose Short waits: why now, and its notice once said. */
 type Waiting = { why: Why; timer: number; notice: string | null };
 const waiting = new Map<string, Waiting>();
+
+/** The Shorts whose cards went into a newer script than there is: of what time, and waited out? */
+type Newer = { writtenAt: number; timer: number; over: boolean };
+const newer = new Map<string, Newer>();
+
+/** Counted only while that stays the answer, for the same script of the same time. */
+function countNewer(scriptId: string, answer: ServerScriptAnswer): void {
+  const entry = newer.get(scriptId);
+  const writtenAt = answer === 'older than its cards' ? shortWrittenAt(scriptId) : null;
+  if (entry && entry.writtenAt === writtenAt) return;
+  window.clearTimeout(entry?.timer);
+  newer.delete(scriptId);
+  if (writtenAt === null) return;
+  const begun: Newer = { writtenAt, timer: 0, over: false };
+  begun.timer = window.setTimeout(() => void (begun.over = true), NEWER_SCRIPT_MS);
+  newer.set(scriptId, begun);
+}
 
 function say(castId: string, entry: Waiting): void {
   const name = loadCharacters()
@@ -45,12 +69,20 @@ function say(castId: string, entry: Waiting): void {
   });
 }
 
+/** Said after its time, but not while it only waits for a newer script: that ends by itself. */
+function sayInTime(castId: string, entry: Waiting): void {
+  entry.timer = window.setTimeout(() => {
+    if (entry.why === 'older than its cards') sayInTime(castId, entry);
+    else say(castId, entry);
+  }, SAY_AFTER_MS);
+}
+
 /** The minute counts from when the waiting began, whatever the reason is by then. */
 function waits(castId: string, why: Why): void {
   const entry = waiting.get(castId);
   if (!entry) {
     const begun: Waiting = { why, timer: 0, notice: null };
-    begun.timer = window.setTimeout(() => say(castId, begun), SAY_AFTER_MS);
+    sayInTime(castId, begun);
     waiting.set(castId, begun);
   } else if (entry.why !== why) {
     entry.why = why;
@@ -77,7 +109,9 @@ type LinkedShort = { castId: string; scriptId: string };
  * it has to wait. `write` says whether it saved.
  */
 export async function askThenWrite(short: LinkedShort, write: () => boolean): Promise<boolean> {
-  const answer = await askServerForScript(short.scriptId);
+  const waited = newer.get(short.scriptId);
+  const answer = await askServerForScript(short.scriptId, waited?.over ? waited.writtenAt : 0);
+  countNewer(short.scriptId, answer);
   if (answer === 'ready') waitsNoLonger(short.castId);
   else waits(short.castId, answer);
   // A Short written has told the page. Told each time, the watcher would ask again and again.

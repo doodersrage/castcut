@@ -1,3 +1,3 @@
-- Short: when a Short can't be saved into its script, you're told once, and your changes stay on its cards. It is no longer tried and sent again and again, and the next change no longer asks you to choose between two versions of your own words.
+- Short: when a Short can't be saved into its script, you're told once, also while Short is open, and your changes stay on its cards. It is no longer tried and sent again and again, and the next change no longer asks you to choose between two versions of your own words.
 - Short: when a new Short's first save fails halfway, the next one no longer makes a second script.
 - Short: one Short that can't be saved no longer keeps the ones you put away from being saved.

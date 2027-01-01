@@ -45,7 +45,7 @@ const SETTLED = 2500;
 /** Which saves throw now, and how often each was tried and got through. */
 type Store = 'Shots' | 'Short' | 'script';
 /** Its settings can't be read now. */
-let unreadable = false;
+let unreadable: boolean | 'for the save' = false;
 let readingBoard = false;
 let fails: (store: Store, patch: Record<string, unknown>) => boolean = () => false;
 const tries = { Shots: 0, Short: 0, script: 0 };
@@ -54,6 +54,8 @@ const count = { writes: 0, sent: 0 };
 type Answer = Response | Promise<Response> | null;
 let answers: (method: string, id: string | null, signal?: AbortSignal | null) => Answer = () => null;
 let storageEnabled = true;
+/** How long the server's health takes: it asks other programs first. */
+let healthTakes = 0;
 const save = (store: Store, patch: unknown, run: () => void) => {
   if (fails(store, patch as Record<string, unknown>)) {
     tries[store] += 1;
@@ -179,7 +181,10 @@ before(async () => {
     namedExports: {
       ...real,
       loadToolSettings: ((tool, fallback) => {
-        if (unreadable && tool === 'scene' && !readingBoard)
+        // (The page reads them too as it draws: then only the save breaks.)
+        const saving = () => new Error().stack!.includes('saveDayAsShort');
+        const broken = unreadable === 'for the save' ? saving() : unreadable;
+        if (broken && tool === 'scene' && !readingBoard)
           throw new Error('The Shots can’t be read.');
         return onBoard(tool, () => real.loadToolSettings(tool, fallback));
       }) as typeof real.loadToolSettings,
@@ -205,7 +210,10 @@ before(async () => {
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
-    if (url.pathname === '/api/health') return Response.json({ storage: { enabled: storageEnabled } });
+    if (url.pathname === '/api/health') {
+      if (healthTakes) await new Promise(done => setTimeout(done, healthTakes / FASTER));
+      return Response.json({ storage: { enabled: storageEnabled } });
+    }
     const request = () => new Request(url, { method, body: init?.body, headers: init?.headers });
     if (url.pathname === '/api/scene-scripts') {
       if (method === 'POST') count.sent += 1;
@@ -317,6 +325,7 @@ const fail = (which: typeof fails) => {
 const works = () => {
   answers = () => null;
   storageEnabled = true;
+  healthTakes = 0;
   fails = () => false;
   unreadable = false;
 };
@@ -671,6 +680,51 @@ describe('a Short that can’t be saved into its script', () => {
     await act(async () => cache.saveToolSettings('day', { ...board(), slots }));
     await wait(4000);
     assert.deepEqual(notices(), []);
+  });
+
+  const NOT_SAVED = "Bea's Short could not be saved into its script";
+  for (const [what, breaks, text] of [
+    [
+      'the Shots can’t be saved',
+      () => fail(is => is === 'Shots'),
+      `${NOT_SAVED}. Your changes are still on its cards. It is tried again with your next change. (The Shots can’t be written.)`,
+    ],
+    [
+      'the save itself breaks',
+      () => {
+        fail(() => false);
+        unreadable = 'for the save';
+      },
+      `${NOT_SAVED}. Your changes are still on its cards. It is tried again with your next change. (The Shots can’t be read.)`,
+    ],
+  ] as const)
+    it(`Short itself open, ${what}: said once, not tried on and on, and gone when saved`, async () => {
+      await openShort();
+      await wait(SETTLED);
+      await write(bea, 'bea walks');
+      await wait(700);
+      breaks();
+      await wait(4000);
+      assert.deepEqual(notices(), [text]);
+      const first = everything();
+      await wait(40_000);
+      assert.deepEqual(everything(), first);
+      assert.deepEqual(notices(), [text]);
+      works();
+      await write(bea, 'bea walks off');
+      await wait(SETTLED);
+      savedWith(bea, 'bea walks off');
+      assert.deepEqual(notices(), []);
+    });
+
+  it('failed with Short closed, and again with it open: no longer says to open it', async () => {
+    await typeWhileFailing('bea walks');
+    await wait(4000);
+    assert.match(notices().join(), /Open Bea's Short to try again/);
+    await openShort();
+    await wait(4000);
+    assert.equal(notices().length, 1);
+    assert.match(notices().join(), /It is tried again with your next change/);
   });
 
   it('the open board fails and how it stands can’t be read: a put-away Short is still looked at', async () => {
@@ -1053,13 +1107,22 @@ describe('a put-away Short whose script another browser changed', () => {
     assert.ok(!scriptsOf(bea)[0]!.source.includes('bea walks'));
   });
 
-  it('server storage off: written as before', async () => {
-    storageEnabled = false;
-    answers = () => Response.json({ error: 'off' }, { status: 503 });
-    await write(bea, 'bea walks');
-    await wait(SETTLED);
-    savedWith(bea, 'bea walks');
-  });
+  for (const [health, takes] of [
+    ['', 0],
+    [', its health slow to answer', 30_000],
+  ] as const)
+    it(`server storage off${health}: written as before`, async () => {
+      storageEnabled = false;
+      healthTakes = takes;
+      answers = () =>
+        Response.json(
+          { error: 'Server storage disabled. Set PROMPT_DATA_DIR.' },
+          { status: 503 }
+        );
+      await write(bea, 'bea walks');
+      await wait(SETTLED);
+      savedWith(bea, 'bea walks');
+    });
 
   it('a script the server never had: written and sent', async () => {
     const { id } = scriptsOf(bea)[0]!;

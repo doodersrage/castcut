@@ -463,19 +463,24 @@ const SCRIPT_ANSWER_MS = 10_000;
  * `ready`: this browser has the newest copy now, or none: gone or archived there (or the server
  * keeps none). `not read`: no answer to go by. `tab not read`: what another tab of this browser
  * saved isn't. `changed in both`: a newer one there, and a change here that never got there.
+ * `older than its cards`: all was read, and the cards went into a newer one than there is.
  */
-export type ServerScriptAnswer = 'ready' | 'not read' | 'tab not read' | 'changed in both';
+export type ServerScriptAnswer =
+  'ready' | 'not read' | 'tab not read' | 'changed in both' | 'older than its cards';
 
 /** The time of the script that a Short's cards, as stored, last went into. */
-function shortWrittenAt(id: string): number {
+export function shortWrittenAt(id: string): number {
   const day = loadSettingsCache().tools?.day as unknown as DayToolCache | undefined;
   const boards = [day, ...Object.values(day?.parkedDays ?? {})];
   const links = boards.flatMap(board => (board?.shortLink?.scriptId === id ? board.shortLink : []));
   return Math.max(0, ...links.map(link => link.syncedAt ?? 0));
 }
 
-/** The server's copy of one script asked for, and merged in when it is newer than this one's. */
-export async function askServerForScript(id: string): Promise<ServerScriptAnswer> {
+/**
+ * The server's copy of one script asked for, and merged in when it is newer than this one's.
+ * `waitedFor`: cards that went into a script of this time have waited long enough for it.
+ */
+export async function askServerForScript(id: string, waitedFor = 0): Promise<ServerScriptAnswer> {
   const find = (store: SceneScriptStore) => store.scripts.find(script => script.id === id);
   // Deleted in this browser: nothing to ask.
   if (loadSceneScriptStore().removedAt[id] !== undefined) return 'ready';
@@ -486,12 +491,13 @@ export async function askServerForScript(id: string): Promise<ServerScriptAnswer
   try {
     const response = await get(`/api/scene-scripts?id=${encodeURIComponent(id)}`);
     let answer: { script?: unknown; removedAt?: unknown } = {};
+    let off = false;
     if (response.status === 503) {
-      // Server storage is off, or the server is only starting: its health says which.
-      const health = (await (await get('/api/health')).json()) as {
-        storage?: { enabled?: boolean };
-      };
-      if (health.storage?.enabled !== false) return 'not read';
+      // Server storage is off, or the server is only starting: its words say which. (Its health
+      // asks other programs first, and can take longer than there is.)
+      const { error } = (await response.json()) as { error?: string };
+      off = Boolean(error?.startsWith('Server storage disabled'));
+      if (!off) return 'not read';
     } else if (response.status === 404) {
       // Deleted there, or never sent: the whole list knows.
       const all = await get('/api/scene-scripts');
@@ -516,12 +522,22 @@ export async function askServerForScript(id: string): Promise<ServerScriptAnswer
     if (find(store)?.updatedAt !== before?.updatedAt) return 'not read';
     const merged = withServerAnswer(store, id, answer);
     const newest = find(merged);
-    if (newest && shortWrittenAt(id) > newest.updatedAt) return 'tab not read';
+    const failed = unsent.get(id);
+    const notSent = !off && Boolean(failed || onTheWay.has(id));
+    const writtenAt = shortWrittenAt(id);
+    if (newest && writtenAt > newest.updatedAt) {
+      // A change here not stored, or not sent yet: that comes first. (One the server refused is
+      // never sent by itself, so it isn't waited for.)
+      const sends = !off && (onTheWay.has(id) || (failed && !failed.refused));
+      if (read === 'kept here' || sends) return 'tab not read';
+      // Another tab's script may still be on its way here. It isn't waited for without end.
+      if (writtenAt > waitedFor) return 'older than its cards';
+    }
     // (Archived there, it is gone from the list; `changed` doesn't tell that.)
     if (newest?.updatedAt === before?.updatedAt) return 'ready';
     // Newer, and a change here not stored yet kept the Shots from being read.
     if (read === 'kept here') return 'tab not read';
-    if (unsent.has(id) || onTheWay.has(id)) return 'changed in both';
+    if (notSent) return 'changed in both';
     saveSceneScriptStore(merged);
     return 'ready';
   } catch {

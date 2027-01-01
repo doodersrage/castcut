@@ -291,15 +291,30 @@ export function useDayShortSync(input: {
       asking = true;
       window.clearTimeout(timer);
       try {
-        const { askThenWrite } = await import('@/lib/day/short-asks-server');
+        const [{ askThenWrite }, { forgetShort, shortTryFailed }] = await Promise.all([
+          import('@/lib/day/short-asks-server'),
+          import('@/lib/day/short-write-through'),
+        ]);
         const asked = await askThenWrite({ castId, scriptId: script.id }, () => {
           const { day: now, link: current, updateDay: update } = latest.current;
           // Changed again meanwhile: that has its own turn.
           if (over || !current) return false;
-          const result = save(now, current);
-          // Changed on Script too: the card's own fields go in, the script's other edits stay.
-          if ('link' in result) update({ ...result.stills, shortLink: result.link });
-          return 'link' in result;
+          // It couldn't be saved: said here, as the app's own write leaves an open Short alone.
+          try {
+            const result = save(now, current);
+            if ('error' in result) {
+              shortTryFailed(castId, result.error, true);
+              return false;
+            }
+            // Changed on Script too: the card's own fields go in, the script's other edits stay.
+            update({ ...result.stills, shortLink: result.link });
+            forgetShort(castId);
+            return true;
+          } catch (error) {
+            console.error('Short: could not be saved into its script', error);
+            shortTryFailed(castId, error, true);
+            return false;
+          }
         });
         waits = !asked;
       } catch (error) {

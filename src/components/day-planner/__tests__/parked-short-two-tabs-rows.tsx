@@ -620,6 +620,103 @@ export const parkedRows = (names: readonly string[], reads: boolean) =>
       assert.ok(!script().source.includes(WORDS));
     });
 
+    for (const [where, off] of Object.entries({ on: false, off: true }))
+      it(`its cards went into a script newer than any that can be had, server storage ${where}: written after a minute, after a reload too`, async () => {
+        await setUp();
+        const answers = globalThis.fetch;
+        if (off)
+          globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+            if (!String(input).includes('/api/scene-scripts')) return answers(input, init);
+            if (init?.method !== 'POST') asked += 1;
+            return Response.json(
+              { error: 'Server storage disabled. Set PROMPT_DATA_DIR.' },
+              { status: 503 }
+            );
+          }) as typeof fetch;
+        /** The other tab wrote a script that never comes. */
+        const newerThere = async () => {
+          const own = parked()!;
+          const shortLink = { ...own.shortLink!, syncedAt: script().updatedAt + 5 };
+          cache.saveToolSettings('day', {
+            ...day(),
+            parkedDays: { ...day().parkedDays, [MARA]: { ...own, shortLink } },
+          });
+          await storage.flushBrowserStorageNow();
+          await saving;
+        };
+        try {
+          minute = 6000;
+          halfMinute = 1500;
+          await newerThere();
+          await openTab();
+          await board(words);
+          await pass(4500);
+          assert.ok(asked > 1, 'asked again');
+          assert.ok(!script().source.includes(WORDS), 'not before the minute is over');
+          const said: string[] = [];
+          for (let i = 0; i < 24; i += 1) {
+            await pass(250);
+            said.push(...notices());
+          }
+          assert.ok(script().source.includes(WORDS));
+          assert.deepEqual(said, [], 'it ends by itself: nothing to say');
+
+          await newerThere();
+          const more = 'She counts them once more.';
+          await board(slots =>
+            slots.map(slot => (card('morning')(slot) ? { ...slot, sceneHints: more } : slot))
+          );
+          await storage.flushBrowserStorageNow();
+          await saving;
+          await closeTab();
+          await openTab();
+          await pass(10_500);
+          assert.ok(script().source.includes(more), 'after a reload');
+          assert.equal(parked()!.slots!.find(card('morning'))!.sceneHints, more);
+          assert.equal(script().source.match(/^(INT|EXT)\b/gm)!.length, 3);
+          const own = scripts.loadSceneScriptStore().scripts.filter(one => one.castId === MARA);
+          assert.equal(own.length, 1);
+        } finally {
+          globalThis.fetch = answers;
+        }
+      });
+
+    for (const [what, status] of [
+      ['isn’t sent yet: it waits on', 500],
+      ['was refused by the server: written after a minute', 400],
+    ] as const)
+      it(`the same, but a change to the script here ${what}`, async () => {
+        await setUp();
+        minute = 3000;
+        halfMinute = 1600;
+        await openTab();
+        const answers = globalThis.fetch;
+        globalThis.fetch = (async (input: string | URL, init?: RequestInit) =>
+          init?.method === 'POST' && String(input).includes('/api/scene-scripts')
+            ? Response.json({}, { status })
+            : answers(input, init)) as typeof fetch;
+        try {
+          await act(async () =>
+            scripts.applySceneScriptsPatch({
+              scripts: [{ ...script(), name: 'Our name', updatedAt: Date.now() }],
+            })
+          );
+          await pass(100);
+          const own = parked()!;
+          const shortLink = { ...own.shortLink!, syncedAt: script().updatedAt + 5 };
+          cache.saveToolSettings('day', {
+            ...day(),
+            parkedDays: { ...day().parkedDays, [MARA]: { ...own, shortLink } },
+          });
+          await board(words);
+          await pass(10_000);
+          assert.ok(asked > 1);
+          assert.equal(script().source.includes(WORDS), status === 400);
+        } finally {
+          globalThis.fetch = answers;
+        }
+      });
+
     it('the read ends half a second after its time: what was typed meanwhile stays, in the one script', async () => {
       await setUp();
       await openTab();

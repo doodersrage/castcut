@@ -55,7 +55,8 @@ export type BoardWriteThrough =
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Each Cast's Short whose last try failed: how it stood after that, why, and its notice. */
-const failedShorts = new Map<string, { stood: string; error: string; notice: string | null }>();
+type Failed = { stood: string; error: string; notice: string | null; onShort: boolean };
+const failedShorts = new Map<string, Failed>();
 
 /** A Cast's linked boards as stored: the open one, a put-away one. */
 function boardsOf(castId: string) {
@@ -105,8 +106,11 @@ export function mayTryShort(castId: string): boolean {
   return !failed || failed.stood !== howItStands(castId);
 }
 
-/** A try failed: remembered as things stand after it, and said once, until it is saved. */
-export function shortTryFailed(castId: string, thrown: unknown): void {
+/**
+ * A try failed: remembered as things stand after it, and said once, until it is saved.
+ * `onShort`: it was Short's own, which is open and tries again with the next change.
+ */
+export function shortTryFailed(castId: string, thrown: unknown, onShort = false): void {
   const error = errorText(thrown);
   // An empty board: nothing is waiting to be saved.
   if (/^Nothing to make/.test(error)) return forgetShort(castId);
@@ -115,7 +119,7 @@ export function shortTryFailed(castId: string, thrown: unknown): void {
   // Not a save that failed, but what is stored: it fails the same way every time.
   const damaged = stood === UNREADABLE || thrown instanceof TypeError;
   let notice = was?.notice ?? null;
-  if (was?.error !== error) {
+  if (was?.error !== error || was.onShort !== onShort) {
     if (notice) dismissSystemTrayMessage(notice);
     const name = loadCharacters()
       .find(member => member.id === castId)
@@ -125,16 +129,17 @@ export function shortTryFailed(castId: string, thrown: unknown): void {
     notice = pushSystemTrayMessage({
       text: damaged
         ? `${whose || 'A '}Short could not be saved into its script: something saved can't be read. Your changes are still on its cards. (${error})`
-        : `${whose || 'A '}Short could not be saved into its script. Your changes are still on its cards. Open ${whose}Short to try again. (${error})`,
+        : `${whose || 'A '}Short could not be saved into its script. Your changes are still on its cards. ${onShort ? 'It is tried again with your next change.' : `Open ${whose}Short to try again.`} (${error})`,
       tone: 'danger',
       ttlMs: 0,
       always: true,
     });
   }
-  failedShorts.set(castId, { stood, error, notice });
+  failedShorts.set(castId, { stood, error, notice, onShort });
 }
 
-function forgetShort(castId: string): void {
+/** Saved, or nothing waits to be: its failure is over, and the notice goes. */
+export function forgetShort(castId: string): void {
   const notice = failedShorts.get(castId)?.notice;
   if (notice) dismissSystemTrayMessage(notice);
   failedShorts.delete(castId);
