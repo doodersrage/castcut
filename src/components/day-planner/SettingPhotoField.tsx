@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { useLocations, useSharedLocations } from '@/components/location/useLocations';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
@@ -26,6 +26,19 @@ export default function SettingPhotoField({
   // The names a new place may not take: her own home's and workplace's don't count (Cast item 4).
   const taken = useSharedLocations(locations);
   const input = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const latestSlotIdRef = useRef(slot.id);
+  const latestLocationIdRef = useRef(slot.locationId);
+  useEffect(() => {
+    latestSlotIdRef.current = slot.id;
+    latestLocationIdRef.current = slot.locationId;
+  });
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +49,9 @@ export default function SettingPhotoField({
 
   const add = async (file: File | undefined) => {
     if (!file) return;
+    const startSlotId = slot.id;
+    const startLocationId = slot.locationId;
+    const startLocation = slot.location;
     setBusy(true);
     setError(null);
     setNote(null);
@@ -43,6 +59,16 @@ export default function SettingPhotoField({
       const uploaded = await uploadComfyInputImage({ file });
       // Anyone in it taken out first: a still drew the photo's person in place of the Cast.
       const kept = await emptyPlacePhoto({ photo: uploaded.name, file, onStatus: setStatus });
+      if (
+        !mountedRef.current ||
+        latestSlotIdRef.current !== startSlotId ||
+        latestLocationIdRef.current !== startLocationId
+      ) {
+        if (mountedRef.current) {
+          setError('The moment changed while adding the photo — not applied.');
+        }
+        return;
+      }
       setNote(
         kept.note ??
           (kept.emptied ? 'The people in the photo were taken out — only the place is kept.' : null)
@@ -54,18 +80,22 @@ export default function SettingPhotoField({
           throw new Error(`The photo wasn't kept: ${location.name} was deleted meanwhile.`);
         }
       } else {
-        const created = saveLocation(locationFromSetting(slot.location, kept.photo, taken));
+        const created = saveLocation(locationFromSetting(startLocation, kept.photo, taken));
         if (!created) throw new Error('The place could not be kept.');
-        updateSlot(slot.id, {
+        updateSlot(startSlotId, {
           locationId: created.id,
-          ...(slot.location?.trim() ? {} : { location: created.name }),
+          ...(startLocation?.trim() ? {} : { location: created.name }),
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The photo could not be added.');
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'The photo could not be added.');
+      }
     } finally {
-      setBusy(false);
-      setStatus(null);
+      if (mountedRef.current) {
+        setBusy(false);
+        setStatus(null);
+      }
       if (input.current) input.current.value = '';
     }
   };
