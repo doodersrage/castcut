@@ -285,6 +285,32 @@ describe('#829 stale suggestion and place-photo guards', () => {
     assert.match(allText(treeAfter), /The moment changed while adding the photo — not applied\./);
   });
 
+  it('SettingPhotoField: a setting typed while its photo is added stays', async () => {
+    photoGate = new Promise<void>(resolve => {
+      releasePhoto = resolve;
+    });
+    const updated: Array<Record<string, unknown>> = [];
+    const inst = createInstance(SettingPhotoField);
+    const makeProps = (location: string) => ({
+      slot: { id: 'morning', location },
+      updateSlot: (slotId: string, patch: Record<string, unknown>) =>
+        updated.push({ slotId, ...patch }),
+    });
+    const tree1 = inst.render(makeProps(''));
+    const input = find(tree1, el => el.props['data-testid'] === 'day-slot-setting-photo-input');
+    assert.ok(input);
+    (input.props.onChange as (e: { target: { files: File[] } }) => void)({
+      target: { files: [new File(['png'], 'cafe.png', { type: 'image/png' })] },
+    });
+    // The setting is typed while the place photo is being emptied.
+    inst.render(makeProps('a beach at dusk'));
+    releasePhoto();
+    await new Promise(r => setTimeout(r, 20));
+    const treeAfter = inst.render(makeProps('a beach at dusk'));
+    assert.deepEqual(updated, [], "the photo's name must not replace the typed setting");
+    assert.match(allText(treeAfter), /The moment changed while adding the photo — not applied\./);
+  });
+
   it('PosePreview: pose changed while reading photo keeps user pose and shows message', async () => {
     poseGate = new Promise<void>(resolve => {
       releasePose = resolve;

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { useLocations, useSharedLocations } from '@/components/location/useLocations';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { uploadComfyInputImage } from '@/lib/comfyui/image-upload';
 import type { DaySlot, DaySlotId } from '@/lib/day/planner';
 import { emptyPlacePhoto } from '@/lib/location/empty-photo-client';
@@ -29,9 +30,11 @@ export default function SettingPhotoField({
   const mountedRef = useRef(true);
   const latestSlotIdRef = useRef(slot.id);
   const latestLocationIdRef = useRef(slot.locationId);
+  const latestWordsRef = useRef(slot.location);
   useEffect(() => {
     latestSlotIdRef.current = slot.id;
     latestLocationIdRef.current = slot.locationId;
+    latestWordsRef.current = slot.location;
   });
   useEffect(() => {
     mountedRef.current = true;
@@ -51,7 +54,14 @@ export default function SettingPhotoField({
     if (!file) return;
     const startSlotId = slot.id;
     const startLocationId = slot.locationId;
-    const startLocation = slot.location;
+    const closed = () => !mountedRef.current;
+    const moved = () =>
+      latestSlotIdRef.current !== startSlotId || latestLocationIdRef.current !== startLocationId;
+    // The card can be closed by now: then it's said as a notice.
+    const fail = (text: string) => {
+      if (closed()) pushSystemTrayMessage({ text, tone: 'warning', always: true });
+      else setError(text);
+    };
     setBusy(true);
     setError(null);
     setNote(null);
@@ -59,40 +69,34 @@ export default function SettingPhotoField({
       const uploaded = await uploadComfyInputImage({ file });
       // Anyone in it taken out first: a still drew the photo's person in place of the Cast.
       const kept = await emptyPlacePhoto({ photo: uploaded.name, file, onStatus: setStatus });
-      if (
-        !mountedRef.current ||
-        latestSlotIdRef.current !== startSlotId ||
-        latestLocationIdRef.current !== startLocationId
-      ) {
-        if (mountedRef.current) {
-          setError('The moment changed while adding the photo — not applied.');
-        }
-        return;
-      }
-      setNote(
+      const note =
         kept.note ??
-          (kept.emptied ? 'The people in the photo were taken out — only the place is kept.' : null)
-      );
+        (kept.emptied ? 'The people in the photo were taken out — only the place is kept.' : null);
       if (location) {
-        // Every shot set there gets the new photo (the place's picture, as in Locations).
+        // Every shot set there gets the new photo (the place's picture, as in Locations), also
+        // when this card shows another moment by now or is closed.
         if (keepLocationPhoto(location.id, kept.photo) === 'gone') {
-          setNote(null);
           throw new Error(`The photo wasn't kept: ${location.name} was deleted meanwhile.`);
         }
+        if (!closed()) setNote(moved() ? `The photo is on ${location.name}.` : note);
       } else {
-        const created = saveLocation(locationFromSetting(startLocation, kept.photo, taken));
+        // Its words typed meanwhile count too: the new place is named from them.
+        if (closed() || moved() || latestWordsRef.current !== slot.location) {
+          fail('The moment changed while adding the photo — not applied.');
+          return;
+        }
+        setNote(note);
+        const created = saveLocation(locationFromSetting(slot.location, kept.photo, taken));
         if (!created) throw new Error('The place could not be kept.');
         updateSlot(startSlotId, {
           locationId: created.id,
-          ...(startLocation?.trim() ? {} : { location: created.name }),
+          ...(slot.location?.trim() ? {} : { location: created.name }),
         });
       }
     } catch (err) {
-      if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : 'The photo could not be added.');
-      }
+      fail(err instanceof Error ? err.message : 'The photo could not be added.');
     } finally {
-      if (mountedRef.current) {
+      if (!closed()) {
         setBusy(false);
         setStatus(null);
       }
