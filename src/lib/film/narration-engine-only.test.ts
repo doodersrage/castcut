@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
-import { describe, it, mock } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it, mock } from 'node:test';
 
 // narration-server.ts reaches modules marked server-only, which throw outside a server bundle.
 mock.module('server-only', { defaultExport: {}, namedExports: {} });
+
+// An empty data folder: no engine is installed there.
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-engine-only-'));
+process.env.PROMPT_DATA_DIR = dataDir;
+delete process.env.VOICE_ENGINE_URL;
+delete process.env.VOICE_ENGINE_DIR;
+after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
 let engineUp = true;
 let reads = 0;
@@ -12,6 +22,8 @@ let failures: Array<string | null> | null = null;
 let steps: string[] = [];
 /** ComfyUI has a job: free-server sends no free and answers false. */
 let comfyBusy = false;
+/** What a free of an idle ComfyUI answers, in order; past the end: freed. */
+let idleAnswers: string[] = [];
 mock.module('../comfyui/free-server', {
   namedExports: {
     freeComfyUiMemoryServer: async (comfyUrl?: string) => {
@@ -21,6 +33,11 @@ mock.module('../comfyui/free-server', {
       }
       steps.push(`free ${comfyUrl ?? ''}`.trim());
       return true;
+    },
+    freeIdleComfyUiAt: async (baseUrl: string) => {
+      const did = idleAnswers.shift() ?? 'freed';
+      steps.push(did === 'freed' ? `free ${baseUrl}` : did);
+      return did;
     },
   },
 });
@@ -58,13 +75,13 @@ describe('an engine-only read says why it gave nothing (#366)', () => {
     assert.equal(reads, 2, 'tried twice, as before');
   });
 
-  it('the engine was not up: "not running", as before', async () => {
+  it('the engine was not up: why, and nothing read', async () => {
     const { renderNarration } = await import('./narration-server');
     engineUp = false;
     reads = 0;
     await assert.rejects(
       renderNarration({ line: 'Hello there.', voiceSample: 'voice/a.wav', engineOnly: true }),
-      { message: 'The voice engine is not running.' }
+      { message: 'The voice engine is not installed.' }
     );
     assert.equal(reads, 0);
   });
@@ -91,7 +108,7 @@ describe('an engine-only read says why it gave nothing (#366)', () => {
 describe('a voice engine with no graphics memory left gets room before the second try', () => {
   const OOM =
     "The voice engine couldn't read that line: OutOfMemoryError: CUDA out of memory. Tried to allocate 24.00 MiB.";
-  const read = async (throws: Array<string | null>) => {
+  const read = async (throws: Array<string | null>, more: { runStopped?: () => boolean } = {}) => {
     const { renderNarration } = await import('./narration-server');
     engineUp = true;
     reads = 0;
@@ -104,6 +121,7 @@ describe('a voice engine with no graphics memory left gets room before the secon
         voiceSample: 'voice/a.wav',
         engineOnly: true,
         comfyUrl: 'http://127.0.0.1:8188',
+        ...more,
       }).catch((error: Error) => error.message);
     } finally {
       warn.mock.restore();
@@ -141,5 +159,30 @@ describe('a voice engine with no graphics memory left gets room before the secon
   it('a read that works the first time frees nothing', async () => {
     await read([null]);
     assert.deepEqual(steps, ['read']);
+  });
+
+  it('a server run waits for ComfyUI’s jobs, frees it, then reads', async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const ticking = setImmediate(function tick() {
+      mock.timers.tick(500);
+      again = setImmediate(tick);
+    });
+    let again = ticking;
+    idleAnswers = ['busy', 'busy'];
+    try {
+      const done = await read([OOM, null], { runStopped: () => false });
+      assert.deepEqual(steps, ['read', 'busy', 'busy', 'free http://127.0.0.1:8188', 'read']);
+      assert.equal(typeof done, 'object');
+    } finally {
+      clearImmediate(again);
+      mock.timers.reset();
+    }
+  });
+
+  it('a run stopped meanwhile: nothing freed, nothing read again, and said as that', async () => {
+    const { ReadStoppedError } = await import('./narration-server');
+    const done = await read([OOM, null], { runStopped: () => true });
+    assert.deepEqual(steps, ['read']);
+    assert.equal(done, new ReadStoppedError().message);
   });
 });
