@@ -92,6 +92,7 @@ export function planTomorrowSlots(
     allowCompanions: input.allowCompanions === true,
     dayMood: input.dayMood,
     intimateMix: input.intimateMix,
+    dayLength: slots.length,
     random: input.random,
   };
   let next =

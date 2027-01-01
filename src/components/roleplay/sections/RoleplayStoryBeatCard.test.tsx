@@ -98,9 +98,17 @@ const STILL = ['retry', 'fix-area', 'sketch', 'relight', 'upscale'];
 const CLIP = ['retry-clip', 'moves', 'director', 'dance', 'lip-sync', 'finish', 'realism', 'restyle', 'extend', 'add-voice'];
 
 describe("a Story scene's card", () => {
-  it('says that a tool works on its scene, and no other card does', () => {
+  it('says that a tool works on its scene, and greyed-out buttons on other cards say why', async () => {
+    const editMod = await import('@/hooks/roleplay/story-beat-edit');
+    assert.equal(editMod.storyBeatKey(beat(1)), storyBeatKey(beat(1)), 'one storyBeatKey format');
     assert.match(card(beat(1), 1), /data-testid="story-beat-media-note"[^>]*>Working on it…/);
-    assert.doesNotMatch(card(beat(2), 1), /Working on it/);
+    const other = card(beat(2, 1, 1), 1);
+    assert.doesNotMatch(other, /Working on it/);
+    for (const id of ['relight', 'upscale', 'moves', 'director', 'dance', 'lip-sync', 'finish', 'realism', 'restyle']) {
+      assert.equal(entry(other, id).off, true, id);
+      assert.equal(entry(other, id).title, 'Wait until the other tool finishes.', id);
+    }
+    assert.ok(other.includes('Wait until the other tool finishes.'), 'reason shown as text for phone');
   });
 
   it('turns off what would add a ninth still or clip, and says why', () => {

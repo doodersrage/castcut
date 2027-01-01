@@ -8,6 +8,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { activeStoryCastId } from '@/lib/story/late-send';
+import { noteStillWrittenHere, stillWriteEnded } from '@/hooks/roleplay/story-beat-edit';
 import {
   buildRoleplayRequestBody,
   requestRoleplayStillPrompt,
@@ -220,6 +221,7 @@ export function useRoleplaySceneFlow({
       // The reel the write patches when it finishes is the live one (see below); it holds the
       // new scene from now, not from the next render.
       storyRef.current = writingStory;
+      if (!skipStillForClip) noteStillWrittenHere(beat);
       try {
         const data = await requestRoleplayStillPrompt(requestBody('prompt', playing));
         // Patched into the reel as it is when the write finishes: while the scene was written,
@@ -280,6 +282,7 @@ export function useRoleplaySceneFlow({
         updateToolSettings({ story: storyWithoutUnwrittenBeat(storyRef.current, beat) });
         setError(err instanceof Error ? err.message : 'Could not play that scene.');
       } finally {
+        if (!skipStillForClip) stillWriteEnded(beat);
         setPlayingId(null);
       }
     },
