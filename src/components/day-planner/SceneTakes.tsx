@@ -331,7 +331,7 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
                         : 'ui-text-link type-caption'
                     }
                     aria-label={`Remove take ${index + 1}`}
-                    title="Remove from the shot (it stays in the Gallery)"
+                    title="Remove from the shot (it stays in Recently deleted and in ComfyUI's output folder)"
                     data-testid={`scene-take-remove-${index}`}
                     onClick={() => void removeTake(take.id)}
                   >
@@ -380,8 +380,8 @@ export function SceneTakeList({ page, strip = false }: { page: Page; strip?: boo
                           isKept
                             ? 'Keep another take first — Cut uses this one'
                             : take.tier === 'preview'
-                              ? 'Reject — change it: a Final run leaves this shot out until it is previewed again (it stays in the Gallery)'
-                              : 'Reject — hide it from the takes (it stays in the Gallery)'
+                              ? "Reject — change it: a Final run leaves this shot out until it is previewed again (it stays in Recently deleted and in ComfyUI's output folder)"
+                              : "Reject — hide it from the takes (it stays in Recently deleted and in ComfyUI's output folder)"
                         }
                         onClick={() => reviewTake(take.id, 'rejected')}
                       >

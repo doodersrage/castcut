@@ -362,7 +362,7 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                   className="shrink-0"
                   busy={inFlight}
                   testId="scene-delete"
-                  title="Delete this shot (its takes stay in the Gallery)"
+                  title="Delete this shot (its takes stay in Recently deleted and in ComfyUI's output folder)"
                   onClick={() => setConfirmDelete(true)}
                 >
                   Delete
