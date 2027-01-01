@@ -383,6 +383,10 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   // M9 T3: the open script as a storyboard instead of its reading.
   const [board, setBoard] = useState(false);
   const open = scripts.find(script => script.id === openId) ?? null;
+  const openIdRef = useRef(openId);
+  useEffect(() => {
+    openIdRef.current = openId;
+  }, [openId]);
   const openParsed = useMemo(() => (open ? parseScript(open.source) : null), [open]);
   const draftParsed = useMemo(() => (draft?.trim() ? parseScript(draft) : null), [draft]);
   const madeSceneIds = useMemo(() => new Set(scenes.map(scene => scene.id)), [scenes]);
@@ -731,22 +735,32 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         // waited for and attached to its own Cast member before the next is queued.
         if (sendComfyUi && !stands) noPlate.push(name);
         else if (sendComfyUi) {
+          const activeBefore = loadSettingsCache().shared.activeCharacterId;
           setCasting(`Rendering ${name}’s plate (${made.length + 1} of ${speakers.length})…`);
           const queued = await queueCastLookPlate({ characterId: record.id, sendComfyUi }).catch(
             () => null
           );
-          // The plate render makes its Cast the app's active one (its identity on the job): the
-          // lead goes back at once, or the page — and the next render — would be theirs.
-          const lead = getCharacter(castId);
-          if (lead) syncSharedIdentityToCast(lead);
+          // The plate render makes its Cast the app's active one (its identity on the job): put
+          // back whoever was active before, unless the user switched Cast meanwhile (#818).
+          if (loadSettingsCache().shared.activeCharacterId === record.id) {
+            const back =
+              (activeBefore ? getCharacter(activeBefore) : undefined) ?? getCharacter(castId);
+            if (back) syncSharedIdentityToCast(back);
+          }
           const pending = loadToolSettings(
             'fitting',
             DEFAULT_FITTING_TOOL_CACHE
           ).pendingOutfitPlatePromptId?.trim();
           if (queued?.result === 'queued' && pending) {
-            await waitForGalleryPromptIds([pending], { timeoutMs: 10 * 60_000, pollMs: 3000 });
+            const completed = await waitForGalleryPromptIds([pending], {
+              timeoutMs: 10 * 60_000,
+              pollMs: 3000,
+            });
             // The lead keeps Outfit's own plate; only the new member's record takes this one.
             tryAttachPendingOutfitPlate(castId);
+            if (!completed.length) {
+              noPlate.push(name);
+            }
           } else {
             noPlate.push(name);
           }
@@ -768,23 +782,27 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       unused: made.filter(part => !used.includes(part)).map(part => part.name),
       skipped,
     });
-    // A deleted script has no page to say it on.
-    (after ? setPrepareNote : setShelfNote)(
-      [
-        used.length ? `Cast now: ${used.map(part => part.name).join(', ')}.` : '',
-        noPlate.length
-          ? `No plate yet for ${noPlate.join(', ')} — make it on their Cast page (Looks).`
-          : '',
-        missed.length
-          ? `Not cast (try again): ${missed
-              .map((name, index) => `${name} (${missedWhy[index]})`)
-              .join(', ')}.`
-          : '',
-        ...meanwhile,
-      ]
-        .filter(Boolean)
-        .join(' ')
-    );
+    // A deleted script — or one no longer open — reports on the shelf, naming it (#818).
+    const sameOpen = Boolean(after) && openIdRef.current === script.id;
+    const noteText = [
+      used.length ? `Cast now: ${used.map(part => part.name).join(', ')}.` : '',
+      noPlate.length
+        ? `No plate yet for ${noPlate.join(', ')} — make it on their Cast page (Looks).`
+        : '',
+      missed.length
+        ? `Not cast (try again): ${missed
+            .map((name, index) => `${name} (${missedWhy[index]})`)
+            .join(', ')}.`
+        : '',
+      ...meanwhile,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    if (sameOpen) {
+      setPrepareNote(noteText);
+    } else if (noteText) {
+      setShelfNote(after ? `${script.name}: ${noteText}` : noteText);
+    }
     return meanwhile;
   };
 
