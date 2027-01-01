@@ -136,7 +136,7 @@ describe('useCutAutopilot keeps skipped-music notes (#838)', () => {
     assert.equal(setCutFilmCalled, true);
     assert.match(note, /1 music cue didn’t fit/);
 
-    await act(async () => root!.render(createElement(Probe, { vm: { ...baseVm, cutDone: true } })));
+    await act(async () => root!.render(createElement(Probe, { vm: { ...baseVm, cutDone: { withDay: true, withStory: false, persisted: true } } })));
     assert.match(note, /the episode is cut/);
     assert.match(note, /1 music cue didn’t fit/);
   });

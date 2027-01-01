@@ -1,2 +1,2 @@
 ### Fixed
-- **Short follows `?character=` links while already open (`#951`).** When an in-app link changes `?character=` without leaving Short, Short now switches to that Cast (or waits for it to arrive) without re-running wardrobe or look-pack handoff.
+- **A link to another Cast's Short opens that Short, also when Short is already open.** What you typed just before stays with the first Cast (#951).
