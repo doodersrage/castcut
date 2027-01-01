@@ -2,7 +2,7 @@
 
 import { NavLink, StepButton } from '@/components/ui/clickables';
 import ActionMenu, { ACTION_MENU_ITEM_CLASS } from '@/components/ui/ActionMenu';
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -34,12 +34,14 @@ import { shortTwoPeople } from '@/lib/fitting/two-people';
 import type { DayToolCache } from '@/lib/play/settings';
 import { DAY_LENGTH_MAX, type DaySlot, type DaySlotStill } from '@/lib/day/planner';
 import {
+  ensureLinkedShortScript,
   normalizeDayShortLink,
   saveDayAsShort,
   scenePagePath,
   scriptPagePath,
   type DayShortLink,
 } from '@/lib/day/scene-links';
+import { loadDayBoard } from '@/lib/day/day-board-client';
 
 // The Scene page's records and runner, only while a short's run is live here (ShortRun.tsx).
 const CastPairOutfits = dynamic(
@@ -160,47 +162,62 @@ export function useDayShort(input: {
   };
   const cutPending =
     progress?.state === 'done' && storedRun?.auto?.cutWhenDone === true && Boolean(castId);
-  const go = (render: boolean) => {
-    if (!castId) return;
-    const result = saveDayAsShort({
-      day: { ...toolSettings, slots, stills },
-      castId,
-      leadName: character?.name ?? '',
-      ...(link ? { link } : {}),
-      // Make the short: an episode run over the moments with no still kept — the best take by
-      // its checks, a redo when it misses one, then the cut (episode-autopilot.ts).
-      ...(render
-        ? {
-            render: {
-              makeCast: false,
-              redo: 1,
-              animate,
-              cutWhenDone: true,
-              ...(oneRoom ? { oneRoom: true } : {}),
-              // The server renders it — stills, their checks and their clips — so Short can be
-              // closed; a server without its storage hands it back to this page.
-              onServer: true,
-            },
-          }
-        : {}),
-    });
-    if ('error' in result) {
-      setError(result.error);
-      return;
+  const savingRef = useRef(false);
+  const go = async (render: boolean) => {
+    if (!castId || savingRef.current) return;
+    savingRef.current = true;
+    try {
+      const checked = await ensureLinkedShortScript(link, castId);
+      if (!checked.ok) {
+        setError(checked.error);
+        return;
+      }
+      const activeNow = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
+      if (activeNow && activeNow !== castId) return;
+      const latestDay = loadDayBoard();
+      const result = saveDayAsShort({
+        day: checked.asked ? latestDay : { ...toolSettings, slots, stills },
+        castId,
+        leadName: character?.name ?? '',
+        ...(link ? { link } : {}),
+        ...(checked.linkGone ? { linkGone: true } : {}),
+        // Make the short: an episode run over the moments with no still kept — the best take by
+        // its checks, a redo when it misses one, then the cut (episode-autopilot.ts).
+        ...(render
+          ? {
+              render: {
+                makeCast: false,
+                redo: 1,
+                animate,
+                cutWhenDone: true,
+                ...(oneRoom ? { oneRoom: true } : {}),
+                // The server renders it — stills, their checks and their clips — so Short can be
+                // closed; a server without its storage hands it back to this page.
+                onServer: true,
+              },
+            }
+          : {}),
+      });
+      if ('error' in result) {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      updateDay({ shortLink: result.link satisfies DayShortLink });
+      if (result.runId) {
+        // Its run renders here (ShortRun): started by ?start=, as on Scene.
+        const url = new URL(window.location.href);
+        url.searchParams.set('start', result.runId);
+        window.history.replaceState(window.history.state, '', url);
+        setStartedHere(result.runId);
+        return;
+      }
+      // A script with no run yet opens on Script.
+      const params = new URLSearchParams({ character: castId, script: result.scriptId });
+      router.push(`${scriptPagePath()}?${params.toString()}`);
+    } finally {
+      savingRef.current = false;
     }
-    setError(null);
-    updateDay({ shortLink: result.link satisfies DayShortLink });
-    if (result.runId) {
-      // Its run renders here (ShortRun): started by ?start=, as on Scene.
-      const url = new URL(window.location.href);
-      url.searchParams.set('start', result.runId);
-      window.history.replaceState(window.history.state, '', url);
-      setStartedHere(result.runId);
-      return;
-    }
-    // A script with no run yet opens on Script.
-    const params = new URLSearchParams({ character: castId, script: result.scriptId });
-    router.push(`${scriptPagePath()}?${params.toString()}`);
   };
   const scenePath = (extra: Record<string, string> = {}) =>
     link

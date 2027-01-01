@@ -31,6 +31,12 @@ import {
 } from '@/lib/day/script-shots';
 import type { CameraShot } from '@/lib/pose/camera-shot';
 import type { ScriptScene } from '@/lib/script/parse';
+import { DEFAULT_CUT_TOOL_CACHE } from '@/lib/film/cut-room';
+import { cutReservedShotKeys } from '@/lib/film/cut-scripts';
+import { loadToolSettings } from '@/lib/settings/cache';
+
+/** The names Cut keeps settings under, also of shots since removed: a new shot takes none (#981). */
+const namesInCut = () => cutReservedShotKeys(loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE));
 
 const FIELD =
   'rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-sm';
@@ -403,7 +409,9 @@ export default function SceneScriptShots({
                     title="Split it in two (the beat or the line shared at a sentence break)"
                     data-testid={`script-shot-split-${shot.id}`}
                     disabled={shots.length >= SHOTS_PER_SCENE}
-                    onClick={() => onShots(splitShot(scriptShots ?? shots, shots, shot.id))}
+                    onClick={() =>
+                      onShots(splitShot(scriptShots ?? shots, shots, shot.id, namesInCut()))
+                    }
                   >
                     Split
                   </Button>
@@ -507,7 +515,7 @@ export default function SceneScriptShots({
             size="sm"
             variant="ghost"
             data-testid={`script-shots-add-${scene.id}`}
-            onClick={() => onShots([...shots, addedShot(shots, scene)])}
+            onClick={() => onShots([...shots, addedShot(shots, scene, namesInCut())])}
           >
             Add a shot
           </Button>

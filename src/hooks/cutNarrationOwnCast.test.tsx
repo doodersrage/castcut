@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
-import { act, createElement } from 'react';
+import { act, createElement, memo } from 'react';
 import { useDayShortSync } from '../components/day-planner/useDayShortSync';
 import { clearSystemTrayMessages, getSystemTrayMessages } from '../lib/app/system-tray-messages';
 import { createBlankCharacter, saveCharacters } from '../lib/character/os';
@@ -201,6 +201,16 @@ before(async () => {
   // What a Cast change does to the stored Short, as the app has it.
   await import('../lib/play/features');
   ({ createRoot } = await import('react-dom/client'));
+  // The film is wanted, also where Cut asks first: its pictures are the other Cast's.
+  const { default: Dialog, ...dialog } = await import('../components/ui/ConfirmDialog');
+  const confirmAction = async ({ testId }: { testId?: string }) => {
+    assert.equal(testId, 'cut-other-short-dialog');
+    return true;
+  };
+  mock.module('../components/ui/ConfirmDialog', {
+    defaultExport: memo(Dialog),
+    namedExports: { ...dialog, confirmAction },
+  });
   useShort = (await import('./useDayPlannerToolOrchestration')).useDayPlannerToolOrchestration;
   useCut = (await import('./useCutRoom')).useCutRoom;
 });

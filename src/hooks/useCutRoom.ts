@@ -18,6 +18,7 @@ import {
 import { speakerKey } from '@/lib/day/script-cast';
 import {
   aliasedCutEdits,
+  aliasedCutKey,
   CUT_SCRIPTS_MODEL,
   cutIsEmpty,
   cutKeyAliases,
@@ -31,7 +32,7 @@ import { normalizeFilmCredits } from '@/lib/video/polish';
 import type { ShotSubtitleCue } from '@/lib/media/kind';
 import { planReel, type ReelLength } from '@/lib/video/cut-reel';
 import { requeueComfyJobFromEntry } from '@/lib/comfyui/requeue';
-import { loadSettingsCache } from '@/lib/settings/cache';
+import { loadSettingsCache, loadToolSettings } from '@/lib/settings/cache';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { startClipExtend, waitForClipExtend } from '@/lib/clip/extend';
 import type { CutGeneratedStatus } from '@/lib/video/cut-generate';
@@ -219,6 +220,7 @@ import {
   type MissingShotOutcome,
 } from '@/lib/film/cut-missing-export';
 import type { CutProblemsAction } from '@/components/CutProblemsDialog';
+import { lateCutClipFileLabel, withCutLateRender } from '@/lib/film/cut-late-result';
 import {
   isNarrationStopped,
   queueLabelWithUnread,
@@ -247,6 +249,7 @@ import { markOnboardingFirstFilmCut, markOnboardingFirstPlayCampaign } from '@/l
 import { isGuideMeOn } from '@/lib/play/guide-me';
 import {
   loadPlaySeriesStore,
+  PLAY_SERIES_UPDATED_EVENT,
   nextDayFilmTitleCard,
   previouslyOnShots,
   recordDayFilmEpisode,
@@ -361,7 +364,16 @@ import { resolveStoryFilmCast, storyFilmName } from '@/lib/story/film-cast';
 import { filmResolutionForCutOptions, filmShapeOf } from '@/lib/video/resolution';
 import { filmEngineNames } from '@/lib/video/content-credentials';
 import { COMFY_MODEL_IDS, comfyModelLabel, type ComfyImageModel } from '@/lib/comfy-models';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
+import {
+  cutShortCheck,
+  episodeWay,
+  openShortPicturesNote,
+  otherShortQuestion,
+  withOpenShortPictures,
+  type OtherShort,
+} from '@/lib/film/cut-other-short';
 import {
   cutAddedSceneTakeOutLoss,
   cutVersionDeleteQuestion,
@@ -935,10 +947,14 @@ export function useCutRoom() {
   );
   // Pinned shots play the media they were cut with (cut-pins.ts); a pinned scene shot whose
   // scene is gone (deleted, or its kept take let go) plays on, marked.
+  const sourceShots = useMemo(
+    () => cutRoomShots(bySource, sources, added),
+    [added, bySource, sources]
+  );
   const pinned = useMemo(() => {
     const picked = cut.toolSettings.sources;
     return pinnedCutShots({
-      shots: cutRoomShots(bySource, sources, added),
+      shots: sourceShots,
       edits: options.shotEdits,
       isSourceGone: sourceKey => {
         const { source, key } = splitCutRoomKey(sourceKey);
@@ -950,16 +966,7 @@ export function useCutRoom() {
         return !scene || (scene.castId === sceneCastId && !keptTakeOf(scene));
       },
     });
-  }, [
-    added,
-    bySource,
-    cut.toolSettings.sources,
-    legacy,
-    options.shotEdits,
-    savedScenes,
-    sceneCastId,
-    sources,
-  ]);
+  }, [cut.toolSettings.sources, legacy, options.shotEdits, savedScenes, sceneCastId, sourceShots]);
   const shots = pinned.shots;
   const pinStates = pinned.states;
   const shotsRef = useRef(shots);
@@ -967,7 +974,12 @@ export function useCutRoom() {
     shotsRef.current = shots;
   }, [shots]);
 
-  const { updateToolSettings: writeCutSettings } = cut;
+  const {
+    updateToolSettings: writeCutSettings,
+    flushToolSettings: flushCut,
+    rereadToolSettings: rereadCut,
+    updateStoredToolSettings: updateStoredCut,
+  } = cut;
   // Every write that changes the live edit is stamped with when, and on which edit (M4 F1): an
   // edit another device made meanwhile is then kept as a version instead of being lost.
   const editedAtRef = useRef(cut.toolSettings.editedAt);
@@ -1045,6 +1057,17 @@ export function useCutRoom() {
     },
     [writeCutSettings]
   );
+  /** A late render's result: saved at once, and told to the Cut page that is open (#828). */
+  const writeLate = useCallback(
+    (patch: Pick<CutToolCache, 'extras' | 'options'>) =>
+      updateStoredCut(stored => {
+        const stamp = cutEditStamp(stored.editedAt);
+        editedAtRef.current = stamp.editedAt;
+        const model = cutSavedBeforeThisRelease(stored) ? {} : { scriptsModel: CUT_SCRIPTS_MODEL };
+        return { ...patch, ...stamp, ...model };
+      }),
+    [updateStoredCut]
+  );
   // A pick made too early lands once its Cast and its scripts are known.
   useEffect(() => {
     const pending = pendingCastScripts.current;
@@ -1059,7 +1082,12 @@ export function useCutRoom() {
   }, [sceneCastId, storedScripts, updateCut]);
   // Undo / redo of the edit (options, shot list and added shots). Changes within a moment of each
   // other — typing a caption, a slider — are one step.
-  type Snapshot = { options: FilmCutOptionsValue; extras: CutExtra[] };
+  type Snapshot = {
+    options: FilmCutOptionsValue;
+    extras: CutExtra[];
+    /** Only of a step that also changed what the cut plays (useOpenShortPictures). */
+    plays?: Pick<CutToolCache, 'castScripts' | 'sources'>;
+  };
   const stateRef = useRef<Snapshot>({ options, extras });
   useEffect(() => {
     stateRef.current = { options, extras };
@@ -1072,6 +1100,14 @@ export function useCutRoom() {
   const [historySize, setHistorySize] = useState({ past: 0, future: 0 });
   const noteHistory = () =>
     setHistorySize({ past: history.current.past.length, future: history.current.future.length });
+  /** The edit now, with what the cut plays when the step to be taken changes that. */
+  const stepBackTo = useCallback((withPlays: boolean): Snapshot => {
+    const { castScripts = {}, sources: stored = [] } = cutSettingsRef.current;
+    return {
+      ...stateRef.current,
+      ...(withPlays ? { plays: { castScripts, sources: stored } } : {}),
+    };
+  }, []);
   const commitEdit = useCallback(
     (next: Partial<Snapshot>, step = false, autoPin = true) => {
       // A shot an edit just shaped is pinned to the media it plays now (cut-pins.ts). Opening a
@@ -1090,42 +1126,46 @@ export function useCutRoom() {
       // A discrete action (add, split, open a version…) is always its own step; quick changes
       // to the same controls (typing, a slider) merge.
       if (step || now - h.at > 700) {
-        h.past.push(stateRef.current);
+        h.past.push(stepBackTo(Boolean(next.plays)));
         if (h.past.length > 80) h.past.shift();
       }
       h.at = step ? 0 : now;
       h.future = [];
       noteHistory();
-      stateRef.current = { ...stateRef.current, ...next };
-      updateCut(next);
+      const { plays, ...edit } = next;
+      stateRef.current = { ...stateRef.current, ...edit };
+      updateCut({ ...edit, ...plays });
     },
-    [updateCut]
+    [stepBackTo, updateCut]
   );
   const setOptions = useCallback(
     (next: SetStateAction<FilmCutOptionsValue>) =>
       commitEdit({ options: typeof next === 'function' ? next(stateRef.current.options) : next }),
     [commitEdit]
   );
+  const goTo = useCallback(
+    ({ plays, ...edit }: Snapshot) => {
+      history.current.at = 0;
+      noteHistory();
+      stateRef.current = edit;
+      updateCut({ ...edit, ...plays });
+    },
+    [updateCut]
+  );
   const undo = useCallback(() => {
     const h = history.current;
     const previous = h.past.pop();
     if (!previous) return;
-    h.future.push(stateRef.current);
-    h.at = 0;
-    noteHistory();
-    stateRef.current = previous;
-    updateCut(previous);
-  }, [updateCut]);
+    h.future.push(stepBackTo(Boolean(previous.plays)));
+    goTo(previous);
+  }, [goTo, stepBackTo]);
   const redo = useCallback(() => {
     const h = history.current;
     const next = h.future.pop();
     if (!next) return;
-    h.past.push(stateRef.current);
-    h.at = 0;
-    noteHistory();
-    stateRef.current = next;
-    updateCut(next);
-  }, [updateCut]);
+    h.past.push(stepBackTo(Boolean(next.plays)));
+    goTo(next);
+  }, [goTo, stepBackTo]);
   // Undo survives a reload (M4 F1, cut-history.ts): the steps come back when the edit is still
   // the one they lead to — checked as the stored edit loads, until this visit's first step.
   const historyRestoredRef = useRef(false);
@@ -1543,35 +1583,43 @@ export function useCutRoom() {
   // first. It renders in the background (~2–3 min on H3); the film uses it once it is ready.
   const [bridgeBusy, setBridgeBusy] = useState<string | null>(null);
   const waitingBridges = useRef(new Set<string>());
-  /** A bridge's result, written without an undo step (the render is not an edit). */
+  /** A bridge's result, applied to the stored edit without an undo step (#828). */
   const settleBridge = useCallback(
     (key: string, patch: { status: CutBridgeStatus; url?: string }) => {
-      const bridgeExtra = stateRef.current.extras.find(
-        extra => extra.key === key && extra.kind === 'bridge'
-      );
-      if (!bridgeExtra || bridgeExtra.kind !== 'bridge') return;
-      const nextExtras = stateRef.current.extras.map(extra =>
-        extra.key === key ? { ...bridgeExtra, ...patch } : extra
-      );
-      // Ready: a hard cut out of it into the next shot (its last frame is that shot's first).
-      const options =
-        patch.status === 'ready'
-          ? {
-              ...stateRef.current.options,
-              shotEdits: {
-                ...stateRef.current.options.shotEdits,
-                shots: cutBridgeJoinEdits(
-                  stateRef.current.options.shotEdits?.shots,
-                  bridgeExtra.to,
-                  { ready: true }
-                ),
-              },
-            }
-          : stateRef.current.options;
-      stateRef.current = { ...stateRef.current, extras: nextExtras, options };
-      updateCut({ extras: nextExtras, options });
+      flushCut();
+      const stored = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE);
+      const outcome = withCutLateRender(stored, key, patch);
+      if (!outcome) {
+        if (patch.status === 'ready' && patch.url) {
+          pushSystemTrayMessage({
+            text: `A bridge finished, but it isn’t in the cut that is open. Its clip is ${lateCutClipFileLabel(patch.url)}.`,
+            tone: 'warning',
+            ttlMs: 0,
+            always: true,
+          });
+        }
+        return;
+      }
+      if (outcome.edit === stored) {
+        rereadCut();
+        return;
+      }
+      if (outcome.targetGone && patch.status === 'ready' && patch.url) {
+        pushSystemTrayMessage({
+          text: `A bridge finished, but the shot it leads into was removed. Its clip is ${lateCutClipFileLabel(patch.url)}.`,
+          tone: 'warning',
+          ttlMs: 0,
+          always: true,
+        });
+      }
+      stateRef.current = {
+        ...stateRef.current,
+        extras: outcome.edit.extras ?? [],
+        options: outcome.edit.options ?? stateRef.current.options,
+      };
+      writeLate({ extras: outcome.edit.extras, options: outcome.edit.options });
     },
-    [updateCut]
+    [flushCut, rereadCut, writeLate]
   );
   const awaitBridge = useCallback(
     async (key: string, promptId: string) => {
@@ -2039,50 +2087,51 @@ export function useCutRoom() {
   const waitingExtends = useRef(new Set<string>());
   const settleExtend = useCallback(
     (key: string, patch: { status: CutGeneratedStatus; url?: string }) => {
-      const found = stateRef.current.extras.find(
-        extra => extra.key === key && extra.kind === 'extended'
-      );
-      if (!found || found.kind !== 'extended') return;
-      const settled = { ...found, ...patch };
-      const ready = patch.status === 'ready';
-      const playable = ready ? playableCutCopy(settled, stateRef.current.extras) : null;
-      const nextExtras = stateRef.current.extras.map(extra =>
-        extra.key === key ? (playable ?? settled) : extra
-      );
-      if (ready && !playable) {
-        // Nothing takes the original's place, so it stays in the film.
-        const file = new URL(patch.url ?? '', 'http://localhost').searchParams.get('filename');
+      flushCut();
+      const stored = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE);
+      const found = stored.extras?.find(extra => extra.key === key && extra.kind === 'extended');
+      const outcome = withCutLateRender(stored, key, patch, {
+        playableCopy: (settled, list) => playableCutCopy(settled, list),
+      });
+      if (!outcome) {
+        if (patch.status === 'ready' && patch.url) {
+          pushSystemTrayMessage({
+            text: `A longer copy or new take finished, but it isn’t in the cut that is open. Its clip is ${lateCutClipFileLabel(patch.url)}.`,
+            tone: 'warning',
+            ttlMs: 0,
+            always: true,
+          });
+        }
+        return;
+      }
+      if (outcome.edit === stored) {
+        rereadCut();
+        return;
+      }
+      if (outcome.unplayable && patch.status === 'ready') {
+        const label = found && found.kind === 'extended' && found.take ? 'new take' : 'longer copy';
         pushSystemTrayMessage({
-          text: `The ${found.take ? 'new take' : 'longer copy'} is ready, but Cut can’t play it yet. The film stays as it was. Its file is ${file || patch.url} in ComfyUI.`,
+          text: `The ${label} is ready, but Cut can’t play it yet. The film stays as it was. Its file is ${lateCutClipFileLabel(patch.url)}.`,
+          tone: 'warning',
+          ttlMs: 0,
+          always: true,
+        });
+      } else if (outcome.targetGone && patch.status === 'ready' && patch.url) {
+        pushSystemTrayMessage({
+          text: `A longer copy or take finished after its shot was removed. It stays removed; its clip is ${lateCutClipFileLabel(patch.url)}.`,
           tone: 'warning',
           ttlMs: 0,
           always: true,
         });
       }
-      const edits = stateRef.current.options.shotEdits;
-      const options = playable
-        ? {
-            ...stateRef.current.options,
-            shotEdits: {
-              ...edits,
-              shots: {
-                ...edits?.shots,
-                // It keeps the original's place and settings; the original sits out. Only a new take
-                // keeps the end trim: the seconds a longer copy adds are past it.
-                [key]: {
-                  ...edits?.shots?.[found.of],
-                  include: true,
-                  ...(found.take ? {} : { trimEndSec: undefined }),
-                },
-                [found.of]: { ...edits?.shots?.[found.of], include: false },
-              },
-            },
-          }
-        : stateRef.current.options;
-      stateRef.current = { ...stateRef.current, extras: nextExtras, options };
-      updateCut({ extras: nextExtras, options });
+      stateRef.current = {
+        ...stateRef.current,
+        extras: outcome.edit.extras ?? [],
+        options: outcome.edit.options ?? stateRef.current.options,
+      };
+      writeLate({ extras: outcome.edit.extras, options: outcome.edit.options });
     },
-    [updateCut]
+    [flushCut, rereadCut, writeLate]
   );
   const awaitExtend = useCallback(
     async (key: string, jobId: string) => {
@@ -3149,6 +3198,189 @@ export function useCutRoom() {
 
   const renders = useCutRenders();
   const refreshRenders = renders.refresh;
+  // Whose pictures the cut's Short shots show, when the open Short isn't theirs (#852). Every
+  // Cast's Shorts are looked at: the cut plays whichever is on the board.
+  const [seasons, setSeasons] = useState(() => loadPlaySeriesStore().series);
+  useEffect(() => {
+    const read = () => setSeasons(loadPlaySeriesStore().series);
+    read();
+    window.addEventListener(PLAY_SERIES_UPDATED_EVENT, read);
+    return () => window.removeEventListener(PLAY_SERIES_UPDATED_EVENT, read);
+  }, []);
+  /** The open Short's script, when the cut doesn't play it. */
+  const shortNotInCut =
+    shortScriptId && !choice.scripts.includes(shortScriptId) ? shortScriptId : undefined;
+  const dayCastId =
+    day.toolSettings.stillsCharacterId?.trim() || shared.activeCharacterId?.trim() || '';
+  const shortCheck = useMemo(() => {
+    const { setAsideDay, parkedDays, shortLink } = day.toolSettings;
+    const stored = cut.toolSettings.sources;
+    const others: OtherShort[] = [
+      ...seasons.flatMap(season =>
+        season.episodes.flatMap((episode, index) =>
+          episode.day
+            ? [
+                {
+                  ...episode.day,
+                  castId: season.characterId,
+                  name: `${season.title}, episode ${index + 1}`,
+                  way: episodeWay({
+                    day: board,
+                    castId: season.characterId,
+                    activeCastId: shared.activeCharacterId?.trim() ?? '',
+                    snapshot: episode.day,
+                    name: `${season.title}, episode ${index + 1}`,
+                  }),
+                },
+              ]
+            : []
+        )
+      ),
+      ...(setAsideDay
+        ? [
+            {
+              ...setAsideDay,
+              name: 'the Short kept aside',
+              // Short offers it back to its own Cast.
+              ...(setAsideDay.castId === shared.activeCharacterId?.trim()
+                ? { way: { label: 'Go to Short', href: '/day' } }
+                : {}),
+            },
+          ]
+        : []),
+      ...Object.entries(parkedDays ?? {}).map(([castId, parked]) => ({
+        ...parked,
+        castId,
+        name: `${getCharacter(castId)?.name?.trim() || 'another Cast'}’s Short`,
+      })),
+    ].map(other => {
+      // One linked to a short is stored slim: its words are its Shots'.
+      const whole = shortBoardOf(other, savedScenes);
+      return { ...whole, slots: normalizeDaySlots(whole.slots) };
+    });
+    const inCut = new Set(shots.map(shot => shot.key));
+    return cutShortCheck({
+      edits: cut.toolSettings.options?.shotEdits?.shots,
+      playing: key => {
+        const now = aliasedCutKey(key, keyAliases);
+        return inCut.has(now) ? options.shotEdits?.shots?.[now]?.pin : null;
+      },
+      open: {
+        castId: dayCastId,
+        cast: getCharacter(dayCastId)?.name?.trim(),
+        slots,
+        stills: dayStills,
+        shortLink,
+      },
+      others,
+      scenes: savedScenes,
+      shortPicked: !stored?.length || stored.includes('day'),
+      plays: applyCutShotEdits(shots, options.shotEdits).length > 0,
+      canUseOpen: Boolean(shortNotInCut) && dayStills.some(still => still.imageUrl),
+    });
+  }, [
+    board,
+    cut.toolSettings.options,
+    cut.toolSettings.sources,
+    day.toolSettings,
+    dayCastId,
+    dayStills,
+    keyAliases,
+    options.shotEdits,
+    savedScenes,
+    seasons,
+    shared.activeCharacterId,
+    shortNotInCut,
+    shots,
+    slots,
+  ]);
+  /** "Use the open Short's pictures": one step, on this cut only (saved versions keep theirs). */
+  const useOpenShort = useCallback(async () => {
+    const today = (stored: string) => aliasedCutKey(stored, keyAliases);
+    const { notOpen = [], cantPlay = [], nothingPlays } = shortCheck;
+    const use = await Promise.all(
+      notOpen.flatMap(stored => {
+        const key = today(stored);
+        const offered = sourceShots.find(shot => shot.key === key);
+        if (!offered) return [];
+        const { trimStartSec, trimEndSec } = stateRef.current.options.shotEdits?.shots?.[key] ?? {};
+        const trimmed = trimStartSec !== undefined || trimEndSec !== undefined;
+        return [
+          (async () => ({
+            key,
+            offered,
+            // A trim stays when it fits the new clip: its length is read first.
+            offeredDurationSec:
+              trimmed && offered.kind === 'clip'
+                ? await probeMediaDurationSec(offered.url, 'video')
+                : null,
+          }))(),
+        ];
+      })
+    );
+    const now = stateRef.current.options;
+    const shotEdits = withOpenShortPictures(now.shotEdits, use, cantPlay.map(today));
+    // Nothing plays: the open Short isn't in the cut yet.
+    const brought = nothingPlays ? shortNotInCut : undefined;
+    commitEdit(
+      {
+        options: { ...now, shotEdits },
+        ...(brought
+          ? {
+              plays: {
+                castScripts: {
+                  ...cutSettingsRef.current.castScripts,
+                  [sceneCastId]: { scripts: [...choice.scripts, brought], loose: choice.loose },
+                },
+                sources: sources.includes('scenes')
+                  ? cutSettingsRef.current.sources
+                  : [...sources, 'scenes' as CutSource],
+              },
+            }
+          : {}),
+      },
+      true,
+      false
+    );
+    setStatus(
+      openShortPicturesNote(brought ? dayStills.filter(still => still.imageUrl).length : use.length)
+    );
+  }, [
+    choice,
+    commitEdit,
+    dayStills,
+    keyAliases,
+    sceneCastId,
+    shortCheck,
+    shortNotInCut,
+    sourceShots,
+    sources,
+  ]);
+  /** What the last yes was to: that film isn't asked about again while Cut stays open. */
+  const saidYesTo = useRef('');
+  /** Asked before every film and editor's project made with another Short's pictures. */
+  const askAboutShort = useCallback(
+    async (
+      into: Parameters<typeof otherShortQuestion>[1],
+      film?: KeyedShot[]
+    ): Promise<boolean> => {
+      const question = otherShortQuestion(shortCheck, into);
+      if (!question) return true;
+      // The other Short's shots may be left out of this film (the problems dialog).
+      const { notOpen } = shortCheck;
+      if (film && notOpen?.length) {
+        const theirs = new Set(notOpen.map(key => aliasedCutKey(key, keyAliases)));
+        if (!film.some(shot => theirs.has(shot.key))) return true;
+      }
+      const about =
+        film && JSON.stringify([question.body, dayCastId, slots, film.map(shot => shot.url)]);
+      if (about && about === saidYesTo.current) return true;
+      const yes = await confirmAction({ ...question, testId: 'cut-other-short-dialog' });
+      if (yes && about) saidYesTo.current = about;
+      return yes;
+    },
+    [dayCastId, keyAliases, shortCheck, slots]
+  );
   /** Whether a render takes the animatic cards (cutNow). */
   const cardsRendered = useCallback(
     (over: FilmCutOptionsValue) =>
@@ -3208,12 +3440,16 @@ export function useCutRoom() {
         : pickedAll.filter(shot => !isUnmadeCard(shot.key));
       if (picked.length === 0) {
         setError(
-          pickedAll.length
-            ? 'Every shot in it is a card for a shot not made yet — make them, or turn on Render unmade shots as cards for an animatic.'
-            : 'Every shot is left out — put one back in the shot list.'
+          shortCheck.nothingPlays
+            ? shortCheck.nothingPlays
+            : pickedAll.length
+              ? 'Every shot in it is a card for a shot not made yet — make them, or turn on Render unmade shots as cards for an animatic.'
+              : 'Every shot is left out — put one back in the shot list.'
         );
         return;
       }
+      const episode = sources.includes('day') && !part && !master && !over;
+      if (!(await askAboutShort(queueAs ? 'queue' : episode ? 'episode' : 'film', picked))) return;
       const missingNotes: string[] = [];
       // Shots whose file is gone, rendered from their still (or black) below.
       const missingSet = new Set(missing?.stillKeys ?? []);
@@ -3225,7 +3461,10 @@ export function useCutRoom() {
         shotsRef.current.filter(shot => inFilm.has(shot.key))
       );
       // A part (a review copy), a master or a queued render pins nothing: the cut stays as it is.
-      if (!part && !master && !over && pinnedEdits !== now.shotEdits) {
+      // Nor does one with another Short's pictures: the open Short's among them, once kept, would
+      // make the cut look like the open Short's, and the next film wouldn't be asked about.
+      const mixed = Boolean(shortCheck.otherWords);
+      if (!part && !master && !over && !mixed && pinnedEdits !== now.shotEdits) {
         commitEdit({ options: { ...now, shotEdits: pinnedEdits } }, true, false);
       }
       const withDay = sources.includes('day');
@@ -3951,6 +4190,8 @@ export function useCutRoom() {
       keepOnOwnShort,
       shared.activeCharacterId,
       sceneCast,
+      askAboutShort,
+      shortCheck,
       filmScriptName,
       shared.activeLookId,
       shared.model,
@@ -4610,6 +4851,9 @@ export function useCutRoom() {
     toggleScript,
     toggleLoose,
     droppedEdits,
+    shortCheck,
+    askAboutShort,
+    useOpenShortPictures: useOpenShort,
     shortScriptId,
     bySource,
     shots,

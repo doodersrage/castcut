@@ -538,16 +538,97 @@ describe('kept copies of finished takes', () => {
     });
   });
 
-  it('reads a list from storage, dropping what it cannot read and what is a week old', async () => {
+  it('reads a list from storage, keeping a week-old take for one final try (#1030)', async () => {
     const { normalizeWaitingCopies } = await import('./kept-copies');
     const now = Date.now();
+    const oldSince = now - 8 * 24 * 60 * MINUTE;
     assert.deepEqual(normalizeWaitingCopies([1], now), {});
     assert.deepEqual(
       normalizeWaitingCopies(
-        { old: { since: now - 8 * 24 * 60 * MINUTE }, bare: { since: now }, bad: 'x' },
+        { old: { since: oldSince }, bare: { since: now }, bad: 'x' },
         now
       ),
-      { bare: { at: 0, since: now, rounds: 0 } }
+      {
+        old: { at: 0, since: oldSince, rounds: 2 },
+        bare: { at: 0, since: now, rounds: 0 },
+      }
     );
   });
+
+  it('week-old take whose copy succeeds is kept and removed from the list (#1030)', async () => {
+    const { createKeptCopies, WAITING_COPIES_KEY } = await import('./kept-copies');
+    const now = Date.now();
+    await hold(take('old-ok'));
+    answer = kept;
+    window.localStorage.setItem(
+      WAITING_COPIES_KEY,
+      JSON.stringify({ 'old-ok': { at: 0, since: now - 8 * 24 * 60 * MINUTE, rounds: 0 } })
+    );
+    createKeptCopies().resume();
+    await pass(MINUTE);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(waiting(), {});
+    assert.equal((await notices()).length, 0);
+  });
+
+  it('week-old take whose copy fails gives one notice with the right count and leaves the list (#1030)', async () => {
+    const { createKeptCopies, WAITING_COPIES_KEY } = await import('./kept-copies');
+    const now = Date.now();
+    await hold(take('old-fail'));
+    answer = () => ({ status: 404, body: { error: 'nope' } });
+    window.localStorage.setItem(
+      WAITING_COPIES_KEY,
+      JSON.stringify({ 'old-fail': { at: 0, since: now - 8 * 24 * 60 * MINUTE, rounds: 0 } })
+    );
+    createKeptCopies().resume();
+    await pass(2 * MINUTE);
+    assert.ok(sent.length >= 1);
+    const shown = await notices();
+    assert.equal(shown.length, 1);
+    assert.match(shown[0]!.text, /1 take/);
+    assert.deepEqual(waiting(), {});
+  });
+
+  it('two tabs open: a week-old take is tried once and said once (#1030)', async () => {
+    const { createKeptCopies, WAITING_COPIES_KEY } = await import('./kept-copies');
+    const now = Date.now();
+    await hold(take('old-two'));
+    answer = () => ({ status: 404, body: { error: 'nope' } });
+    window.localStorage.setItem(
+      WAITING_COPIES_KEY,
+      JSON.stringify({ 'old-two': { at: 0, since: now - 8 * 24 * 60 * MINUTE, rounds: 0 } })
+    );
+    const tab1 = createKeptCopies();
+    const tab2 = createKeptCopies();
+    tab1.resume();
+    tab2.resume();
+    await pass(2 * MINUTE);
+    const shown = await notices();
+    assert.equal(shown.length, 1);
+    assert.deepEqual(waiting(), {});
+  });
+
+  for (const [name, entry, reply, said] of [
+    ['the server can’t be reached', 'old-off', () => { throw new TypeError('Failed to fetch'); }, [1, 0, 0]],
+    ['the copy it has is of an older file', 'old-later', () => ({ status: 503, body: { error: 'no', copyRefused: 'later' } }), [1, 0, 0]],
+    ['it isn’t in this Gallery', '', kept, [0, 0, 0]],
+  ] as Array<[string, string, typeof answer, number[]]>) {
+    it(`a week-old take, ${name}: looked at once over three starts, then off the list (#1030)`, async () => {
+      const { createKeptCopies } = await import('./kept-copies');
+      const { dismissSystemTrayMessage } = await import('../app/system-tray-messages');
+      if (entry) await hold(take(entry));
+      answer = reply;
+      list({ [entry || 'gone']: { at: 0, since: Date.now() - 8 * 24 * 60 * MINUTE, rounds: 0 } });
+      const shown: number[] = [];
+      for (let start = 0; start < 3; start += 1) {
+        createKeptCopies().resume();
+        await pass(5 * MINUTE);
+        const now = await notices();
+        shown.push(now.length);
+        for (const message of now) dismissSystemTrayMessage(message.id);
+      }
+      assert.deepEqual(shown, said);
+      assert.deepEqual(waiting(), {});
+    });
+  }
 });

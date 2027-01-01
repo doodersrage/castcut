@@ -579,3 +579,67 @@ describe('a stored cut', () => {
     assert.equal(shotOf('x:t1')!.entryId, 't1');
   });
 });
+
+describe('a render that ends after Cut was left and opened again (#828)', () => {
+  const credits = (text: string) =>
+    act(async () => page.setOptions({ ...page.options, credits: text }));
+  for (const [name, first] of [['the page that was left', 0], ['the open page', 1]] as const)
+    it(`${name} hears first: the film has it, and what was typed since stays`, async () => {
+      world('day');
+      await openCut();
+      await longer('day:morning', 'l1', true);
+      await openCut();
+      await credits('Tea');
+      const was = cut().editedAt;
+      const both = waits.filter(wait => wait.id === 'l1');
+      assert.equal(both.length, 2);
+      await act(async () => both[first]!.answer.resolve({ url: U('l1') }));
+      await pause(20);
+      assert.equal(cut().editBase, was);
+      await act(async () => both[1 - first]!.answer.resolve({ url: U('l1') }));
+      await pause(20);
+      assert.deepEqual([cut().options!.credits, page.options.credits], ['Tea', 'Tea']);
+      assert.deepEqual(film(), ['l1', 'two']);
+    });
+  it('an edit between the two: the longer copy still plays alone', async () => {
+    world('day');
+    await openCut();
+    await longer('day:morning', 'l1', true);
+    await openCut();
+    const both = waits.filter(wait => wait.id === 'l1');
+    await act(async () => both[0]!.answer.resolve({ url: U('l1') }));
+    await pause(20);
+    await credits('Tea');
+    await act(async () => both[1]!.answer.resolve({ url: U('l1') }));
+    await pause(600);
+    assert.equal(cut().options!.credits, 'Tea');
+    assert.deepEqual(film(), ['l1', 'two']);
+  });
+  it('another version is open by then: it is left alone, and the notice says so', async () => {
+    world('day');
+    await openCut();
+    await act(async () => page.saveVersion('Before'));
+    await longer('day:morning', 'l1', true);
+    await act(async () => page.openVersion(page.versions[0]!.id));
+    clearSystemTrayMessages();
+    const was = film();
+    await act(async () => finish('l1', { url: U('l1') }));
+    await pause(20);
+    assert.deepEqual(film(), was);
+    const notices = getSystemTrayMessages().map(({ text }) => text);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0]!, /^A longer copy or new take finished, but it isn’t in the cut that is open\. Its clip is .+ in ComfyUI\.$/);
+  });
+  it('two that end together are both in the film', async () => {
+    world('day');
+    await openCut();
+    await longer('day:morning', 'l1', true);
+    await longer('day:afternoon', 'l2', true);
+    await act(async () => {
+      finish('l1', { url: U('l1') });
+      finish('l2', { url: U('l2') });
+    });
+    await pause(20);
+    assert.deepEqual(film().sort(), ['l1', 'l2']);
+  });
+});

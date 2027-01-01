@@ -206,6 +206,58 @@ export function cutIsEmpty(stored: {
   );
 }
 
+type CutShotEditsLike = {
+  order?: readonly string[];
+  shots?: Record<string, unknown>;
+  poster?: { key?: string };
+};
+
+type CutOptionsLike = { shotEdits?: CutShotEditsLike; matchToKey?: string };
+
+/**
+ * The normalized planned-shot keys (`animaticShotKey`) that a cut or any of its saved versions
+ * keeps settings or order under (#981). Strips the `script:` prefix, any copy suffix (`~2`), and
+ * any multi-script suffix (`@<script>`).
+ */
+export function cutReservedShotKeys(
+  cut:
+    | {
+        options?: CutOptionsLike | null;
+        versions?: ReadonlyArray<{ options?: CutOptionsLike | null }> | null;
+      }
+    | null
+    | undefined
+): Set<string> {
+  const keys = new Set<string>();
+  const addFrom = (options: CutOptionsLike | null | undefined) => {
+    const add = (raw: string) => {
+      if (!raw.startsWith('script:')) return;
+      const base = raw
+        .slice('script:'.length)
+        .replace(/~\d+$/, '')
+        .replace(/@.*$/, '')
+        .replace(/~\d+$/, '');
+      if (base) keys.add(base);
+    };
+    if (typeof options?.matchToKey === 'string') add(options.matchToKey);
+    const edits = options?.shotEdits;
+    if (!edits || typeof edits !== 'object') return;
+    if (Array.isArray(edits.order)) {
+      for (const key of edits.order) if (typeof key === 'string') add(key);
+    }
+    if (edits.shots && typeof edits.shots === 'object') {
+      for (const key of Object.keys(edits.shots)) add(key);
+    }
+    if (typeof edits.poster?.key === 'string') add(edits.poster.key);
+  };
+  if (!cut || typeof cut !== 'object') return keys;
+  addFrom(cut.options);
+  if (Array.isArray(cut.versions)) {
+    for (const version of cut.versions) addFrom(version?.options);
+  }
+  return keys;
+}
+
 /**
  * A cut's loose shots (after its scripts, oldest first): a kept shot never leaves a film unless
  * it is taken out. With loose shots on: every kept Scene of the Cast no picked script plays —

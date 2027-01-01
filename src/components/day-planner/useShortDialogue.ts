@@ -17,7 +17,7 @@ import { normalizeSavedScenes, sceneWorkingBaseOf, upsertScene } from '@/lib/day
 import { addScriptPatch } from '@/lib/day/scene-scripts';
 import { scriptsCacheOf } from '@/lib/day/scene-script-store';
 import { applySceneScriptsPatch, loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
-import { saveDayAsShort } from '@/lib/day/scene-links';
+import { ensureLinkedShortScript, saveDayAsShort } from '@/lib/day/scene-links';
 import { normalizeDaySlots, type DaySlot, type DaySlotId } from '@/lib/day/planner';
 import {
   momentDialogueOutline,
@@ -75,12 +75,13 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
   const { character } = input;
   const [state, setState] = useState<ShortDialogueState>({ writing: null, note: null });
   const stopRef = useRef(false);
+  const checkingRef = useRef(false);
 
   const write = useCallback(
     async (premise: string) => {
       const castId = character?.id ?? '';
       const leadName = character?.name?.trim() ?? '';
-      if (!castId || !leadName) return;
+      if (!castId || !leadName || checkingRef.current) return;
       // Another Short on the board by now: it isn't this one's idea, nor its dialogue.
       const started = startPlan(castId);
       const refused = planRefusal(started);
@@ -94,11 +95,45 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
       stopRef.current = false;
       // The board as Write it left it, its short brought up to it.
       let day = loadDayBoard();
+      const checkedLink = day.shortLink;
+      checkingRef.current = true;
+      let checked: Awaited<ReturnType<typeof ensureLinkedShortScript>>;
+      try {
+        checked = await ensureLinkedShortScript(checkedLink, castId);
+      } finally {
+        checkingRef.current = false;
+      }
+      if (!checked.ok) {
+        setState({
+          writing: null,
+          note: `Its dialogue wasn't written: ${checked.error}`,
+        });
+        return;
+      }
+      const activeNow = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
+      if (activeNow && activeNow !== castId) return;
+      const refusedAfter = planRefusal(started);
+      if (refusedAfter) {
+        setState({
+          writing: null,
+          note: planNoticeText(leadName, refusedAfter, "its dialogue wasn't written"),
+        });
+        return;
+      }
+      day = loadDayBoard();
+      if ((day.shortLink?.scriptId ?? '') !== (checkedLink?.scriptId ?? '')) {
+        setState({
+          writing: null,
+          note: planNoticeText(leadName, 'take-changed', "its dialogue wasn't written"),
+        });
+        return;
+      }
       const synced = saveDayAsShort({
         day,
         castId,
         leadName,
-        ...(day.shortLink ? { link: day.shortLink } : {}),
+        ...(checkedLink ? { link: checkedLink } : {}),
+        ...(checked.linkGone ? { linkGone: true } : {}),
       });
       if (!('link' in synced)) {
         setState({

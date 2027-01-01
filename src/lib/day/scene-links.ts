@@ -47,7 +47,11 @@ import {
   type SavedScript,
 } from './scene-scripts';
 import { scriptsCacheOf } from './scene-script-store';
-import { applySceneScriptsPatch, loadSceneScriptStore } from './scene-script-store-client';
+import {
+  applySceneScriptsPatch,
+  bringSceneScript,
+  loadSceneScriptStore,
+} from './scene-script-store-client';
 import type { DaySlotId } from './planner';
 import {
   shortFollowAskCount,
@@ -305,6 +309,36 @@ const sameScriptIgnoringTime = (a: SavedScript, b: SavedScript): boolean =>
   stableJson({ ...a, updatedAt: 0 }) === stableJson({ ...b, updatedAt: 0 });
 
 /**
+ * Ensure a Short's linked script is present locally before saving (#962).
+ * Calls `bringSceneScript(link.scriptId)` when the script is missing locally and not marked removed:
+ * - `true`  -> `{ ok: true, linkGone: false, asked: true }`
+ * - `false` -> `{ ok: true, linkGone: true, asked: true }` (server confirmed gone / archived)
+ * - `null`  -> `{ ok: false, error: "This Short's script couldn't be loaded, try again." }`
+ */
+export async function ensureLinkedShortScript(
+  link: DayShortLink | undefined,
+  castId: string
+): Promise<{ ok: true; linkGone: boolean; asked: boolean } | { ok: false; error: string }> {
+  if (!link || link.castId !== castId || !link.scriptId) {
+    return { ok: true, linkGone: false, asked: false };
+  }
+  const store = loadSceneScriptStore();
+  const here = scriptsCacheOf(store).scripts?.some(
+    entry => entry.id === link.scriptId && entry.castId === castId
+  );
+  if (here || store.removedAt?.[link.scriptId]) {
+    return { ok: true, linkGone: false, asked: false };
+  }
+  const brought = await bringSceneScript(link.scriptId);
+  if (brought === true) return { ok: true, linkGone: false, asked: true };
+  if (brought === false) return { ok: true, linkGone: true, asked: true };
+  return {
+    ok: false,
+    error: "This Short's script couldn't be loaded, try again.",
+  };
+}
+
+/**
  * "This Day as a script" / "Make the short" (day-as-short.ts): the Day's one short, written to
  * the Scene page's stores — the script (and its shots, the lead in Who's who) in the scripts'
  * own store, its Scenes beside the Cast's others (the open one stays open). The Day is not
@@ -333,6 +367,8 @@ export function saveDayAsShort(input: {
   inStep?: DayToolCache | null;
   /** Moments that keep their Shots' kept takes, written anew or not (dayAsShort). */
   keepTakes?: readonly DaySlotId[];
+  /** True once the server confirmed the linked script is gone or archived (#962). */
+  linkGone?: boolean;
 }): { scriptId: string; runId?: string; link: DayShortLink } | { error: string } {
   const castId = input.castId.trim();
   // One run at a time on Scene: one going (or paused, or listed) is never replaced.
@@ -347,11 +383,24 @@ export function saveDayAsShort(input: {
       error: `A run is ${current.state === 'prepared' ? 'listed' : current.state === 'paused' ? 'paused' : 'going'} on Shot (“${current.label}”) — finish or cancel it there first.`,
     };
   }
-  let scripts: ScriptsCache = scriptsCacheOf(loadSceneScriptStore());
+  const rawStore = loadSceneScriptStore();
+  let scripts: ScriptsCache = scriptsCacheOf(rawStore);
   const linked =
     !input.fresh && input.link?.castId === castId
       ? scripts.scripts?.find(entry => entry.id === input.link!.scriptId && entry.castId === castId)
       : undefined;
+  if (
+    !input.fresh &&
+    !input.linkGone &&
+    input.link?.castId === castId &&
+    input.link.scriptId &&
+    !linked &&
+    !rawStore.removedAt?.[input.link.scriptId]
+  ) {
+    return {
+      error: "This Short's script couldn't be loaded, try again. No new script was made.",
+    };
+  }
   const fingerprint = dayShortFingerprint(input.day);
   const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
   // The open Scene's working copy written back by the revision rule (scenes.ts reconcileWorking):

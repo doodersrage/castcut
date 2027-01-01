@@ -32,6 +32,10 @@ import {
   type PlannedShot,
 } from './script-shots';
 import { scriptShotOther } from './partner-stand-in';
+import { animaticShotKey } from '../film/animatic';
+import { applyCutShotEdits, type CutShotEdits, type KeyedShot } from '../film/cut-plan';
+import { cutReservedShotKeys } from '../film/cut-scripts';
+import { removePlannedShotAt, restorePlannedShotAt } from './script-loss';
 
 const SOURCE = [
   'INT. KITCHEN - MORNING',
@@ -1005,5 +1009,112 @@ describe('a shot that pairs the lead with herself (written before 2026-11-20)', 
     const elderly = 'Nora and Elderly man, the two of them together. He hands her a book.';
     assert.equal(withoutSelfPair(elderly, 'Nora', 'Mateo'), elderly);
     assert.equal(withoutSelfPair(shot, 'Nora', 'Mateo'), shot);
+  });
+});
+
+describe('#981: a new planned shot does not take over a removed shot’s cut settings', () => {
+  const two = () => draftShots(kitchen).slice(0, 2);
+  const toKeyed = (shots: readonly PlannedShot[]): KeyedShot[] =>
+    shots.map(shot => ({
+      key: `script:${animaticShotKey(shot.id)}`,
+      title: shot.id,
+      url: `/${shot.id}.png`,
+      kind: 'still' as const,
+      stillDurationSec: shot.seconds,
+    }));
+
+  it('a removed shot hidden, lengthened, or moved in a saved cut is not taken over by a new shot', () => {
+    const initial = two();
+    const removed = initial[1]!;
+    const removedKey = `script:${animaticShotKey(removed.id)}`;
+    const edits: CutShotEdits = {
+      order: [removedKey, `script:${animaticShotKey(initial[0]!.id)}`],
+      shots: {
+        [removedKey]: { include: false, holdSec: 9 },
+      },
+    };
+    const cut = { options: { shotEdits: edits } };
+    const { next: fewer } = removePlannedShotAt(initial, removed.id);
+    const added = addedShot(fewer, kitchen, cutReservedShotKeys(cut));
+    assert.notEqual(added.id, removed.id);
+    const applied = applyCutShotEdits(toKeyed([...fewer, added]), edits);
+    const found = applied.find(shot => shot.key === `script:${animaticShotKey(added.id)}`);
+    assert.ok(found, 'new shot must show (not be hidden)');
+    assert.equal(found.holdSec, undefined, 'new shot has no cut hold override');
+    assert.equal(applied[applied.length - 1]?.key, `script:${animaticShotKey(added.id)}`, 'new shot stays in its own place');
+  });
+
+  it('reserves keys used by copies (~2), multi-script cuts (@<script>), and saved versions', () => {
+    const initial = two();
+    const removed = initial[1]!;
+    const removedKey = `script:${animaticShotKey(removed.id)}`;
+    const { next: fewer } = removePlannedShotAt(initial, removed.id);
+
+    const copyCut = {
+      options: { shotEdits: { shots: { [`${removedKey}~2`]: { include: false, holdSec: 7 } } } },
+    };
+    assert.notEqual(addedShot(fewer, kitchen, cutReservedShotKeys(copyCut)).id, removed.id);
+
+    const multiScriptCut = {
+      options: { shotEdits: { shots: { [`${removedKey}@script-b`]: { include: false } } } },
+    };
+    assert.notEqual(addedShot(fewer, kitchen, cutReservedShotKeys(multiScriptCut)).id, removed.id);
+
+    const versionCut = {
+      options: {},
+      versions: [
+        {
+          options: {
+            shotEdits: {
+              order: [removedKey],
+              shots: { [removedKey]: { holdSec: 11 } },
+            },
+          },
+        },
+      ],
+    };
+    assert.notEqual(addedShot(fewer, kitchen, cutReservedShotKeys(versionCut)).id, removed.id);
+
+    for (const matched of [
+      { options: { matchToKey: removedKey } },
+      { options: {}, versions: [{ options: { matchToKey: removedKey } }] },
+    ])
+      assert.notEqual(addedShot(fewer, kitchen, cutReservedShotKeys(matched)).id, removed.id);
+  });
+
+  it('the second half of a split shot has a name of its own too', () => {
+    const initial = two();
+    const removed = initial[1]!;
+    const cut = {
+      options: { shotEdits: { shots: { [`script:${animaticShotKey(removed.id)}`]: { include: false } } } },
+    };
+    const { next: fewer } = removePlannedShotAt(initial, removed.id);
+    const halves = splitShot(fewer, fewer, fewer[0]!.id, cutReservedShotKeys(cut));
+    assert.equal(halves.length, 2);
+    assert.notEqual(halves[1]!.id, removed.id);
+  });
+
+  it('Undo of the removal gives the old shot back with its settings', () => {
+    const initial = two();
+    const removed = initial[1]!;
+    const removedKey = `script:${animaticShotKey(removed.id)}`;
+    const edits: CutShotEdits = {
+      order: [removedKey, `script:${animaticShotKey(initial[0]!.id)}`],
+      shots: { [removedKey]: { holdSec: 9 } },
+    };
+    const { next: fewer, index } = removePlannedShotAt(initial, removed.id);
+    const added = addedShot(fewer, kitchen, cutReservedShotKeys({ options: { shotEdits: edits } }));
+    const restored = restorePlannedShotAt([...fewer, added], removed, index);
+    assert.equal(restored[1]?.id, removed.id);
+    const applied = applyCutShotEdits(toKeyed(restored), edits);
+    assert.equal(applied[0]?.key, removedKey);
+    assert.equal(applied[0]?.holdSec, 9);
+  });
+
+  it('with no cut at all, shot names stay exactly as today', () => {
+    const initial = two();
+    const { next: fewer } = removePlannedShotAt(initial, initial[1]!.id);
+    assert.equal(addedShot(fewer, kitchen, cutReservedShotKeys(undefined)).id, initial[1]!.id);
+    assert.equal(addedShot(fewer, kitchen, cutReservedShotKeys({})).id, initial[1]!.id);
   });
 });

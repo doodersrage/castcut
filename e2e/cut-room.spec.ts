@@ -478,6 +478,55 @@ test('pins: an edited shot keeps its take, a new one is offered, a gone scene pl
   await expect(page.getByTestId('cut-film').first()).toContainText('2 shots');
 });
 
+// The page itself, with the pictures of a Short that was put aside: said above the list, asked first.
+test('another Short’s pictures in a cut: Cut says so, and asks before the film', async ({ page }) => {
+  const older = '/wardrobe-thumbs/bottom-aqua-baggy-jeans.webp';
+  await seedSettingsCacheOnNextLoad(page, {
+    shared: { activeCharacterId: CAST },
+    characters: {
+      version: 1,
+      characters: [{ id: CAST, name: 'Rae', version: 1, updatedAt: Date.now() }],
+      removedIds: [],
+    },
+    tools: {
+      day: {
+        stillsCharacterId: CAST,
+        slots: [{ id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours coffee' }],
+        stills: [{ slotId: 'morning', status: 'completed', imageUrl: thumb, promptId: 'cr-m' }],
+        setAsideDay: {
+          castId: CAST,
+          reason: 'Another day',
+          at: 1,
+          slots: [{ id: 'morning', label: 'Morning', location: 'beach', sceneHints: 'swims' }],
+          stills: [{ slotId: 'morning', status: 'completed', imageUrl: older, promptId: 'old-m' }],
+        },
+      },
+      cut: {
+        sources: ['day'],
+        options: {
+          shotEdits: {
+            shots: {
+              'day:morning': { pin: { url: older, kind: 'still', entryId: 'old-m', at: 1 } },
+            },
+          },
+        },
+      },
+    },
+  });
+  await gotoStable(page, '/cut');
+  await dismissBlockingOverlays(page);
+  await expect(page.getByTestId('cut-other-short').first()).toContainText('another Short', {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId('cut-use-open-short')).toBeVisible();
+  await page.getByTestId('cut-film').first().click();
+  const question = page.getByTestId('cut-other-short-dialog');
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name: 'Don’t make it' }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByTestId('cut-film').first()).toBeEnabled();
+});
+
 // A link to Cut for a Cast (Play's step chip) opens that Cast's film, not the active Cast's.
 test('a Cut link for another Cast opens that Cast’s film', async ({ page }) => {
   const scene = (id: string, castId: string, name: string) => ({
