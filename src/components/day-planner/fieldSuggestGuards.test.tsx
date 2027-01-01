@@ -13,7 +13,6 @@ type El = { type: unknown; key: string | null; props: Props };
 let state: unknown[] = [];
 let refs: Array<{ current: unknown }> = [];
 let effects: Array<() => void | (() => void)> = [];
-let cleanups: Array<() => void> = [];
 let si = 0;
 let ri = 0;
 
@@ -84,7 +83,6 @@ function createInstance<P extends Props>(Component: (props: P) => unknown) {
     state = myState;
     refs = myRefs;
     effects = [];
-    cleanups = myCleanups;
     si = 0;
     ri = 0;
     lastTree = Component(props);
