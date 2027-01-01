@@ -20,9 +20,11 @@ import { isLoopbackUrl } from './vram-free-server';
  * says "failed to allocate compute pp buffers"), so a failed load counts: freeing an idle ComfyUI
  * costs it only a reload. "failed to process mtmd chunk" is the same for a picture: the model fitted
  * in what was left, its picture part didn't (live 2027-01-01, 271 MB free after a render).
+ * "Model is unloaded" is a just-in-time load that stopped for want of room while the request waited
+ * (same day: its log says "cudaMalloc failed: out of memory").
  */
 export function isLlmGpuRoomFailure(body: string): boolean {
-  return /failed to load model|failed to allocate|compute pp buffers?|out of (?:device |gpu |cuda )?memory|cudaMalloc|not enough (?:gpu |video |device )?memory|insufficient (?:gpu |video |device )?memory|unable to allocate|failed to process mtmd chunk/i.test(
+  return /failed to load model|failed to allocate|compute pp buffers?|out of (?:device |gpu |cuda )?memory|cudaMalloc|not enough (?:gpu |video |device )?memory|insufficient (?:gpu |video |device )?memory|unable to allocate|failed to process mtmd chunk|model is unloaded/i.test(
     body
   );
 }

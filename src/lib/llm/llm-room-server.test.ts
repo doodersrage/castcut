@@ -28,6 +28,8 @@ describe('room on the GPU for a local LLM (phase 6)', () => {
       ),
       true
     );
+    // LM Studio, when the load ran out of room while the request waited for it (live 2027-01-01).
+    assert.equal(isLlmGpuRoomFailure('{"error":{"message":"Model is unloaded."}}'), true);
     assert.equal(isLlmGpuRoomFailure('model not found'), false);
     assert.equal(isLlmGpuRoomFailure('failed to decode: kv cache full'), false);
   });
