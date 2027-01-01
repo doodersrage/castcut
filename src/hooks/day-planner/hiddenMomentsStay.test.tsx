@@ -231,13 +231,37 @@ describe('useDayPlannerToolOrchestrationCore keeps hidden moments (#841)', () =>
 
   it('Mix change keeps both hidden moments byte-for-byte identical', async () => {
     seedFiveWithThreeShown();
-    saveToolSettings('day', { dayMood: 'intimate', intimateMix: 'solo' });
+    saveToolSettings('day', {
+      ...loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE),
+      dayMood: 'date-night',
+      intimateMix: 'solo',
+    });
     await mount();
     await act(async () => {
       short.setIntimateMix('duo');
     });
     await pause(30);
     assert.equal(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).intimateMix, 'duo');
+    assertHiddenByteForByte();
+  });
+
+  it('Queue day keeps both hidden moments byte-for-byte identical when filling a blank beat', async () => {
+    seedFiveWithThreeShown();
+    const seeded = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    saveToolSettings('day', {
+      ...seeded,
+      slots: (seeded.slots ?? []).map(s => (s.id === 'morning' ? { ...s, sceneHints: '' } : s)),
+    });
+    await mount();
+    await act(async () => {
+      await short.queueAll();
+    });
+    await pause(30);
+    const after = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).slots ?? [];
+    assert.ok(
+      (after.find(s => s.id === 'morning')?.sceneHints ?? '').trim().length > 0,
+      'queueAll filled the blank shown beat'
+    );
     assertHiddenByteForByte();
   });
 
