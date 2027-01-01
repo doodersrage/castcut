@@ -25,6 +25,7 @@ let setScriptShotsPatch: typeof import('./scene-scripts').setScriptShotsPatch;
 
 before(async () => {
   Object.assign(globalThis, { BroadcastChannel: undefined });
+  globalThis.fetch = (async () => new Response('{}')) as typeof fetch;
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: Object.assign(new EventTarget(), {
