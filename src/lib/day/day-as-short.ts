@@ -599,16 +599,32 @@ export function dayAsShort(input: {
       return;
     }
     const said = slot.line?.trim();
-    const framing: CameraShot = slot.poseCamera?.shot ?? (said ? 'waist' : 'knees');
+    const existingShot = prior?.script.shots?.find(
+      entry => entry.id === shotId || (before && entry.madeSceneId === before.id)
+    );
+    const prevSlot = before ? syncedSlotOf(before) : undefined;
+    const cardShotChanged =
+      !existingShot ||
+      !before ||
+      !prevSlot ||
+      momentRewritten(prevSlot, scene.slot) ||
+      (prevSlot.line?.trim() ?? '') !== (scene.slot.line?.trim() ?? '') ||
+      (prevSlot.sceneHints?.trim() ?? '') !== (scene.slot.sceneHints?.trim() ?? '') ||
+      prevSlot.poseCamera?.shot !== scene.slot.poseCamera?.shot;
+    const framing: CameraShot =
+      !cardShotChanged && existingShot
+        ? existingShot.framing
+        : (slot.poseCamera?.shot ?? (said ? 'waist' : 'knees'));
     shots.push({
       id: shotId,
       sceneId,
-      purpose: said ? 'dialogue' : 'action',
+      purpose:
+        !cardShotChanged && existingShot ? existingShot.purpose : said ? 'dialogue' : 'action',
       framing,
       who: said ? [leadSpeaker] : [],
       ...(slot.sceneHints?.trim() ? { action: slot.sceneHints.trim().slice(0, 400) } : {}),
       ...(said ? { line: said.slice(0, 400), speaker: leadSpeaker } : {}),
-      seconds: said ? 5 : 3,
+      seconds: !cardShotChanged && existingShot ? existingShot.seconds : said ? 5 : 3,
       madeSceneId: scenes[scenes.length - 1]!.id,
     });
   });
