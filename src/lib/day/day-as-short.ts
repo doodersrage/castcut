@@ -602,21 +602,15 @@ export function dayAsShort(input: {
     const existingShot = prior?.script.shots?.find(
       entry => entry.id === shotId || (before && entry.madeSceneId === before.id)
     );
+    const prevSlot = before ? syncedSlotOf(before) : undefined;
     const cardShotChanged =
       !existingShot ||
-      Boolean(before && momentRewritten(syncedSlotOf(before)!, scene.slot)) ||
-      Boolean(
-        input.cardBase &&
-        (() => {
-          const baseSlot = input.cardBase!.slots?.find(entry => entry.id === slot.id);
-          return (
-            !baseSlot ||
-            baseSlot.sceneHints !== slot.sceneHints ||
-            baseSlot.line !== slot.line ||
-            baseSlot.poseCamera?.shot !== slot.poseCamera?.shot
-          );
-        })()
-      );
+      !before ||
+      !prevSlot ||
+      momentRewritten(prevSlot, scene.slot) ||
+      (prevSlot.line?.trim() ?? '') !== (scene.slot.line?.trim() ?? '') ||
+      (prevSlot.sceneHints?.trim() ?? '') !== (scene.slot.sceneHints?.trim() ?? '') ||
+      prevSlot.poseCamera?.shot !== scene.slot.poseCamera?.shot;
     const framing: CameraShot =
       !cardShotChanged && existingShot
         ? existingShot.framing
