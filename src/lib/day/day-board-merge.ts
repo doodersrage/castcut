@@ -18,22 +18,11 @@ import {
   type RemovedToolRecords,
 } from '../storage/tool-record-merge';
 import { dayBoardFromShort, dayMomentsFromShort } from './day-as-short';
+import { isSlimSlot } from './day-board-whole';
 import type { DaySlot } from './planner';
 import { normalizeSavedScenes, type SavedScene } from './scenes';
 
-/** What a slim moment keeps: the rest is its Scene's. */
-const SLIM_KEYS = new Set(['id', 'eventMove', 'sceneHintsDay']);
-
-export function isSlimSlot(
-  slot: unknown
-): slot is Pick<DaySlot, 'id' | 'eventMove' | 'sceneHintsDay'> {
-  return (
-    Boolean(slot) &&
-    typeof slot === 'object' &&
-    typeof (slot as { id?: unknown }).id === 'string' &&
-    Object.keys(slot as object).every(key => SLIM_KEYS.has(key))
-  );
-}
+export { isSlimSlot };
 
 export function keepCardsOfRemovedScenes(
   tools: Record<string, unknown>,
