@@ -396,6 +396,30 @@ describe('Story look plate from Cast', () => {
     assert.equal(forced.referenceImageUrl, 'https://example.com/cut.jpg');
     assert.equal(forced.playAs, 'photo');
   });
+
+  it('replaces a stale referenceCharacterId when the picture already matches this Cast (#708)', () => {
+    const fixed = withRoleplayLookPlateFromCast(
+      {
+        personaId: 'x',
+        playAs: 'photo',
+        referenceImageUrl: 'https://example.com/cut.jpg',
+        referenceCharacterId: 'previous-cast',
+      } as RoleplayToolCache,
+      { ...character, id: 'current-cast' }
+    );
+    assert.equal(fixed.referenceCharacterId, 'current-cast');
+
+    const otherPhoto = withRoleplayLookPlateFromCast(
+      {
+        personaId: 'x',
+        playAs: 'photo',
+        referenceImageUrl: 'https://example.com/other-cast.jpg',
+        referenceCharacterId: 'previous-cast',
+      } as RoleplayToolCache,
+      { ...character, id: 'current-cast' }
+    );
+    assert.equal(otherPhoto.referenceCharacterId, 'previous-cast');
+  });
 });
 
 describe('Outfit feet pass', () => {
