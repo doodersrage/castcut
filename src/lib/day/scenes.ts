@@ -2449,7 +2449,14 @@ function withYourFields(
         if (next[field] === undefined) delete next[field];
       }
       // The run's clip set aside, which you used anyway since: yours stays (its clip, talking).
-      if (mine.clipUrl && !take.clipUrl && take.rejectedClip?.clipUrl === mine.clipUrl) {
+      // Only with the mark that choice leaves: a page that hasn't had the run's word yet shows the
+      // same clip without it.
+      if (
+        mine.clipUrl &&
+        mine.clipTalks &&
+        !take.clipUrl &&
+        take.rejectedClip?.clipUrl === mine.clipUrl
+      ) {
         delete next.rejectedClip;
         for (const field of [
           'clipUrl',

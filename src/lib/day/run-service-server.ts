@@ -108,6 +108,7 @@ import { withRunLog, type SceneRun } from './scene-run';
 import { startCutReady } from '@/lib/film/cut-ready-server';
 import {
   serverClipLanded,
+  askServerStillCheck,
   serverStillHold,
   serverTakeHold,
   serverTakePassed,
@@ -459,6 +460,8 @@ async function renderOnServer(
     if (!claim?.held) leaseLost = true;
   }, LEASE_RENEW_MS);
   renew.unref?.();
+  const shouldStop = (): string | null =>
+    entry.stop ?? ownerStop() ?? (leaseLost ? 'Another device took the run over.' : null);
   try {
     return await runSceneRunOnServer(bundle, state, {
       comfyUrl,
@@ -565,6 +568,7 @@ async function renderOnServer(
       // A still held for the adult check is not animated; a clip that lands is linked to its
       // still and read by the picture check, a flagged one put to the gate (run-clip-adult.ts).
       stillHeld: still => serverStillHold(userId, still),
+      askStillCheck: still => askServerStillCheck(userId, still),
       passedInGallery: promptId => galleryTakePassed(userId ?? '', promptId),
       onlyConfirmationLeft: (take, silent) => onlyConfirmationLeft(userId, take, comfyUrl, silent),
       // Two takes: a pair's take held in the register until its own adult check's verdict.
@@ -689,6 +693,7 @@ async function renderOnServer(
             queue: freeAfterMax.queue,
             status: jobStatus,
             readVram,
+            shouldStop,
             catalog: catalog as never,
             dressPlateStore: {
               all: () => [...plates.values()],
@@ -912,8 +917,7 @@ async function renderOnServer(
       },
       // ComfyUI ran out of memory on a take: the LLM unloaded before it is tried once more.
       freeLlmForOom: () => freeRunLoadedLlm(),
-      shouldStop: () =>
-        entry.stop ?? ownerStop() ?? (leaseLost ? 'Another device took the run over.' : null),
+      shouldStop,
     });
   } catch (error) {
     console.error('[server-run] stopped:', error);

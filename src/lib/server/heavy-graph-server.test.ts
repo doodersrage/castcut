@@ -137,3 +137,35 @@ describe('runHeavyComfyGraph', () => {
     assert.equal(runs, 1);
   });
 });
+
+describe('a server run’s read waits for ComfyUI’s jobs', () => {
+  const run = async (answers: string[], stopAt = Infinity) => {
+    const { freeComfyWhenIdle } = await import('./heavy-graph-server');
+    let clock = 0;
+    let asked = 0;
+    const did = await freeComfyWhenIdle('http://c:8188', () => clock >= stopAt, {
+      free: async () => (answers[asked++] ?? answers.at(-1)) as 'freed',
+      wait: async ms => void (clock += ms),
+      now: () => clock,
+    });
+    return { did, clock, asked };
+  };
+
+  it('freed once the jobs are done; a busy one is left after the limit', async () => {
+    const { COMFY_FREE_SETTLE_MS, COMFY_IDLE_WAIT_MS } = await import('./heavy-graph-server');
+    assert.deepEqual(await run(['busy', 'busy', 'freed']), {
+      did: 'freed',
+      clock: 4000 + COMFY_FREE_SETTLE_MS,
+      asked: 3,
+    });
+    const full = await run(['busy']);
+    assert.deepEqual([full.did, full.clock], ['busy', COMFY_IDLE_WAIT_MS]);
+  });
+
+  it('ends at once when the run is stopped, or ComfyUI can’t be read', async () => {
+    assert.deepEqual(await run(['busy'], 6000), { did: 'stopped', clock: 6000, asked: 3 });
+    for (const answer of ['unreadable', 'failed']) {
+      assert.deepEqual(await run([answer]), { did: 'not freed', clock: 0, asked: 1 });
+    }
+  });
+});
