@@ -784,6 +784,19 @@ function buildTrackerState(
   };
 }
 
+/**
+ * When an old entry found again was done: its job's finish, but never before the time it already
+ * has. The server and other browsers still hold it as lost under that time, and the later one
+ * stays when they are merged (server-sync.ts).
+ */
+function foundAgainCompletedAt(
+  entry: Pick<ComfyGalleryEntry, 'completedAt'> | undefined,
+  executionEndedAt: Parameters<typeof coerceComfyTimestampMs>[0]
+): number | undefined {
+  const ended = coerceComfyTimestampMs(executionEndedAt);
+  return ended ? Math.max(ended, entry?.completedAt ?? 0) : undefined;
+}
+
 function applyComfyJobStatus(
   promptId: string,
   status: NonNullable<Awaited<ReturnType<typeof fetchComfyJobStatus>>>,
@@ -814,7 +827,8 @@ function applyComfyJobStatus(
     clearComfyLivePreviewUrl(promptId);
     const prior = loadComfyGallery().find(item => item.promptId === promptId);
     const old = oldEntryFoundAgain(prior);
-    const completedAt = (old && coerceComfyTimestampMs(status.executionEndedAt)) || Date.now();
+    const completedAt =
+      (old && foundAgainCompletedAt(prior, status.executionEndedAt)) || Date.now();
     const renderDurationMs = resolveGalleryRenderDurationMs({
       renderDurationMs: status.renderDurationMs,
       queuedAt: old ? undefined : prior?.queuedAt,
@@ -863,7 +877,8 @@ function applyComfyJobStatus(
   const priorCompleted = loadComfyGallery().find(item => item.promptId === promptId);
   // An old one found again finished when its job did, and nobody is told or asked anything.
   const old = oldEntryFoundAgain(priorCompleted);
-  const completedAt = (old && coerceComfyTimestampMs(status.executionEndedAt)) || Date.now();
+  const completedAt =
+    (old && foundAgainCompletedAt(priorCompleted, status.executionEndedAt)) || Date.now();
   const hasImages = Boolean(status.images && status.images.length > 0);
   // Jobs can report completed before history writes filenames — keep polling briefly.
   if (!hasImages) {

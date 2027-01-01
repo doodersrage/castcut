@@ -187,11 +187,12 @@ export async function picturesShown(paths: readonly string[]): Promise<boolean> 
 
 /** The app's own Gallery, engines and poll. */
 export async function realDeps(): Promise<StalledRecoveryDeps> {
-  const [gallery, engine, store, settings] = await Promise.all([
+  const [gallery, engine, store, settings, pictures] = await Promise.all([
     import('./comfyui-gallery'),
     import('../engine'),
     import('./db-store'),
     import('../settings/cache'),
+    import('./picture-check'),
   ]);
   return {
     ready: () => store.awaitFullGalleryHydration(),
@@ -220,6 +221,11 @@ export async function realDeps(): Promise<StalledRecoveryDeps> {
       );
     },
     markRunning: promptId => {
+      // Its picture is still to come: marked as a new take's is, in the same step. A mark of its own stays.
+      const entries = gallery.loadComfyGallery();
+      const entry = entries.find(item => item.promptId === promptId);
+      const mark = entry && pictures.newEntryAdultMark({ ...entry, status: 'running' }, entries);
+      if (mark && mark !== entry?.adultCheck) gallery.setGalleryAdultCheck(promptId, mark);
       gallery.updateComfyGalleryByPromptId(promptId, {
         status: 'running',
         statusMessage: FOUND_AGAIN_MESSAGE,

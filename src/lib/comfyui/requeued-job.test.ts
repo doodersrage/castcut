@@ -284,6 +284,8 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
       entry?: Partial<import('../gallery/comfyui-gallery').ComfyGalleryEntry>;
       meanwhile?: () => void;
       before?: () => Promise<void>;
+      /** Runs on the failed entry, before lost jobs are looked at. */
+      failed?: () => Promise<void>;
     } = {}
   ) {
     const { installSyncTestBrowser } = await import('../storage/sync-test-browser');
@@ -311,6 +313,7 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
           : item
       )
     );
+    await options.failed?.();
     requests.length = 0;
     const real = await realDeps();
     const { found } = await recoverStalledGalleryJobs({
@@ -353,6 +356,39 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     await until(() => entry()?.durableOriginalPath);
     assert.equal(entry()?.durableOriginalPath, '/kept/original.png');
     assert.doesNotMatch(entry()?.statusMessage ?? '', /not found/i);
+  });
+
+  it('one whose failed entry was looked at before is read like a new take, old or recent', async t => {
+    for (const [id, queuedAt] of [
+      ['take-20', undefined],
+      ['take-21', Date.now() - 60_000],
+    ] as const) {
+      await lostAndQueuedAgain(id);
+      const { found, entry, until } = await lookAgainAt(id, t, {
+        queuedAt,
+        failed: async () => {
+          const { runPictureCheckOnce } = await import('../gallery/picture-check');
+          const { loadComfyGallery, releaseGalleryPictureHold } =
+            await import('../gallery/comfyui-gallery');
+          const result = await runPictureCheckOnce(
+            {
+              entries: () => loadComfyGallery().filter(item => item.promptId === id),
+              refs: () => [],
+              classify: async () => assert.fail('nothing to read yet'),
+              release: (item, how) => void releaseGalleryPictureHold(item.id, how),
+              mark: () => assert.fail('nothing to mark yet'),
+            },
+            new Set()
+          );
+          assert.equal(result.status, 'released');
+        },
+      });
+      assert.equal(found, 1);
+      await until(() => entry()?.status === 'completed');
+      assert.equal(entry()?.images?.length, 1);
+      assert.equal(entry()?.adultCheck?.state, 'pending');
+      assert.equal(copied.length, 0);
+    }
   });
 
   it('its picture gone from ComfyUI’s folder: the entry stays as it is, the app’s copy or not', async t => {
@@ -492,10 +528,12 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
       await lostAndQueuedAgain(id);
       told.length = 0;
       hooked.length = 0;
+      const givenUpAt = Date.now();
       const looked = await lookAgainAt(id, t, {
         before,
         queuedAt,
-        entry: { prompt: id, queueQualityProfile: 'max', adultCheck: { state: 'passed', at: 1 } },
+        entry: {
+ prompt: id, completedAt: givenUpAt, queueQualityProfile: 'max', adultCheck: { state: 'passed', at: 1 } },
       });
       await looked.until(() => looked.entry()?.durableOriginalPath);
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -503,7 +541,7 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
       const sent = ['/api/webhooks/dispatch', '/api/comfyui/free'].filter(path =>
         requests.includes(`POST ${path}`)
       );
-      return { entry: looked.entry()!, announced: [...sent, ...told, ...hooked] };
+      return { entry: looked.entry()!, givenUpAt, announced: [...sent, ...told, ...hooked] };
     };
 
     const today = await landed('take-17', Date.now() - 60_000);
@@ -515,7 +553,20 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     ]);
     const old = await landed('take-18');
     assert.deepEqual(old.announced, []);
-    assert.equal(old.entry.completedAt, FINISHED);
+    // Not before the time it was given up on: the server and other browsers hold it as lost under
+    // that time, and the later one stays.
+    assert.ok(old.entry.completedAt! > FINISHED);
+    const { mergeGalleryWithServer } = await import('../gallery/server-sync');
+    const lost = {
+      ...old.entry,
+      status: 'error' as const,
+      statusMessage: LOST,
+      images: [],
+      completedAt: old.givenUpAt,
+    };
+    const [merged] = mergeGalleryWithServer([old.entry], [lost]).merged;
+    assert.equal(merged?.status, 'completed');
+    assert.equal(merged?.images?.length, 1);
     assert.equal(old.entry.renderDurationMs, RUN_MS);
     // One email for what landed, once it is quiet: the old one isn't in it. (An earlier test's
     // may come first, with no prompt in it.)
