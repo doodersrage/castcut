@@ -29,7 +29,6 @@ import { useDayQualityPreset } from '@/hooks/day-planner/useDayQualityPreset';
 import type { ImageLightboxSlideChrome } from '@/components/ui/image-lightbox/types';
 import { useWardrobeGarmentThumbManifestGeneration } from '@/hooks/useWardrobeGarmentThumbManifest';
 import { welcomeSampleFilmShots } from '@/lib/film/welcome-sample-film';
-import { changePageAddress } from '@/lib/app/page-address';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import {
   useCallback,

@@ -1,2 +1,2 @@
 ### Fixed
-- **Story says when a finished clip or upscaled still couldn't be saved to the Gallery (`#956`, `#966`).** Shows a sticky warning naming the scene and offering **Save to the Gallery** again instead of losing the result or claiming it is in the Gallery.
+- **Story says when a finished clip or an upscaled still couldn't be saved to the Gallery**, and offers to save it again while the page is open (#956, #966).
