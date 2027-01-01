@@ -129,6 +129,49 @@ export function forgetStillsWrittenHereForTest(): void {
   writtenHere.clear();
 }
 
+/** Scenes this tab is currently writing a clip prompt for (#754). */
+const clipsWrittenHere = new Set<string>();
+const CLIP_WRITE_LOCK_PREFIX = 'castcut-clip-write:';
+
+export function noteClipWrittenHere(beat: Pick<RoleplayStoryBeat, 'id' | 'at'>): void {
+  clipsWrittenHere.add(storyBeatKey(beat));
+}
+
+export function clipWriteEnded(beat: Pick<RoleplayStoryBeat, 'id' | 'at'>): void {
+  clipsWrittenHere.delete(storyBeatKey(beat));
+}
+
+export function forgetClipsWrittenHereForTest(): void {
+  clipsWrittenHere.clear();
+}
+
+/** True when a clip is stuck at "writing" with no queued job and this tab isn’t writing it (#754). */
+export function canRetryStuckClipWrite(beat: RoleplayStoryBeat): boolean {
+  return (
+    beat.clipStatus === 'writing' &&
+    !beat.clipPromptId?.trim() &&
+    !clipsWrittenHere.has(storyBeatKey(beat))
+  );
+}
+
+/** Check whether another tab holds the Web Lock for writing this scene’s clip (#754). */
+export async function isAnotherTabWritingClip(key: string): Promise<'locked' | 'free' | 'unknown'> {
+  if (typeof navigator === 'undefined' || !navigator.locks?.query) return 'unknown';
+  try {
+    const state = await navigator.locks.query();
+    const lockName = `${CLIP_WRITE_LOCK_PREFIX}${key}`;
+    return state.held?.some(lock => lock.name === lockName) ? 'locked' : 'free';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** Hold an exclusive Web Lock while writing a scene’s clip when supported (#754). */
+export async function withClipWriteLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) return work();
+  return navigator.locks.request(`${CLIP_WRITE_LOCK_PREFIX}${key}`, { mode: 'exclusive' }, work);
+}
+
 /**
  * Scenes whose still was still being written when the page closed. Nothing finishes that write
  * once the page is gone, so the card span "Writing still…" for good, with Edit and Retry locked.

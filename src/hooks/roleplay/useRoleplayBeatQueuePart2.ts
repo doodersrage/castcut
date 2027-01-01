@@ -1,5 +1,7 @@
 'use client';
 
+import { clipWriteEnded, noteClipWrittenHere } from './story-beat-edit';
+
 import { sayIfSceneGone } from '@/hooks/roleplay/story-page-left';
 import { madeFrom } from '@/lib/media/file-source';
 import { castAccent, pronounceForCast, withAccent } from '@/lib/cast/speech';
@@ -217,12 +219,14 @@ export function useRoleplayBeatQueuePart2(
       const startPatch = retry
         ? beginRoleplayClipRetryPatch(latest)
         : { clipStatus: 'writing' as const };
+      noteClipWrittenHere(latest);
       updateToolSettings({
         story: patchRoleplayStoryBeat(storyRef.current, latest, startPatch),
       });
 
       /** The clip can't be made: said, and its scene is as it was, also with another story open. */
       const stop = (why: string) => {
+        clipWriteEnded(latest);
         setError(why);
         const now = storyRef.current.find(
           entry => entry.id === latest.id && entry.at === latest.at
