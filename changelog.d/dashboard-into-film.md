@@ -1,0 +1,4 @@
+- The Dashboard is part of Film and Queue now, and has no page of its own. Old links, bookmarks and pins to it open Film, or the first page you may open if Film isn't one of them. Nothing you saved was changed.
+- Film shows "Get set up", with Heal & ready and Download models, until setup is finished or you dismiss it. Lower on the page it offers the last draft you left in another tool, and a closed section has the film numbers and the Gallery overview.
+- Queue has the controls for held Best jobs: hold them, run them, clear them.
+- Gone with the Dashboard: the History, Scheduled batch and Active project boxes, the "What do you want to make?" question (every answer opened Film), and the Story, Edit and Hints buttons on recent pictures. The pictures themselves are in the Gallery, with Re-queue and Refine.

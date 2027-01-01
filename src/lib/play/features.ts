@@ -96,13 +96,6 @@ registerJobCompletedHook(entry => {
   );
 });
 
-// Home: the goal chooser until a first film is started.
-registerAppFlag('home.showGoalChooser', () => {
-  const metrics = loadPlayMetrics();
-  const campaign = loadPlayCampaignState();
-  return !metrics.firstPlayCampaignAt && !campaign?.characterId;
-});
-
 registerAppFlag('onboarding.firstFilmDone', () => hasCompletedFirstFilm());
 
 // "Clear all local data": the film campaign, Play metrics and the Look pack.

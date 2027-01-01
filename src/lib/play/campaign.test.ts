@@ -73,7 +73,7 @@ describe('play campaign helpers', () => {
       resolvePlayLoopNavHref('/story?character=keep', 'char-a'),
       '/story?character=keep'
     );
-    assert.equal(resolvePlayLoopNavHref('/dashboard', 'char-a'), '/dashboard');
+    assert.equal(resolvePlayLoopNavHref('/queue', 'char-a'), '/queue');
     assert.equal(resolvePlayLoopNavHref('/m/day', 'char-c'), '/m/day?character=char-c');
   });
 

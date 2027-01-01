@@ -7,12 +7,13 @@ import {
   mediaRateLimitMax,
   rateLimitClientKey,
 } from '@/lib/server/api-rate-limit';
+import { firstAllowedPage, isMovedDashboard } from '@/lib/app/moved-routes';
 import { resolveUserIdFromApiKey } from '@/lib/auth/api-keys';
 import { readSessionFromRequest } from '@/lib/auth/session';
-import { findUserById, listGroups } from '@/lib/auth/store';
+import { findUserById, isAuthEnabled, listAllowedFeatures, listGroups } from '@/lib/auth/store';
 import { checkUserRateLimit } from '@/lib/user/quotas';
 import { logApiUsage } from '@/lib/server/api-usage-log';
-import { authorizeAppRequest } from '@/lib/auth/access';
+import { authorizeAppRequest, resolveRequestUser } from '@/lib/auth/access';
 import { isMcpApiPath, isMcpTokenString } from '@/lib/auth/mcp-scopes';
 import { authorizeMcpRequest, logMcpDenied, mcpJsonResponse } from '@/lib/auth/mcp-tokens-server';
 import { phoneViewRedirect, VIEW_COOKIE } from '@/lib/app/phone-view';
@@ -226,6 +227,14 @@ export function proxy(request: NextRequest) {
       { error: 'This endpoint is not allowed for MCP tokens.' },
       { status: 403 }
     );
+  }
+
+  // Castcut's old Dashboard address: Film, or the first page this person may open (a viewer has
+  // no Film). It only names a page; that page's own request is checked below like any other.
+  if (isMovedDashboard(path)) {
+    const user = isAuthEnabled() ? resolveRequestUser(request) : null;
+    const page = user ? firstAllowedPage(listAllowedFeatures(user)) : null;
+    return NextResponse.redirect(new URL(page ?? '/play', request.url));
   }
 
   if (!hasValidServiceToken(request)) {

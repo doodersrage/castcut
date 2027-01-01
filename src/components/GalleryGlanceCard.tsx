@@ -17,7 +17,7 @@ function modelLabel(id: string): string {
  * Gallery analytics moved off the Gallery page (its stats bar is four working chips now):
  * average rating, success rate, median render time and the busiest model.
  */
-export default function GalleryGlanceCard() {
+export default function GalleryGlanceCard({ href = '/gallery' }: { href?: string }) {
   const [stats, setStats] = useState<GalleryStats | null>(null);
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export default function GalleryGlanceCard() {
         />
       </div>
       <div className="mt-3">
-        <ButtonLink href="/gallery" variant="ghost" size="sm">
+        <ButtonLink href={href} variant="ghost" size="sm">
           Open Gallery
         </ButtonLink>
       </div>

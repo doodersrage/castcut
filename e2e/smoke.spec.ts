@@ -20,10 +20,10 @@ test('home opens Film (Generate is Prompt Studio\'s)', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /^Your film$/i })).toBeVisible({ timeout: 60_000 });
 });
 
-test('dashboard page loads', async ({ page }) => {
+test('the old Dashboard address opens Film', async ({ page }) => {
   await gotoStable(page, '/dashboard');
-  await expect(page.getByRole('heading', { name: /^Dashboard$/i })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('link', { name: 'Gallery', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/play(?:[?#].*)?$/, { timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: /^Your film$/i })).toBeVisible({ timeout: 60_000 });
 });
 
 test('gallery page loads', async ({ page }) => {
@@ -60,7 +60,7 @@ test('settings: ComfyUI connection loads; Heal & ready is on Overview', async ({
 
 test('command palette lists heal and gallery continue items', async ({ page }) => {
   await seedGalleryFixture(page);
-  await gotoStable(page, '/dashboard');
+  await gotoStable(page, '/queue');
   await dismissBlockingOverlays(page);
   const dialog = page.getByRole('dialog', { name: /Command palette/i });
   // Dynamic CommandPalette may mount after first paint — retry until the listener is live.
@@ -81,7 +81,7 @@ test('command palette lists heal and gallery continue items', async ({ page }) =
 });
 
 test('command palette finds a setting and deep-links to it', async ({ page }) => {
-  await gotoStable(page, '/dashboard');
+  await gotoStable(page, '/queue');
   await dismissBlockingOverlays(page);
   const dialog = page.getByRole('dialog', { name: /Command palette/i });
   await expect
@@ -128,7 +128,7 @@ async function openPalette(page: import('@playwright/test').Page) {
 }
 
 test('command palette finds Models, tabs and the inference engine in Settings', async ({ page }) => {
-  await gotoStable(page, '/dashboard');
+  await gotoStable(page, '/queue');
   await dismissBlockingOverlays(page);
   const dialog = await openPalette(page);
   const search = dialog.getByPlaceholder(/Jump to/);

@@ -46,15 +46,15 @@ describe('plugin-nav-links', async () => {
   });
 
   it('never returns a link whose path collides with a known built-in app nav href', () => {
-    // /dashboard is a real APP_NAV_GROUPS href; navLinksFromInstalledPlugins
+    // /gallery is a real APP_NAV_GROUPS href; navLinksFromInstalledPlugins
     // itself already dedupes against the app catalog internally in the real
     // module, but resolveAllPluginNavLinks does not re-filter its output —
     // it only dedupes the tool-plugin loop against knownHrefs. This
     // confirms the tool-plugin loop's guard doesn't wrongly reject an
     // installed-plugin link sharing a path with a built-in route (they are
     // independent code paths).
-    installedLinksImpl = () => [{ href: '/dashboard', label: 'Also Dashboard', description: 'Also Dashboard' }];
+    installedLinksImpl = () => [{ href: '/gallery', label: 'Also Gallery', description: 'Also Gallery' }];
     const links = resolveAllPluginNavLinks();
-    assert.deepEqual(links, [{ href: '/dashboard', label: 'Also Dashboard', description: 'Also Dashboard' }]);
+    assert.deepEqual(links, [{ href: '/gallery', label: 'Also Gallery', description: 'Also Gallery' }]);
   });
 });

@@ -1,19 +1,11 @@
 import { isMissingNsfwGeneratorHref } from '../adult/nsfw-generator-plugin';
-import { featureForPath, type AppFeatureId } from '../auth/features';
+import type { AppFeatureId } from '../auth/features';
 import { readBrowserString, writeBrowserString } from '../storage/browser-storage';
+import { LANDING_PAGES, movedHref, routeAllowedForFeatures } from './moved-routes';
 
 const KEY = 'comfy-last-tool-route-v1';
 
 const BLOCKED_PREFIXES = ['/login', '/forbidden', '/api'];
-
-const FALLBACK_LANDING_CANDIDATES = [
-  '/dashboard',
-  '/',
-  '/gallery',
-  '/queue',
-  '/profile',
-  '/settings',
-] as const;
 
 function isAllowedRoute(href: string): boolean {
   const path = (href.split('?')[0] || '/').trim() || '/';
@@ -21,17 +13,6 @@ function isAllowedRoute(href: string): boolean {
     return false;
   }
   return path.startsWith('/');
-}
-
-function routeAllowedForFeatures(href: string, allowed: AppFeatureId[] | 'all'): boolean {
-  const feature = featureForPath(href.split('?')[0] || '/');
-  if (!feature) {
-    return true;
-  }
-  if (allowed === 'all') {
-    return true;
-  }
-  return allowed.includes(feature);
 }
 
 /** Whether a deep link is allowed for the user's feature set (nav, onboarding, palette). */
@@ -49,10 +30,10 @@ export function resolveLandingRoute(input: {
   allowedFeatures?: AppFeatureId[] | 'all' | null;
 }): string {
   const allowed = input.allowedFeatures ?? 'all';
-  const candidates = [input.explicitNext, input.remembered, ...FALLBACK_LANDING_CANDIDATES];
+  const candidates = [input.explicitNext, input.remembered, ...LANDING_PAGES];
 
   for (const candidate of candidates) {
-    const href = candidate?.trim();
+    const href = candidate ? movedHref(candidate.trim()) : '';
     if (!href || !isAllowedRoute(href) || isMissingNsfwGeneratorHref(href)) {
       continue;
     }
@@ -97,7 +78,7 @@ export function loadLastToolRoute(): string | null {
   if (!value || !isAllowedRoute(value)) {
     return null;
   }
-  return value;
+  return movedHref(value);
 }
 
 export function clearLastToolRoute(): void {
