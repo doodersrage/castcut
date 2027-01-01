@@ -654,9 +654,9 @@ function DaySlotTitleInput({
       }}
       onBlur={event => {
         const title = event.target.value.trim();
-        typedRef.current = null;
         const activeId = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
         if (ownerId && activeId && activeId !== ownerId) return;
+        typedRef.current = null;
         updateSlot(slot.id, {
           label: title || daySlotDefaultLabel(slot.timeOfDay ?? slot.id),
         });

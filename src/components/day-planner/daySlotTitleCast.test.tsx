@@ -237,4 +237,52 @@ describe('DaySlotEditor title field stays with its Cast', () => {
     const parkedA = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).parkedDays?.[a.id];
     assert.equal(parkedA?.slots?.[0]?.label, 'Alice Secret Title');
   });
+
+  it('blur after Cast changed and before redraw keeps the title on the first Cast’s moment', async () => {
+    const a = { ...createBlankCharacter('Alice'), id: 'cast-a' };
+    const b = { ...createBlankCharacter('Bea'), id: 'cast-b' };
+    saveCharacters([a, b]);
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: a.id });
+    saveToolSettings('day', {
+      ...DEFAULT_DAY_TOOL_CACHE,
+      stillsCharacterId: b.id,
+      slots: [{ id: 'morning', label: 'Bea Morning', location: 'hall', sceneHints: '' }],
+      parkedDays: {
+        [a.id]: {
+          at: Date.now(),
+          slots: [{ id: 'morning', label: 'Alice Morning', location: 'kitchen', sceneHints: '' }],
+        },
+      },
+    } as never);
+
+    const updatesA: Array<{ slotId: string; patch: Record<string, unknown> }> = [];
+    const updatesB: Array<{ slotId: string; patch: Record<string, unknown> }> = [];
+
+    container = new FakeNode('DIV', document);
+    root = createRoot(container as never);
+    await act(async () =>
+      root!.render(createElement(DaySlotEditor, editorProps(a, 'Alice Morning', updatesA)))
+    );
+
+    const inputA = findByTestId(container, 'day-slot-title')!;
+    await act(async () => {
+      inputA.value = 'Before Redraw Title';
+      propsOf(inputA)?.onChange?.({ target: { value: 'Before Redraw Title' } });
+    });
+
+    // Active Cast changed in storage, blur fires BEFORE React redraws for Cast B.
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: b.id });
+    await act(async () => {
+      propsOf(inputA)?.onBlur?.({ target: { value: 'Before Redraw Title' } });
+    });
+    assert.deepEqual(updatesA, []);
+
+    // Now React redraws for Cast B, unmounting A's input (cleanup saves to A's parked moment).
+    await act(async () =>
+      root!.render(createElement(DaySlotEditor, editorProps(b, 'Bea Morning', updatesB)))
+    );
+    assert.deepEqual(updatesB, []);
+    const parkedA = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).parkedDays?.[a.id];
+    assert.equal(parkedA?.slots?.[0]?.label, 'Before Redraw Title');
+  });
 });
