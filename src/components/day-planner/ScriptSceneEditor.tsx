@@ -1,8 +1,10 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DangerAction } from '@/components/ui/clickables';
+import { chooseAction } from '@/components/ui/ConfirmDialog';
 import { FieldError, FieldLabel, TextInput } from '@/components/ui/Field';
 import { confirmLoss } from '@/components/ui/confirm-loss';
 import {
@@ -45,6 +47,7 @@ export default function ScriptSceneEditor({
   onRewrite?: (instruction: string) => Promise<string>;
 }) {
   const id = useId();
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(current);
   const [instruction, setInstruction] = useState('');
@@ -56,10 +59,81 @@ export default function ScriptSceneEditor({
   const changed = draft.replace(/\s+$/, '') !== base.text;
   // What would be lost if the editor went now, and whom to give it to.
   const unsaved = useRef<(() => void) | null>(null);
+  const askingRef = useRef(false);
+  const dirty = editing && changed && Boolean(draft.trim());
   useEffect(() => {
-    unsaved.current = editing && changed && draft.trim() ? () => onUnsaved(draft, base) : null;
+    unsaved.current = dirty ? () => onUnsaved(draft, base) : null;
   });
   useEffect(() => () => unsaved.current?.(), []);
+
+  // Warn before reload / tab close and ask before same-origin link navigation when dirty (#950).
+  const latestRef = useRef({ draft, base, onSave });
+  useEffect(() => {
+    latestRef.current = { draft, base, onSave };
+  });
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const onClick = (event: MouseEvent) => {
+      if (askingRef.current || event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target as Element | null;
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      let dest: URL;
+      try {
+        dest = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
+      }
+      if (dest.origin !== window.location.origin) return;
+      if (dest.pathname === window.location.pathname && dest.search === window.location.search) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const { draft: nextDraft, base: nextBase, onSave: saveFn } = latestRef.current;
+      askingRef.current = true;
+      void chooseAction({
+        title: `Leave “${nextBase.heading}” without saving?`,
+        description: 'You have unsaved edits in this scene.',
+        confirmLabel: 'Save and go',
+        alternateLabel: 'Leave without saving',
+        cancelLabel: 'Stay',
+      })
+        .then(answer => {
+          if (answer === 'confirm') {
+            const kept = unsaved.current;
+            unsaved.current = null;
+            const why = saveFn(nextDraft, nextBase);
+            if (why) {
+              unsaved.current = kept;
+              setRefused(why);
+              return;
+            }
+            setRefused(null);
+            setEditing(false);
+            router.push(`${dest.pathname}${dest.search}${dest.hash}`);
+          } else if (answer === 'alternate') {
+            unsaved.current = null;
+            setEditing(false);
+            router.push(`${dest.pathname}${dest.search}${dest.hash}`);
+          }
+        })
+        .finally(() => {
+          askingRef.current = false;
+        });
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [dirty, router]);
 
   if (!editing) {
     return (
