@@ -281,10 +281,10 @@ export function usePlayCampaignWizardOrchestration({
     if (!portable) {
       return;
     }
-    clearLookPackShareHash();
     scheduleAfterCommit(() => {
       if (!character) {
         const made = newCastForLookPack(portable);
+        clearLookPackShareHash();
         if (!made) {
           saveLookPack(portable.pack);
           setStatus('Look pack staged — could not create a Cast character.');
@@ -314,6 +314,7 @@ export function usePlayCampaignWizardOrchestration({
         setStatus(err instanceof Error ? err.message : 'Could not import shared look pack.');
         return;
       }
+      clearLookPackShareHash();
       const entry = saved ? lookPacksOf(saved)[0] : undefined;
       saveLookPack({ ...portable.pack, characterId: character.id, source: 'saved' });
       if (entry) {
