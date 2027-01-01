@@ -1,6 +1,7 @@
 import { generateNsfwPrompt } from '@/lib/specialized/nsfw-generator';
 import { resolveAvoidanceOptions } from '@/lib/prompt/avoidance-options';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
+import { appHasNsfwGenerator } from '@/lib/adult/nsfw-generator-plugin';
 import { normalizeSharedGenerationOptions } from '@/lib/specialized/normalize';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
@@ -23,6 +24,10 @@ export async function GET() {
 }
 
 async function handlePost(request: Request) {
+  // Kept for Prompt Studio, which wraps this file (scripts/core-sync-routes.mjs); off in Castcut.
+  if (!appHasNsfwGenerator()) {
+    return apiJson({ error: 'The Adult generator was removed from Castcut.' }, { status: 404 });
+  }
   if (!isNsfwGeneratorEnabledServer()) {
     return apiJson({ error: 'Adult generator is not enabled on this server.' }, { status: 404 });
   }

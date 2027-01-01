@@ -7,12 +7,22 @@ import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement, type ReactNode } from 'react';
 import type { SendComfyUiOptions } from '../hooks/prompt-result/comfy-ui-types';
+import * as realBatch from '../lib/batch/scheduled-batch';
 import * as realGenerate from '../lib/batch/scheduled-batch-generate';
 import type { ComfyGalleryEntry } from '../lib/gallery/comfyui-gallery';
 import type { RoleplayStoryBeat } from '../lib/story/roleplay';
 
 const PROMPT = 'A woman stands by the window.';
 const RAPID = 'qwen-rapid-aio-sfw';
+/** Prompt Studio, which runs these batches, has the Adult generator; Castcut doesn't. */
+let hasAdultGenerator = true;
+mock.module('../lib/batch/scheduled-batch', {
+  namedExports: {
+    ...realBatch,
+    isRemovedBatchTarget: (target: 'nsfw-generator') =>
+      !hasAdultGenerator && realBatch.isRemovedBatchTarget(target),
+  },
+});
 mock.module('../lib/batch/scheduled-batch-generate', {
   namedExports: { ...realGenerate, generateScheduledBatchPrompts: async () => [PROMPT] },
 });
@@ -392,6 +402,19 @@ describe('an Adult generator batch, sent at once and after waiting', () => {
     assert.equal(made().length, 0);
     await later();
     assert.deepEqual(record(), direct);
+  });
+  it('in Castcut, which no longer has it: nothing is made, and it stays as saved', async () => {
+    const sent = posted;
+    hasAdultGenerator = false;
+    try {
+      await batch('nsfw-generator');
+    } finally {
+      hasAdultGenerator = true;
+    }
+    assert.deepEqual([made().length, held.listHeldMaxJobs().length, posted - sent], [0, 0, 0]);
+    const { loadScheduledBatchConfig } = await import('../lib/batch/scheduled-batch');
+    const { enabled, target, lastRunAt } = loadScheduledBatchConfig();
+    assert.deepEqual([enabled, target, lastRunAt], [true, 'nsfw-generator', undefined]);
   });
   it('an item that asks only for the full check is sent with no rating', async () => {
     held.holdMaxGenerateJob({

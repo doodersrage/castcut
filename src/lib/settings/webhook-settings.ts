@@ -24,7 +24,7 @@ export const WEBHOOK_EVENT_CATALOG: { event: WebhookEvent; description: string }
   { event: 'scheduled.batch.completed', description: 'Scheduled batch runner finished a cycle.' },
   {
     event: 'prompt.generated',
-    description: 'A tool finished LLM prompt generation (e.g. Adult generator).',
+    description: 'A tool finished LLM prompt generation.',
   },
   { event: 'prompt.history.saved', description: 'A prompt was saved to Studio history.' },
   { event: 'session.recipe.saved', description: 'A session recipe snapshot was stored.' },

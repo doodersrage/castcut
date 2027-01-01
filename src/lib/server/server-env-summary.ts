@@ -1,3 +1,4 @@
+import { APP_HAS_PLAY } from '../app/profile';
 import { isComfyClientUrlAllowed } from './url-safety';
 import { getComfyUiBaseUrl } from '../comfyui/client';
 import {
@@ -348,7 +349,7 @@ export function getServerEnvSummary(): ServerEnvSummary {
           label: 'Adult content',
           value: isNsfwGeneratorEnabledServer() ? 'true' : 'false',
           configured: true,
-          hint: 'Adult generator plugin (and Story’s Sultry / Explicit / Raunchy ratings in Castcut). Also set NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED=true at build time for nav/UI.',
+          hint: `${APP_HAS_PLAY ? 'Story’s Sultry / Explicit / Raunchy ratings, and the adult moods in Short, Shot and Script' : 'Adult generator plugin'}. Also set NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED=true at build time for the pages.`,
         },
         {
           key: 'PROMPT_API_TOKEN',

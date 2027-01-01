@@ -564,7 +564,7 @@ export const COMFY_ASSET_CATALOG: ComfyCatalogAsset[] = [
     bytes: 28400000000,
     modelIds: ['qwen-rapid-aio-nsfw', 'qwen-rapid-aio-edit-nsfw'],
     notes:
-      'Phr00t NSFW dual-purpose merge — Short/Story intimate Edit + Adult generator T2I. Map to v21 in Settings if that weight is preferred.',
+      'Phr00t NSFW dual-purpose merge — Short/Story intimate Edit and adult text-to-image. Map to v21 in Settings if that weight is preferred.',
   },
 
   // ── FLUX.1 ────────────────────────────────────────────────────────

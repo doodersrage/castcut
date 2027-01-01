@@ -1,6 +1,11 @@
 import { queueRatingOf } from '../adult/queue-rating';
 import { renderSeed } from '../comfyui/test-seed';
-import { clampScheduledBatchConfig, type ScheduledBatchConfig } from './scheduled-batch';
+import {
+  clampScheduledBatchConfig,
+  isRemovedBatchTarget,
+  REMOVED_BATCH_TARGET_MESSAGE,
+  type ScheduledBatchConfig,
+} from './scheduled-batch';
 import {
   mergeScheduledBatchProfile,
   normalizeScheduledBatchProfile,
@@ -205,6 +210,8 @@ async function runBatch(
     enabled: true,
     ...configInput,
   });
+  // Before anything is written, sent or saved.
+  if (isRemovedBatchTarget(config.target)) throw new Error(REMOVED_BATCH_TARGET_MESSAGE);
 
   const bestOfN = profile.bestOfN ?? 1;
   const generateCount = bestOfN > 1 ? config.count * bestOfN : config.count;
@@ -426,8 +433,11 @@ export async function shouldRunServerScheduledBatch(
  */
 export async function serverScheduledBatchDue(): Promise<boolean> {
   let damaged = false;
+  let removed = false;
   try {
-    if (await shouldRunServerScheduledBatch(await resolveServerScheduledBatchConfig())) return true;
+    const config = await resolveServerScheduledBatchConfig();
+    removed = config.enabled && isRemovedBatchTarget(config.target);
+    if (!removed && (await shouldRunServerScheduledBatch(config))) return true;
     damaged = await storedScheduleIsDamaged();
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -435,6 +445,7 @@ export async function serverScheduledBatchDue(): Promise<boolean> {
       `Castcut couldn’t read the batch schedule from its database, so it can’t tell whether a batch is due. It looks again every minute. If this comes back after a restart, check that the disk with the data folder works and isn’t full. (${detail})`
     );
   }
+  if (removed) throw new Error(REMOVED_BATCH_TARGET_MESSAGE);
   if (damaged) {
     throw new Error(
       'The saved batch schedule is damaged and can’t be read, so no batch will start. Open Settings → Automation → Scheduled batch, switch on “Enable headless server batch” again, and check the options there.'

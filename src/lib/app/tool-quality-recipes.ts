@@ -1,4 +1,5 @@
 import { COMFY_MODEL_IDS, type ComfyImageModel } from '../comfy-models/client';
+import { appHasNsfwGenerator, NSFW_GENERATOR_PLUGIN_ID } from '../adult/nsfw-generator-plugin';
 import type { WorkflowParamValues } from '../comfyui/config';
 import type { SessionLoraStrengthOverrides } from '../lora/stack';
 import { normalizeSessionLoraStrengthOverrides } from '../lora/stack';
@@ -259,6 +260,12 @@ export function normalizeToolQualityRecipe(value: unknown): ToolQualityRecipe | 
   };
 }
 
+/** By id: a saved list holds the built-in ones too, no longer marked as such. */
+const isNsfwGeneratorSeed = (recipe: ToolQualityRecipe) =>
+  SUGGESTED_TOOL_QUALITY_RECIPES.some(
+    seed => seed.id === recipe.id && seed.toolIds?.includes(NSFW_GENERATOR_PLUGIN_ID)
+  );
+
 /** Merge built-in seeds with user recipes (same id → user wins). */
 export function mergeToolQualityRecipes(stored: unknown): ToolQualityRecipe[] {
   const byId = new Map<string, ToolQualityRecipe>();
@@ -280,7 +287,10 @@ export function mergeToolQualityRecipes(stored: unknown): ToolQualityRecipe[] {
   );
 }
 
-export function recipesForTool(recipes: ToolQualityRecipe[], toolId?: string): ToolQualityRecipe[] {
+export function recipesForTool(all: ToolQualityRecipe[], toolId?: string): ToolQualityRecipe[] {
+  // Left out here, not from the seeds: the list's cap counts them (mergeToolQualityRecipes). One
+  // the user saved stays listed.
+  const recipes = appHasNsfwGenerator() ? all : all.filter(recipe => !isNsfwGeneratorSeed(recipe));
   if (!toolId?.trim()) {
     return recipes;
   }

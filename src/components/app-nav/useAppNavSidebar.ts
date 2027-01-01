@@ -14,7 +14,7 @@ import {
 } from '@/lib/app/nav-catalog';
 import { defaultExpandedNavGroups, navGroupsForPath } from '@/lib/app/workspace-mode';
 import { PLUGIN_MANIFEST_UPDATED_EVENT } from '@/lib/plugin/manifest';
-import { NSFW_GENERATOR_NAV_LINK } from '@/lib/adult/nsfw-generator-nav';
+import { nsfwGeneratorNavLinks } from '@/lib/adult/nsfw-generator-nav';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { loadNavFavorites, toggleNavFavorite } from '@/lib/app/nav-favorites';
@@ -126,7 +126,7 @@ export function useAppNavSidebar() {
       label: plugin.label,
       description: plugin.description,
     }));
-    const envGatedLinks = nsfwGeneratorEnabled ? [NSFW_GENERATOR_NAV_LINK] : [];
+    const envGatedLinks = nsfwGeneratorNavLinks(nsfwGeneratorEnabled);
     const pluginLinks = [...bookmarkLinks, ...manifestNavLinks, ...envGatedLinks];
     const catalog = navGroupsForPath(
       workspaceMode,

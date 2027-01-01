@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   loadScheduledBatchConfig,
   saveScheduledBatchConfig,
+  scheduledBatchTargets,
   type ScheduledBatchConfig,
 } from '@/lib/batch/scheduled-batch';
 import type { ScheduledBatchServerStatus } from '@/lib/batch/scheduled-batch-profile-sync';
@@ -203,9 +204,11 @@ export default function ScheduledBatchPanel({
         }}
         className="ui-input w-full px-(--input-padding-x) py-(--input-padding-y) type-body"
       >
-        <option value="random-scene">Random scene</option>
-        <option value="topics">Topics batch</option>
-        <option value="nsfw-generator">Adult generator</option>
+        {scheduledBatchTargets().map(target => (
+          <option key={target.id} value={target.id}>
+            {target.label}
+          </option>
+        ))}
       </select>
       <label className="mt-3 flex items-center gap-3 text-sm text-[var(--text-secondary)]">
         <input

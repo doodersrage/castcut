@@ -174,6 +174,46 @@ describe('the scheduled batch’s tick, sign-in on and no token (#632)', async (
     assert.equal((row as { json: string }).json, broken);
   });
 
+  for (const due of [true, false]) {
+    it(`set to the removed Adult generator, ${due ? 'due' : 'not due yet'}: nothing runs, said once, and it stays as saved`, async () => {
+      process.env.PROMPT_API_TOKEN = 'test-token-0123456789abcdef';
+      writeServerStorage('scheduled-batch', {
+        schedulerEnabled: true,
+        intervalMinutes: 60,
+        ...(due ? {} : { lastRunAt: Date.now() - 60_000 }),
+        profile: { target: 'nsfw-generator', count: 1, autoQueueComfyUi: true },
+      });
+      const row = () =>
+        (getStudioDb().prepare("SELECT json FROM kv WHERE key = 'scheduled-batch'").get() as {
+          json: string;
+        }).json;
+      const before = row();
+      answers['/api/scheduled-batch/run'] = runRoute;
+      for (const path of ['/api/nsfw-generate', '/api/random-scene', '/api/topics/batch']) {
+        answers[path] = async () => Response.json({ prompt: 'A woman by the window.' });
+      }
+      await tickTwice();
+      assert.deepEqual(calls, []);
+      assert.deepEqual(notices(), [
+        [
+          "The scheduled batch didn't run",
+          'It is set to the Adult generator, which was removed from Castcut, so no batch starts. Its settings are kept. Open Settings → Automation and turn off the scheduled batch there.',
+        ],
+      ]);
+      assert.equal(row(), before);
+    });
+  }
+
+  it('set to the removed Adult generator and switched off: nothing said', async () => {
+    writeServerStorage('scheduled-batch', {
+      schedulerEnabled: false,
+      profile: { target: 'nsfw-generator' },
+    });
+    await tickTwice();
+    assert.deepEqual(titles(), []);
+    assert.deepEqual(calls, []);
+  });
+
   it('a database that can’t be read: said, in plain words', async () => {
     writeServerStorage('scheduled-batch', { schedulerEnabled: true, intervalMinutes: 60 });
     const tick = await startServer();
