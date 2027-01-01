@@ -80,7 +80,7 @@ If vision tools fail, no vision model was found: with `LLM_VISION_MODEL` unset, 
 | **Overview**   | Heal & ready, health, `.env` catalog, **Export / Import backup**, collab backend       |
 | **LLM**        | Session model override, template-only / force-on, embedding model override             |
 | **ComfyUI**    | Connection, workflow map, model assets, cluster (extra hosts, load-balance, OOM retry) |
-| **Automation** | Webhooks, avoided tokens, browser scheduled batch, **server** scheduled batch overlay  |
+| **Automation** | Webhooks, avoided tokens, **server** scheduled batch overlay                           |
 | **Data**       | Gallery snapshot, reliability, settings bundle, full studio backup, local reset        |
 | **Storage**    | Where the disk went (by film, Cast member, kind of file), free space, clear caches     |
 | **Users**      | SMTP overlay, accounts, groups, audit, **Invite by email**                             |

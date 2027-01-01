@@ -4,9 +4,6 @@
  *
  * Usage:
  *   node scripts/qwen-prompt.mjs duo --hints "two gravel cyclists racing"
- *   node scripts/qwen-prompt.mjs pet --hints "golden retriever at the beach"
- *   node scripts/qwen-prompt.mjs fantasy --hints "elven ranger in moonlit forest"
- *   node scripts/qwen-prompt.mjs background --settingType "neon alley"
  *   node scripts/qwen-prompt.mjs lint --hints "gravel" --prompt "..."
  *   node scripts/qwen-prompt.mjs negative --sport cycling
  *   node scripts/qwen-prompt.mjs batch --hints "..." --count 5
@@ -58,7 +55,7 @@ async function main() {
   if (!tool || tool === 'help' || args.help) {
     console.log(`Usage: node scripts/qwen-prompt.mjs <tool> [options]
 
-Tools: duo, character, batch, lint, negative, catalog, compose, generate, format, fix, compact, comfyui, topics-batch, pet, fantasy, background, random-scene, refine, image-prompt, portfolio, webhook-test, recommend, recipes-run
+Tools: duo, character, batch, lint, negative, catalog, compose, generate, format, fix, compact, comfyui, topics-batch, random-scene, refine, portfolio, webhook-test, recommend, recipes-run
 Env: PROMPT_API_URL (required; never this machine's port 47832)
 Env: PROMPT_API_TOKEN (the operator token or your pt_ key; recipes-run sends it, needed when sign-in or the API token is on)
 Portfolio: --input "draft" [--models a,b] [--queue] [--negative "..."]
@@ -131,13 +128,9 @@ Recipes-run: --prompt "..." --steps lint,fix,compact[,queue] [--model sdxl-base]
     compact: '/api/compact',
     comfyui: '/api/comfyui',
     'topics-batch': '/api/topics/batch',
-    pet: '/api/pet',
-    fantasy: '/api/fantasy',
     roleplay: '/api/roleplay',
-    background: '/api/background',
     'random-scene': '/api/random-scene',
     refine: '/api/refine',
-    'image-prompt': '/api/image-prompt',
   };
 
   const path = routes[tool];

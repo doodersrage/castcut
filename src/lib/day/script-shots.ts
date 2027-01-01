@@ -356,6 +356,8 @@ export type ShotIdsInUse = {
   taken: ReadonlySet<string>;
   /** Of these, the ones a new shot of the scene may ask for again. */
   again: ReadonlySet<string>;
+  /** Normalized keys (`~` as `.`) reserved by saved cuts and their versions (#981). */
+  reservedKeys?: ReadonlySet<string>;
 };
 
 /**
@@ -398,13 +400,16 @@ export function newShotIds(
   given: Iterable<string> = []
 ): (asked?: string, mark?: string) => string {
   const out = new Set(given);
-  const free = (id: string) => !out.has(id) && (!inUse.taken.has(id) || inUse.again.has(id));
+  const isReserved = (id: string) =>
+    Boolean(inUse.reservedKeys?.size && inUse.reservedKeys.has(id.replace(/~/g, '.')));
+  const free = (id: string) =>
+    !out.has(id) && !isReserved(id) && (!inUse.taken.has(id) || inUse.again.has(id));
   let n = from;
   return (asked, mark = '') => {
     let id = asked && free(asked) ? asked : '';
     while (!id) {
       const next = `${sceneId}~${mark}${++n}`;
-      if (!out.has(next) && !inUse.taken.has(next)) id = next;
+      if (!out.has(next) && !inUse.taken.has(next) && !isReserved(next)) id = next;
     }
     out.add(id);
     return id;
@@ -446,13 +451,14 @@ export function withSceneShots(
   return [...others.slice(0, insert), ...next, ...others.slice(insert)];
 }
 
-/** A new, empty shot at the end of a scene's list (an id no other shot of it has). */
+/** A new, empty shot at the end of a scene's list (an id no other shot of it or saved cut has). */
 export function addedShot(
   shots: readonly PlannedShot[] | undefined,
-  scene: ScriptScene
+  scene: ScriptScene,
+  reservedKeys?: ReadonlySet<string>
 ): PlannedShot {
   return {
-    id: freeShotId(shots ?? [], scene.id),
+    id: freeShotId(shots ?? [], scene.id, reservedKeys),
     sceneId: scene.id,
     purpose: 'action',
     framing: 'waist',
@@ -461,9 +467,16 @@ export function addedShot(
   };
 }
 
-/** An id for a new shot of a script scene that no shot of the script has. */
-function freeShotId(shots: readonly PlannedShot[], sceneId: string): string {
-  const inUse = shotIdsInUse({ id: '', shots }, [], sceneId);
+/** An id for a new shot of a script scene that no shot of the script or saved cut has. */
+function freeShotId(
+  shots: readonly PlannedShot[],
+  sceneId: string,
+  reservedKeys?: ReadonlySet<string>
+): string {
+  const inUse = {
+    ...shotIdsInUse({ id: '', shots }, [], sceneId),
+    ...(reservedKeys?.size ? { reservedKeys } : {}),
+  };
   return newShotIds(sceneId, inUse, shotsForScene(shots, sceneId).length)();
 }
 
@@ -497,7 +510,8 @@ function halves(text: string | undefined): [string, string] | null {
 export function splitShot(
   allShots: readonly PlannedShot[],
   sceneShots: readonly PlannedShot[],
-  id: string
+  id: string,
+  reservedKeys?: ReadonlySet<string>
 ): PlannedShot[] {
   const at = sceneShots.findIndex(shot => shot.id === id);
   const shot = sceneShots[at];
@@ -514,7 +528,7 @@ export function splitShot(
   };
   const second: PlannedShot = {
     ...rest,
-    id: freeShotId(allShots, shot.sceneId),
+    id: freeShotId(allShots, shot.sceneId, reservedKeys),
     ...(priority ? { priority } : {}),
     seconds: Math.max(1, shot.seconds - firstSeconds),
   };

@@ -46,7 +46,11 @@ type Waiting = {
 const timeOf = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
-/** The list as stored, without what can't be read or is too old. */
+/**
+ * The list as stored, without what can't be read. A take older than a week is kept for one final
+ * try (rounds raised to MAX_ROUNDS - 1) so it either gets its copy or is reported once before
+ * leaving the list (#1030).
+ */
 export function normalizeWaitingCopies(raw: unknown, now: number): Record<string, Waiting> {
   const out: Record<string, Waiting> = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -54,8 +58,10 @@ export function normalizeWaitingCopies(raw: unknown, now: number): Record<string
     if (!id || !value || typeof value !== 'object') continue;
     const item = value as Partial<Waiting>;
     const since = timeOf(item.since);
-    if (!since || now - since > LISTED_FOR_MS) continue;
-    out[id] = { at: timeOf(item.at), since, rounds: timeOf(item.rounds) };
+    if (!since) continue;
+    const expired = now - since > LISTED_FOR_MS;
+    const rounds = expired ? Math.max(timeOf(item.rounds), MAX_ROUNDS - 1) : timeOf(item.rounds);
+    out[id] = { at: timeOf(item.at), since, rounds };
   }
   return out;
 }
@@ -217,7 +223,8 @@ export function createKeptCopies() {
       const rounds = item.rounds + 1;
       list[id] = { ...item, at: 0, rounds };
       // With an older file's copy it stays listed: nothing else shows that the new one isn't kept.
-      if (!notYet && (!again || rounds >= MAX_ROUNDS)) givenUp.add(id);
+      const lastTry = Date.now() - item.since > LISTED_FOR_MS;
+      if (lastTry || (!notYet && (!again || rounds >= MAX_ROUNDS))) givenUp.add(id);
     });
   };
 
@@ -410,6 +417,7 @@ export function createKeptCopies() {
       }
       const entry = storedEntry(id);
       if (entry?.status === 'completed') add(entry);
+      else if (!entry && now - item.since > LISTED_FOR_MS) unlist(id);
     }
     if (taken) setTimeout(resume, FRESH_MS);
   };

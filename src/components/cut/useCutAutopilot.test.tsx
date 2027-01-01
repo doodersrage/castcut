@@ -112,6 +112,7 @@ function makeVm(over: Partial<Vm> = {}): Vm {
     resolveProblems: async () => {},
     cutDone: false,
     error: null,
+    shortCheck: {},
     ...over,
   } as unknown as Vm;
 }
@@ -165,5 +166,26 @@ describe('useCutAutopilot keeps skipped-music notes (#838)', () => {
     );
     assert.match(note, /the cut stopped — Disk full\./);
     assert.match(note, /1 music cue didn’t fit/);
+  });
+
+  it('pictures from another Short: no film is made, and the note says to press Cut film', async () => {
+    note = '';
+    setCutFilmCalled = false;
+    makeMusicResult = { count: 2 };
+    const container = Object.assign(new EventTarget(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      tagName: 'DIV',
+      namespaceURI: 'http://www.w3.org/1999/xhtml',
+      ownerDocument: document,
+    });
+    if (root) await act(async () => root!.unmount());
+    root = createRoot(container as never);
+
+    const vm = makeVm({ shortCheck: { otherWords: 'Its pictures are from another Short.' } as never });
+    await act(async () => root!.render(createElement(Probe, { vm })));
+    await pause(30);
+    assert.equal(setCutFilmCalled, false);
+    assert.match(note, /the film isn’t made\. Its pictures are from another Short\. Press Cut film/);
   });
 });

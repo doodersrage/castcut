@@ -1,3 +1,4 @@
+import { APP_HAS_PLAY } from '../app/profile';
 import { UI_LABELS } from '../app/ui-labels';
 import {
   comfyUiSectionRequiresFullSettings,
@@ -43,7 +44,9 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
   {
     id: 'automation',
     label: 'Automation',
-    description: 'Webhooks, scheduled batches and avoided words.',
+    description: APP_HAS_PLAY
+      ? 'Webhooks and avoided words.'
+      : 'Webhooks, scheduled batches and avoided words.',
   },
   {
     id: 'advanced',
