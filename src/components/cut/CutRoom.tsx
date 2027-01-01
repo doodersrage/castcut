@@ -568,12 +568,12 @@ export default function CutRoom() {
       onPickCutawayClip={setCutawayKey}
       matchToKey={vm.options.matchToKey}
       onMatchTo={key =>
-        vm.setOptions({
-          ...vm.options,
+        vm.setOptions(now => ({
+          ...now,
           matchToKey: key,
           // Matching to a shot needs Match shots on.
           ...(key ? { matchShots: true } : {}),
-        })
+        }))
       }
       activeKey={activeKey}
       onPick={pick}

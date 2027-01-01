@@ -112,7 +112,12 @@ async function open() {
       captions: false,
       holdsLocked: false,
       testIdPrefix: 't',
-      onChange: (next: unknown) => now.setOptions({ ...now.options, shotEdits: next as never }),
+      // As CutRoom passes it.
+      onChange: (next: unknown) =>
+        now.setOptions(was => ({
+          ...was,
+          shotEdits: (typeof next === 'function' ? next(was.shotEdits) : next) as never,
+        })),
     });
   }
   root = createRoot(new FakeNode() as never);
@@ -336,6 +341,33 @@ describe('a clip’s trim, typed', () => {
     assert.equal(edited()?.trimStartSec, 2);
     assert.equal(shows(), '8.');
   });
+
+  // Each is the control as drawn before the trim, used once the trim is there (#851).
+  for (const [what, id, prop, event] of [
+    ['a move', `t-shot-down-${A}`, 'onClick', undefined],
+    ['another choice on the shot', `t-shot-speed-${A}`, 'onChange', { target: { value: '0.5' } }],
+    ['a choice on the other shot', `t-shot-speed-${B}`, 'onChange', { target: { value: '0.5' } }],
+    [
+      'a shot dropped elsewhere',
+      `t-shot-${B}`,
+      'onDrop',
+      { preventDefault() {}, dataTransfer: { getData: () => A } },
+    ],
+  ] as const)
+    it(`${what}, drawn before a trim and used after it, leaves the trim`, async () => {
+      await lengthIs(12);
+      const drawn = byTestId(id)[prop] as (event: unknown) => void;
+      await enter();
+      await put('7');
+      assert.equal(edited()?.trimEndSec, 7);
+      const before = page.options.shotEdits;
+      await act(async () => {
+        ahead += 1000;
+        drawn(event);
+      });
+      assert.notDeepEqual(page.options.shotEdits, before, `${what} counts`);
+      assert.equal(edited()?.trimEndSec, 7);
+    });
 
   it('another clip on the shot while the field is edited: nothing of the old one stays', async () => {
     await lengthIs(12);
