@@ -101,10 +101,13 @@ describe('proxy: /dashboard', async () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  const open = (page: string, token?: string) => {
+  const open = (page: string, token?: string, userAgent?: string) => {
     const response = proxy(
       new NextRequest(`http://127.0.0.1:47966${page}`, {
-        headers: token ? { cookie: `${SESSION_COOKIE_NAME}=${token}` } : {},
+        headers: {
+          ...(token ? { cookie: `${SESSION_COOKIE_NAME}=${token}` } : {}),
+          ...(userAgent ? { 'user-agent': userAgent } : {}),
+        },
       })
     );
     const to = response.headers.get('location');
@@ -114,6 +117,12 @@ describe('proxy: /dashboard', async () => {
   it('leads to Film with sign-in off', () => {
     assert.deepEqual(open('/dashboard'), { status: 307, to: '/play' });
     assert.deepEqual(open('/dashboard?tab=1'), { status: 307, to: '/play' });
+  });
+
+  it('on a phone, goes on to the phone view’s Film', () => {
+    const phone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1';
+    assert.equal(open('/dashboard', undefined, phone).to, '/play');
+    assert.equal(open('/play', undefined, phone).to, '/m/film');
   });
 
   it('with sign-in on, leads each person to a page they may open and opens nothing more', () => {
