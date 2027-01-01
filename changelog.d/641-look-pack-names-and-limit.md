@@ -1,0 +1,1 @@
+- Cast: adding a look pack with a name already in use numbers it (`Name 2`) instead of replacing the existing one, and refuses a 17th pack with a clear error instead of dropping the oldest (#641).
