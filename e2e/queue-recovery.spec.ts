@@ -34,6 +34,8 @@ test('a timed-out job ComfyUI finished is found again; a real failure stays', as
             comfyUrl: FAKE_COMFY_URL,
             images: [{ filename: 'e2e-late.png', subfolder: '', type: 'output' }],
           },
+          // The server's answer when asked whether the file is still the one the job made.
+          filesAreItsOwn: true,
         },
       });
       return;

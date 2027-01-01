@@ -28,6 +28,9 @@ export async function jobFilesAreItsOwn(
   if (status.status !== 'completed' || startedAt == null || finishedAt == null) return false;
   if (!status.images?.length) return false;
   const from = Math.floor(startedAt / 1000) * 1000;
+  // ComfyUI gives a file's time in whole seconds, rounded up: one saved just before the job finished
+  // reads as up to a second later.
+  const to = Math.ceil(finishedAt / 1000) * 1000;
   try {
     const baseUrl = getComfyUiBaseUrl({ apiUrl: status.comfyUrl });
     for (const image of status.images) {
@@ -36,7 +39,7 @@ export async function jobFilesAreItsOwn(
         subfolder: image.subfolder ?? '',
         type: image.type || 'output',
       });
-      if (changedAt == null || changedAt < from || changedAt > finishedAt) return false;
+      if (changedAt == null || changedAt < from || changedAt > to) return false;
     }
     return true;
   } catch {

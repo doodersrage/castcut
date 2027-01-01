@@ -445,6 +445,21 @@ describe('a take queued again after ComfyUI lost it (#750)', () => {
     }
   });
 
+  it('ComfyUI rounds a file’s time up to the second: its own, and one a second later isn’t', async t => {
+    const end = FINISHED + 300;
+    const again = await lostAndQueuedAgain('take-26');
+    finished.set(again, end);
+    changedAt.set('take-26_again.png', FINISHED + 1000);
+    const own = await lookAgainAt('take-26', t);
+    assert.equal(own.found, 1);
+    await own.until(() => own.entry()?.status === 'completed');
+    assert.equal(own.entry()?.images?.[0]?.filename, 'take-26_again.png');
+
+    finished.set(await lostAndQueuedAgain('take-27'), end);
+    changedAt.set('take-27_again.png', FINISHED + 2000);
+    asItWas(await lookAgainAt('take-27', t));
+  });
+
   it('the same once ComfyUI has forgotten the job: the finish the run kept is what counts', async t => {
     for (const [id, changed] of [
       ['take-12', FINISHED + 60_000],
