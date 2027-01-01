@@ -28,7 +28,7 @@ import {
   type ComfyUiModelLists,
 } from '@/lib/comfyui/object-info';
 import { writeLineDeliveries } from '@/lib/film/line-delivery-server';
-import { renderNarration } from '@/lib/film/narration-server';
+import { ReadStoppedError, renderNarration } from '@/lib/film/narration-server';
 import { voiceInputReadableNow } from '@/lib/cast/voice-input-access-server';
 import { speakerSeed } from '@/lib/film/still-lines';
 import {
@@ -302,9 +302,14 @@ export async function runServerAnimate(
             engineOnly: true,
             acted: true,
             comfyUrl: deps.comfyUrl,
+            runStopped: () => Boolean(deps.shouldStop?.()),
           }).then(
             done => done,
-            (error: unknown) => ({ error })
+            (error: unknown) => {
+              // Stopped while it waited: no clip is queued.
+              if (error instanceof ReadStoppedError) throw error;
+              return { error };
+            }
           );
           return voiceReadOutcome(read);
         },
