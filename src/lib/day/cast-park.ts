@@ -60,6 +60,20 @@ function planOf({ slots = [], dayLength, dayEvent }: Partial<DayToolCache>, take
 }
 
 /**
+ * The Cast whose put-away board has the same plan as `day`, or null. Used after a Cast change to
+ * a Cast without a Short of its own, when `stillsCharacterId` and `shortLink` are empty (#778).
+ */
+export function parkedPlanOwner(
+  day: DayToolCache,
+  parked: Record<string, ParkedDay> = day.parkedDays ?? {}
+): string | null {
+  const plan = planOf(day);
+  if (!plan || day.stillsCharacterId?.trim()) return null;
+  const hit = Object.entries(parked).find(([, entry]) => planOf(entry, true) === plan);
+  return hit ? hit[0] : null;
+}
+
+/**
  * A board with something of its own but no stills and no Short's link yet. The cards stay on the
  * board when the next Cast has none put away, so ones another Cast has put away were taken over
  * from them: not this Cast's. Any difference counts: a copy too many can be removed.
@@ -68,7 +82,7 @@ export function hasOwnPlan(day: DayToolCache, parked: Record<string, ParkedDay>)
   const plan = planOf(day);
   // Brought back for its Cast and marked so: theirs, also when another Cast's is the same.
   if (!plan || day.stillsCharacterId?.trim()) return Boolean(plan);
-  return !Object.values(parked).some(entry => planOf(entry, true) === plan);
+  return !parkedPlanOwner(day, parked);
 }
 
 /**
