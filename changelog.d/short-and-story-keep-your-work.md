@@ -1,0 +1,7 @@
+- Short: what you type while Dub is running, or while a clothing photo is being added, stays. If another Cast is open when the photo is ready, a notice says it wasn't used.
+- Short: a dubbed line you emptied stays empty at the next Dub, and gets no clip. Before you dub again the page says that changes to dubbed lines are replaced. Undo brings them back.
+- Short: Queue day, Suggest, a new scene for one card, leaving an event, and a change of mood, people or mix no longer add moments you didn't ask for.
+- Short: a picture uploaded for a Cast no longer brings that Cast back when you opened another one meanwhile.
+- Story: a scene still being written is no longer called interrupted when you leave the page and come back.
+- Story: a scene's picture and clip buttons say why they're off while another tool is working.
+- Story on a phone: a Cast's own picture is no longer marked as another Cast's.

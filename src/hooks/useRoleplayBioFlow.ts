@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { activeStoryCastId } from '@/lib/story/late-send';
+import { noteStillWrittenHere, stillWriteEnded } from '@/hooks/roleplay/story-beat-edit';
 import { rememberDraftFields } from '@/lib/app/remember-draft-fields';
 import {
   buildRoleplayRequestBody,
@@ -128,6 +129,7 @@ export function useRoleplayBioFlow({
       if (!introBeat) {
         return;
       }
+      if (!skipStillForClip) noteStillWrittenHere(introBeat);
       try {
         const [stillResponse, scenesResponse] = await Promise.all([
           fetch('/api/roleplay', {
@@ -186,6 +188,8 @@ export function useRoleplayBioFlow({
           ),
         });
         throw err;
+      } finally {
+        if (!skipStillForClip) stillWriteEnded(introBeat);
       }
     },
     [
