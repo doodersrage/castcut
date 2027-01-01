@@ -1806,6 +1806,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       toolSettings.bestEnginePerPose,
       toolSettings.bestOfTwoHardPoses,
       toolSettings.dayEvent,
+      toolSettings.dayLength,
       toolSettings.dayMood,
       toolSettings.identityBoost,
       toolSettings.intimateMix,
@@ -1843,6 +1844,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       allowCompanions: toolSettings.allowCompanions === true,
       dayMood: toolSettings.dayMood,
       intimateMix: toolSettings.intimateMix,
+      dayLength: toolSettings.dayLength,
     });
     if (diversified.changed || whole.leaves || timed !== whole.slots) {
       updateToolSettings({
@@ -1855,6 +1857,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     slots,
     toolSettings.allowCompanions,
     toolSettings.dayEvent,
+    toolSettings.dayLength,
     toolSettings.dayMood,
     toolSettings.intimateMix,
     updateToolSettings,
@@ -1965,12 +1968,14 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       allowCompanions: toolSettings.allowCompanions === true,
       dayMood: toolSettings.dayMood,
       intimateMix: toolSettings.intimateMix,
+      dayLength: toolSettings.dayLength,
     });
     updateToolSettings({ slots: filled.slots, dayEvent: undefined });
   }, [
     slots,
     toolSettings.allowCompanions,
     toolSettings.dayEvent,
+    toolSettings.dayLength,
     toolSettings.dayMood,
     toolSettings.intimateMix,
     updateToolSettings,
@@ -1992,6 +1997,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         allowCompanions: toolSettings.allowCompanions === true,
         dayMood: toolSettings.dayMood,
         intimateMix: toolSettings.intimateMix,
+        dayLength: toolSettings.dayLength,
       });
       if (next.changed || whole.leaves) {
         if (slotId !== activeSlotId) {
@@ -2009,6 +2015,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
       slots,
       toolSettings.allowCompanions,
       toolSettings.dayEvent,
+      toolSettings.dayLength,
       toolSettings.dayMood,
       toolSettings.intimateMix,
       updateToolSettings,

@@ -313,6 +313,41 @@ describe('useDayPlannerToolOrchestrationCore keeps hidden moments (#841)', () =>
     assertHiddenByteForByte();
   });
 
+  const makeStill = () => short.queueSlot(short.slots.find(slot => slot.id === 'afternoon')!);
+  const KEEP_THREE: [string, () => unknown, { day?: object; beat?: object }?][] = [
+    ['Suggest', () => short.suggestDayScenes()],
+    ['leaving an event', () => short.leaveDayEvent(), { day: { dayEvent: { id: 'party' } } }],
+    ['a new scene for one card', () => short.rerollActiveSlotScene({ slotId: 'afternoon' })],
+    ['a still of a blank moment', () => makeStill()],
+    [
+      'a still whose place cannot host its beat',
+      () => makeStill(),
+      { beat: { sceneHints: 'cooking at the stove', location: 'city-street' } },
+    ],
+  ];
+  for (const [name, press, start] of KEEP_THREE) {
+    it(`${name}: three moments stay three`, async () => {
+      seedFiveWithThreeShown();
+      const three = FIVE_SLOTS.filter(slot => slot !== HIDDEN_A && slot !== HIDDEN_B).map(slot => ({
+        ...slot,
+        ...(slot.id === 'afternoon' ? (start?.beat ?? { sceneHints: '', location: '' }) : {}),
+      }));
+      saveToolSettings('day', {
+        ...loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE),
+        slots: three,
+        ...start?.day,
+      } as never);
+      await mount();
+      await act(async () => {
+        await Promise.resolve(press()).catch(() => undefined);
+      });
+      await pause(30);
+      const stored = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).slots ?? [];
+      assert.ok(stored.find(slot => slot.id === 'afternoon')?.sceneHints?.trim(), 'it was filled');
+      assert.deepEqual(stored.map(slot => slot.id).sort(), ['afternoon', 'morning', 'night']);
+    });
+  }
+
   it('shrinking via setDayLength(2) removes the dropped moment from stored list', async () => {
     seedFiveWithThreeShown();
     await mount();
