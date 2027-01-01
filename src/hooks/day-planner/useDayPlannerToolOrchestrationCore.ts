@@ -960,14 +960,18 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         ? { slots: keepHidden(nextSlots), outfitHandoffKept }
         : { outfitHandoffKept: undefined };
     if (wardrobeId && !pack) {
-      const handed = handOff(normalizeDaySlots(toolSettings.slots));
+      const handed = handOff(normalizeDaySlots(toolSettings.slots, toolSettings.dayLength));
       updateToolSettings(handedPatch(handed.slots, handed.outfitHandoffKept));
     }
     if (fromLook) {
       // Keep the session pack for Roleplay handoff; Roleplay clears on apply.
       if (pack) {
         const handed = handOff(
-          applyLookPackToDaySlots(normalizeDaySlots(toolSettings.slots), pack, { wardrobe: false })
+          applyLookPackToDaySlots(
+            normalizeDaySlots(toolSettings.slots, toolSettings.dayLength),
+            pack,
+            { wardrobe: false }
+          )
         );
         const notes = lookPackNotes(pack);
         const moodAligned = ensureDaySlotsMatchMood(handed.slots, {
