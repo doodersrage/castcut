@@ -1,1 +1,1 @@
-- Short: a still that finished while a Cast with no Short was open syncs to completed when returning to its Cast without a reload (#876).
+- Short: a still that finished while you had another Cast open no longer stays on "rendering" when you come back (#876).

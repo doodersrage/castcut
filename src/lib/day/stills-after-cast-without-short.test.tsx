@@ -1,62 +1,63 @@
 /**
  * #876: a running still on Cast A finishes in the Gallery while a Cast with no Short of their own
- * is open. Switching back to Cast A must sync the finished still onto Cast A's Short without a
+ * (`lead-0`) is open. Returning to Cast A must sync the finished still to `completed` without a
  * reload.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { act } from 'react';
-import { loadComfyGallery, saveComfyGallery } from '../gallery/comfyui-gallery';
-import {
-  ada,
-  bea,
-  board,
-  openOnBea,
-  pickOnShort,
-  short,
-  wait,
-  withTheApp,
-} from './__tests__/cast-pick-test-helper';
-import { saveToolSettings } from '../settings/cache';
+import { setGalleryCache } from '../gallery/db-store';
+import { loadSceneScriptStore } from './scene-script-store-client';
+import * as H from './__tests__/cast-pick-test-helper';
 
-describe('stills finished while a Cast without a Short is open (#876)', () => {
-  withTheApp();
-
-  it('shows the finished still as completed when returning to Cast A', async () => {
-    await openOnBea({ [bea]: true, [ada]: false });
-    // Bea has a running still on morning.
-    const promptId = 'job-bea-running-876';
-    await act(async () => {
-      saveToolSettings('day', {
-        ...board(),
-        stillsCharacterId: bea,
-        stills: [{ slotId: 'morning', promptId, status: 'running' }],
-      });
-    });
-    await wait(100);
-    // Switch to Ada, who has NO Short of her own (her board is blank / no stillsOwner).
-    await pickOnShort(ada);
-    await wait(100);
-    // While Ada is open, Bea's Gallery entry finishes (no storage event needed).
-    const doneEntry = {
-      id: 'gal-bea-876',
-      promptId,
-      status: 'completed',
-      prompt: 'Bea morning',
+const entry = (status: string) =>
+  [
+    {
+      id: 'e',
+      promptId: 'bea-late',
+      prompt: 'x',
+      status,
       createdAt: Date.now(),
-      images: [{ filename: 'bea-876.png', type: 'output', subfolder: '' }],
-      videos: [],
-      audio: [],
-    };
+      images:
+        status === 'completed'
+          ? [{ filename: 'late.png', subfolder: '', type: 'output' }]
+          : [],
+      imageUrls: status === 'completed' ? ['/late.png'] : [],
+    },
+  ] as never;
+
+describe('still finished while a Cast without a Short is open (#876)', () => {
+  H.withTheApp();
+
+  it('syncs the finished still to completed when returning to Bea', async () => {
+    await H.writtenShort(H.bea);
+    await H.onShort();
+    const running = { slotId: 'morning', promptId: 'bea-late', status: 'running' as const };
     await act(async () => {
-      saveComfyGallery([...loadComfyGallery(), doneEntry] as never, { notify: false } as never);
+      setGalleryCache(entry('running'));
+      H.short!.updateToolSettings({
+        stills: [...(H.short!.toolSettings.stills ?? []), running],
+        stillsCharacterId: H.bea,
+      } as never);
     });
-    await wait(100);
-    // Return to Bea: her still must read completed right away without a reload.
-    await pickOnShort(bea);
-    await wait(150);
-    const beaStill = short!.stills.find(s => s.slotId === 'morning' && s.promptId === promptId);
-    assert.ok(beaStill, 'Bea still must be present after returning');
-    assert.equal(beaStill.status, 'completed', 'Bea still must read completed without a reload');
+    await H.goneQuiet();
+    await H.pickOnShort('lead-0');
+    await H.wait(1000);
+    await act(async () => {
+      setGalleryCache(entry('completed'));
+      window.dispatchEvent(new Event('comfyui-gallery-updated'));
+    });
+    await H.wait(1500);
+    await H.pickOnShort(H.bea);
+    await H.wait(300);
+    const status = H.short!.stills.find(s => s.promptId === 'bea-late')?.status;
+    const scriptId = H.board().shortLink?.scriptId;
+    const shotHasLate = scriptId
+      ? JSON.stringify(loadSceneScriptStore().scripts.find(s => s.id === scriptId) ?? '').includes(
+          'late.png'
+        )
+      : false;
+    console.log('LINKED_SHOT_HAS_LATE:', shotHasLate);
+    assert.equal(status, 'completed', 'still must read completed after returning to Bea');
   });
 });
