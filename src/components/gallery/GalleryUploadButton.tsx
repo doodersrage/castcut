@@ -78,6 +78,13 @@ export default function GalleryUploadButton({
           setBusy(true);
           void runGalleryImageImport(files)
             .then(result => onImported?.(result))
+            .catch(err =>
+              onImported?.({
+                imported: 0,
+                failed: files.length,
+                errors: [err instanceof Error ? err.message : 'Could not import those images.'],
+              })
+            )
             .finally(() => setBusy(false));
         }}
       />

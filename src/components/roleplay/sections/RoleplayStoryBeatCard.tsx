@@ -619,6 +619,11 @@ export function RoleplayStoryBeatCard({
                       .voiceBeatClip(beat)
                       .then(error =>
                         setAddVoiceNote(error ?? 'Sound added — the clip now has its room sound.')
+                      )
+                      .catch(err =>
+                        setAddVoiceNote(
+                          err instanceof Error ? err.message : 'Could not add sound to the clip.'
+                        )
                       );
                   }}
                 >

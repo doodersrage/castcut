@@ -165,20 +165,25 @@ export default function ProfileSecurityPanel() {
                 // Asks via confirmLoss naming the key label and prefix.
                 confirm={null}
                 onClick={async () => {
-                  const ok = await confirmLoss({
-                    what: 'Revoke',
-                    lost: [`the API key “${key.label} · ${key.prefix}…”`],
-                    kept: 'Anything using this key stops working right away. The token was shown only once and cannot be restored.',
-                    confirmLabel: 'Revoke key',
-                    testId: 'api-key-revoke-question',
-                  });
-                  if (!ok) return;
-                  await fetch('/api/auth/api-keys', {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ keyId: key.id }),
-                  });
-                  await refresh();
+                  try {
+                    const ok = await confirmLoss({
+                      what: 'Revoke',
+                      lost: [`the API key “${key.label} · ${key.prefix}…”`],
+                      kept: 'Anything using this key stops working right away. The token was shown only once and cannot be restored.',
+                      confirmLabel: 'Revoke key',
+                      testId: 'api-key-revoke-question',
+                    });
+                    if (!ok) return;
+                    const response = await fetch('/api/auth/api-keys', {
+                      method: 'DELETE',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ keyId: key.id }),
+                    });
+                    if (!response.ok) throw new Error('request failed');
+                    await refresh();
+                  } catch {
+                    setStatus('Could not revoke that API key. Try again.');
+                  }
                 }}
               >
                 Revoke
