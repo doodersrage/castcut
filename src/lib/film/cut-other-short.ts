@@ -13,6 +13,7 @@ import { splitCutRoomKey } from './cut-room';
 
 /** A Short: its moments and pictures, and the short it is linked to. */
 export type ShortRecord = {
+  castId?: string;
   slots?: readonly DaySlot[];
   stills?: readonly DaySlotStill[];
   shortLink?: Pick<DayShortLink, 'scriptId'>;

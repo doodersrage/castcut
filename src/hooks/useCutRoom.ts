@@ -974,7 +974,12 @@ export function useCutRoom() {
     shotsRef.current = shots;
   }, [shots]);
 
-  const { updateToolSettings: writeCutSettings } = cut;
+  const {
+    updateToolSettings: writeCutSettings,
+    flushToolSettings: flushCut,
+    rereadToolSettings: rereadCut,
+    updateStoredToolSettings: updateStoredCut,
+  } = cut;
   // Every write that changes the live edit is stamped with when, and on which edit (M4 F1): an
   // edit another device made meanwhile is then kept as a version instead of being lost.
   const editedAtRef = useRef(cut.toolSettings.editedAt);
@@ -1051,6 +1056,17 @@ export function useCutRoom() {
       writeCutSettings({ ...patch, ...stamp, ...model });
     },
     [writeCutSettings]
+  );
+  /** A late render's result: saved at once, and told to the Cut page that is open (#828). */
+  const writeLate = useCallback(
+    (patch: Pick<CutToolCache, 'extras' | 'options'>) =>
+      updateStoredCut(stored => {
+        const stamp = cutEditStamp(stored.editedAt);
+        editedAtRef.current = stamp.editedAt;
+        const model = cutSavedBeforeThisRelease(stored) ? {} : { scriptsModel: CUT_SCRIPTS_MODEL };
+        return { ...patch, ...stamp, ...model };
+      }),
+    [updateStoredCut]
   );
   // A pick made too early lands once its Cast and its scripts are known.
   useEffect(() => {
@@ -1570,6 +1586,7 @@ export function useCutRoom() {
   /** A bridge's result, applied to the stored edit without an undo step (#828). */
   const settleBridge = useCallback(
     (key: string, patch: { status: CutBridgeStatus; url?: string }) => {
+      flushCut();
       const stored = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE);
       const outcome = withCutLateRender(stored, key, patch);
       if (!outcome) {
@@ -1583,7 +1600,10 @@ export function useCutRoom() {
         }
         return;
       }
-      if (outcome.edit === stored) return;
+      if (outcome.edit === stored) {
+        rereadCut();
+        return;
+      }
       if (outcome.targetGone && patch.status === 'ready' && patch.url) {
         pushSystemTrayMessage({
           text: `A bridge finished, but the shot it leads into was removed. Its clip is ${lateCutClipFileLabel(patch.url)}.`,
@@ -1597,9 +1617,9 @@ export function useCutRoom() {
         extras: outcome.edit.extras ?? [],
         options: outcome.edit.options ?? stateRef.current.options,
       };
-      updateCut({ extras: outcome.edit.extras, options: outcome.edit.options });
+      writeLate({ extras: outcome.edit.extras, options: outcome.edit.options });
     },
-    [updateCut]
+    [flushCut, rereadCut, writeLate]
   );
   const awaitBridge = useCallback(
     async (key: string, promptId: string) => {
@@ -2067,6 +2087,7 @@ export function useCutRoom() {
   const waitingExtends = useRef(new Set<string>());
   const settleExtend = useCallback(
     (key: string, patch: { status: CutGeneratedStatus; url?: string }) => {
+      flushCut();
       const stored = loadToolSettings('cut', DEFAULT_CUT_TOOL_CACHE);
       const found = stored.extras?.find(extra => extra.key === key && extra.kind === 'extended');
       const outcome = withCutLateRender(stored, key, patch, {
@@ -2083,7 +2104,10 @@ export function useCutRoom() {
         }
         return;
       }
-      if (outcome.edit === stored) return;
+      if (outcome.edit === stored) {
+        rereadCut();
+        return;
+      }
       if (outcome.unplayable && patch.status === 'ready') {
         const label = found && found.kind === 'extended' && found.take ? 'new take' : 'longer copy';
         pushSystemTrayMessage({
@@ -2105,9 +2129,9 @@ export function useCutRoom() {
         extras: outcome.edit.extras ?? [],
         options: outcome.edit.options ?? stateRef.current.options,
       };
-      updateCut({ extras: outcome.edit.extras, options: outcome.edit.options });
+      writeLate({ extras: outcome.edit.extras, options: outcome.edit.options });
     },
-    [updateCut]
+    [flushCut, rereadCut, writeLate]
   );
   const awaitExtend = useCallback(
     async (key: string, jobId: string) => {

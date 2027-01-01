@@ -33,7 +33,7 @@ import type { CameraShot } from '@/lib/pose/camera-shot';
 import type { ScriptScene } from '@/lib/script/parse';
 import { DEFAULT_CUT_TOOL_CACHE } from '@/lib/film/cut-room';
 import { cutReservedShotKeys } from '@/lib/film/cut-scripts';
-import { loadToolSettings } from '@/lib/settings/browser-storage';
+import { loadToolSettings } from '@/lib/settings/cache';
 
 const FIELD =
   'rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-sm';

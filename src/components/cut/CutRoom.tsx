@@ -551,7 +551,6 @@ export default function CutRoom() {
   // The shot list: in the Shots tab, or under the monitor in place of the filmstrip (the
   // timeline's List view). One mount at a time, so its testids and the transport's
   // scroll-to-shot keep working.
-  const asStills = Object.values(vm.pinStates).filter(state => cutOfferOf(state).asStill).length;
   const { nothingPlays, otherWords, missing: missingFromShort, notOpen, way } = vm.shortCheck;
   const shortLines = [nothingPlays, otherWords, missingFromShort].flatMap(line =>
     line ? (

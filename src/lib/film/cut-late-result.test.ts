@@ -5,11 +5,11 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DEFAULT_FILM_CUT_OPTIONS } from '@/components/FilmCutOptionsControls';
+import { DEFAULT_FILM_CUT_OPTIONS, type FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { withCutLateRender } from './cut-late-result';
 import type { CutExtra } from './cut-room';
 
-const baseOptions = () => ({
+const baseOptions = (): FilmCutOptionsValue => ({
   ...DEFAULT_FILM_CUT_OPTIONS,
   credits: 'Directed by Alice',
   sound: {
@@ -34,6 +34,7 @@ describe('withCutLateRender keeps edits made meanwhile (#828)', () => {
     const ext: CutExtra = {
       key: 'x:ext-1',
       kind: 'extended',
+      bySec: 4,
       of: 'shot-1',
       status: 'rendering',
       jobId: 'job-1',
@@ -65,6 +66,7 @@ describe('withCutLateRender keeps edits made meanwhile (#828)', () => {
     const ext: CutExtra = {
       key: 'x:ext-1',
       kind: 'extended',
+      bySec: 4,
       of: 'shot-1',
       status: 'ready',
       url: '/first.mp4',
@@ -83,6 +85,7 @@ describe('withCutLateRender keeps edits made meanwhile (#828)', () => {
     const ext: CutExtra = {
       key: 'x:ext-1',
       kind: 'extended',
+      bySec: 4,
       of: 'x:deleted-shot',
       status: 'rendering',
       jobId: 'job-1',
@@ -116,6 +119,7 @@ describe('withCutLateRender keeps edits made meanwhile (#828)', () => {
     const ext: CutExtra = {
       key: 'x:ext-1',
       kind: 'extended',
+      bySec: 4,
       of: 'shot-1',
       status: 'rendering',
       jobId: 'job-1',

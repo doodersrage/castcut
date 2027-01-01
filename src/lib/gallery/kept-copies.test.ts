@@ -575,7 +575,7 @@ describe('kept copies of finished takes', () => {
     const { createKeptCopies, WAITING_COPIES_KEY } = await import('./kept-copies');
     const now = Date.now();
     await hold(take('old-fail'));
-    answer = async () => new Response(JSON.stringify({ error: 'nope' }), { status: 404 });
+    answer = () => ({ status: 404, body: { error: 'nope' } });
     window.localStorage.setItem(
       WAITING_COPIES_KEY,
       JSON.stringify({ 'old-fail': { at: 0, since: now - 8 * 24 * 60 * MINUTE, rounds: 0 } })
@@ -593,7 +593,7 @@ describe('kept copies of finished takes', () => {
     const { createKeptCopies, WAITING_COPIES_KEY } = await import('./kept-copies');
     const now = Date.now();
     await hold(take('old-two'));
-    answer = async () => new Response(JSON.stringify({ error: 'nope' }), { status: 404 });
+    answer = () => ({ status: 404, body: { error: 'nope' } });
     window.localStorage.setItem(
       WAITING_COPIES_KEY,
       JSON.stringify({ 'old-two': { at: 0, since: now - 8 * 24 * 60 * MINUTE, rounds: 0 } })
@@ -607,4 +607,28 @@ describe('kept copies of finished takes', () => {
     assert.equal(shown.length, 1);
     assert.deepEqual(waiting(), {});
   });
+
+  for (const [name, entry, reply, said] of [
+    ['the server can’t be reached', 'old-off', () => { throw new TypeError('Failed to fetch'); }, [1, 0, 0]],
+    ['the copy it has is of an older file', 'old-later', () => ({ status: 503, body: { error: 'no', copyRefused: 'later' } }), [1, 0, 0]],
+    ['it isn’t in this Gallery', '', kept, [0, 0, 0]],
+  ] as Array<[string, string, typeof answer, number[]]>) {
+    it(`a week-old take, ${name}: looked at once over three starts, then off the list (#1030)`, async () => {
+      const { createKeptCopies } = await import('./kept-copies');
+      const { dismissSystemTrayMessage } = await import('../app/system-tray-messages');
+      if (entry) await hold(take(entry));
+      answer = reply;
+      list({ [entry || 'gone']: { at: 0, since: Date.now() - 8 * 24 * 60 * MINUTE, rounds: 0 } });
+      const shown: number[] = [];
+      for (let start = 0; start < 3; start += 1) {
+        createKeptCopies().resume();
+        await pass(5 * MINUTE);
+        const now = await notices();
+        shown.push(now.length);
+        for (const message of now) dismissSystemTrayMessage(message.id);
+      }
+      assert.deepEqual(shown, said);
+      assert.deepEqual(waiting(), {});
+    });
+  }
 });

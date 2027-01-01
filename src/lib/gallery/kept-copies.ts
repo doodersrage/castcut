@@ -223,7 +223,8 @@ export function createKeptCopies() {
       const rounds = item.rounds + 1;
       list[id] = { ...item, at: 0, rounds };
       // With an older file's copy it stays listed: nothing else shows that the new one isn't kept.
-      if (!notYet && (!again || rounds >= MAX_ROUNDS)) givenUp.add(id);
+      const lastTry = Date.now() - item.since > LISTED_FOR_MS;
+      if (lastTry || (!notYet && (!again || rounds >= MAX_ROUNDS))) givenUp.add(id);
     });
   };
 
@@ -416,6 +417,7 @@ export function createKeptCopies() {
       }
       const entry = storedEntry(id);
       if (entry?.status === 'completed') add(entry);
+      else if (!entry && now - item.since > LISTED_FOR_MS) unlist(id);
     }
     if (taken) setTimeout(resume, FRESH_MS);
   };
