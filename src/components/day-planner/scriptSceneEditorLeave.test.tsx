@@ -194,7 +194,7 @@ async function mountEditor(sceneId: string) {
         key: sceneId,
         sceneId,
         text: 'Original line.',
-        opened: { heading: 'INT. CAFE - DAY', text: 'Original line.', start: 0, end: 14 },
+        opened: { heading: 'INT. CAFE - DAY', text: 'Original line.', alone: true },
         onSave: next => {
           if (refuseSave) return refuseSave;
           saved.push(next);
@@ -307,6 +307,33 @@ describe('ScriptSceneEditor unsaved leave guard (#950)', () => {
     assert.deepEqual(saved, []);
     assert.deepEqual(pushed, []);
     assert.ok(findByTestId(container, 'script-scene-editor-s3b'), 'editor stays open');
+  });
+
+  it('3b. after "Save and go" or "Leave without saving", beforeunload from location.assign is not stopped', async () => {
+    const unloadPrevented: boolean[] = [];
+    const watchAssign = () => {
+      const origAssign = window.location.assign;
+      window.location.assign = (url: string) => {
+        const ev = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(ev);
+        unloadPrevented.push(ev.defaultPrevented);
+        origAssign(url);
+      };
+    };
+
+    await openAndType('s3c', 'Saved draft.');
+    watchAssign();
+    fakeLinkClick('http://localhost/gallery');
+    await act(async () => pendingAnswer!.resolve('confirm'));
+    await pause(10);
+
+    await openAndType('s3d', 'Discarded draft.');
+    watchAssign();
+    fakeLinkClick('http://localhost/gallery');
+    await act(async () => pendingAnswer!.resolve('alternate'));
+    await pause(10);
+
+    assert.deepEqual(unloadPrevented, [false, false]);
   });
 
   it('4. dirty editor stops beforeunload; opened unchanged asks nothing', async () => {

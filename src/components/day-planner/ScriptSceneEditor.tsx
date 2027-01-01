@@ -72,6 +72,7 @@ export default function ScriptSceneEditor({
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!unsaved.current) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -97,7 +98,7 @@ export default function ScriptSceneEditor({
       askingRef.current = true;
       void chooseAction({
         title: `Leave “${nextBase.heading}” without saving?`,
-        description: 'You have unsaved edits in this scene.',
+        body: 'You have unsaved edits in this scene.',
         confirmLabel: 'Save and go',
         alternateLabel: 'Leave without saving',
         cancelLabel: 'Stay',
