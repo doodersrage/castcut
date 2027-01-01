@@ -1,0 +1,1 @@
+- Short: a still that finished while a Cast with no Short was open syncs to completed when returning to its Cast without a reload (#876).
