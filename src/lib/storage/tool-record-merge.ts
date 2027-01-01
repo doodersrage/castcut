@@ -499,6 +499,8 @@ export function withMergedToolRecords<T extends object | undefined | null>(
 /**
  * `mine` with what only `theirs` has, for two copies of the same time: nothing says whose is newer,
  * so a record here stays as it is. Only a Short that comes in brings its Shots as they are there.
+ * Cut's open edit here stays too, and no version is made of either: the server keeps both at the
+ * next save. Cut versions only `theirs` has are added.
  */
 export function withOnlyTheirRecords<T extends object>(
   mine: T,
@@ -525,6 +527,10 @@ export function withOnlyTheirRecords<T extends object>(
       ),
       [removedField]: undefined,
     };
+  }
+  // Without its time, the edit there isn't weighed against the one here (mergeEditLineage).
+  for (const { tool, editedField } of TOOL_EDIT_LINEAGES) {
+    if (isRec(other[tool])) other[tool] = { ...other[tool], [editedField]: undefined };
   }
   return withMergedToolRecords(mine, other, openCast);
 }

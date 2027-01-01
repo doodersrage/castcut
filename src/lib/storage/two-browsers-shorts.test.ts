@@ -453,6 +453,48 @@ describe('two browsers with different Casts keep every Short', () => {
     }
   });
 
+  it('the open cut edited in both within a minute: a start leaves the one here, the next save keeps both', async () => {
+    const app = await begin();
+    const cutHere = () => app.cache.loadSettingsCache().tools.cut as Record<string, unknown>;
+    const edit = (said: string) => {
+      const cache = app.cache.loadSettingsCache();
+      const cut = {
+        ...cache.tools.cut,
+        sources: [{ id: said, url: `/${said}.mp4` }],
+        extras: { title: said },
+        options: { note: said },
+        editedAt: Date.now(),
+      };
+      app.cache.saveSettingsCache({ ...cache, tools: { ...cache.tools, cut } } as never);
+    };
+    await fill(app, 'A', ['mia'], { lora: false, script: false });
+    await start(app, 'A');
+    await save(app);
+    await close(app, 'A');
+    disks.set('B', structuredClone(disks.get('A')!));
+    ahead += 60 * MINUTE;
+    await load(app, 'B');
+    edit('cut-in-b');
+    const before = structuredClone(cutHere());
+    await close(app, 'B');
+    ahead += 10_000;
+    await start(app, 'A');
+    edit('cut-in-a');
+    await save(app);
+    await close(app, 'A');
+    ahead += 10 * MINUTE;
+    await start(app, 'B');
+    for (const field of ['sources', 'extras', 'options', 'editedAt', 'editBase'])
+      assert.deepEqual(cutHere()[field], before[field], field);
+    assert.deepEqual(cutHere().versions ?? [], before.versions ?? []);
+    await save(app);
+    const kept = (server.store.get('settings-cache') as { tools: { cut: Record<string, unknown> } }).tools.cut;
+    const sources = [kept, ...(kept.versions as Array<Record<string, unknown>>)].map(
+      it => (it.sources as Array<{ id: string }>)[0]?.id
+    );
+    assert.deepEqual(sources.sort(), ['cut-in-a', 'cut-in-b']);
+  });
+
   it('a Short that comes in brings its newer Shots with it', async () => {
     const app = await begin();
     await fill(app, 'A', ['nora'], { lora: false, script: true });
