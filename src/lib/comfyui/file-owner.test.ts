@@ -809,6 +809,23 @@ describe('the reader: /api/comfyui/view', () => {
     assert.equal((await view('Castcut_00007_.png', { cookie: cookie.bob! })).status, 200);
   });
 
+  it('an input no one is recorded for (a voice kept earlier) is the administrator’s while a job renders too: jobs write no inputs', async () => {
+    const cookie = signIn('alice', 'bob');
+    m.owners.recordComfyJobOwner('p-run', 'alice', { comfyUrl: COMFY });
+    running = ['p-run'];
+    const voice = { filename: 'castcut-voice-kept.wav', subfolder: '', type: 'input' };
+    const may = (id: string, ref: typeof voice) =>
+      m.access.comfyFileReadableBy({ kind: 'user', id }, ref, { comfyUrl: COMFY });
+    assert.equal(await may('bob', voice), false, 'another account: still refused');
+    assert.equal(await may('alice', voice), true);
+    // An output or a temp file may be the running job's: no one's yet, as before.
+    assert.equal(await may('alice', { ...voice, filename: 'new.png', type: 'output' }), false);
+    assert.equal(await may('alice', { ...voice, filename: 'new.png', type: 'temp' }), false);
+    // And no name that leads out of the inputs folder.
+    assert.equal(await may('alice', { ...voice, filename: 'new.png [output]' }), false);
+    assert.ok(cookie.alice);
+  });
+
   it('a job that failed in ComfyUI stops counting as in flight; an engine address the server isn’t set up with is never asked', async () => {
     const cookie = signIn('alice', 'bob');
     m.owners.recordComfyJobOwner('p-failed', 'bob', { comfyUrl: COMFY });
