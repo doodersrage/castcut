@@ -1,0 +1,3 @@
+- Compose: a transfer with two or more pictures on Qwen-Image 2.1 no longer comes back as a copy of Image 1. When you queue, Castcut reads the pictures and adds to your words what goes and what comes ("Replace the red sweater with the clothes from Image 2: the green rain jacket"). The page shows what was queued, and says so when the pictures couldn't be read.
+- Compose: **Scan all images → instruction** now names the clothes, people and places it swaps, and says who is no longer in the photo. If it replaces your own instruction, you can put your words back.
+- Compose: on Qwen-Image 2.1, Edit strength no longer asks to keep Image 1's face or framing when the person, pose or place comes from another picture.

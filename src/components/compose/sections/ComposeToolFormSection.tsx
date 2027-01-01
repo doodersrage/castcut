@@ -169,6 +169,9 @@ export function ComposeToolFormSection(props: ReturnType<typeof useComposeToolOr
         scanTransferWithVision={rest.scanTransferWithVision}
         transferScanRecipe={rest.transferScanRecipe}
         setTransferScanRecipe={rest.setTransferScanRecipe}
+        namesPictures={rest.namesPictures}
+        replacedWords={rest.replacedWords}
+        putWordsBack={rest.putWordsBack}
       />
       <ComposeToolIdentityMaskSection
         shared={shared}
