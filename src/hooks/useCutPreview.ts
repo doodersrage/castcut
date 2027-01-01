@@ -185,53 +185,64 @@ type Media = {
   bed: HTMLAudioElement | null;
 };
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    const timer = window.setTimeout(() => {
-      image.onload = null;
-      image.onerror = null;
-      image.src = '';
-      reject(new Error('A still took too long to load.'));
-    }, IMAGE_LOAD_TIMEOUT_MS);
-    image.crossOrigin = 'anonymous';
-    image.onload = () => {
-      window.clearTimeout(timer);
-      resolve(image);
-    };
-    image.onerror = () => {
-      window.clearTimeout(timer);
-      reject(new Error('Could not load a still.'));
-    };
-    image.src = url;
-  });
-}
-
-/** Clips loading at once: the browser's few connections a host are held by buffering media. */
+/** Media loading at once per kind: the browser's few connections a host are held by buffering media. */
 const VIDEO_LOADS_AT_ONCE = 4;
+const IMAGE_LOADS_AT_ONCE = 4;
+const AUDIO_LOADS_AT_ONCE = 4;
 /** A clip, still or narration line that hasn't loaded by then has failed (rather than leaving the preview building). */
 const VIDEO_LOAD_TIMEOUT_MS = 60_000;
 const IMAGE_LOAD_TIMEOUT_MS = VIDEO_LOAD_TIMEOUT_MS;
 const AUDIO_LOAD_TIMEOUT_MS = VIDEO_LOAD_TIMEOUT_MS;
-let videoLoadsRunning = 0;
-const videoLoadQueue: Array<() => void> = [];
 
-/** One slot of VIDEO_LOADS_AT_ONCE: its release lets the next waiting load start. */
-function videoLoadSlot(): Promise<() => void> {
-  return new Promise(resolve => {
-    const take = () => {
-      videoLoadsRunning += 1;
-      let released = false;
-      resolve(() => {
-        if (released) return;
-        released = true;
-        videoLoadsRunning -= 1;
-        videoLoadQueue.shift()?.();
-      });
-    };
-    if (videoLoadsRunning < VIDEO_LOADS_AT_ONCE) take();
-    else videoLoadQueue.push(take);
-  });
+function createLoadSlot(max: number): () => Promise<() => void> {
+  let running = 0;
+  const queue: Array<() => void> = [];
+  return () =>
+    new Promise(resolve => {
+      const take = () => {
+        running += 1;
+        let released = false;
+        resolve(() => {
+          if (released) return;
+          released = true;
+          running -= 1;
+          queue.shift()?.();
+        });
+      };
+      if (running < max) take();
+      else queue.push(take);
+    });
+}
+
+const videoLoadSlot = createLoadSlot(VIDEO_LOADS_AT_ONCE);
+const imageLoadSlot = createLoadSlot(IMAGE_LOADS_AT_ONCE);
+const audioLoadSlot = createLoadSlot(AUDIO_LOADS_AT_ONCE);
+
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  const release = await imageLoadSlot();
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      const timer = window.setTimeout(() => {
+        image.onload = null;
+        image.onerror = null;
+        image.src = '';
+        reject(new Error('A still took too long to load.'));
+      }, IMAGE_LOAD_TIMEOUT_MS);
+      image.crossOrigin = 'anonymous';
+      image.onload = () => {
+        window.clearTimeout(timer);
+        resolve(image);
+      };
+      image.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('Could not load a still.'));
+      };
+      image.src = url;
+    });
+  } finally {
+    release();
+  }
 }
 
 /**
@@ -280,27 +291,32 @@ function loadVideo(url: string): Promise<HTMLVideoElement> {
   );
 }
 
-function loadAudio(url: string): Promise<HTMLAudioElement> {
-  return new Promise((resolve, reject) => {
-    const audio = new Audio();
-    const timer = window.setTimeout(() => {
-      audio.onloadedmetadata = null;
-      audio.onerror = null;
-      audio.removeAttribute('src');
-      audio.load();
-      reject(new Error('A narration line took too long to load.'));
-    }, AUDIO_LOAD_TIMEOUT_MS);
-    audio.preload = 'auto';
-    audio.onloadedmetadata = () => {
-      window.clearTimeout(timer);
-      resolve(audio);
-    };
-    audio.onerror = () => {
-      window.clearTimeout(timer);
-      reject(new Error('Could not load a narration line.'));
-    };
-    audio.src = url;
-  });
+async function loadAudio(url: string): Promise<HTMLAudioElement> {
+  const release = await audioLoadSlot();
+  try {
+    return await new Promise<HTMLAudioElement>((resolve, reject) => {
+      const audio = new Audio();
+      const timer = window.setTimeout(() => {
+        audio.onloadedmetadata = null;
+        audio.onerror = null;
+        audio.removeAttribute('src');
+        audio.load();
+        reject(new Error('A narration line took too long to load.'));
+      }, AUDIO_LOAD_TIMEOUT_MS);
+      audio.preload = 'auto';
+      audio.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        resolve(audio);
+      };
+      audio.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('Could not load a narration line.'));
+      };
+      audio.src = url;
+    });
+  } finally {
+    release();
+  }
 }
 
 /** What a build depends on — a change rebuilds the live preview. */
@@ -424,6 +440,8 @@ export function useCutPreview(input: {
     builtOnce.current = true;
     let cancelled = false;
     setBuilding(true);
+    setLoadProgress(null);
+    const showProgress = !loaded;
     const run = async () => {
       try {
         const edited = applyCutShotEdits(shots, value.shotEdits);
@@ -476,11 +494,13 @@ export function useCutPreview(input: {
           framed.shots.filter(shot => Boolean(shot.narrationUrl?.trim())).length;
         let doneToLoad = 0;
         const bump = () => {
+          if (!showProgress) return;
           doneToLoad += 1;
           if (!cancelled)
             setLoadProgress({ done: Math.min(doneToLoad, totalToLoad), total: totalToLoad });
         };
-        if (!cancelled) setLoadProgress(totalToLoad > 0 ? { done: 0, total: totalToLoad } : null);
+        if (showProgress && !cancelled)
+          setLoadProgress(totalToLoad > 0 ? { done: 0, total: totalToLoad } : null);
         const clipLoad = (url: string) => cachedVideo(url).finally(bump);
         const clipLoads = await Promise.allSettled(
           framed.shots.map(shot => (shot.kind === 'clip' ? clipLoad(shot.url) : null))
@@ -528,7 +548,10 @@ export function useCutPreview(input: {
             if (!url) return;
             let pending = audioCache.current.get(url);
             if (!pending) {
-              pending = loadAudio(url).catch(() => null);
+              pending = loadAudio(url).catch(() => {
+                audioCache.current.delete(url);
+                return null;
+              });
               audioCache.current.set(url, pending);
             }
             const audio = await pending;

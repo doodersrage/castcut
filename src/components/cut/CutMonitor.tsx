@@ -207,7 +207,7 @@ export default function CutMonitor({
             role="status"
             data-testid="cut-preview-building"
           >
-            {loadProgress && loadProgress.total > 0
+            {!loaded && loadProgress && loadProgress.total > 0
               ? `Loading ${loadProgress.done} of ${loadProgress.total} clips and pictures…`
               : loaded
                 ? 'Updating…'

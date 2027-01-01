@@ -106,6 +106,8 @@ const flush = async (times = 6) => {
 };
 
 before(async () => {
+  // An open channel to other tabs keeps the test process running (as in newBoardQueues.test.tsx).
+  Object.assign(globalThis, { BroadcastChannel: undefined });
   const view = Object.assign(new EventTarget(), {
     localStorage: storage,
     sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
@@ -296,6 +298,78 @@ describe('useCutPreview loading state (#1086)', () => {
         lastPreview?.loaded?.clipNotice ?? '',
         /Shot 1 couldn't load its narration line/
       );
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('loads 20 stills a few at a time (each taking 10 s): all load, none times out', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const shots: KeyedShot[] = Array.from({ length: 20 }, (_, i) => ({
+        key: `s${i + 1}`,
+        title: `Shot ${i + 1}`,
+        url: `/slow-${i + 1}.png`,
+        kind: 'still',
+        holdSec: 2,
+      }));
+      await mount(shots);
+      mock.timers.tick(0);
+      await flush();
+      assert.equal(createdImages.length, 4, 'only 4 stills start loading at once');
+
+      for (let batch = 0; batch < 5; batch += 1) {
+        mock.timers.tick(10_000);
+        const start = batch * 4;
+        for (let i = start; i < start + 4; i += 1) {
+          createdImages[i]?.onload?.();
+        }
+        await flush();
+      }
+
+      assert.equal(createdImages.length, 20);
+      assert.equal(lastPreview?.building, false);
+      assert.equal(lastPreview?.loaded?.clipNotice ?? null, null);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('retries a failed narration line on the next build instead of caching null', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const shots: KeyedShot[] = [
+        {
+          key: 'vo-retry',
+          title: 'One',
+          url: '/ok-still.png',
+          kind: 'still',
+          holdSec: 3,
+          narrationUrl: '/flaky-vo.wav',
+        },
+      ];
+      await mount(shots);
+      mock.timers.tick(0);
+      await flush();
+      createdImages[0]!.onload?.();
+      await flush();
+      assert.equal(createdAudios.length, 1);
+      createdAudios[0]!.onerror?.();
+      await flush();
+      assert.match(
+        lastPreview?.loaded?.clipNotice ?? '',
+        /Shot 1 couldn't load its narration line/
+      );
+
+      // Rebuild (new holdSec triggers signature change)
+      await rerender([{ ...shots[0]!, holdSec: 4 }]);
+      mock.timers.tick(450);
+      await flush();
+      assert.equal(lastPreview?.loadProgress, null, 'edits after first build show Updating…');
+      assert.equal(createdAudios.length, 2, 'failed narration line was retried');
+      createdAudios[1]!.onloadedmetadata?.();
+      await flush();
+      assert.equal(lastPreview?.loaded?.clipNotice ?? null, null);
     } finally {
       mock.timers.reset();
     }
