@@ -28,6 +28,7 @@ import { formatEta } from '@/lib/queue/eta';
 import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import { normalizeSavedScenes, sceneScriptPartners, sceneScriptRooms } from '@/lib/day/scenes';
 import { shortReadiness, type ShortReadinessItem } from '@/lib/day/short-readiness';
+import { parkedPlanOwner } from '@/lib/day/cast-park';
 import { getCharacter, type CharacterRecord } from '@/lib/character/os';
 import { shortTwoPeople } from '@/lib/fitting/two-people';
 import type { DayToolCache } from '@/lib/play/settings';
@@ -95,7 +96,10 @@ export function useDayShort(input: {
   const linked = ours && Boolean(sync.scriptName);
   // Whose moments are on the board when this Cast has no Short of their own (#778).
   const boardOwnerId = !ours
-    ? link?.castId?.trim() || toolSettings.stillsCharacterId?.trim() || ''
+    ? link?.castId?.trim() ||
+      toolSettings.stillsCharacterId?.trim() ||
+      parkedPlanOwner({ ...toolSettings, slots, stills }) ||
+      ''
     : '';
   const otherCastName =
     castId && boardOwnerId && boardOwnerId !== castId

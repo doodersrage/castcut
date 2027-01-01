@@ -169,4 +169,55 @@ describe('DayShort says whose moments are on the board (#778)', () => {
     );
     assert.equal(view.otherCastName, null);
   });
+
+  it('shows whose moments they are after a real Cast change (stillsCharacterId and shortLink empty)', async () => {
+    const { swapDayForCast } = await import('@/lib/day/cast-park');
+    const alice = { ...createBlankCharacter('Alice'), id: 'cast-a' };
+    const bea = { ...createBlankCharacter('Bea'), id: 'cast-b' };
+    saveCharacters([alice, bea]);
+
+    const slots = [
+      { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'Alice pours coffee.' },
+    ];
+    const aliceDay = {
+      ...DEFAULT_DAY_TOOL_CACHE,
+      stillsCharacterId: alice.id,
+      shortLink: {
+        scriptId: 'script-a',
+        castId: alice.id,
+        fingerprint: 'fp',
+        syncedAt: 1,
+      },
+      slots,
+      stills: [],
+    };
+    const swapped = { ...aliceDay, ...swapDayForCast(aliceDay as never, alice.id, bea.id) };
+    assert.equal(swapped.stillsCharacterId, undefined);
+    assert.equal(swapped.shortLink, undefined);
+
+    const container = Object.assign(new EventTarget(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      tagName: 'DIV',
+      namespaceURI: 'http://www.w3.org/1999/xhtml',
+      ownerDocument: document,
+      appendChild() {},
+      removeChild() {},
+      insertBefore() {},
+    });
+    if (root) await act(async () => root!.unmount());
+    root = createRoot(container as never);
+    await act(async () =>
+      root!.render(
+        createElement(Probe, {
+          character: bea,
+          toolSettings: swapped as never,
+          slots: (swapped.slots ?? []) as never,
+          stills: [],
+          updateDay: () => {},
+        })
+      )
+    );
+    assert.equal(view.otherCastName, 'Alice');
+  });
 });
