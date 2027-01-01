@@ -823,7 +823,7 @@ export function useScenePage(
         const ok = await confirmAction({
           title: `Remove the kept take (take ${index + 1})?`,
           body: [
-            "It stays in Recently deleted (and in ComfyUI's output folder), but this shot has no kept take until you keep another.",
+            'It stays in Recently deleted; ordinary takes stay in the Gallery and cuts from a scene’s master stay in ComfyUI’s output folder, but this shot has no kept take until you keep another.',
             cutNoteFor(active),
           ]
             .filter(Boolean)
