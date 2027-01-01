@@ -1,1 +1,0 @@
-- Short and Shot: a late line, reply, narration, place photo, or pose-from-photo result is skipped with a note if you changed or closed that field meanwhile (#829).

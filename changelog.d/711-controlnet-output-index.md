@@ -1,1 +1,0 @@
-- Workflows: adding a pose or ControlNet guide to an inpaint workflow keeps both the positive and negative output links instead of wiring negative to positive (#711).

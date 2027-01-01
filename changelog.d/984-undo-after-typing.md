@@ -1,1 +1,0 @@
-- Short: pressing Undo right after typing flushes the edit first so it reverts cleanly instead of doing nothing (#984).

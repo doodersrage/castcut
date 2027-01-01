@@ -1,1 +1,0 @@
-- Shot: removing a kept or unkept take warns beforehand when Recently deleted is at its 200-item limit so older items leaving Trash are never silent (#446).
