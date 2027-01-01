@@ -73,6 +73,36 @@ mock.module('@/lib/location/records', {
   },
 });
 
+let releasePose!: () => void;
+let poseGate: Promise<void> = Promise.resolve();
+mock.module('@/lib/pose/library-import', {
+  namedExports: {
+    readPoseFromPhoto: async () => {
+      await poseGate;
+      return { width: 100, height: 100, people: [] };
+    },
+    savePhotoPoseToLibrary: () => ({ key: 'k' }),
+  },
+});
+
+mock.module('@/lib/pose/photo-pose-fit', {
+  namedExports: {
+    fitPhotoPoseToHeadcount: (pose: unknown) => ({ pose, note: 'Pose read from photo.' }),
+  },
+});
+
+mock.module('@/hooks/usePoseLibrary', {
+  namedExports: {
+    usePoseLibrary: () => [],
+  },
+});
+
+mock.module('@/hooks/usePoseReferences', {
+  namedExports: {
+    usePoseReferences: () => [],
+  },
+});
+
 function createInstance<P extends Props>(Component: (props: P) => unknown) {
   const myState: unknown[] = [];
   const myRefs: Array<{ current: unknown }> = [];
@@ -131,11 +161,13 @@ function deferred<T>() {
 let SpokenLineField: (props: Props) => unknown;
 let NarrationField: (props: Props) => unknown;
 let SettingPhotoField: (props: Props) => unknown;
+let PosePreview: (props: Props) => unknown;
 
 before(async () => {
   SpokenLineField = (await import('../SpokenLineField')).default as never;
   NarrationField = (await import('../NarrationField')).default as never;
   SettingPhotoField = (await import('./SettingPhotoField')).default as never;
+  PosePreview = (await import('../pose/PosePreview')).default as never;
 });
 
 describe('#829 stale suggestion and place-photo guards', () => {
@@ -251,5 +283,58 @@ describe('#829 stale suggestion and place-photo guards', () => {
     const treeAfter = inst.render(makeProps('night'));
     assert.deepEqual(updated, [], 'stale place photo must not call updateSlot');
     assert.match(allText(treeAfter), /The moment changed while adding the photo — not applied\./);
+  });
+
+  it('PosePreview: pose changed while reading photo keeps user pose and shows message', async () => {
+    poseGate = new Promise<void>(resolve => {
+      releasePose = resolve;
+    });
+    const changes: Array<Record<string, unknown>> = [];
+    const inst = createInstance(PosePreview);
+    const makeProps = (poseLayout: string) => ({
+      sceneText: 'She stands by the window.',
+      options: [],
+      picks: { poseLayout },
+      onChange: (patch: Record<string, unknown>) => changes.push(patch),
+    });
+    const tree1 = inst.render(makeProps('standing'));
+    const input = find(tree1, el => el.props.type === 'file');
+    assert.ok(input);
+    (input.props.onChange as (e: { target: { files: File[]; value: string } }) => void)({
+      target: { files: [new File(['png'], 'pose.png', { type: 'image/png' })], value: 'pose.png' },
+    });
+    // Wait for dynamic import to start awaiting readPoseFromPhoto
+    await new Promise(r => setTimeout(r, 15));
+    // User changes the pose while reading the photo.
+    inst.render(makeProps('sitting'));
+    releasePose();
+    await new Promise(r => setTimeout(r, 20));
+    const treeAfter = inst.render(makeProps('sitting'));
+    assert.deepEqual(changes, [], 'stale pose photo must not call onChange');
+    assert.match(allText(treeAfter), /The pose changed while reading the photo — not applied\./);
+  });
+
+  it('PosePreview: unmounting while reading photo never calls onChange', async () => {
+    poseGate = new Promise<void>(resolve => {
+      releasePose = resolve;
+    });
+    const changes: Array<Record<string, unknown>> = [];
+    const inst = createInstance(PosePreview);
+    const tree1 = inst.render({
+      sceneText: 'She stands by the window.',
+      options: [],
+      picks: { poseLayout: 'standing' },
+      onChange: (patch: Record<string, unknown>) => changes.push(patch),
+    });
+    const input = find(tree1, el => el.props.type === 'file');
+    assert.ok(input);
+    (input.props.onChange as (e: { target: { files: File[]; value: string } }) => void)({
+      target: { files: [new File(['png'], 'pose.png', { type: 'image/png' })], value: 'pose.png' },
+    });
+    await new Promise(r => setTimeout(r, 15));
+    inst.unmount();
+    releasePose();
+    await new Promise(r => setTimeout(r, 20));
+    assert.deepEqual(changes, [], 'unmounted PosePreview must not call onChange');
   });
 });
