@@ -5,7 +5,13 @@
 import assert from 'node:assert/strict';
 import { before, beforeEach, describe, it } from 'node:test';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
-import { createBlankCharacter, saveCharacters, uniqueCastName } from './os';
+import { newCastForLookPack } from '../look/pack-new-cast';
+import {
+  characterFromPartnerStandIn,
+  createBlankCharacter,
+  saveCharacters,
+  uniqueCastName,
+} from './os';
 
 before(() => {
   const kept = new Map<string, string>();
@@ -45,5 +51,25 @@ describe('uniqueCastName (#627)', () => {
   it('defaults blank names to Untitled character and numbers duplicates', () => {
     saveCharacters([{ ...createBlankCharacter('Untitled character'), id: 'u1' }]);
     assert.equal(uniqueCastName('   '), 'Untitled character 2');
+  });
+
+  it('newCastForLookPack numbers a new Cast when the name is already taken', () => {
+    saveCharacters([{ ...createBlankCharacter('Summer'), id: 's1' }]);
+    const made = newCastForLookPack({
+      name: 'Summer',
+      pack: { version: 1 as const, source: 'saved' as const, notes: 'dress', savedAt: 1 },
+    } as never);
+    assert.ok(made);
+    assert.equal(made.character.name, 'Summer 2');
+  });
+
+  it('partner stand-in kept as Cast uses uniqueCastName when the name is taken', () => {
+    saveCharacters([{ ...createBlankCharacter('Marco'), id: 'm1' }]);
+    const record = characterFromPartnerStandIn({
+      look: 'dark jacket',
+      filename: 'marco.png',
+      name: uniqueCastName('Marco'),
+    });
+    assert.equal(record.name, 'Marco 2');
   });
 });
