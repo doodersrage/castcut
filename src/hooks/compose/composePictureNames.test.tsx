@@ -63,9 +63,14 @@ const SEEN: Record<string, object> = {
     people: [{ who: 'man', looks: 'white beard', clothes: { outer: 'green rain jacket' } }],
     place: 'sandy beach',
   },
+  'cut-out': {
+    people: [{ who: 'woman', hair: 'black hair', clothes: { top: 'red sweater' } }],
+    place: 'plain white background',
+  },
   boy: { people: [{ who: 'boy', clothes: { top: 'yellow shirt' } }], place: 'park' },
 };
 const WORDS = 'Keep the person from Image 1. Replace the clothes with the outfit from Image 2.';
+const PEOPLE = 'Keep the pose from Image 1. Replace the person with the person from Image 2.';
 const NAMED = `${WORDS} Replace the red sweater with the clothes from Image 2: the green rain jacket.`;
 
 type Options = { anotherPictureLeads?: boolean; inputImages?: unknown[] };
@@ -185,6 +190,14 @@ before(async () => {
     defaultExport: (props: Handlers) => {
       phone = props;
       return null;
+    },
+  });
+  const isolate = await import('../../lib/edit/isolate-subject');
+  const { default: _c, ...isolateNamed } = isolate as typeof isolate & { default?: unknown };
+  mock.module('../../lib/edit/isolate-subject', {
+    namedExports: {
+      ...isolateNamed,
+      isolateSubjectOnWhite: async () => new File(['cut-out'], 'cut.png', { type: 'image/png' }),
     },
   });
   // The browser's canvas step: the picture's bytes as they are.
@@ -317,6 +330,17 @@ describe('Compose reads the pictures before a transfer is queued (Qwen-Image 2.1
     assert.match(last(), /Replace the white kitchen with the place from Image 2: the sandy beach\./);
     assert.equal(sent.at(-1)!.options.anotherPictureLeads, true);
     assert.equal(sent[0]!.options.anotherPictureLeads, undefined);
+  });
+
+  it('with Isolate on white (the default): the cut-out is read, and its lead-in stays in front', async () => {
+    await open({ isolateSubject: true, instruction: PEOPLE });
+    assert.equal(vm.slots[0]!.isolated, true);
+    await press(desk.onSendComfyUi);
+    assert.deepEqual(reads.sort(), ['cut-out', 'man']);
+    assert.equal(
+      last(),
+      `Image 1 is the subject isolated on a blank white backdrop (pose only). Replace the white; do not keep a studio void. ${PEOPLE} Replace the woman with the man from Image 2: white beard and green rain jacket. The woman is not in the photo.`
+    );
   });
 
   it('what the scan wrote is queued as it is', async () => {

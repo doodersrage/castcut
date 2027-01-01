@@ -89,6 +89,14 @@ describe('Compose transfer recipes', () => {
     assert.match(text, /^Keep the pose and framing from Image 1\./);
   });
 
+  it('an empty beach is a place; "not visible" and "no jacket" are nothing', () => {
+    const place = (value: string) => facts({ people: [], place: value, light: 'soft' }).place;
+    assert.equal(place('An empty beach with cliffs'), 'empty beach with cliffs');
+    for (const none of ['none', 'N/A', 'not visible', 'No place visible.', 'nothing']) {
+      assert.equal(place(none), '', none);
+    }
+  });
+
   it('stays short with four pictures and a talkative model', () => {
     const long = 'very long and detailed description of the thing '.repeat(20);
     const clothes = { outer: long, top: long, bottom: long, shoes: long, extras: long };
@@ -142,6 +150,12 @@ describe('what the person’s own words move', () => {
     assert.deepEqual(replaced, []);
   });
 
+  it('a starter for facial hair does not swap the whole face', () => {
+    const starter = COMPOSE_TRANSFER_TEMPLATES.find(entry => entry.label === 'Grooming style')!;
+    const read = composeMovesFromWords(starter.instruction, [2]);
+    assert.deepEqual([read.moves, read.unsure], [[], [2]]);
+  });
+
   it('completes four pictures and leaves the words as they were', () => {
     const words =
       'Keep the person from Image 1. Dress them in the jacket from Image 2, put them in the room from Image 3, with the light of Image 4.';
@@ -166,6 +180,15 @@ describe('what the person’s own words move', () => {
       prompt: 'Use the shoes from Image 2',
       unnamed: [2],
     });
+  });
+
+  it('two people brought together stay apart from a third in the borrowed place', () => {
+    const park = facts({ people: [{ who: 'woman', hair: 'long red hair' }], place: 'park' });
+    const words = 'Combine subjects from Image 1 and Image 2 into the environment from Image 3.';
+    const { moves } = composeMovesFromWords(words, [2, 3]);
+    const { prompt } = composeCompletedInstruction(words, parts(woman, man, park), moves);
+    assert.match(prompt, /both the woman from Image 1 and the man from Image 2/);
+    assert.match(prompt, /The woman with long red hair from Image 3 is not in the photo\.$/);
   });
 
   it('only the person the words name is replaced', () => {

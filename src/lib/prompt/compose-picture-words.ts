@@ -55,8 +55,9 @@ export const COMPOSE_PICTURE_SYSTEM_PROMPT = `You name what is visible in one ph
 - light: direction, softness, color. style: how the photo or drawing looks.
 Describe only what you see.`;
 
+/** The whole answer says there is nothing; "empty beach with cliffs" is a place. */
 const NOTHING =
-  /^(?:none|no|n\/?a|unknown|not (?:visible|shown|applicable)|nothing|nobody|empty)\b/i;
+  /^(?:(?:none|n\/?a|unknown|nothing|nobody|empty|not \w+)(?: (?:visible|shown|seen))?|no(?: \w+){0,3})$/i;
 
 /** One phrase from the vision model: no quotes, picture names or line breaks, and short. */
 function phrase(value: unknown, max = 80): string {
@@ -174,7 +175,7 @@ const PERSON_NOUN =
 
 const KIND_WORDS: Array<[ComposeMoveKind, RegExp, ClothesPart[]?]> = [
   ['person', new RegExp(`\\b${PERSON_NOUN}\\b(?!['’]s?\\b)`, 'i')],
-  ['face', /\b(?:face|likeness|beard|brows|facial hair)\b/i],
+  ['face', /\b(?:face|likeness)\b/i],
   ['hair', /(?<!facial )\b(?:hair(?:style|cut)?)\b/i],
   ['expression', /\b(?:expression|smile|gaze)\b/i],
   [
@@ -216,7 +217,12 @@ function kindsIn(text: string): Kinds {
   // "the jacket style", "the hair style", "the crowd atmosphere": the noun before it is meant.
   if ([...found.keys()].some(kind => kind !== 'style' && kind !== 'light')) found.delete('style');
   // These have no name on our list; the whole photo's look is not what is asked for.
-  if (/\b(?:make-?up|sky|clouds|season|foliage|weave|pattern)\b/i.test(text)) found.delete('style');
+  if (
+    /\b(?:make-?up|grooming|facial hair|beard|sky|clouds|season|foliage|weave|pattern)\b/i.test(
+      text
+    )
+  )
+    found.delete('style');
   // A whole person brings their own face, hair and clothes.
   if (found.has('person')) for (const own of ['face', 'hair'] as const) found.delete(own);
   return found;
@@ -604,7 +610,8 @@ function moveSentences(
     );
     const others = factsOf.get(image)?.people ?? [];
     if (!staged || comesFrom.has(image) || !others.length) continue;
-    const inPhoto = arriving.length ? arriving.map(entry => entry.person) : allPeople([1]);
+    const stays = !arriving.length || people.some(move => move.joins) ? allPeople([1]) : [];
+    const inPhoto = [...arriving.map(entry => entry.person), ...stays];
     absent.push(`${the(others.map(person => nameOf(person, inPhoto)))} from Image ${image}`);
   }
   if (absent.length) {

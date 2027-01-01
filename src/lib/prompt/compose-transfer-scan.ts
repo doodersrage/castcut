@@ -78,7 +78,7 @@ async function askWhatMoves(
         {
           role: 'system',
           content: `An instruction edits Image 1 with something from other images. Say what it takes from each image asked about. Return ONLY JSON, image number to a list, like {"2":["clothes"]}.
-Allowed words: ${COMPOSE_MOVE_KINDS.join(', ')}. Use [] when none fits. Do not guess.`,
+Allowed words: ${COMPOSE_MOVE_KINDS.join(', ')}. "face" means the whole face; a beard or make-up alone is none of these. Use [] when none fits. Do not guess.`,
         },
         { role: 'user', content: `Instruction: ${instruction}\nImages: ${images.join(', ')}` },
       ],
