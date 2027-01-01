@@ -1273,6 +1273,33 @@ describe('The Short page, open before the server’s settings are here', () => {
     assert.equal(board().setAsideDay, undefined);
   });
 
+  it('a start that only adds the Short of the Cast open here: a line typed before it is drawn stays, and so does the Short', async () => {
+    casts();
+    savePromptHistoryStore([
+      { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
+    ] as never);
+    pick('bea');
+    // Bea was opened here without a Short: Ada's cards are still on the board.
+    const ada = away('ada');
+    saveToolSettings('day', { ...board(), slots: ada.slots, parkedDays: { ada } } as never);
+    // Both copies have the same time: nothing is merged.
+    const here = loadSettingsCache();
+    const day = { ...here.tools.day, parkedDays: { ada, bea: away('bea') } };
+    await store('settings-cache', { ...here, tools: { ...here.tools, day } });
+    await startWhile(async () => {
+      await openShort();
+      fieldUnsaved = true;
+    });
+    assert.deepEqual(words(board()), ['bea reads', 'bea sleeps']);
+    assert.deepEqual(short.slots.map(entry => entry.sceneHints).filter(Boolean), ['ada reads', 'ada sleeps'], 'not drawn yet');
+    await act(async () => short.updateSlot('morning' as never, { line: 'typed line' }));
+    fieldUnsaved = false;
+    await pass(300);
+    assert.deepEqual((board().slots ?? []).map(entry => entry.line).filter(Boolean), ['typed line']);
+    assert.deepEqual([words(board().setAsideDay), pictures(board().setAsideDay)], [['bea reads', 'bea sleeps'], ['/view/bea.png']]);
+    assert.deepEqual(words(board().parkedDays?.ada), ['ada reads', 'ada sleeps']);
+  });
+
   it('Shot’s settings saved from the same page don’t take back that a Short arrived', async () => {
     casts();
     await serverHas(SERVER_DAY);

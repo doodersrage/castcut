@@ -372,6 +372,8 @@ const joinAtStart: StartJoin = (merged, sides, onlyFirst) => {
 };
 /** Counts the answers joined: a page drawn before the last one is behind what is stored. */
 export const startsJoined = (): number => joined;
+/** What only the server had was added without an answer to join: drawn before that, a page is behind. */
+export const noteAdded = (): void => void (joined += 1);
 /** A save from such a page: `before` is what it had drawn, so only its own change counts. */
 export const joinLateSave: StartJoin = (...sides) => startJoin(...sides);
 
@@ -424,7 +426,8 @@ export function mergeStartupServerSettings<
       // the server's scenes from another device used to be dropped here, then pushed over.
       tools: withMergedToolRecords(
         { ...(server.tools ?? {}), ...(latest.tools ?? {}) },
-        server.tools
+        server.tools,
+        openCast(latestShared)
       ),
     },
     server
@@ -525,7 +528,11 @@ export function mergeSettingsCache<
       shared,
       options.beforeWait ? [localShared, serverShared] : [winnerShared, loserShared]
     ),
-    tools: withMergedToolRecords({ ...(loser.tools ?? {}), ...(winner.tools ?? {}) }, loser.tools),
+    tools: withMergedToolRecords(
+      { ...(loser.tools ?? {}), ...(winner.tools ?? {}) },
+      loser.tools,
+      won
+    ),
     ...(installedPlugins ? { installedPlugins } : {}),
   } as T;
   if (!options.beforeWait) return merged;

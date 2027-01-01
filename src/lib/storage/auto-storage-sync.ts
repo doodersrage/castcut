@@ -17,7 +17,8 @@ import {
   syncNamespaceToServer,
   withStoragePullMemo,
 } from './sync';
-import { withLocalWritesPreserved } from './browser-storage';
+import { withLocalWritesPreserved, withSuppressedDurableSyncPush } from './browser-storage';
+import { withMergedToolRecords, withOpenCastShort } from './tool-record-merge';
 import {
   clearLocalResetPullFirst,
   isLocalResetPullFirst,
@@ -71,6 +72,7 @@ import {
   mergeArraysById,
   mergeSettingsCache,
   mergeStartupServerSettings,
+  noteAdded,
   suggestMergeChoice,
   type MergeChoice,
   type StorageNamespaceConflict,
@@ -480,6 +482,26 @@ export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELA
   startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
+/**
+ * What only the server's copy has of Shorts, shots, scripts and Cut versions is added here, by the
+ * rule the server itself joins a save with. For a start that finds no difference: a save the
+ * server joined leaves both copies with the same time, and this browser never showed what the
+ * server has besides — a new Short for such a Cast then replaced hers. The open Cast's own goes on
+ * the board, also after a merge (`server` null).
+ */
+function joinServerToolRecords(server: SettingsCache | null): void {
+  const local = loadSettingsCache();
+  const cast = local.shared.activeCharacterId?.trim() ?? '';
+  const tools = withOpenCastShort(withMergedToolRecords(local.tools, server?.tools, cast), cast);
+  // The lists come back as new ones, equal or not.
+  if (tools === local.tools || JSON.stringify(tools) === JSON.stringify(local.tools)) return;
+  // A page drawn before this joins what it saves late, as after a merge.
+  noteAdded();
+  // The server has all of it already: nothing to push for this. And it is no edit: with the
+  // current time an old copy would look newer than another browser's.
+  withSuppressedDurableSyncPush(() => saveSettingsCache({ ...local, tools }, { keepTime: true }));
+}
+
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   // Edits made while the pull is in flight beat the server copy it brings back — on a retry,
   // every edit since the first failed try (#411).
@@ -676,6 +698,9 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   }
 
   const conflicts = await probeStorageConflicts();
+  if (!conflicts.some(conflict => conflict.namespace === 'settings-cache')) {
+    joinServerToolRecords(serverSettings);
+  }
   if (conflicts.length === 0) {
     // Still push extras/settings so durable prefs stay backed up even without conflicts.
     await autoPushStorageDebounced();
@@ -700,6 +725,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
   }
   const result = await applyStorageMerge(choices, storedBeforePull);
+  if (choices['settings-cache']) joinServerToolRecords(null);
   return {
     synced: result.synced,
     conflicts: [],

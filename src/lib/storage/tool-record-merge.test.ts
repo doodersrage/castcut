@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { CUSTOM_GARMENT_WARDROBE_ID } from '../fitting/outfit-handoff';
+import { PARKED_FIELDS, swapDayForCast } from '../day/cast-park';
+import { daySlotDefaultLabel } from '../day/planner';
 import { mergeSettingsCache, mergeStartupServerSettings } from './merge';
 import {
+  DEFAULT_MOMENT_LABEL,
+  PHOTO_KIT_ID,
+  PUT_AWAY_SHORT_FIELDS,
   registerToolRecordRemovalHook,
   withMergedSettingsRecords,
   withMergedToolRecords,
+  withOpenCastShort,
   type RemovedToolRecords,
 } from './tool-record-merge';
 
@@ -177,5 +184,202 @@ describe('a merge tells its removal hooks what a delete took out', () => {
     const kept = withMergedToolRecords(later, there) as Record<string, unknown>;
     assert.equal(kept.marked, undefined);
     assert.equal(seen.length, count);
+  });
+});
+
+describe("Shorts of different Casts in two copies of the settings", () => {
+  const slots = (said: string) => [{ id: 'morning', label: 'Morning', sceneHints: said }];
+  const pictures = (cast: string) => ({
+    stills: [{ slotId: 'morning', imageUrl: `/${cast}.png` }],
+    stillsCharacterId: cast,
+  });
+  const away = (said: string, at = 5) => ({ slots: slots(said), at });
+  type Day = { slots?: unknown; parkedDays?: Record<string, { at: number; shortLink?: unknown }> };
+  const joined = (mine: object, theirs: object, openCast = '') =>
+    withMergedToolRecords({ day: mine }, { day: theirs }, openCast).day as Day;
+
+  it('puts away exactly what a Cast change does', () => {
+    // Every field asked for is there, so the put-away Short names all of them.
+    const known: Record<string, unknown> = {
+      parkedDays: undefined,
+      slots: slots('tea'),
+      shortLink: { castId: 'mia', scriptId: 's' },
+      ...pictures('mia'),
+    };
+    const day = new Proxy(known, {
+      get: (target, key) => (key in target ? target[key as string] : 'set'),
+    });
+    const { at: _at, ...entry } = swapDayForCast(day as never, 'mia', 'nora').parkedDays!.mia!;
+    assert.deepEqual(Object.keys(entry).sort(), [...PUT_AWAY_SHORT_FIELDS].sort());
+    assert.deepEqual([...PUT_AWAY_SHORT_FIELDS], [...PARKED_FIELDS]);
+  });
+
+  it("adds the other side's put-away Shorts and its open one", () => {
+    const mine = { slots: slots('nora'), ...pictures('nora'), parkedDays: { rosa: away('rosa') } };
+    const link = { castId: 'mia', scriptId: 's' };
+    const theirs = {
+      slots: slots('mia'),
+      ...pictures('mia'),
+      shortLink: link,
+      parkedDays: { ivy: away('ivy') },
+    };
+    const day = joined(mine, theirs);
+    assert.equal(day.slots, mine.slots);
+    assert.deepEqual(day.parkedDays, {
+      rosa: away('rosa'),
+      ivy: away('ivy'),
+      mia: { at: 0, slots: theirs.slots, stills: theirs.stills, shortLink: link },
+    });
+  });
+
+  it('a Cast with a Short on both sides keeps this side’s, open or put away', () => {
+    const mine = { slots: slots('mia'), ...pictures('mia'), parkedDays: { nora: away('nora') } };
+    const theirs = {
+      slots: slots('older nora'),
+      ...pictures('nora'),
+      parkedDays: { mia: away('older mia') },
+    };
+    assert.equal(joined(mine, theirs), mine);
+  });
+
+  it('words alone are the open Cast’s: no second Short of hers is added', () => {
+    const mine = { slots: slots('typed') };
+    assert.equal(joined(mine, { parkedDays: { mia: away('older') } }, 'mia'), mine);
+    const push = { shared: { activeCharacterId: 'mia' }, tools: { day: mine } };
+    const stored = { tools: { day: { parkedDays: { mia: away('older') } } } };
+    assert.equal(withMergedSettingsRecords(push, stored).tools.day, mine);
+  });
+
+  it('a script of another Cast doesn’t go with a Short', () => {
+    const theirs = { ...pictures('mia'), shortLink: { castId: 'nora', scriptId: 's' } };
+    const { mia } = joined({}, theirs).parkedDays ?? {};
+    assert.ok(mia);
+    assert.equal(mia.shortLink, undefined);
+  });
+
+  it('a save without Short’s settings keeps every Short the server has', () => {
+    const day = { slots: slots('mia'), ...pictures('mia'), parkedDays: { nora: away('nora') } };
+    const saved = withMergedSettingsRecords(
+      { shared: { activeCharacterId: 'nora' }, tools: { outfit: { mode: 'new' } } },
+      { tools: { day, outfit: { mode: 'old' } } }
+    );
+    assert.deepEqual(saved.tools, { outfit: { mode: 'new' }, day });
+  });
+
+  it('a Short emptied on this side stays empty: only a side that says nothing takes the other’s', () => {
+    const link = { castId: 'mia', scriptId: 's' };
+    const theirs = { slots: slots('mia'), ...pictures('mia'), shortLink: link };
+    const emptied = { slots: slots(''), stills: [], shortLink: link };
+    assert.equal(joined(emptied, theirs, 'mia'), emptied);
+    // One that no longer says whose it is stays empty too; the old Short is put away beside it.
+    const cleared = joined({ slots: [], stills: [] }, theirs, 'mia');
+    assert.deepEqual(cleared.slots, []);
+    assert.deepEqual(Object.keys(cleared.parkedDays ?? {}), ['mia']);
+  });
+
+  it('a Short with a script emptied while its Cast is open doesn’t come back', () => {
+    const theirs = { slots: slots('mia'), ...pictures('mia'), parkedDays: { nora: away('nora') } };
+    const emptied = { slots: [], stills: [], shortLinkedFor: ['mia'] };
+    const day = joined(emptied, theirs, 'mia');
+    assert.deepEqual(day.slots, []);
+    assert.deepEqual(Object.keys(day.parkedDays ?? {}), ['nora']);
+    // Not hers: she was opened here with the last Cast's cards, and her Short is on the other side.
+    const left = { slots: slots('ivy'), shortLinkedFor: ['mia'], parkedDays: { ivy: away('ivy') } };
+    assert.deepEqual(Object.keys(joined(left, theirs, 'mia').parkedDays ?? {}).sort(), ['ivy', 'mia', 'nora']);
+  });
+
+  it('that a Short once had its script comes with it, for the Casts added', () => {
+    const mine = { slots: slots('ivy'), ...pictures('ivy'), shortLinkedFor: ['ivy'] };
+    const theirs = { ...pictures('mia'), shortLinkedFor: ['mia', 'rosa'] };
+    const day = joined(mine, theirs) as { shortLinkedFor?: string[] };
+    assert.deepEqual(day.shortLinkedFor, ['ivy', 'mia']);
+  });
+
+  it('an empty board, or words that don’t say whose they are, aren’t put away', () => {
+    const mine = { slots: slots('nora'), ...pictures('nora') };
+    assert.equal(joined(mine, { slots: slots(''), stills: [], stillsCharacterId: 'mia' }), mine);
+    assert.equal(joined(mine, { slots: slots('nobody’s') }), mine);
+  });
+});
+
+describe('whose moments the open board holds', () => {
+  const left = { id: 'morning', label: 'Morning', location: 'kitchen', sceneHints: 'pours tea' };
+  const hers = { at: 1, slots: [{ id: 'morning', sceneHints: 'reads' }], stills: [{ slotId: 'morning' }] };
+  /** Nora is open; Mia's Short is put away, and her moments are still on the board, with `set`. */
+  const board = (set: object, away: object = {}) => ({
+    day: { slots: [{ ...left, ...set }], parkedDays: { mia: { at: 1, slots: [left] }, ...away } },
+  });
+  const SET: Array<[string, object]> = [
+    ['a line', { line: 'Hello.' }],
+    ['a reply', { replyLine: 'Hi.' }],
+    ["the partner's line", { partnerLine: 'Come in.' }],
+    ['narration', { narration: 'It was late.' }],
+    ['a pose', { poseLayout: 'sit' }],
+    ['a pose photo', { posePhoto: { joints: [] } }],
+    ['a camera', { poseCamera: 'low' }],
+    ['which side they stand on', { poseLead: 'left' }],
+    ['where they look', { poseLook: 'camera' }],
+    ['light', { lighting: 'candle' }],
+    ['a time of day', { timeOfDay: 'night' }],
+    ['a look', { lookId: 'look-2' }],
+    ['a third person', { thirdCastId: 'ivy' }],
+    ['an outfit picked by hand', { wardrobeId: 'coat', outfitByHand: true }],
+    ['a field a later version adds', { somethingNew: 1 }],
+    ['a name of its own', { label: 'The market' }],
+    ['the clothing photo’s kit', { wardrobeId: CUSTOM_GARMENT_WARDROBE_ID }],
+  ];
+  for (const [what, set] of SET) {
+    it(`${what} set on them: the board stays at a start, and she counts as having one on the server`, () => {
+      const here = board(set, { nora: hers });
+      assert.equal(withOpenCastShort(here, 'nora'), here);
+      const saved = withMergedToolRecords(board(set), { day: { parkedDays: { nora: hers } } }, 'nora');
+      assert.deepEqual(saved.day.slots, board(set).day.slots);
+      assert.deepEqual(Object.keys(saved.day.parkedDays), ['mia']);
+    });
+  }
+
+  for (const [what, set] of [
+    ['nothing', {}],
+    ['an outfit the app picked', { wardrobeId: 'coat', wardrobeAuto: true }],
+  ] as const) {
+    it(`${what} set on them: her Short goes on the board, and the server keeps it`, () => {
+      const { day } = withOpenCastShort(board(set, { nora: hers }), 'nora') as {
+        day: { stillsCharacterId?: string; slots: unknown; parkedDays: object };
+      };
+      assert.equal(day.stillsCharacterId, 'nora');
+      assert.deepEqual(day.slots, hers.slots);
+      assert.deepEqual(Object.keys(day.parkedDays), ['mia']);
+      const saved = withMergedToolRecords(board(set), { day: { parkedDays: { nora: hers } } }, 'nora');
+      assert.deepEqual(saved.day.parkedDays, { mia: { at: 1, slots: [left] }, nora: hers });
+    });
+  }
+
+  it('cards as a Cast change leaves them, without the clothing photo’s kit: still only left over', () => {
+    const mias = [{ ...left, wardrobeId: CUSTOM_GARMENT_WARDROBE_ID, wardrobeAuto: true }];
+    const byHand = [{ ...left, wardrobeId: CUSTOM_GARMENT_WARDROBE_ID }];
+    for (const cards of [mias, byHand]) {
+      const day = { slots: cards, stills: [], dayEvent: undefined, customGarmentImageUrl: '/coat.png' };
+      const changed = { ...day, ...swapDayForCast(day as never, 'mia', 'nora') };
+      assert.ok(changed.parkedDays?.mia);
+      const here = { day: { ...changed, parkedDays: { ...changed.parkedDays, nora: hers } } };
+      assert.deepEqual((withOpenCastShort(here as object, 'nora') as typeof here).day.slots, hers.slots);
+    }
+  });
+
+  it('an event picked on an otherwise empty board: it stays', () => {
+    const here = { day: { slots: [], dayEvent: { id: 'picnic' }, parkedDays: { nora: hers } } };
+    assert.equal(withOpenCastShort(here, 'nora'), here);
+  });
+
+  it('knows the app’s own names of moments and the clothing photo’s kit', () => {
+    assert.equal(PHOTO_KIT_ID, CUSTOM_GARMENT_WARDROBE_ID);
+    for (const part of ['morning', 'afternoon', 'evening', 'night'])
+      for (const nth of ['', '-2', '-3', '-12'])
+        assert.match(daySlotDefaultLabel(part + nth), DEFAULT_MOMENT_LABEL);
+  });
+
+  it('only a pose set on an otherwise empty board: it stays', () => {
+    const here = { day: { slots: [{ id: 'morning', poseLayout: 'sit' }], parkedDays: { nora: hers } } };
+    assert.equal(withOpenCastShort(here, 'nora'), here);
   });
 });
