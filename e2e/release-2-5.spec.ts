@@ -1,4 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { gotoStable } from './helpers/navigation';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
@@ -10,6 +12,17 @@ test.beforeEach(async ({ page }) => {
   await isolateServerStorage(page);
   await ensureAuthenticated(page);
 });
+
+/**
+ * The longer clip as a real file, so it is kept in the Gallery. Without it the clip is still put in
+ * place ("Done"), and the newest notice is that it couldn't be saved (#956).
+ */
+async function serveLongerClip(page: Page) {
+  const clip = readFileSync(join(__dirname, 'fixtures', 'talk-2s.mp4'));
+  await page.route('**/e2e-extended.mp4', route =>
+    route.fulfill({ status: 200, contentType: 'video/mp4', body: clip })
+  );
+}
 
 const CAST = 'e2e-25';
 const cast = {
@@ -188,6 +201,7 @@ test('Make it 30 s: parts made with LTX-2.5 because the first clip’s graph was
   const fallback =
     'The added parts were made with LTX-2.5, not the first clip’s engine: ComfyUI no longer has the first clip’s graph (it may have restarted since).';
   let polls = 0;
+  await serveLongerClip(page);
   await page.route('**/api/clip/extend**', async route => {
     const request = route.request();
     if (request.method() === 'POST') {
@@ -253,6 +267,7 @@ test('Make it 30 s without H3’s reference model: the talking parts’ made-up 
   const voiceFallback =
     'The added parts speak in a voice MiniMax-H3 made up, not the kept voice: this ComfyUI doesn’t have MiniMax-H3’s voice-reference node (MiniMaxH3AddGuide). Update ComfyUI, then make it longer again.';
   let polls = 0;
+  await serveLongerClip(page);
   await page.route('**/api/clip/extend**', async route => {
     const request = route.request();
     if (request.method() === 'POST') {
@@ -367,12 +382,16 @@ test('Make it 30 s: a job still running when the page was left is picked up agai
     'Done — the clip is now about 30 seconds',
     { timeout: 30_000 }
   );
+  // Its file couldn't be read, so it isn't in the Gallery: said apart, with a way to save it (#956).
+  await expect(page.getByText("the longer clip couldn't be saved to the Gallery").first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: 'Save to the Gallery' })).toBeVisible();
 });
 
 test('Make it 30 s: a last frame that couldn’t be looked at is said (#417)', async ({ page }) => {
   const unread =
     'The clip’s last frame couldn’t be looked at (the LLM is off), so the added parts were made as for one person, and anything held in it may not stay in hand.';
   let polls = 0;
+  await serveLongerClip(page);
   await page.route('**/api/clip/extend**', async route => {
     const request = route.request();
     if (request.method() === 'POST') {
