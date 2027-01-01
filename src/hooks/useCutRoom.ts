@@ -3249,8 +3249,8 @@ export function useCutRoom() {
       }
       let notKept: NarrationNotKept[] = [];
       try {
-        // (Another Cast's Short can be on the page before the narration is read.)
-        const ownStills = dayStillsRef.current;
+        // (Another Cast's Short can be on the page before the film is made.)
+        let filmStills = dayStillsRef.current;
         // Widescreen stills: Day's "widescreen film" setting or the Widen option.
         const widen =
           filmShapeOf(cutOptions) === 'wide' &&
@@ -3261,7 +3261,7 @@ export function useCutRoom() {
             const { source, key } = splitCutRoomKey(shot.key);
             const dayStill =
               source === 'day' && !key.includes('#')
-                ? ownStills.find(entry => entry.slotId === key)
+                ? filmStills.find(entry => entry.slotId === key)
                 : undefined;
             let wide: string | undefined =
               dayStill?.wideUrl && dayStill.wideFor === shot.url
@@ -3287,13 +3287,14 @@ export function useCutRoom() {
                 // Kept for the next cut (a long episode widens each still once).
                 // (Not on a moment with another picture: an older version's, another Short's.)
                 const made = { wideUrl: wide, wideFor: shot.url };
+                const isIts = (still?: DaySlotStill) =>
+                  still?.imageUrl === shot.url || dayStillShownImage(still) === shot.url;
+                if (dayStill && isIts(dayStill)) {
+                  filmStills = upsertDaySlotStill(filmStills, { ...made, slotId: dayStill.slotId });
+                }
                 const why =
                   dayStill &&
-                  keepOnOwnShort(dayStill.slotId, still =>
-                    still?.imageUrl === shot.url || dayStillShownImage(still) === shot.url
-                      ? made
-                      : null
-                  );
+                  keepOnOwnShort(dayStill.slotId, still => (isIts(still) ? made : null));
                 if (!dayStill || (why && why !== 'unreadable')) rememberWideStill(shot.url, wide);
               }
             }
@@ -3302,13 +3303,14 @@ export function useCutRoom() {
         }
         // Narration: Day slots' voice-over (recorded once, kept on the still); Story scenes'
         // written narration, or every scene's first sentence with Narrate on.
-        const read = withDay ? await readDayNarration(ownStills) : null;
+        const read = withDay ? await readDayNarration(filmStills) : null;
+        filmStills = read?.stills ?? filmStills;
         notKept = read?.notKept ?? [];
         let unreadNarration = read?.unread ?? [];
         const narrated = applyDayNarration(
           unprefixed(picked.filter(shot => splitCutRoomKey(shot.key).source === 'day')),
           slots,
-          read?.stills ?? ownStills
+          filmStills
         );
         const dayNarrated = new Map(
           narrated.shots.map(shot => [cutRoomKey('day', shot.key), shot])
@@ -3835,16 +3837,14 @@ export function useCutRoom() {
             theme: dayThemeOf(dayMoodFlavor(day.toolSettings))?.label,
             posterUrl:
               slots
-                .map(slot =>
-                  dayStillShownImage(dayStillsRef.current.find(still => still.slotId === slot.id))
-                )
+                .map(slot => dayStillShownImage(filmStills.find(still => still.slotId === slot.id)))
                 .find(url => url && !url.startsWith('data:')) || undefined,
             places: slots.map(slot => slot.location?.trim() ?? '').filter(Boolean),
             beats: slots.map(slot => slot.sceneHints?.trim() ?? '').filter(Boolean),
             day: dayEpisodeSnapshot({
               ...day.toolSettings,
               slots,
-              stills: dayStillsRef.current,
+              stills: filmStills,
             }),
           });
         }

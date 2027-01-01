@@ -31,6 +31,7 @@ import {
 } from '../lib/settings/cache';
 import { resetBrowserStorageCache } from '../lib/storage/browser-storage';
 import { withMergedSettingsRecords } from '../lib/storage/tool-record-merge';
+import { loadPlaySeriesStore } from '../lib/play/series';
 import * as realCard from '../lib/video/cut-text-card';
 
 mock.module('next/navigation', {
@@ -485,6 +486,26 @@ describe('A film cut in Cut', () => {
         "This Cast's Short isn't open any more, so 3 narration lines weren't kept.",
       ]);
     });
+  });
+
+for (const how of ['open', 'left'] as const)
+  it(`The film's episode has its own Short's pictures and words, page ${how}`, async () => {
+    saveCharacters(
+      ['mia', 'nora'].map(id => ({ ...createBlankCharacter(id), id, name: `${id} test` }))
+    );
+    seed();
+    await open('Cut');
+    const film = await start();
+    await openNora(how);
+    await finish(film, 3);
+    const [episode, ...others] = loadPlaySeriesStore().series.flatMap(({ episodes }) => episodes);
+    assert.equal(others.length, 0);
+    assert.equal(episode!.posterUrl, '/mia-morning.png');
+    assert.deepEqual(episode!.beats, ids.map(() => 'mia makes tea'));
+    assert.deepEqual(
+      episode!.day?.stills?.map(still => still.imageUrl),
+      ids.map(id => `/mia-${id}.png`)
+    );
   });
 
 /** A Short with stills only, the first one's wide picture made already. */
