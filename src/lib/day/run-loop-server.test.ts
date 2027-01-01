@@ -3223,6 +3223,113 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
 });
 
 describe('the adult check on a server run’s clips (2026-12-08)', () => {
+  /** Two kept takes to animate; `held` answers for s1's still, asked the nth time. */
+  const waitingRun = async (
+    held: (asked: number) => string | { state: string; unreadable?: true } | null,
+    more: Record<string, unknown> = {}
+  ) => {
+    const original = globalThis.fetch;
+    const kept = (id: string) => ({
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const { bundle, deps } = await harness(tool => {
+      Object.assign(tool.scenes[0]!, kept('s1'));
+      Object.assign(tool.scenes[1]!, kept('s2'));
+      tool.run.skipKept = true;
+      tool.run.auto = { keep: true, redo: 0, animate: true };
+      (tool.run as { onServer?: boolean }).onServer = true;
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const animated: string[] = [];
+      let asked = 0;
+      let slept = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        sleep: async () => void (slept += 1),
+        checkTake: async () => undefined,
+        jobStatus: async (promptId: string) => ({
+          promptId,
+          status: 'completed' as const,
+          comfyUrl: COMFY,
+          images: [{ filename: `${promptId}.mp4`, subfolder: '', type: 'output' }],
+        }),
+        animate: async ({ sceneId }: { sceneId: string }) => {
+          animated.push(sceneId);
+          return { promptId: `clip-${sceneId}-${animated.length}`, endPoseNote: '' };
+        },
+        stillHeld: (still: { promptId?: string }) =>
+          still.promptId === 's1-t' ? held((asked += 1)) : null,
+        clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
+        ...more,
+      } as never);
+      const scene = state.sceneTool.scenes!.find(entry => entry.id === 's1')!;
+      return { run: run!, animated, slept, take: scene.takes[0]! };
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+
+  it('a still only waiting for its check: the other shots go on, and its clip is made once the check lets it go', async () => {
+    const { run, animated, take } = await waitingRun(asked => (asked <= 3 ? 'pending' : null));
+    assert.equal(run.state, 'done');
+    assert.deepEqual(animated, ['s2', 's1']);
+    assert.match(take.clipUrl ?? '', /clip-s1-2\.mp4/);
+    assert.equal(take.clipFailed, undefined);
+    assert.equal(run.outcomes?.s1, 'landed');
+    assert.equal(run.flagged?.s1, undefined, 'nothing left to check');
+    assert.equal(run.clipFailed?.s1, undefined);
+    assert.ok(run.log.some(entry => /its still’s check is done — its clip is made now$/.test(entry.detail ?? '')));
+  });
+
+  it('a check that never answers: looked at again for a while, then the run ends with the clip not made', async () => {
+    const { run, animated, slept, take } = await waitingRun(() => 'pending');
+    assert.equal(run.state, 'done');
+    assert.deepEqual(animated, ['s2'], 'never animated while held');
+    assert.equal(slept >= 10 && slept <= 60, true, `waited ${slept} times`);
+    assert.equal(take.clipUrl, undefined);
+    assert.equal(take.clipFailed, 'its still is held for the adult check');
+    assert.equal(run.outcomes?.s1, 'failed');
+  });
+
+  it('a still the check refused, or a record that can’t be read: not waited for, never animated', async () => {
+    for (const answer of ['withheld', { state: 'withheld' }, { state: 'pending', unreadable: true as const }]) {
+      const { run, animated, slept } = await waitingRun(() => answer);
+      assert.equal(run.state, 'done');
+      assert.deepEqual(animated, ['s2']);
+      assert.equal(slept, 0);
+    }
+    // Waiting first, refused later: the wait ends there.
+    const later = await waitingRun(asked => (asked <= 3 ? 'pending' : 'withheld'));
+    assert.deepEqual(later.animated, ['s2']);
+    assert.equal(later.run.outcomes?.s1, 'failed');
+  });
+
+  it('a clip that talked and couldn’t be made again while its still was checked: made again afterwards', async () => {
+    let heard = 0;
+    const { run, animated, take } = await waitingRun(asked => (asked >= 2 && asked <= 4 ? 'pending' : null), {
+      hearClip: async (kept: { clipPromptId?: string } | null) =>
+        kept?.clipPromptId?.startsWith('clip-s1') && (heard += 1) === 1
+          ? { wrong: true, transcript: 'Words nobody wrote.' }
+          : { wrong: false },
+    });
+    assert.deepEqual(animated, ['s1', 's2', 's1']);
+    assert.match(take.clipUrl ?? '', /clip-s1-3\.mp4/);
+    assert.equal(take.rejectedClip, undefined);
+    assert.equal(run.flagged?.s1, undefined);
+  });
+
+  it('stopped while it waits: the run stops at once', async () => {
+    let asks = 0;
+    const { run } = await waitingRun(() => (asks += 1, 'pending'), {
+      shouldStop: () => (asks >= 3 ? 'stopped for the test' : undefined),
+    });
+    assert.equal(run.state, 'paused');
+  });
+
   it('the adult check (2026-12-08): a still held for it is not animated, said; a clip its own check withheld is never filed', async () => {
     const original = globalThis.fetch;
     const kept = (id: string) => ({
