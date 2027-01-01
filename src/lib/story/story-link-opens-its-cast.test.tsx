@@ -66,6 +66,7 @@ type Story = {
   edit: (patch: Partial<RoleplayToolCache>) => void;
   /** Another Cast becomes the active one: picked on the desk page, elsewhere for the phone's. */
   pick: (id: string) => void | Promise<void>;
+  wardrobe: ReturnType<Desk>['wardrobe'];
 };
 let useDesk: Desk, usePhone: Phone;
 let createRoot: typeof import('react-dom/client').createRoot;
@@ -80,6 +81,8 @@ const notices = new Map<string, string>();
 subscribeSystemTrayMessages(() => {
   for (const { id, text } of getSystemTrayMessages()) notices.set(id, text);
 });
+/** The app's own addresses a test answers itself. */
+const answers = new Map<string, () => Response | Promise<Response>>();
 const said = () => [...notices.values()].filter(text => text.includes("wasn't written yet"));
 let dataDir = '';
 const previousDataDir = process.env.PROMPT_DATA_DIR;
@@ -91,6 +94,7 @@ function DeskStory() {
       active: vm.shared.activeCharacterId,
       draft: vm.toolSettings,
       edit: vm.updateToolSettings,
+      wardrobe: vm.wardrobe,
       pick: id => vm.updateShared(applyCharacterRecord(getCharacter(id)!)),
     };
   });
@@ -103,6 +107,7 @@ function PhoneStory() {
       active: vm.shared.activeCharacterId,
       draft: vm.toolSettings,
       edit: vm.updateToolSettings,
+      wardrobe: vm.wardrobe,
       pick: async id => {
         // The phone's Story has no Cast picker. A page that has just opened takes in what changed
         // elsewhere once 2 s are over (useCachedSettings).
@@ -374,6 +379,10 @@ before(async () => {
   sync = await import('../storage/auto-storage-sync');
   openBrowser();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
+  const scan = await import('../vision/still-scan-client');
+  mock.module('../vision/still-scan-client', {
+    namedExports: { ...scan, scanStillWithVision: () => readPhoto() },
+  });
   route = await import('../../app/api/storage/route');
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
@@ -389,6 +398,8 @@ before(async () => {
         requests -= 1;
       }
     }
+    const answer = answers.get(url.pathname);
+    if (answer) return answer();
     return Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
@@ -410,6 +421,7 @@ beforeEach(() => {
   process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
   clearSystemTrayMessages();
   notices.clear();
+  answers.clear();
 });
 afterEach(async () => {
   serverSlow = null;
@@ -600,6 +612,9 @@ for (const [name, page] of [
   });
 }
 
+/** Reads a photo, in place of the vision model. */
+let readPhoto = async (): Promise<string> => 'nothing';
+
 /** What a story wears: its clothing photo with its words, or its kit. */
 type Clothes = Pick<
   RoleplayToolCache,
@@ -772,6 +787,216 @@ for (const [name, page] of [
         assert.deepEqual(savedClothes(2), clothesOf(edit), 'after another Cast');
       }
     });
+  });
+}
+
+for (const [name, page] of [
+  ['desk', DeskStory],
+  ['phone', PhoneStory],
+] as const) {
+  describe(`${name}: clothes picked before a story has a scene (#1126)`, () => {
+    /** Lead 1 has a saved story, Lead 2 none. Lead 2's look wears `kit`. Story is open on Lead 2. */
+    async function unsaved(kit?: string) {
+      openBrowser();
+      saveCharacters(
+        NAMES.map((_, index) => ({
+          ...lead(index),
+          ...(kit && index === 2
+            ? {
+                looks: [{ id: 'look', name: 'Look', createdAt: 1, lockedWardrobeId: kit }],
+                activeLookId: 'look',
+              }
+            : {}),
+        }))
+      );
+      saveRoleplayLibrary([savedStory(1)]);
+      activate('lead-2');
+      await load();
+      await openLink(2);
+      assert.equal(getRoleplayLibrarySession('cast-lead-2'), null, 'opening saves nothing');
+    }
+    async function openLink(index: number) {
+      await linkTo(page, index);
+      await autosave();
+    }
+
+    const PICKED: [string, Clothes, () => void][] = [
+      [
+        'a photo with its words',
+        photo('red'),
+        () => story!.edit({ ...photo('red'), wardrobeId: undefined }),
+      ],
+      [
+        'words alone',
+        { customGarmentDescription: 'a red coat' },
+        () => story!.edit({ customGarmentDescription: 'a red coat' }),
+      ],
+      ['a kit', { wardrobeId: 'kit-p' }, () => story!.wardrobe.selectWardrobe('kit-p')],
+    ];
+    for (const [what, clothes, choose] of PICKED) {
+      for (const soon of [false, true]) {
+        it(`${what}, another story by its link${soon ? ' at once' : ''} and back: still there`, async () => {
+          await unsaved('kit-own');
+          await act(async () => choose());
+          if (!soon) await autosave();
+          await openLink(1);
+          assert.deepEqual(savedClothes(1), clothesOf({}), 'the other story');
+          await openLink(2);
+          assert.deepEqual(clothesOf(story!.draft), clothesOf({ ...clothes, wardrobeId: clothes.wardrobeId ?? (clothes.customGarmentImageUrl ? undefined : 'kit-own') }));
+        });
+      }
+      it(`${what}, another Cast picked and back: still there`, async () => {
+        await unsaved();
+        await act(async () => choose());
+        await act(async () => await story!.pick('lead-1'));
+        await settled();
+        await autosave();
+        await openLink(2);
+        assert.deepEqual(clothesOf(story!.draft), clothesOf(clothes));
+      });
+    }
+
+    it('the kit Story fills in by itself is nothing to save', async () => {
+      await unsaved('kit-own');
+      assert.equal(story!.draft.wardrobeId, 'kit-own');
+      for (const index of [2, 1, 2, 1]) {
+        await openLink(index);
+        assert.equal(getRoleplayLibrarySession('cast-lead-2'), null, `link to Lead ${index}`);
+      }
+    });
+
+    it('a photo picked before the Cast’s real story came: its scenes stay', async () => {
+      openBrowser(await used({ told: [0, 2], lost: 2 }));
+      await linkFirst(page, async () => {
+        await act(async () => story!.edit(photo('red')));
+      });
+      await autosave();
+      await push();
+      assert.deepEqual((await stories())['cast-lead-2']?.words, TOLD);
+      assert.deepEqual(shown(), TOLD);
+    });
+  });
+
+  describe(`${name}: a clothing photo that is ready late (#1127)`, () => {
+    /** Lead 1's and Lead 2's stories are saved, in blue and in red. Lead 2's is open. */
+    async function begun() {
+      openBrowser();
+      saveCharacters(NAMES.map((_, index) => lead(index)));
+      const inClothes = (index: number, clothes: Clothes) => {
+        const saved = savedStory(index);
+        return { ...saved, snapshot: { ...saved.snapshot, ...clothes } };
+      };
+      saveRoleplayLibrary([inClothes(1, photo('blue')), inClothes(2, photo('red'))]);
+      activate('lead-2');
+      await load();
+      answers.set('/api/comfyui/upload', () => Response.json({ filename: 'new.png', name: 'new.png' }));
+      for (const address of ['/made-up/red.png', '/api/comfyui/view'])
+        answers.set(address, () => new Response(new Blob(['x'], { type: 'image/png' })));
+      let read = () => {};
+      let asked = 0;
+      readPhoto = () => {
+        asked += 1;
+        return new Promise(done => (read = () => done('a green coat')));
+      };
+      await linkTo(page, 2);
+      await autosave();
+      notices.clear();
+      return {
+        asked: () => until(() => asked === 1, 'the photo is read'),
+        ready: async () => {
+          await act(async () => {
+            read();
+            await new Promise(done => setTimeout(done, 30));
+          });
+          await autosave();
+        },
+      };
+    }
+    const file = () => new File(['mine'], 'my-coat.png', { type: 'image/png' });
+    const JOBS: Record<string, () => Promise<void>> = {
+      'a new photo': () => story!.wardrobe.applyCustomGarment({ file: file(), asPackshot: true }),
+      Rescan: () => story!.wardrobe.rescanCustomGarment(),
+    };
+    const WORDS: Record<string, [landed: Partial<ReturnType<typeof clothesOf>>, other: string, same: string]> = {
+      'a new photo': [
+        { file: 'new.png', words: 'a green coat' },
+        'Another story was opened, so the photo “my-coat.png” was not used. Open the story of Lead 2 and pick it again.',
+        'The clothes were changed meanwhile, so the photo “my-coat.png” was not used.',
+      ],
+      Rescan: [
+        { file: 'red.png', words: 'a green coat' },
+        'Another story was opened, so the new words for the clothing photo were not used. Open the story of Lead 2 and press Rescan again.',
+        'The clothes were changed meanwhile, so the new words for the clothing photo were not used.',
+      ],
+    };
+    const told = () => [...notices.values()].filter(text => text.includes('not used'));
+    const draft = () => clothesOf(loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE));
+
+    for (const [job, run] of Object.entries(JOBS)) {
+      const [landed, other, same] = WORDS[job]!;
+      const start = () => act(async () => void run().catch(error => assert.fail(String(error))));
+
+      for (const left of [false, true]) {
+        it(`${job}: ${left ? 'Story left meanwhile, no other opened' : 'the story stays open'}: it is used`, async () => {
+          const late = await begun();
+          await start();
+          await late.asked();
+          if (left) await leave();
+          await late.ready();
+          const { file: name, words } = draft();
+          assert.deepEqual({ file: name, words }, landed);
+          assert.deepEqual(told(), []);
+        });
+      }
+
+      for (const [how, go] of [
+        ['opened by its link', () => linkTo(page, 1)],
+        [
+          'opened by a Cast pick',
+          async () => {
+            await act(async () => await story!.pick('lead-1'));
+            await settled();
+          },
+        ],
+      ] as const) {
+        it(`${job}: another story ${how} meanwhile: both keep their clothes, and it is said once`, async () => {
+          const late = await begun();
+          await start();
+          await late.asked();
+          await go();
+          saveSharedSettings({ ...loadSettingsCache().shared, lockedWardrobeId: 'kit-b' });
+          await late.ready();
+          assert.deepEqual(draft(), clothesOf(photo('blue')));
+          assert.deepEqual(savedClothes(1), clothesOf(photo('blue')));
+          assert.deepEqual(savedClothes(2), clothesOf(photo('red')));
+          assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'kit-b');
+          assert.deepEqual(told(), [other]);
+        });
+      }
+
+      it(`${job}: another story opened and left again before it is ready: it is used`, async () => {
+        const late = await begun();
+        await start();
+        await late.asked();
+        await linkTo(page, 1);
+        await linkTo(page, 2);
+        await late.ready();
+        const { file: name, words } = draft();
+        assert.deepEqual({ file: name, words }, landed);
+        assert.deepEqual(told(), []);
+      });
+
+      it(`${job}: other clothes picked in the story meanwhile: they stay, and it is said once`, async () => {
+        const late = await begun();
+        await start();
+        await late.asked();
+        await act(async () => story!.edit(photo('violet')));
+        await late.ready();
+        assert.deepEqual(draft(), clothesOf(photo('violet')));
+        assert.deepEqual(savedClothes(2), clothesOf(photo('violet')));
+        assert.deepEqual(told(), [same]);
+      });
+    }
   });
 }
 

@@ -16,6 +16,9 @@ import {
 import { collectIsolateSourceUrls } from '@/lib/edit/isolate-subject';
 import { loadComfyUiSettings } from '@/lib/comfyui/settings';
 import { resolveStillFileForVisionScan } from '@/lib/vision/scan-still';
+import { watchStoryClothes } from '@/lib/story/late-photo';
+import { activeStoryCastId } from '@/lib/story/late-send';
+import { noteStoryKitFilled } from '@/lib/story/roleplay-library';
 import { scanStillWithVision } from '@/lib/vision/still-scan-client';
 import {
   countWardrobeOptionsForFilter,
@@ -38,6 +41,8 @@ type UseRoleplayWardrobeOptions = {
   setError: (message: string | null) => void;
   /** The Cast a link has just replaced (useRoleplayLookPackDeepLink): the page still has their kit. */
   replacedCastRef: RefObject<string | null>;
+  /** The session Story is on now (useStorySessionGuard), ahead of the page's settings. */
+  sessionRef: RefObject<string | undefined>;
 };
 
 export function useRoleplayWardrobe({
@@ -48,6 +53,7 @@ export function useRoleplayWardrobe({
   actions,
   setError,
   replacedCastRef,
+  sessionRef,
 }: UseRoleplayWardrobeOptions) {
   const character = useMemo(() => {
     const id = shared.activeCharacterId?.trim();
@@ -116,6 +122,7 @@ export function useRoleplayWardrobe({
     }
     const locked = shared.lockedWardrobeId?.trim();
     if (!toolSettings.wardrobeId?.trim() && locked && !hasCustomGarment) {
+      noteStoryKitFilled(toolSettings.activeSessionId, locked);
       updateToolSettings({ wardrobeId: locked });
     }
   }, [
@@ -158,6 +165,7 @@ export function useRoleplayWardrobe({
     onError: setError,
   });
 
+  const ownLookId = character?.activeLookId;
   const applyCustomGarment = useCallback(
     async (input: {
       file?: File | null;
@@ -168,24 +176,35 @@ export function useRoleplayWardrobe({
       setGarmentUploading(true);
       setGarmentScanStatus(null);
       setError(null);
+      const name = input.filename?.trim() || input.file?.name || 'the one you picked';
+      const isLate = watchStoryClothes(sessionRef, toolSettings, name);
       try {
         const result = await applyCustomGarmentUpload(input, {
           model: shared.model,
           characterId: shared.activeCharacterId,
-          lookId: shared.activeLookId ?? character?.activeLookId,
-          sendComfyUi: (prompt, _a, _b, options) =>
-            actions.sendComfyUi(prompt, undefined, undefined, options),
-          scanDescription: scanCustomGarmentDescription,
+          lookId: shared.activeLookId ?? ownLookId,
+          // Once it is late, nothing more is made or read for it.
+          sendComfyUi: async (prompt, _a, _b, options) =>
+            isLate() ? undefined : actions.sendComfyUi(prompt, undefined, undefined, options),
+          scanDescription: async image => (isLate() ? null : scanCustomGarmentDescription(image)),
           onStatus: setGarmentScanStatus,
-          onSoftError: setError,
+          onSoftError: message => {
+            if (!isLate()) setError(message);
+          },
         });
+        if (isLate()) return;
         updateToolSettings({
           customGarmentImageFilename: result.filename,
           customGarmentImageUrl: result.previewUrl,
           customGarmentDescription: result.description,
           wardrobeId: undefined,
         });
-        updateShared({ lockedWardrobeId: undefined });
+        // With Story left, another Cast can be the open one: that lock is theirs.
+        if (activeStoryCastId() === (shared.activeCharacterId?.trim() || undefined)) {
+          updateShared({ lockedWardrobeId: undefined });
+        }
+      } catch (error) {
+        if (!isLate()) throw error;
       } finally {
         setGarmentUploading(false);
         setGarmentScanStatus(null);
@@ -193,12 +212,14 @@ export function useRoleplayWardrobe({
     },
     [
       actions,
-      character?.activeLookId,
+      ownLookId,
       scanCustomGarmentDescription,
+      sessionRef,
       setError,
       shared.activeCharacterId,
       shared.activeLookId,
       shared.model,
+      toolSettings,
       updateShared,
       updateToolSettings,
     ]
@@ -226,6 +247,7 @@ export function useRoleplayWardrobe({
     setGarmentUploading(true);
     setGarmentScanStatus('Loading clothing photo…');
     setError(null);
+    const isLate = watchStoryClothes(sessionRef, toolSettings);
     try {
       const comfyUrl = loadComfyUiSettings().apiUrl?.trim() || undefined;
       const urls = collectIsolateSourceUrls({
@@ -237,23 +259,21 @@ export function useRoleplayWardrobe({
         urls,
         fallbackName: filename || 'story-garment.png',
       });
+      if (isLate()) return;
       const description = await scanCustomGarmentDescription(file);
+      if (isLate()) return;
       if (!description?.trim()) {
         throw new Error('Vision returned an empty garment description. Try Rescan again.');
       }
       updateToolSettings({ customGarmentDescription: description.trim() });
       updateSavedFittingGarmentDescription(filename, description);
+    } catch (error) {
+      if (!isLate()) throw error;
     } finally {
       setGarmentUploading(false);
       setGarmentScanStatus(null);
     }
-  }, [
-    scanCustomGarmentDescription,
-    setError,
-    toolSettings.customGarmentImageFilename,
-    toolSettings.customGarmentImageUrl,
-    updateToolSettings,
-  ]);
+  }, [scanCustomGarmentDescription, sessionRef, setError, toolSettings, updateToolSettings]);
 
   const saveCurrentCustomGarment = useCallback(() => {
     const filename = toolSettings.customGarmentImageFilename?.trim();

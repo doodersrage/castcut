@@ -334,6 +334,7 @@ export function useMobilePlayToolOrchestrationCore() {
     actions,
     setError,
     replacedCastRef,
+    sessionRef,
   });
 
   const requestBody = useCallback(
