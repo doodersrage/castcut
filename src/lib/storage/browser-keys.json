@@ -1064,6 +1064,14 @@
       "why": "An archive-and-purge in progress; falls back to the server's latest"
     },
     {
+      "key": "castcut-restore-notice-v1",
+      "store": "session",
+      "class": "tab",
+      "syncs": "no: this tab only",
+      "owner": "src/lib/storage/restore-finish.ts",
+      "why": "What a restored backup says after the page reloads; read once"
+    },
+    {
       "key": "castcut-import-check-progress-v1",
       "store": "session",
       "class": "tab",

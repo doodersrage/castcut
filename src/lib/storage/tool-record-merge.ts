@@ -311,12 +311,185 @@ function mergeEditLineage(mine: Rec, theirs: Rec, spec: ToolEditLineageSpec): Re
   return out;
 }
 
+/**
+ * What of Short's open board is put away with its Cast: day/cast-park.ts's `PARKED_FIELDS`, as
+ * data, since storage never imports a feature (a test holds the two equal).
+ */
+export const PUT_AWAY_SHORT_FIELDS = [
+  'slots',
+  'slotOrder',
+  'dayLength',
+  'stills',
+  'dayMood',
+  'dayWeather',
+  'intimateMix',
+  'intimatePlayful',
+  'allowCompanions',
+  'dayThread',
+  'dayEvent',
+  'shortLink',
+] as const;
+
+const textOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+/** Whose board it says it is: its pictures' Cast, else its script's. */
+const boardCast = (day: Rec): string =>
+  textOf(day.stillsCharacterId) || (isRec(day.shortLink) ? textOf(day.shortLink.castId) : '');
+
+/**
+ * What the app writes on a moment by itself. Every other field counts as the person's, so one
+ * added later does too without being named here: a board is kept rather than replaced.
+ */
+const APP_SET_MOMENT_FIELDS: ReadonlySet<string> = new Set([
+  'id',
+  'wardrobeAuto',
+  'sceneHintsDay',
+  'lineClearedByApp',
+]);
+
+/** A moment's own name ("Late morning"), the app's until the person gives it another. */
+export const DEFAULT_MOMENT_LABEL = /^(late )?(morning|afternoon|evening|night)( \d+)?$/i;
+/** The kit of the board's clothing photo: cards another Cast takes over lose it. */
+export const PHOTO_KIT_ID = 'custom-garment';
+
+/**
+ * What was set on a board's moments: words, lines, pose, clothes… Empty for untouched ones.
+ * `takenOver`: as they are once the next Cast has taken them over (slotsForOutfitPhoto).
+ */
+const boardMoments = (day: Rec, takenOver = false): string[] =>
+  (Array.isArray(day.slots) ? day.slots : []).filter(isRec).flatMap(slot => {
+    const pickedByApp = slot.wardrobeAuto === true && slot.outfitByHand !== true;
+    const set = Object.entries(slot)
+      .map(([field, value]) => [field, typeof value === 'string' ? value.trim() : value] as const)
+      .filter(
+        ([field, value]) =>
+          Boolean(value) &&
+          !APP_SET_MOMENT_FIELDS.has(field) &&
+          !(field === 'label' && DEFAULT_MOMENT_LABEL.test(String(value))) &&
+          !(field === 'wardrobeId' && (pickedByApp || (takenOver && value === PHOTO_KIT_ID)))
+      )
+      .sort(([a], [b]) => (a < b ? -1 : 1));
+    return set.length ? [JSON.stringify([slot.id, set])] : [];
+  });
+
+/** What was made on a board without pictures or a script: its moments and its event. */
+const boardPlan = (day: Rec, takenOver = false): string => {
+  const moments = boardMoments(day, takenOver);
+  return moments.length || day.dayEvent ? JSON.stringify([moments, day.dayEvent]) : '';
+};
+
+/**
+ * The open board holds nothing made for the Cast now open: no pictures, and nothing on its
+ * moments, nor an event or a script, but those of a Short put away here. Opening a Cast without a
+ * Short leaves the last one's on it.
+ */
+function boardIsLeftOver(day: Rec): boolean {
+  if (textOf(day.stillsCharacterId) || (Array.isArray(day.stills) && day.stills.length))
+    return false;
+  const away = isRec(day.parkedDays) ? day.parkedDays : {};
+  const linkedTo = isRec(day.shortLink) ? textOf(day.shortLink.castId) : '';
+  if (linkedTo && !Object.hasOwn(away, linkedTo)) return false;
+  const plan = boardPlan(day);
+  return (
+    !plan || Object.values(away).some(entry => isRec(entry) && boardPlan(entry, true) === plan)
+  );
+}
+
+/**
+ * `tools` with the open Cast's put-away Short on the board, when the board holds nothing made for
+ * them ({@link boardIsLeftOver}): it came in from the server, and no Cast change follows to bring it
+ * back. Not shown, it looked as if they had none, and a new one replaced it. Same object otherwise.
+ */
+export function withOpenCastShort<T extends object>(tools: T, openCast: string): T {
+  const day = isRec(tools) ? tools.day : undefined;
+  const away = isRec(day) && isRec(day.parkedDays) ? day.parkedDays : {};
+  const entry = openCast && Object.hasOwn(away, openCast) ? away[openCast] : undefined;
+  if (!isRec(day) || !isRec(entry) || !boardIsLeftOver(day)) return tools;
+  const { [openCast]: _shown, ...others } = away;
+  const shown: Rec = { ...day, stillsCharacterId: openCast, parkedDays: others };
+  for (const field of PUT_AWAY_SHORT_FIELDS) shown[field] = entry[field];
+  return { ...tools, day: shown };
+}
+
+/** The Casts whose Short has, or once had, its script (`shortLinkedFor`). */
+const castsLinked = (day: Rec): string[] => stringList(day.shortLinkedFor);
+
+/** When this Cast's Short last went into its script, 0 when it isn't linked to one of theirs. */
+const inScriptAt = (entry: Rec, cast: string): number => {
+  const link = isRec(entry.shortLink) ? entry.shortLink : undefined;
+  if (!link || !textOf(link.scriptId) || textOf(link.castId) !== cast) return 0;
+  return typeof link.syncedAt === 'number' && Number.isFinite(link.syncedAt) ? link.syncedAt : 0;
+};
+
+/**
+ * A Short put away here is an older copy of `theirs`: written into its script there since. (When it
+ * was put away says nothing: an old copy can be opened and put away again.) One that never had a
+ * script here is older too, unless it has pictures, which could be its own.
+ */
+function isOlderCopy(here: Rec, theirs: Rec, cast: string, hadScript: boolean): boolean {
+  const [had, now] = [inScriptAt(here, cast), inScriptAt(theirs, cast)];
+  if (had || !now) return now > had;
+  return !hadScript && !(Array.isArray(here.stills) && here.stills.length);
+}
+
+/**
+ * `mine` with the other side's Shorts it has none of, or only an older copy of put away: those put
+ * away there, and the one open there, put away for its Cast. The open board stays as it is.
+ * `openCast` is the Cast open on `mine`'s side: a board of words alone doesn't say whose it is.
+ * `restored`: `mine` is a restored backup, older on purpose, so only Shorts it has none of come in.
+ */
+function withOtherShorts(mine: Rec, theirs: Rec, openCast: string, restored: boolean): Rec {
+  const have = isRec(mine.parkedDays) ? mine.parkedDays : {};
+  const open = boardCast(mine) || (boardIsLeftOver(mine) ? '' : openCast);
+  const linkedHere = castsLinked(mine);
+  const wants = (cast: string, entry: Rec) => {
+    if (!cast || cast === open) return false;
+    const here = Object.hasOwn(have, cast) ? have[cast] : undefined;
+    if (!isRec(here)) return true;
+    return !restored && isOlderCopy(here, entry, cast, linkedHere.includes(cast));
+  };
+  const added: Rec = {};
+  for (const [cast, entry] of Object.entries(isRec(theirs.parkedDays) ? theirs.parkedDays : {})) {
+    if (isRec(entry) && wants(cast, entry)) added[cast] = entry;
+  }
+  const cast = boardCast(theirs);
+  const linked = isRec(theirs.shortLink) && textOf(theirs.shortLink.castId) === cast;
+  const hasStills = Array.isArray(theirs.stills) && theirs.stills.length > 0;
+  if (wants(cast, theirs) && (linked || hasStills || boardPlan(theirs))) {
+    // When it was last changed isn't known: older than any that says so.
+    const entry: Rec = { at: 0 };
+    for (const field of PUT_AWAY_SHORT_FIELDS) {
+      if (theirs[field] === undefined || (field === 'shortLink' && !linked)) continue;
+      entry[field] = theirs[field];
+    }
+    added[cast] = entry;
+  }
+  if (!Object.keys(added).length) return mine;
+  const next: Rec = { ...mine, parkedDays: { ...have, ...added } };
+  // A script of theirs deleted on purpose isn't made again when their Short is opened here.
+  const more = castsLinked(theirs).filter(
+    id => Object.hasOwn(added, id) && !linkedHere.includes(id)
+  );
+  if (more.length) next.shortLinkedFor = [...linkedHere, ...more];
+  return next;
+}
+
+/** `openCast` is the Cast open on `primary`'s side; `restored` as in {@link withOtherShorts}. */
 export function withMergedToolRecords<T extends object | undefined | null>(
   primary: T,
-  other: object | undefined | null
+  other: object | undefined | null,
+  openCast = '',
+  restored = false
 ): T {
   if (!isRec(primary) || !isRec(other)) return primary;
   let next: Rec | null = null;
+  if (isRec(other.day)) {
+    // A side without Short's settings hasn't removed any: the other's are taken whole.
+    const day = isRec(primary.day)
+      ? withOtherShorts(primary.day, other.day, openCast, restored)
+      : other.day;
+    if (day !== primary.day) next = { ...primary, day };
+  }
   for (const spec of TOOL_EDIT_LINEAGES) {
     const mine = (next ?? primary)[spec.tool];
     const theirs = other[spec.tool];
@@ -350,6 +523,45 @@ export function withMergedToolRecords<T extends object | undefined | null>(
   return (next ?? primary) as T;
 }
 
+/**
+ * `mine` with what only `theirs` has, for two copies of the same time: nothing says whose is newer,
+ * so a record here stays as it is. Only a Short that comes in brings its Shots as they are there.
+ * Cut's open edit here stays too, and no version is made of either: the server keeps both at the
+ * next save. Cut versions only `theirs` has are added.
+ */
+export function withOnlyTheirRecords<T extends object>(
+  mine: T,
+  theirs: object | undefined | null,
+  openCast = ''
+): T {
+  if (!isRec(mine) || !isRec(theirs)) return mine;
+  const day = isRec(mine.day) ? mine.day : {};
+  const joined = withMergedToolRecords({ day }, { day: theirs.day }, openCast).day;
+  const had = isRec(day.parkedDays) ? day.parkedDays : {};
+  const now = isRec(joined.parkedDays) ? joined.parkedDays : {};
+  const comesIn = (cast: unknown) =>
+    typeof cast === 'string' && Object.hasOwn(now, cast) && now[cast] !== had[cast];
+  const other: Rec = { ...theirs };
+  for (const { tool, field, removedField } of TOOL_RECORD_LISTS) {
+    const from = other[tool];
+    if (!isRec(from) || !Array.isArray(from[field])) continue;
+    const here = isRec(mine[tool]) ? mine[tool][field] : undefined;
+    const ids = new Set(Array.isArray(here) ? here.map(idOf) : []);
+    other[tool] = {
+      ...from,
+      [field]: from[field].filter(
+        entry => !ids.has(idOf(entry)) || (isRec(entry) && comesIn(entry.castId))
+      ),
+      [removedField]: undefined,
+    };
+  }
+  // Without its time, the edit there isn't weighed against the one here (mergeEditLineage).
+  for (const { tool, editedField } of TOOL_EDIT_LINEAGES) {
+    if (isRec(other[tool])) other[tool] = { ...other[tool], [editedField]: undefined };
+  }
+  return withMergedToolRecords(mine, other, openCast);
+}
+
 /** The records either side had that the merged list dropped for a delete: each its newest copy. */
 function removedByMerge(
   primary: unknown,
@@ -380,13 +592,16 @@ function removedByMerge(
  */
 export function withMergedSettingsRecords<T extends Record<string, unknown>>(
   incoming: T,
-  stored: unknown
+  stored: unknown,
+  restored = false
 ): T {
   const storedTools = isRec(stored) ? stored.tools : undefined;
   if (!isRec(storedTools)) return incoming;
   const tools = withMergedToolRecords(
     isRec(incoming.tools) ? incoming.tools : undefined,
-    storedTools
+    storedTools,
+    isRec(incoming.shared) ? textOf(incoming.shared.activeCharacterId) : '',
+    restored
   );
   return tools === incoming.tools || !tools ? incoming : { ...incoming, tools };
 }

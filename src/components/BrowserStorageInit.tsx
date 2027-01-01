@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { startSaveFailedNotice } from '@/lib/app/save-failed-notice';
 import { startUnreadWorkNotice } from '@/lib/app/unread-work-notice';
+import { showRestoreNotice } from '@/lib/storage/restore-finish';
 import { initBrowserStorage } from '@/lib/storage/browser-storage';
 
 /**
@@ -12,6 +13,7 @@ import { initBrowserStorage } from '@/lib/storage/browser-storage';
 export default function BrowserStorageInit() {
   useEffect(() => {
     void initBrowserStorage();
+    showRestoreNotice();
     const stopSave = startSaveFailedNotice();
     const stopUnread = startUnreadWorkNotice();
     return () => {

@@ -42,26 +42,40 @@ export function keepCardsOfRemovedScenes(
   const gone = removed
     .filter(entry => entry.tool === 'scene' && entry.field === 'scenes')
     .flatMap(entry => entry.records);
-  if (!gone.length) return tools;
   const day = tools.day as Partial<DayToolCache> | undefined;
+  if (!gone.length || !day) return tools;
+  const scene = tools.scene as { scenes?: unknown } | undefined;
+  const left = normalizeSavedScenes(scene?.scenes as SavedScene[] | undefined);
+  const dropped = normalizeSavedScenes(gone as unknown as SavedScene[]);
+  let next = withCardsOfRemoved(day, left, dropped);
+  // Another browser's open board, put away as it was stored there.
+  for (const [cast, entry] of Object.entries(day.parkedDays ?? {})) {
+    const kept = withCardsOfRemoved(entry, left, dropped);
+    if (kept !== entry) next = { ...next, parkedDays: { ...next.parkedDays, [cast]: kept } };
+  }
+  return next === day ? tools : { ...tools, day: next };
+}
+
+/** One Short, on the board or put away, with its slim cards whose Scene is in `gone` whole. */
+function withCardsOfRemoved<T extends Partial<DayToolCache>>(
+  day: T,
+  left: readonly SavedScene[],
+  gone: readonly SavedScene[]
+): T {
   const link = day?.shortLink;
-  if (!day || !link?.scriptId || !link.castId || !Array.isArray(day.slots)) return tools;
+  if (!link?.scriptId || !link.castId || !Array.isArray(day.slots)) return day;
   const tied = (scene: SavedScene) =>
     scene.fromScript?.scriptId === link.scriptId &&
     scene.castId === link.castId &&
     Boolean(scene.fromDaySlot);
-  const scene = tools.scene as { scenes?: unknown } | undefined;
-  const left = normalizeSavedScenes(scene?.scenes as SavedScene[] | undefined);
   const held = new Set(left.filter(tied).map(entry => entry.fromDaySlot));
-  const dropped = normalizeSavedScenes(gone as unknown as SavedScene[]).filter(
-    entry => tied(entry) && !held.has(entry.fromDaySlot)
-  );
+  const dropped = gone.filter(entry => tied(entry) && !held.has(entry.fromDaySlot));
   const lost = new Set(dropped.map(entry => entry.fromDaySlot));
-  if (!day.slots.some(slot => isSlimSlot(slot) && lost.has(slot.id))) return tools;
+  if (!day.slots.some(slot => isSlimSlot(slot) && lost.has(slot.id))) return day;
   // The card as the board read before the merge dropped its Scene (wholeDayBoard's fill): read
   // back from the short when in step, else its Scene's moment.
   const before = [...left, ...dropped];
-  const read = dayBoardFromShort(day as DayToolCache & Pick<DayToolCache, 'slots'>, before);
+  const read = dayBoardFromShort(day as T & Pick<DayToolCache, 'slots'>, before);
   const readById = new Map((read.slots ?? []).map(slot => [slot.id, slot]));
   const moments = dayMomentsFromShort(read, before, link) ?? [];
   const momentById = new Map(moments.map(slot => [slot.id, slot]));
@@ -76,7 +90,7 @@ export function keepCardsOfRemovedScenes(
     filled = true;
     return whole;
   });
-  return filled ? { ...tools, day: { ...day, slots } } : tools;
+  return filled ? { ...day, slots } : day;
 }
 
 registerToolRecordRemovalHook(keepCardsOfRemovedScenes);

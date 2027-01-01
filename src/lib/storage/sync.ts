@@ -98,17 +98,19 @@ export function resetStoragePushBackoff(): void {
 export async function syncNamespaceToServer<T>(
   namespace: StorageNamespace,
   rawData: T,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  { restored = false }: { restored?: boolean } = {}
 ): Promise<boolean> {
   const data = syncPayload(namespace, rawData);
   const fingerprint = storageFingerprint(namespace, data);
-  if (serverFingerprints.get(namespace) === fingerprint) {
+  // A restored backup always goes: sent before as a plain save, the server kept its newer Shorts.
+  if (!restored && serverFingerprints.get(namespace) === fingerprint) {
     noteSyncPush(namespace, true);
     return true;
   }
   if ((unreadableUntil.get(namespace) ?? 0) > now()) return false;
   try {
-    const body = JSON.stringify({ namespace, data });
+    const body = JSON.stringify({ namespace, data, ...(restored ? { restored } : {}) });
     const response = await fetch('/api/storage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

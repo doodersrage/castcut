@@ -17,7 +17,8 @@ import {
   syncNamespaceToServer,
   withStoragePullMemo,
 } from './sync';
-import { withLocalWritesPreserved } from './browser-storage';
+import { withLocalWritesPreserved, withSuppressedDurableSyncPush } from './browser-storage';
+import { withOnlyTheirRecords, withOpenCastShort } from './tool-record-merge';
 import {
   clearLocalResetPullFirst,
   isLocalResetPullFirst,
@@ -71,6 +72,7 @@ import {
   mergeArraysById,
   mergeSettingsCache,
   mergeStartupServerSettings,
+  noteAdded,
   suggestMergeChoice,
   type MergeChoice,
   type StorageNamespaceConflict,
@@ -480,6 +482,26 @@ export function resetStartupPullRetryForTests(delaysMs = STARTUP_PULL_RETRY_DELA
   startupPullRetryDelaysMs = delaysMs.length ? delaysMs : STARTUP_PULL_RETRY_DELAYS_MS;
 }
 
+/**
+ * What only the server's copy has of Shorts, shots, scripts and Cut versions is added here; what
+ * is here already stays (withOnlyTheirRecords). For a start that finds no difference: a save the
+ * server joined leaves both copies with the same time, and this browser never showed what the
+ * server has besides — a new Short for such a Cast then replaced hers. The open Cast's own goes on
+ * the board, also after a merge (`server` null).
+ */
+function joinServerToolRecords(server: SettingsCache | null): void {
+  const local = loadSettingsCache();
+  const cast = local.shared.activeCharacterId?.trim() ?? '';
+  const tools = withOpenCastShort(withOnlyTheirRecords(local.tools, server?.tools, cast), cast);
+  // The lists come back as new ones, equal or not.
+  if (tools === local.tools || JSON.stringify(tools) === JSON.stringify(local.tools)) return;
+  // A page drawn before this joins what it saves late, as after a merge.
+  noteAdded();
+  // The server has all of it already: nothing to push for this. And it is no edit: with the
+  // current time an old copy would look newer than another browser's.
+  withSuppressedDurableSyncPush(() => saveSettingsCache({ ...local, tools }, { keepTime: true }));
+}
+
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   // Edits made while the pull is in flight beat the server copy it brings back — on a retry,
   // every edit since the first failed try (#411).
@@ -676,6 +698,9 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   }
 
   const conflicts = await probeStorageConflicts();
+  if (!conflicts.some(conflict => conflict.namespace === 'settings-cache')) {
+    joinServerToolRecords(serverSettings);
+  }
   if (conflicts.length === 0) {
     // Still push extras/settings so durable prefs stay backed up even without conflicts.
     await autoPushStorageDebounced();
@@ -700,6 +725,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
   }
   const result = await applyStorageMerge(choices, storedBeforePull);
+  if (choices['settings-cache']) joinServerToolRecords(null);
   return {
     synced: result.synced,
     conflicts: [],
@@ -783,11 +809,14 @@ export type SavedWorkPushResult =
  * Push the settings and studio extras now and wait (Gallery "Where it's used", 2026-12-10): a
  * lookup on the server must see the edit made a moment ago, not wait for the debounce. The
  * page-exit flush can't be awaited and its keepalive body is capped at 64 KB.
+ * `restored`: it is a backup just restored, whose Shorts go over newer ones on the server.
  */
-export async function pushSavedWorkNow(): Promise<SavedWorkPushResult> {
+export async function pushSavedWorkNow({
+  restored = false,
+}: { restored?: boolean } = {}): Promise<SavedWorkPushResult> {
   if (!isSettingsSyncedWithServer()) return { pushed: false, reason: 'not-synced' };
   const [settingsOk, extrasOk] = await Promise.all([
-    syncNamespaceToServer('settings-cache', loadSettingsCache()),
+    syncNamespaceToServer('settings-cache', loadSettingsCache(), Date.now, { restored }),
     syncNamespaceToServer('studio-extras', collectStudioExtras()),
   ]);
   if (settingsOk) clearSettingsPushPending();

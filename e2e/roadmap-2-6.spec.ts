@@ -71,7 +71,7 @@ test('restore shows what a backup holds beside what is here, before it overwrite
   await expect(castRow).toContainText('1 · Old Nell');
   await expect(castRow).toContainText('Here Ada');
   await expect(castRow).toHaveAttribute('data-fewer', 'true');
-  await expect(preview.getByTestId('settings-backup-restore-losing')).toContainText('cast');
+  await expect(preview.getByTestId('settings-backup-restore-losing')).toContainText('Cast');
   await expect(preview.getByTestId('settings-backup-restore-not-kept')).toContainText(
     '1 render in this file live only'
   );

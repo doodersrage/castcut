@@ -108,6 +108,8 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       namespace?: StorageNamespace;
       data?: unknown;
+      /** The save a restored backup makes: its Shorts go over newer ones here. Never stored. */
+      restored?: unknown;
     };
     if (!isStorageNamespace(body.namespace) || body.data === undefined) {
       return apiError('namespace and data are required.', 400);
@@ -135,7 +137,8 @@ export async function POST(request: Request) {
                   string,
                   unknown
                 >,
-                readScopedStorage(body.namespace, userId)
+                readScopedStorage(body.namespace, userId),
+                body.restored === true
               )
             : body.data;
       // Its Scene run kept as a record of its own (Phase 3: the server's job watcher reads it).
