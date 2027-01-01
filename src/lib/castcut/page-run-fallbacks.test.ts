@@ -35,9 +35,13 @@ describe('page-run Castcut fallback reporting (#606)', () => {
     assert.equal(describePageRunFallbacks(null, null), expected);
   });
 
-  it('readCastcutFallbackSnapshot returns counts on OK and null on error/failure', async () => {
-    const counts = await readCastcutFallbackSnapshot((async () =>
-      Response.json({ appFallbacks: { pose: 2, 'face-distance': 1 } })) as typeof fetch);
+  it('readCastcutFallbackSnapshot requests ?counts=1, returns counts on OK, and null on error/failure', async () => {
+    let seenUrl = '';
+    const counts = await readCastcutFallbackSnapshot((async (url: string | URL | Request) => {
+      seenUrl = String(url);
+      return Response.json({ appFallbacks: { pose: 2, 'face-distance': 1 } });
+    }) as typeof fetch);
+    assert.equal(seenUrl, '/api/comfyui/castcut-nodes?counts=1');
     assert.deepEqual(counts, { pose: 2, 'face-distance': 1 });
 
     const notOk = await readCastcutFallbackSnapshot((async () =>
@@ -48,5 +52,16 @@ describe('page-run Castcut fallback reporting (#606)', () => {
       throw new Error('offline');
     }) as typeof fetch);
     assert.equal(threw, null);
+  });
+
+  it('readCastcutFallbackSnapshot returns null after timeoutMs when the request hangs', async () => {
+    const start = Date.now();
+    const counts = await readCastcutFallbackSnapshot(
+      (() => new Promise<Response>(() => {})) as typeof fetch,
+      40
+    );
+    const elapsed = Date.now() - start;
+    assert.equal(counts, null);
+    assert.ok(elapsed < 500, `expected quick timeout, got ${elapsed}ms`);
   });
 });
