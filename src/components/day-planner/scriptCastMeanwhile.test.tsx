@@ -35,9 +35,14 @@ import {
   type SavedScene,
 } from '../../lib/day/scenes';
 import { draftShots } from '../../lib/day/script-shots';
-import { loadCharacters } from '../../lib/character/os';
+import { createBlankCharacter, loadCharacters, upsertCharacter } from '../../lib/character/os';
 import { DEFAULT_FITTING_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } from '../../lib/play/settings';
-import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../../lib/settings/cache';
+import {
+  loadSettingsCache,
+  loadToolSettings,
+  saveSharedSettings,
+  saveToolSettings,
+} from '../../lib/settings/cache';
 import { parseScript } from '../../lib/script/parse';
 import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
 
@@ -69,7 +74,9 @@ const WITHOUT_GABLE = SOURCE.replace(/MRS\. GABLE\n.*\n\n?/g, '');
 
 /** What happens while each is waited for; the part's name, or the plate's. */
 let whileCasting: (speaker: string) => void = () => {};
-let whilePlate: () => void = () => {};
+let whilePlate: () => unknown = () => [];
+let plateSetsActive = false;
+let switchDuringQueue: (() => void) | null = null;
 let whileQuestion: () => void = () => {};
 let whileServer: (url: string) => void = () => {};
 let whilePlanning: (heading: string) => void = () => {};
@@ -108,7 +115,14 @@ mock.module('@/components/ui/confirm-loss', {
 });
 mock.module('@/lib/cast/plate-queue', {
   namedExports: {
-    queueCastLookPlate: async () => {
+    queueCastLookPlate: async ({ characterId }: { characterId: string }) => {
+      if (plateSetsActive) {
+        saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: characterId });
+      }
+      if (switchDuringQueue) {
+        switchDuringQueue();
+        switchDuringQueue = null;
+      }
       saveToolSettings('fitting', {
         ...DEFAULT_FITTING_TOOL_CACHE,
         pendingOutfitPlatePromptId: 'plate-1',
@@ -118,7 +132,12 @@ mock.module('@/lib/cast/plate-queue', {
   },
 });
 mock.module('@/lib/best-of-n/vision-queue', {
-  namedExports: { waitForGalleryPromptIds: async () => whilePlate() },
+  namedExports: {
+    waitForGalleryPromptIds: async () => {
+      const result = whilePlate();
+      return Array.isArray(result) ? result : [];
+    },
+  },
 });
 mock.module('@/lib/film/base-voices-client', {
   namedExports: { giveBaseVoices: async () => undefined },
@@ -452,6 +471,58 @@ describe('what you change on Script while it waits stays (#807)', () => {
     duringTommy(() => change(setScriptCastPatch(stored(), 'a', 'TOMMY', null)));
     await makeCast();
     assert.equal(script()!.castMap!.TOMMY, null);
+  });
+
+  it('restores the Cast active before Make Cast (#818)', async () => {
+    const other = { ...createBlankCharacter('Other'), id: 'cast-other' };
+    upsertCharacter(other);
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: other.id });
+    plateSetsActive = true;
+    whilePlate = () => [{ promptId: 'plate-1', status: 'completed' }];
+    try {
+      await makeCast({ sendComfyUi: async () => 'plate-1' });
+      assert.equal(loadSettingsCache().shared.activeCharacterId, other.id);
+    } finally {
+      plateSetsActive = false;
+    }
+  });
+
+  it('keeps a Cast switch made while Make Cast queues a plate (#818)', async () => {
+    const other = { ...createBlankCharacter('Other'), id: 'cast-other' };
+    const third = { ...createBlankCharacter('Third'), id: 'cast-third' };
+    upsertCharacter(other);
+    upsertCharacter(third);
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: other.id });
+    plateSetsActive = true;
+    switchDuringQueue = () => {
+      saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: third.id });
+    };
+    whilePlate = () => [{ promptId: 'plate-1', status: 'completed' }];
+    try {
+      await makeCast({ sendComfyUi: async () => 'plate-1' });
+      assert.equal(loadSettingsCache().shared.activeCharacterId, third.id);
+    } finally {
+      plateSetsActive = false;
+      switchDuringQueue = null;
+    }
+  });
+
+  it('puts the note on the shelf naming its script when another script is open (#818)', async () => {
+    const page = await openScript();
+    whilePlate = () => [{ promptId: 'plate-1', status: 'completed' }];
+    duringTommy(() => {
+      page().s.setOpenId('b');
+    });
+    await page().s.makeCast(PARTS);
+    assert.match(page().s.shelfNote ?? '', /^Act one:/);
+    assert.match(page().s.shelfNote ?? '', /Cast now:/);
+    assert.equal(page().s.prepareNote, null);
+  });
+
+  it('lists a failed or timed-out plate under No plate yet for <name>, once (#818)', async () => {
+    whilePlate = () => [];
+    const s = await makeCast({ sendComfyUi: async () => 'plate-1' });
+    assert.match(s.prepareNote ?? '', /No plate yet for Tommy, Mrs\. Gable/);
   });
 
   it('an edit not stored yet: settings typed in the same moment, and the script’s own', async () => {

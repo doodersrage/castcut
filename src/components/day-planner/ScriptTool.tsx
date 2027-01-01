@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
+import { ScriptNotOnServerNotice } from '@/components/day-planner/ScriptNotOnServerNotice';
 import DaySetupChip from '@/components/day-planner/DaySetupChip';
 import {
   SceneScriptPart,
@@ -73,18 +74,21 @@ export default function ScriptTool() {
             page.updateRun(next);
           }}
           runPanel={(openId, openScript) => (
-            <ScriptRunPanel
-              vm={vm}
-              page={page}
-              runner={runner}
-              openId={openId}
-              openScript={openScript}
-              scriptName={scriptNameOf}
-              // A Shot from the run (To check, What it did): opened on Shot.
-              onOpenScene={sceneId =>
-                router.push(sceneHref(`scene=${encodeURIComponent(sceneId)}`))
-              }
-            />
+            <>
+              <ScriptNotOnServerNotice scriptId={openId ?? ''} className="mb-2" />
+              <ScriptRunPanel
+                vm={vm}
+                page={page}
+                runner={runner}
+                openId={openId}
+                openScript={openScript}
+                scriptName={scriptNameOf}
+                // A Shot from the run (To check, What it did): opened on Shot.
+                onOpenScene={sceneId =>
+                  router.push(sceneHref(`scene=${encodeURIComponent(sceneId)}`))
+                }
+              />
+            </>
           )}
         />
       </ToolLayout>

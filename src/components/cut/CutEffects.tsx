@@ -8,6 +8,8 @@ import { FILM_AUDIO_BED_ACCEPT, resolveFilmAudioBedFromFile } from '@/lib/film/a
 import { makeSoundEffectForCut } from '@/lib/clip/sound-effect-client';
 import { SOUND_EFFECT_DEFAULT_SEC } from '@/lib/clip/sound-effect';
 import {
+  CUT_EFFECTS_MAX,
+  CUT_EFFECTS_WARN_AT,
   normalizeEffectAt,
   normalizeEffectLevel,
   type CutEffect,
@@ -47,6 +49,12 @@ export default function CutEffects({
   const makeSound = () => {
     const said = words.trim();
     if (!said) return;
+    if (effects.length >= CUT_EFFECTS_MAX) {
+      setError(
+        `This cut already has ${CUT_EFFECTS_MAX} sounds, the limit. Remove one before adding another.`
+      );
+      return;
+    }
     const at = normalizeEffectAt(time);
     setMaking('Starting…');
     setError(null);
@@ -78,6 +86,17 @@ export default function CutEffects({
           {busy ? 'Adding…' : `+ Sound at ${formatCutTime(time)}`}
         </Button>
       </div>
+      {effects.length >= CUT_EFFECTS_WARN_AT ? (
+        <p
+          className={`type-caption ${effects.length >= CUT_EFFECTS_MAX ? 'text-[var(--tint-danger-text)]' : 'text-[var(--text-muted)]'}`}
+          role="status"
+          data-testid="cut-effects-limit-warning"
+        >
+          {effects.length >= CUT_EFFECTS_MAX
+            ? `All ${CUT_EFFECTS_MAX} sound slots are used. Remove one before adding another.`
+            : `${effects.length} of ${CUT_EFFECTS_MAX} sounds used — the list is nearly full.`}
+        </p>
+      ) : null}
       {/* A sound from words, placed at the playhead when it's made (about a minute). */}
       <div className="flex flex-wrap items-center gap-2" data-testid="cut-effect-make">
         <input

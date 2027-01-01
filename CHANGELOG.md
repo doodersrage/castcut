@@ -9,6 +9,100 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.92.0] - 2027-01-01
+
+- **Gallery: the star on a picture is easy to see on any picture.** It now has a solid background (#1084).
+- **Cut no longer looks empty while it waits for media.** The old "No shots in the cut." goes away when shots arrive, and the monitor counts the clips, pictures and narration lines still loading. A still or line that hasn't loaded after 60 seconds is named in a notice (#1086).
+- **Cast: when a pasted or rewritten bible changes the name, the page says so** and offers to put the old name back. The rest of the bible is kept (#730, #743).
+- **A take that was queued again after ComfyUI restarted gets its picture in the Gallery.** Its entry could stay on "Job not found", though the take was on its Shot (#750).
+- **Story: a clip left at "writing" can be made again.** Castcut asks first, because another tab may still be making it (#754).
+- **Cut says when a film is made without its logo or overlay pictures.** That happens to the logo in a film of more than 40 shots, and to both in a film recorded in the browser (#772, #773).
+- **Make Cast on Script leaves the Cast you have open as it is.** A Cast you switch to meanwhile stays too, its message goes to the script it is about, and it names who has no picture yet (#818).
+- **Removing a take cut from its master says where it goes.** It stays in Recently deleted and in ComfyUI's output folder. The text used to say that it stays in the Gallery (#820).
+- **Cut never removes a sound to make room for another.** A film can have 60 sounds. Cut says so from the 55th, doesn't add a 61st, and the autopilot says how much music didn't fit (#838).
+- **Cut's monitor plays a room tone to the end of its scene**, as the film does (#848).
+- **A film says which moments have no narration because a line couldn't be read.** Cut it again and only the missing lines are read (#858).
+- **"Start tomorrow in Short" works on a phone** (#881).
+- A link to a Cast on Short, Shot, Outfit or Cut opens that Cast, also in a new browser or before the Cast has loaded (#899).
+- **Script and Short say when the open script is only in this browser**, and whether the server refused it or couldn't be reached (#926).
+- **A link to another Cast's Short opens that Short, also when Short is already open.** What you typed just before stays with the first Cast (#951).
+- **Story says when a finished clip or an upscaled still couldn't be saved to the Gallery**, and offers to save it again while the page is open (#956, #966).
+- **A notice with buttons stays until you use or close it**, however many are open. A long list of notices scrolls (#963).
+- **A clip is no longer given up because its still was being checked at that moment.** A Scene run goes on with the other shots and makes the clip once the adult check has let the still go. When the check hasn't answered a few minutes after the last shot, the run ends as before and says why. A still the check holds or refuses is never animated.
+- **A Scene run uses a Cast's kept voice again.** A voice kept before Castcut recorded whose files are whose was refused for as long as anything was rendering, and in a run something always is. The clip was then made without it and could say other words or gibberish. The run's log said "this account can't use the voice sample".
+- **A pause after a line's short first word no longer ends the clip there.** This covers a first word too short to be the whole line. "Well, … here we go again." was taken for a line said twice, made again, and then ended after "Well,". A clip that already ends too early keeps its end: make the clip again, or move its end in Cut.
+- **A shot without a line no longer keeps a clip that talks when the next try can't start.** The film shows the still instead, and the run says why.
+- Fixed solo Story beats (`pose.people === 1`) being turned into two-person sex pose guides (`bent:2`, `lift:2`, `straddle:2`) when the writer used `pose.act` words like `bent`, `lift`, or `straddle` for furniture or solo movement — which caused duplicated Cast members or missing second-person artifacts.
+- Fixed solo Story beats getting contorting `kneeling upright on both knees` `POSE DETAIL` cues when the text describes straddling a bed edge, arching her back, or digging her heels into sheets.
+- Added a solo-aware pose action lock (`POSE_GUIDE_SOLO_ACTION_LOCK`) so one-person stills do not say "never invent a third person from the schematic".
+- Added a `solo` override to `buildIntimateClipPrompt` and passed it from Story clip queueing when the still is solo, preventing `"she rocks her hips slowly on him"` and `"Both stay completely nude"` on solo beats that mention `"straddles"`.
+- **A talking clip's kept voice has a better second chance when the graphics card is full.** ComfyUI can keep the last picture's model loaded. The voice engine then ran out of memory on both tries, and the clip was made without the line read in that voice. ComfyUI's models are now freed before the second try, if it has no jobs. While it has one, the line is tried again without that.
+
+### Commits
+
+- fix(gallery): a file time rounded up to the second is still the job's (#750)
+- docs(changelog): note for Make Cast (#818)
+- fix(story): sending a clip never waits for another on its scene
+- test(gallery): ids of their own, and a release note (#750)
+- fix(gallery): a take found again starts like a new one and stays found
+- test(cut): the finished film has its real shape, and plain notes
+- test(script): add 3 rows for #818 makeCast and sync openIdRef on setOpenId
+- test(e2e): a longer clip is a real file, and an unsaved one is said
+- fix(clips): a clip on its moment is done, also when the Gallery copy failed
+- fix(day): cancel linked Cast wait when visiting plain /day (Part of #951)
+- fix(cut): keep skipped-music note in autopilot final lines and add route limit tests (#838)
+- fix(settings): show unsent scripts through a slot, and plain release notes
+- fix(script): keep active Cast, scope note to script, and report failed plates in makeCast (#818)
+- fix(cast): say when a pasted or rewritten bible changes the name, with Put back (#730, #743)
+- test(film): add Cut page tests for unread narration lines (#858)
+- fix(voice): free an idle ComfyUI before the second read on a full card
+- fix(day): skip ?tomorrow=1 on Shot (sceneMode) to match previous behavior (#881)
+- test(day): verify words typed for A right before link to B stay in A (#951)
+- fix(story): hold Web Lock while writing clip, release in finally, use confirmAction (#754)
+- feat(cut): show long-film logo and browser-recording left-out warnings on page (#772, #773)
+- fix(day): use moment label instead of internal slotId in unsaved clip notice (#956)
+- fix(script): mount script-not-on-server notice on Script and Short filtered by open scriptId (#926)
+- fix(run): a clip made after its still's check is recorded like any other
+- fix(run): a clip whose still is only waiting for its check is made afterwards
+- feat(film): add left-out warnings for long-film logo and browser recording (#772, #773)
+- fix(story): offer Retry for clips stuck at writing using in-tab tracking and Web Locks (#754)
+- e2e: import a Cast file once in the campaign spec too (#745)
+- e2e: import the Cast once in the picture arrival test (#745)
+- fix(scene): distinguish ordinary vs cut takes, fix Reject hint, and omit empty shot note (#820)
+- fix(script): name unsent scripts and give removals their own wording (#926)
+- test(audio): the clip's measured bursts, and a first word with a pause read off the sound
+- fix(day): offer Save to Gallery when Short/Shot clip save fails (#956)
+- fix(story): keep unsaved clip on scene while still offering Save to Gallery (#956)
+- fix(cut): check cutOptions, report autopilot skips, keep foley errors (#838)
+- fix(run): kept voice used while jobs render, no cut after a first word, no babble kept
+- fix(scene): say takes stay in Recently deleted and ComfyUI output (#820)
+- fix(script): show notice when a script is only in this browser (#926)
+- fix(gallery): make favorite star button opaque with high contrast (#1084)
+- fix(day): read ?tomorrow=1 in shared Short hook so phones start tomorrow (#881)
+- fix(story): say when a finished clip or upscaled still couldn't be saved (#956, #966)
+- fix(day): cancel old cast wait, clear link id without query, and skip Shot (#951)
+- fix(film): report failed Story, still-line, and describe narration in Cut (#858)
+- fix(tray): only count plain notices toward cap and treat action/actionEvent as buttons (#963)
+- fix(cut): refuse >60 heard sounds on server and check room before making sounds (#838)
+- fix(cut): slot-limit stills/voices, retry failed narration, clear count on rebuild (#1086)
+- fix(day): follow ?character= link changes while Short stays open (#951)
+- fix(film): say which moments have no narration when a line fails (#858)
+- fix(tray): keep notices with buttons past cap and scroll expanded list (#963)
+- fix(cut): never drop stored sounds and refuse additions past 60 (#838)
+- fix(cut): loop room tones in monitor for full set length (#848)
+- fix(cut): clear stale empty error, show load count, and time out stills/voices (#1086)
+- fix(pose): prevent solo kneel cue and duo wording on solo beats (#1091)
+- docs(links): say only what the rows show (#899)
+- fix(links): Outfit waits for the linked Cast; Cut keeps the one that is open (#899)
+- test(e2e): use beatKept in first unsaved-edits poll after reload
+- fix(links): a link to a Cast's page keeps that Cast; a reload doesn't switch it (#899)
+- Gallery: a file older than the job isn’t its picture either (#750)
+- Gallery: only a lost job’s own picture goes on its old entry (#750)
+- Gallery: a lost job’s entry isn’t finished when its picture is gone
+- Gallery entries left on "Job not found" get their landed take's picture (#750)
+- A take queued again: its kept result is found under its first id too (#750)
+- A take queued again after ComfyUI restarted gets its picture in the Gallery (#750)
+
 ## [v4.91.0] - 2026-12-31
 
 - Short: an outfit, line or pose you change just before Next short or Same look replaces the Short is kept in the old Short's script (#1074).

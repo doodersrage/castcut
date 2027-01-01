@@ -21,7 +21,7 @@ import { CLIP_JOB_LABEL, type KeptClipJobTool } from '@/lib/clip/clip-jobs';
 import { pushAppToast } from '@/lib/app/toast';
 import { patchRoleplayStoryBeat, type RoleplayStoryBeat } from '@/lib/story/roleplay';
 import { addRoleplayFixedTakePatch, roleplayStillTakes } from '@/lib/story/roleplay-gallery-takes';
-import { sceneTakeNotAdded } from '@/lib/story/scene-take-notices';
+import { sceneTakeNotAdded, sceneTakeNotSaved } from '@/lib/story/scene-take-notices';
 import { SCENE_FULL, sceneFull, type SceneTakeKind } from '@/lib/story/scene-takes';
 import { loadSettingsCache } from '@/lib/settings/cache';
 
@@ -293,6 +293,21 @@ export function useStoryBeatMediaTools({
               tone: 'warning',
             });
           }
+        } else if (entry.kept && !entry.kept.promptId) {
+          const isStill = entry.tool === 'upscale';
+          const keptUrl = entry.kept.url;
+          sceneTakeNotSaved({
+            title: beat.title,
+            kind: isStill ? 'still' : 'clip',
+            what: isStill ? 'the upscaled still' : 'the new clip',
+            saveAgain: async () => {
+              const again =
+                entry.keep.media === 'still'
+                  ? await keepStillInGallery({ ...entry.keep, url: keptUrl })
+                  : await keepClipInGallery({ ...entry.keep, url: keptUrl });
+              return again.promptId;
+            },
+          });
         }
         return true;
       });

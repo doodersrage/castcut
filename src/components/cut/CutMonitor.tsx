@@ -89,6 +89,7 @@ export default function CutMonitor({
   shape,
   loaded,
   building,
+  loadProgress,
   error,
   playing,
   time,
@@ -116,6 +117,7 @@ export default function CutMonitor({
   shape: string;
   loaded: CutPreviewLoaded | null;
   building: boolean;
+  loadProgress?: { done: number; total: number } | null;
   error: string | null;
   playing: boolean;
   time: number;
@@ -205,7 +207,11 @@ export default function CutMonitor({
             role="status"
             data-testid="cut-preview-building"
           >
-            {loaded ? 'Updating…' : 'Building the cut…'}
+            {!loaded && loadProgress && loadProgress.total > 0
+              ? `Loading ${loadProgress.done} of ${loadProgress.total} clips and pictures…`
+              : loaded
+                ? 'Updating…'
+                : 'Building the cut…'}
           </span>
         ) : null}
       </div>

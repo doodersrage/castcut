@@ -70,6 +70,26 @@ describe('a kept take animated, heard and checked (shared by the page and server
     ]);
   });
 
+  it('no line, heard talking, and the next try can’t start: set aside, never kept with its babble', async () => {
+    const { s, calls, checks } = steps({
+      hearings: [{ wrong: true, transcript: 'Words nobody wrote.', talksAtSec: 0.7 }],
+      renders: [true, { ok: false, reason: 'its still is held for the adult check' }],
+    });
+    const out = await animateKeptWithChecks({ name: 'Desk', line: '', steps: s });
+    assert.equal(calls.length, 2);
+    assert.equal(out.ok, true);
+    assert.equal(out.event, 'flagged');
+    assert.equal(out.flag, CLIP_TALKED_FLAG);
+    assert.match(out.detail, /its still is held for the adult check/);
+    assert.deepEqual(out.rejected, {
+      clipUrl: '/clip-1.mp4',
+      clipPromptId: 'clip-1',
+      reason: 'talked',
+      talksAtSec: 0.7,
+    });
+    assert.deepEqual(checks, [['clip-1', { clipTalks: true, clipTalksAt: 0.7 }]]);
+  });
+
   it('heard saying something else: animated again; still wrong after the retries, flagged for review', async () => {
     const wrong = { wrong: true, transcript: 'Hellow orld' };
     const { s, calls, logs } = steps({ hearings: [wrong, wrong, wrong] });

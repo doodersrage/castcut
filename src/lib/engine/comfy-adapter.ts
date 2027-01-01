@@ -66,6 +66,7 @@ export const comfyEngineAdapter: EngineAdapter = {
       queuePosition: result.queuePosition,
       renderDurationMs: result.renderDurationMs,
       executionStartedAt: result.executionStartedAt,
+      executionEndedAt: result.executionEndedAt,
     };
   },
 

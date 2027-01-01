@@ -219,12 +219,17 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   }, [scenes, scripts]);
   // /script?script=<id> opens that script (Film Director's next actions, M5 W2).
   const locations = useLocations();
-  const [openId, setOpenId] = useState<string | null>(() => {
+  const [openId, setOpenIdState] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const id = new URLSearchParams(window.location.search).get('script')?.trim() || null;
     // ?script=import is Short's Import a script… (the import box below), not a script's id.
     return id === 'import' ? null : id;
   });
+  const openIdRef = useRef<string | null>(openId);
+  const setOpenId = useCallback((next: string | null) => {
+    openIdRef.current = next;
+    setOpenIdState(next);
+  }, []);
   const [draft, setDraft] = useState<string | null>(null);
   // What the writer handed to the box, as it wrote it: what you change before keeping it is
   // kept for the writer to learn from (writer-edits.ts).
@@ -731,22 +736,32 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         // waited for and attached to its own Cast member before the next is queued.
         if (sendComfyUi && !stands) noPlate.push(name);
         else if (sendComfyUi) {
+          const activeBefore = loadSettingsCache().shared.activeCharacterId;
           setCasting(`Rendering ${name}’s plate (${made.length + 1} of ${speakers.length})…`);
           const queued = await queueCastLookPlate({ characterId: record.id, sendComfyUi }).catch(
             () => null
           );
-          // The plate render makes its Cast the app's active one (its identity on the job): the
-          // lead goes back at once, or the page — and the next render — would be theirs.
-          const lead = getCharacter(castId);
-          if (lead) syncSharedIdentityToCast(lead);
+          // The plate render makes its Cast the app's active one (its identity on the job): put
+          // back whoever was active before, unless the user switched Cast meanwhile (#818).
+          if (loadSettingsCache().shared.activeCharacterId === record.id) {
+            const back =
+              (activeBefore ? getCharacter(activeBefore) : undefined) ?? getCharacter(castId);
+            if (back) syncSharedIdentityToCast(back);
+          }
           const pending = loadToolSettings(
             'fitting',
             DEFAULT_FITTING_TOOL_CACHE
           ).pendingOutfitPlatePromptId?.trim();
           if (queued?.result === 'queued' && pending) {
-            await waitForGalleryPromptIds([pending], { timeoutMs: 10 * 60_000, pollMs: 3000 });
+            const completed = await waitForGalleryPromptIds([pending], {
+              timeoutMs: 10 * 60_000,
+              pollMs: 3000,
+            });
             // The lead keeps Outfit's own plate; only the new member's record takes this one.
             tryAttachPendingOutfitPlate(castId);
+            if (!completed.length) {
+              noPlate.push(name);
+            }
           } else {
             noPlate.push(name);
           }
@@ -768,23 +783,27 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       unused: made.filter(part => !used.includes(part)).map(part => part.name),
       skipped,
     });
-    // A deleted script has no page to say it on.
-    (after ? setPrepareNote : setShelfNote)(
-      [
-        used.length ? `Cast now: ${used.map(part => part.name).join(', ')}.` : '',
-        noPlate.length
-          ? `No plate yet for ${noPlate.join(', ')} — make it on their Cast page (Looks).`
-          : '',
-        missed.length
-          ? `Not cast (try again): ${missed
-              .map((name, index) => `${name} (${missedWhy[index]})`)
-              .join(', ')}.`
-          : '',
-        ...meanwhile,
-      ]
-        .filter(Boolean)
-        .join(' ')
-    );
+    // A deleted script — or one no longer open — reports on the shelf, naming it (#818).
+    const sameOpen = Boolean(after) && openIdRef.current === script.id;
+    const noteText = [
+      used.length ? `Cast now: ${used.map(part => part.name).join(', ')}.` : '',
+      noPlate.length
+        ? `No plate yet for ${noPlate.join(', ')} — make it on their Cast page (Looks).`
+        : '',
+      missed.length
+        ? `Not cast (try again): ${missed
+            .map((name, index) => `${name} (${missedWhy[index]})`)
+            .join(', ')}.`
+        : '',
+      ...meanwhile,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    if (sameOpen) {
+      setPrepareNote(noteText);
+    } else if (noteText) {
+      setShelfNote(after ? `${script.name}: ${noteText}` : noteText);
+    }
     return meanwhile;
   };
 

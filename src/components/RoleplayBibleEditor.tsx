@@ -25,7 +25,7 @@ export default function RoleplayBibleEditor({
   disabled?: boolean;
   accentClass?: string;
   applyLabel?: string;
-  onApply: (bio: RoleplayBio) => void;
+  onApply: (bio: RoleplayBio, fromPaste?: boolean) => void;
   /** Each save: the pasted lines that found no field, none when every line was kept (#650). */
   onLeftOut?: (lines: string[]) => void;
 }) {
@@ -65,7 +65,7 @@ export default function RoleplayBibleEditor({
     setPersonality(bio.personality);
     setCatchphrase(bio.catchphrase ?? '');
     setError(null);
-    onApply(bio);
+    onApply(bio, true);
     onLeftOut?.(leftOut);
   };
 

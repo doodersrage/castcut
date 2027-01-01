@@ -215,7 +215,13 @@ import {
   type MissingShotOutcome,
 } from '@/lib/film/cut-missing-export';
 import type { CutProblemsAction } from '@/components/CutProblemsDialog';
-import { renderNarrationLine, renderSpokenLine } from '@/lib/film/narration-client';
+import {
+  isNarrationStopped,
+  queueLabelWithUnread,
+  renderNarrationLine,
+  renderSpokenLine,
+  sayUnreadNarration,
+} from '@/lib/film/narration-client';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
 import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
@@ -303,6 +309,9 @@ import {
 import type { FilmOutputProbe } from '@/lib/video/output-probe';
 import {
   CUT_TRACK_LABELS,
+  CUT_EFFECTS_MAX,
+  canAddCutEffect,
+  tooManyHeardEffectsMessage,
   withCutEffect,
   withMutedTracksLeftOut,
   withTrackMuted,
@@ -355,6 +364,7 @@ import {
   removeCutAddedSceneAt,
   restoreCutAddedSceneAt,
 } from '@/lib/film/cut-loss';
+import { browserRecordedFilmLeftOutNote } from '@/lib/video/cut-overlay';
 import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const EMPTY_GALLERY: ComfyGalleryEntry[] = [];
@@ -2679,6 +2689,12 @@ export function useCutRoom() {
   const setEffect = useCallback(
     (id: string, patch: Partial<CutEffect> | null, step = false) => {
       const now = stateRef.current.options;
+      if (patch !== null && !canAddCutEffect(now.sound, id)) {
+        setError(
+          `This cut already has ${CUT_EFFECTS_MAX} sounds, the limit. Remove one before adding another.`
+        );
+        return;
+      }
       commitEdit({ options: { ...now, sound: withCutEffect(now.sound, id, patch) } }, step, false);
     },
     [commitEdit]
@@ -3029,7 +3045,8 @@ export function useCutRoom() {
 
   const { updateToolSettings: updateDay } = day;
   /** Record Day narration lines not yet rendered (kept on the Day's stills, as Day does). */
-  const recordDayNarration = useCallback(async () => {
+  const readDayNarration = useCallback(async (): Promise<string[]> => {
+    const unread: string[] = [];
     const lines = applyDayNarration(unprefixed(bySource.day), slots, dayStillsRef.current).missing;
     for (const { slotId, label, line } of lines) {
       setStatus(`Recording the narration for ${label}…`);
@@ -3037,7 +3054,10 @@ export function useCutRoom() {
         line,
         speaker: dayPartnerNoun(dayCast ?? {}) === 'man' ? 'man' : 'woman',
         voiceSample: castVoiceOf(dayCast?.id)?.sample,
-      }).catch(() => undefined);
+      }).catch(error => {
+        if (!isNarrationStopped(error)) unread.push(label);
+        return undefined;
+      });
       if (!url) continue;
       const next = upsertDaySlotStill(dayStillsRef.current, {
         slotId: slotId as DaySlotId,
@@ -3048,7 +3068,11 @@ export function useCutRoom() {
       updateDay(dayStillsCachePatch(next, day.toolSettings.stillsCharacterId));
     }
     setStatus(null);
+    return unread;
   }, [bySource.day, dayCast, day.toolSettings.stillsCharacterId, slots, updateDay]);
+  const recordDayNarration = useCallback(async () => {
+    sayUnreadNarration(await readDayNarration(), false);
+  }, [readDayNarration]);
 
   /**
    * What each shot says happens, in words — its Day slot's beat and place, its Story scene, its
@@ -3198,6 +3222,12 @@ export function useCutRoom() {
       setAssembling(true);
       setError(null);
       setGuideHref(null);
+      const tooManySounds = tooManyHeardEffectsMessage(cutOptions.sound);
+      if (tooManySounds) {
+        setError(tooManySounds);
+        setAssembling(false);
+        return false;
+      }
       try {
         // Widescreen stills: Day's "widescreen film" setting or the Widen option.
         const widen =
@@ -3250,13 +3280,18 @@ export function useCutRoom() {
         }
         // Narration: Day slots' voice-over (recorded once, kept on the still); Story scenes'
         // written narration, or every scene's first sentence with Narrate on.
-        if (withDay) await recordDayNarration();
+        let unreadNarration = withDay ? await readDayNarration() : [];
+        const narrated = applyDayNarration(
+          unprefixed(picked.filter(shot => splitCutRoomKey(shot.key).source === 'day')),
+          slots,
+          dayStillsRef.current
+        );
         const dayNarrated = new Map(
-          applyDayNarration(
-            unprefixed(picked.filter(shot => splitCutRoomKey(shot.key).source === 'day')),
-            slots,
-            dayStillsRef.current
-          ).shots.map(shot => [cutRoomKey('day', shot.key), shot])
+          narrated.shots.map(shot => [cutRoomKey('day', shot.key), shot])
+        );
+        // (Every moment's line is read: one left out of this film isn't missed in it.)
+        unreadNarration = unreadNarration.filter(label =>
+          narrated.missing.some(line => line.label === label)
         );
         // The lines this cut still needs read, read by the server (stage 1, narration lines): one
         // at a time, each kept there as it finishes, so a page closed halfway loses none. What it
@@ -3311,7 +3346,11 @@ export function useCutRoom() {
             url = await renderNarrationLine({
               line,
               speaker: storyMan ? 'man' : 'woman',
-            }).catch(() => undefined);
+            }).catch(error => {
+              if (!isNarrationStopped(error) && !unreadNarration.includes(shot.title))
+                unreadNarration.push(shot.title);
+              return undefined;
+            });
             if (url) keepReadLine(narrationKey, url);
           }
           if (url)
@@ -3417,7 +3456,11 @@ export function useCutRoom() {
             if (url && keptReadCut(said.text, cacheKey, before)) url = undefined;
             if (!url) {
               setStatus(`Reading ${shot.title}’s line…`);
-              const read = await renderSpokenLine(input).catch(() => undefined);
+              const read = await renderSpokenLine(input).catch(error => {
+                if (!isNarrationStopped(error) && !unreadNarration.includes(shot.title))
+                  unreadNarration.push(shot.title);
+                return undefined;
+              });
               url = read?.url;
               seconds = read?.seconds;
               if (url) keepReadLine(cacheKey, url);
@@ -3565,7 +3608,11 @@ export function useCutRoom() {
               url = await renderNarrationLine({
                 line,
                 speaker: leadMan ? 'woman' : 'man',
-              }).catch(() => undefined);
+              }).catch(error => {
+                if (!isNarrationStopped(error) && !unreadNarration.includes(shot.title))
+                  unreadNarration.push(shot.title);
+                return undefined;
+              });
               if (url) keepReadLine(describeKey, url);
             }
             if (url) {
@@ -3696,7 +3743,11 @@ export function useCutRoom() {
           onProgress: progress => setStatus(progress.label),
         };
         if (queueAs) {
-          await queueCutFilmRender({ ...assembleInput, label: queueAs });
+          await queueCutFilmRender({
+            ...assembleInput,
+            label: queueLabelWithUnread(queueAs, unreadNarration),
+          });
+          sayUnreadNarration(unreadNarration, true);
           setStatus(
             `${queueAs} is in the render queue — it renders on the server, so this page can be closed; it waits there to download.`
           );
@@ -3704,6 +3755,7 @@ export function useCutRoom() {
           return true;
         }
         const result = await assembleAndStampFilm(assembleInput);
+        sayUnreadNarration(unreadNarration, true);
         downloadFilmBlob(result.blob, result.filename);
         if (result.stemsZip) {
           downloadFilmBlob(
@@ -3797,15 +3849,27 @@ export function useCutRoom() {
           .join('');
         // The missing shots' notes, then "Made with {profile}." last (#495).
         const missingTail = missingNotes.length ? ` ${missingNotes.join(' ')}` : '';
+        const browserLeftOut =
+          result.encodePath !== 'server'
+            ? browserRecordedFilmLeftOutNote({
+                hasOverlays: picked.some(shot =>
+                  Boolean(cutOptions.shotEdits?.shots?.[shot.key]?.pipUrl?.trim())
+                ),
+                hasLogo: Boolean(cutOptions.logoUrl?.trim()),
+              })
+            : null;
+        const statusNotes = browserLeftOut
+          ? `${notes}${notes ? ' · ' : ' · '}${browserLeftOut}`
+          : notes;
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
           cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.${missingTail} Made with ${madeWith}.`
+            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${statusNotes}) and started the download.${missingTail} Made with ${madeWith}.`
             : !cast
-              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail} Made with ${madeWith}.`
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail} Made with ${madeWith}.`
               : result.reason === 'too-large'
-                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail} Made with ${madeWith}.`
-                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail} Made with ${madeWith}.`
+                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail} Made with ${madeWith}.`
+                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail} Made with ${madeWith}.`
         );
         markOnboardingFirstPlayCampaign();
         // The first-cut burst is the guide's ("Guide me through the steps", guide-me.ts).
@@ -3856,7 +3920,7 @@ export function useCutRoom() {
       dayCast,
       options,
       readEncodeServer,
-      recordDayNarration,
+      readDayNarration,
       sceneCast,
       filmScriptName,
       shared.activeLookId,

@@ -47,6 +47,25 @@ describe('a one-sentence line said twice, by its sound (the flagship, 2026-11-16
     assert.equal(singleLineSaidTwice(b([0.4, 1.9]), 'How many books do you own?'), false);
   });
 
+  it('a first word, a pause, then the rest is the line said once: nothing is cut off after the word', () => {
+    // As speechBursts read a clip that said “Well, … here we go again.” and was ended after “Well,”.
+    const spans = [{ startSec: 3.3, endSec: 3.66 }, { startSec: 4.12, endSec: 5.02 }];
+    assert.equal(singleLineSaidTwice(spans, 'Well, here we go again.'), false);
+    // The whole line, then the whole line again: still twice.
+    const twice = [{ startSec: 0.5, endSec: 1.6 }, { startSec: 2.4, endSec: 3.5 }];
+    assert.equal(singleLineSaidTwice(twice, 'Well, here we go again.'), true);
+  });
+
+  it('the same off the sound: a short first word, a gap, the rest', () => {
+    const s = clip(5, 1, 1.36);
+    for (let i = Math.round(1.86 * RATE); i < 2.8 * RATE; i += 1) s[i] = 0.3 * Math.sin(i * 0.7);
+    const bursts = speechBursts(s, RATE);
+    assert.equal(bursts.length, 2);
+    assert.equal(singleLineSaidTwice(bursts, 'Well, here we go again.'), false);
+    // The same sound for a line of one word is that word twice.
+    assert.equal(singleLineSaidTwice(bursts, 'Well?'), true);
+  });
+
   it('reads bursts off the sound: a breath inside a sentence is one, a gap is two', () => {
     const s = clip(5, 0.5, 1.5);
     for (let i = Math.round(1.7 * RATE); i < 1.9 * RATE; i += 1) s[i] = 0.3 * Math.sin(i * 0.7);

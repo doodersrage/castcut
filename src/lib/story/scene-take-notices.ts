@@ -47,6 +47,18 @@ export function sceneTakeNotAdded(input: {
   return lost;
 }
 
+/** Notice with a "Save to the Gallery" button when a finished clip or still couldn't be saved (#956, #966). */
+export function sceneTakeNotSaved(input: {
+  title: string;
+  kind: SceneTakeKind;
+  what: string;
+  saveAgain: () => Promise<string | undefined>;
+}): string {
+  const lost = `“${input.title}”: ${input.what} couldn't be saved to the Gallery.`;
+  offerSave(lost, input.saveAgain);
+  return lost;
+}
+
 function offerSave(text: string, saveAgain: () => Promise<string | undefined>): void {
   let saving = false;
   const save = async () => {

@@ -185,39 +185,64 @@ type Media = {
   bed: HTMLAudioElement | null;
 };
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Could not load a still.'));
-    image.src = url;
-  });
+/** Media loading at once per kind: the browser's few connections a host are held by buffering media. */
+const VIDEO_LOADS_AT_ONCE = 4;
+const IMAGE_LOADS_AT_ONCE = 4;
+const AUDIO_LOADS_AT_ONCE = 4;
+/** A clip, still or narration line that hasn't loaded by then has failed (rather than leaving the preview building). */
+const VIDEO_LOAD_TIMEOUT_MS = 60_000;
+const IMAGE_LOAD_TIMEOUT_MS = VIDEO_LOAD_TIMEOUT_MS;
+const AUDIO_LOAD_TIMEOUT_MS = VIDEO_LOAD_TIMEOUT_MS;
+
+function createLoadSlot(max: number): () => Promise<() => void> {
+  let running = 0;
+  const queue: Array<() => void> = [];
+  return () =>
+    new Promise(resolve => {
+      const take = () => {
+        running += 1;
+        let released = false;
+        resolve(() => {
+          if (released) return;
+          released = true;
+          running -= 1;
+          queue.shift()?.();
+        });
+      };
+      if (running < max) take();
+      else queue.push(take);
+    });
 }
 
-/** Clips loading at once: the browser's few connections a host are held by buffering media. */
-const VIDEO_LOADS_AT_ONCE = 4;
-/** A clip that hasn't loaded by then has failed (rather than leaving the preview building). */
-const VIDEO_LOAD_TIMEOUT_MS = 60_000;
-let videoLoadsRunning = 0;
-const videoLoadQueue: Array<() => void> = [];
+const videoLoadSlot = createLoadSlot(VIDEO_LOADS_AT_ONCE);
+const imageLoadSlot = createLoadSlot(IMAGE_LOADS_AT_ONCE);
+const audioLoadSlot = createLoadSlot(AUDIO_LOADS_AT_ONCE);
 
-/** One slot of VIDEO_LOADS_AT_ONCE: its release lets the next waiting load start. */
-function videoLoadSlot(): Promise<() => void> {
-  return new Promise(resolve => {
-    const take = () => {
-      videoLoadsRunning += 1;
-      let released = false;
-      resolve(() => {
-        if (released) return;
-        released = true;
-        videoLoadsRunning -= 1;
-        videoLoadQueue.shift()?.();
-      });
-    };
-    if (videoLoadsRunning < VIDEO_LOADS_AT_ONCE) take();
-    else videoLoadQueue.push(take);
-  });
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  const release = await imageLoadSlot();
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      const timer = window.setTimeout(() => {
+        image.onload = null;
+        image.onerror = null;
+        image.src = '';
+        reject(new Error('A still took too long to load.'));
+      }, IMAGE_LOAD_TIMEOUT_MS);
+      image.crossOrigin = 'anonymous';
+      image.onload = () => {
+        window.clearTimeout(timer);
+        resolve(image);
+      };
+      image.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('Could not load a still.'));
+      };
+      image.src = url;
+    });
+  } finally {
+    release();
+  }
 }
 
 /**
@@ -266,14 +291,32 @@ function loadVideo(url: string): Promise<HTMLVideoElement> {
   );
 }
 
-function loadAudio(url: string): Promise<HTMLAudioElement> {
-  return new Promise((resolve, reject) => {
-    const audio = new Audio();
-    audio.preload = 'auto';
-    audio.onloadedmetadata = () => resolve(audio);
-    audio.onerror = () => reject(new Error('Could not load a narration line.'));
-    audio.src = url;
-  });
+async function loadAudio(url: string): Promise<HTMLAudioElement> {
+  const release = await audioLoadSlot();
+  try {
+    return await new Promise<HTMLAudioElement>((resolve, reject) => {
+      const audio = new Audio();
+      const timer = window.setTimeout(() => {
+        audio.onloadedmetadata = null;
+        audio.onerror = null;
+        audio.removeAttribute('src');
+        audio.load();
+        reject(new Error('A narration line took too long to load.'));
+      }, AUDIO_LOAD_TIMEOUT_MS);
+      audio.preload = 'auto';
+      audio.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        resolve(audio);
+      };
+      audio.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('Could not load a narration line.'));
+      };
+      audio.src = url;
+    });
+  } finally {
+    release();
+  }
 }
 
 /** What a build depends on — a change rebuilds the live preview. */
@@ -308,6 +351,30 @@ function buildSignature(shots: KeyedShot[], value: FilmCutOptionsValue, titles: 
   });
 }
 
+/**
+ * How the monitor plays one placed sound effect at `local = t - effect.atSec` (#848).
+ * A looped sound with a set length repeats for the whole `lengthSec` (even before metadata
+ * loads) and fades out over its last second, matching `effectsFilterParts` in the export.
+ */
+export function effectPlaybackPlan(
+  effect: { muted?: boolean; lengthSec?: number; loop?: boolean },
+  local: number,
+  fileDuration: number
+): { active: boolean; loop: boolean; length: number; targetTime: number | null; tailFade: number } {
+  const hasDuration = Number.isFinite(fileDuration) && fileDuration > 0;
+  const loop = Boolean(effect.loop && effect.lengthSec);
+  const fileLength = hasDuration ? fileDuration : 5;
+  const length = loop
+    ? effect.lengthSec!
+    : effect.lengthSec
+      ? Math.min(fileLength, effect.lengthSec)
+      : fileLength;
+  const tailFade = effect.lengthSec ? Math.min(1, Math.max(0, length - local)) : 1;
+  const active = !effect.muted && local >= 0 && local < length;
+  const targetTime = loop ? (hasDuration ? local % fileDuration : null) : local;
+  return { active, loop, length, targetTime, tailFade };
+}
+
 export function useCutPreview(input: {
   shots: KeyedShot[];
   value: FilmCutOptionsValue;
@@ -326,6 +393,7 @@ export function useCutPreview(input: {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loaded, setLoaded] = useState<CutPreviewLoaded | null>(null);
   const [building, setBuilding] = useState(true);
+  const [loadProgress, setLoadProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -372,10 +440,13 @@ export function useCutPreview(input: {
     builtOnce.current = true;
     let cancelled = false;
     setBuilding(true);
+    setLoadProgress(null);
+    const showProgress = !loaded;
     const run = async () => {
       try {
         const edited = applyCutShotEdits(shots, value.shotEdits);
         if (edited.length === 0) throw new Error('No shots in the cut.');
+        if (!cancelled) setError(null);
         const prepared = await prepareCutShots(edited, {
           length: value.length,
           beatSnap: value.beatSnap,
@@ -418,8 +489,21 @@ export function useCutPreview(input: {
             shot.kind === 'clip' ? [{ url: shot.url, entryId: shot.entryId }] : []
           )
         ).catch(() => new Map<string, boolean | null>());
+        const totalToLoad =
+          framed.shots.length +
+          framed.shots.filter(shot => Boolean(shot.narrationUrl?.trim())).length;
+        let doneToLoad = 0;
+        const bump = () => {
+          if (!showProgress) return;
+          doneToLoad += 1;
+          if (!cancelled)
+            setLoadProgress({ done: Math.min(doneToLoad, totalToLoad), total: totalToLoad });
+        };
+        if (showProgress && !cancelled)
+          setLoadProgress(totalToLoad > 0 ? { done: 0, total: totalToLoad } : null);
+        const clipLoad = (url: string) => cachedVideo(url).finally(bump);
         const clipLoads = await Promise.allSettled(
-          framed.shots.map(shot => (shot.kind === 'clip' ? cachedVideo(shot.url) : null))
+          framed.shots.map(shot => (shot.kind === 'clip' ? clipLoad(shot.url) : null))
         );
         const unloaded = new Set<number>();
         clipLoads.forEach((result, index) => {
@@ -445,6 +529,7 @@ export function useCutPreview(input: {
             const image = await cachedImage(shot.url).catch(() => null);
             if (image) images.set(index, image);
             else stillsUnloaded.add(index);
+            bump();
           })
         );
         // Shot numbers as the shot list counts them (the prepared shots can differ from it).
@@ -454,25 +539,32 @@ export function useCutPreview(input: {
           const at = key ? listKeys.indexOf(key) : -1;
           return (at >= 0 ? at : index) + 1;
         };
-        const clipNotice = unloadedMediaNotice({
-          clips: [...unloaded].map(shotNumber),
-          stills: [...stillsUnloaded].map(shotNumber),
-        });
-        // A line that will not load is left out, as the encode leaves it out.
+        // A line that will not load is left out, as the encode leaves it out, and named in the notice.
         const voices = new Map<number, HTMLAudioElement>();
+        const voicesUnloaded = new Set<number>();
         await Promise.all(
           played.map(async (shot, index) => {
             const url = shot.narrationUrl?.trim();
             if (!url) return;
             let pending = audioCache.current.get(url);
             if (!pending) {
-              pending = loadAudio(url).catch(() => null);
+              pending = loadAudio(url).catch(() => {
+                audioCache.current.delete(url);
+                return null;
+              });
               audioCache.current.set(url, pending);
             }
             const audio = await pending;
             if (audio) voices.set(index, audio);
+            else voicesUnloaded.add(index);
+            bump();
           })
         );
+        const clipNotice = unloadedMediaNotice({
+          clips: [...unloaded].map(shotNumber),
+          stills: [...stillsUnloaded].map(shotNumber),
+          voices: [...voicesUnloaded].map(shotNumber),
+        });
         const clipSecs = played.map((shot, index) => {
           const duration = videos.get(index)?.duration;
           return shot.kind === 'clip' && duration && Number.isFinite(duration) ? duration : null;
@@ -540,7 +632,10 @@ export function useCutPreview(input: {
         if (!cancelled)
           setError(err instanceof Error ? err.message : 'Could not load the preview.');
       } finally {
-        if (!cancelled) setBuilding(false);
+        if (!cancelled) {
+          setBuilding(false);
+          setLoadProgress(null);
+        }
       }
     };
     const timer = window.setTimeout(
@@ -1278,14 +1373,19 @@ export function useCutPreview(input: {
           players.set(effect.id, audio);
         }
         const local = t - effect.atSec;
-        // Its length once known; until then, a few seconds.
-        const fileLength = Number.isFinite(audio.duration) ? audio.duration : 5;
-        // A set length (a temp-music cue) stops it there, faded over its last second.
-        const length = effect.lengthSec ? Math.min(fileLength, effect.lengthSec) : fileLength;
-        const tailFade = effect.lengthSec ? Math.min(1, Math.max(0, length - local)) : 1;
-        if (!effect.muted && local >= 0 && local < length && t < loaded.timeline.totalSec) {
-          audio.volume = Math.min(1, normalizeEffectLevel(effect.level)) * gain.effects * tailFade;
-          if (Math.abs(audio.currentTime - local) > 0.3) audio.currentTime = local;
+        const plan = effectPlaybackPlan(effect, local, audio.duration);
+        if (audio.loop !== plan.loop) audio.loop = plan.loop;
+        if (plan.active && t < loaded.timeline.totalSec) {
+          audio.volume =
+            Math.min(1, normalizeEffectLevel(effect.level)) * gain.effects * plan.tailFade;
+          if (plan.targetTime !== null) {
+            const diff = Math.abs(audio.currentTime - plan.targetTime);
+            const wrapped =
+              plan.loop && Number.isFinite(audio.duration) && audio.duration > 0
+                ? Math.min(diff, audio.duration - diff)
+                : diff;
+            if (wrapped > 0.3) audio.currentTime = plan.targetTime;
+          }
           if (running && audio.paused) void playMetered(audio).catch(() => undefined);
           if (!running && !audio.paused) audio.pause();
         } else if (!audio.paused) {
@@ -1606,6 +1706,7 @@ export function useCutPreview(input: {
     shape,
     loaded,
     building,
+    loadProgress,
     error,
     playing,
     time,

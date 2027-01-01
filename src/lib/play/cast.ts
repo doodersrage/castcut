@@ -189,6 +189,42 @@ export function castNameKeptNote(characterId: string): string {
   return ` “${wanted}” is another Cast’s name, so this Cast is still called “${character.name}”.`;
 }
 
+/** A Cast's names before a pasted or rewritten bible: what "Put back" restores (#730, #743). */
+export type CastNames = Pick<CharacterRecord, 'name' | 'characterName'> & { bioName?: string };
+
+export const castNamesOf = (character: CharacterRecord): CastNames => ({
+  name: character.name,
+  characterName: character.characterName,
+  bioName: character.bio?.name,
+});
+
+/**
+ * The Cast's names as they were; the bible keeps everything else. Undefined when nothing was put
+ * back: the Cast is gone, or another Cast has the name by now.
+ */
+export function putCastNameBack(
+  characterId: string,
+  names: CastNames
+): CharacterRecord | undefined {
+  const character = getCharacter(characterId);
+  if (!character || nameIsTaken(names.name, character.id, loadCharacters())) return undefined;
+  upsertCharacter({
+    ...character,
+    name: names.name,
+    characterName: names.characterName,
+    ...(character.bio
+      ? {
+          bio: {
+            ...character.bio,
+            name: names.bioName || names.characterName || names.name,
+          },
+        }
+      : {}),
+    looks: looksOf(character),
+  });
+  return getCharacter(character.id);
+}
+
 /** The new Cast gets the photo's own address, not one that all Casts' photos had. */
 const photoUrl = (url: string | undefined, filename: string | undefined) =>
   plateUrl(url, filename) || undefined;

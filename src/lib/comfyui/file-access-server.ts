@@ -95,6 +95,11 @@ export function comfyFileAllowed(
   );
 }
 
+/** A file in ComfyUI's input folder itself: no `[output]` suffix or `..` that leads elsewhere. */
+function plainInputFile(file: ComfyFileRef): boolean {
+  return file.type === 'input' && !/\[|\.\./.test(`${file.subfolder ?? ''}/${file.filename ?? ''}`);
+}
+
 /** The asker's own recent jobs, looked up when one of their outputs has no record yet. */
 const lastLookup = new Map<string, number>();
 const LOOKUP_EVERY_MS = 10_000;
@@ -325,11 +330,15 @@ export async function resolveComfyFileAccessFor(
       // Someone's job still in flight may have written it before its outputs were recorded (a
       // server run reads its job's status about once a second): looked up, and while any is in
       // flight a file no one can be traced to is no one's to open yet — never the
-      // administrator's by default.
-      const inFlight = comfyJobsInFlight({
-        now: options.now ?? Date.now(),
-        comfyUrl: options.comfyUrl,
-      });
+      // administrator's by default. A job writes no inputs: an old one (a voice kept before
+      // owners were recorded) would otherwise be refused for as long as anything renders, which
+      // a Scene run always does.
+      const inFlight = plainInputFile(file)
+        ? []
+        : comfyJobsInFlight({
+            now: options.now ?? Date.now(),
+            comfyUrl: options.comfyUrl,
+          });
       if (inFlight.length) {
         await lookUpJobOutputs(
           inFlight,
