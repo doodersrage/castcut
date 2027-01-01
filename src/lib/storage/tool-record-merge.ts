@@ -414,23 +414,46 @@ export function withOpenCastShort<T extends object>(tools: T, openCast: string):
 /** The Casts whose Short has, or once had, its script (`shortLinkedFor`). */
 const castsLinked = (day: Rec): string[] => stringList(day.shortLinkedFor);
 
+/** When this Cast's Short last went into its script, 0 when it isn't linked to one of theirs. */
+const inScriptAt = (entry: Rec, cast: string): number => {
+  const link = isRec(entry.shortLink) ? entry.shortLink : undefined;
+  if (!link || !textOf(link.scriptId) || textOf(link.castId) !== cast) return 0;
+  return typeof link.syncedAt === 'number' && Number.isFinite(link.syncedAt) ? link.syncedAt : 0;
+};
+
 /**
- * `mine` with the other side's Shorts it has none of: those put away there, and the one open there,
- * put away for its Cast. The open board and every Short `mine` has for a Cast stay as they are.
+ * A Short put away here is an older copy of `theirs`: written into its script there since. (When it
+ * was put away says nothing: an old copy can be opened and put away again.) One that never had a
+ * script here is older too, unless it has pictures, which could be its own.
+ */
+function isOlderCopy(here: Rec, theirs: Rec, cast: string, hadScript: boolean): boolean {
+  const [had, now] = [inScriptAt(here, cast), inScriptAt(theirs, cast)];
+  if (had || !now) return now > had;
+  return !hadScript && !(Array.isArray(here.stills) && here.stills.length);
+}
+
+/**
+ * `mine` with the other side's Shorts it has none of, or only an older copy of put away: those put
+ * away there, and the one open there, put away for its Cast. The open board stays as it is.
  * `openCast` is the Cast open on `mine`'s side: a board of words alone doesn't say whose it is.
  */
 function withOtherShorts(mine: Rec, theirs: Rec, openCast: string): Rec {
   const have = isRec(mine.parkedDays) ? mine.parkedDays : {};
   const open = boardCast(mine) || (boardIsLeftOver(mine) ? '' : openCast);
-  const lacks = (cast: string) => Boolean(cast) && cast !== open && !Object.hasOwn(have, cast);
+  const linkedHere = castsLinked(mine);
+  const wants = (cast: string, entry: Rec) => {
+    if (!cast || cast === open) return false;
+    const here = Object.hasOwn(have, cast) ? have[cast] : undefined;
+    return !isRec(here) || isOlderCopy(here, entry, cast, linkedHere.includes(cast));
+  };
   const added: Rec = {};
   for (const [cast, entry] of Object.entries(isRec(theirs.parkedDays) ? theirs.parkedDays : {})) {
-    if (lacks(cast) && isRec(entry)) added[cast] = entry;
+    if (isRec(entry) && wants(cast, entry)) added[cast] = entry;
   }
   const cast = boardCast(theirs);
   const linked = isRec(theirs.shortLink) && textOf(theirs.shortLink.castId) === cast;
   const hasStills = Array.isArray(theirs.stills) && theirs.stills.length > 0;
-  if (lacks(cast) && (linked || hasStills || boardPlan(theirs))) {
+  if (wants(cast, theirs) && (linked || hasStills || boardPlan(theirs))) {
     // When it was last changed isn't known: older than any that says so.
     const entry: Rec = { at: 0 };
     for (const field of PUT_AWAY_SHORT_FIELDS) {
@@ -442,11 +465,10 @@ function withOtherShorts(mine: Rec, theirs: Rec, openCast: string): Rec {
   if (!Object.keys(added).length) return mine;
   const next: Rec = { ...mine, parkedDays: { ...have, ...added } };
   // A script of theirs deleted on purpose isn't made again when their Short is opened here.
-  const linkedFor = castsLinked(mine);
   const more = castsLinked(theirs).filter(
-    id => Object.hasOwn(added, id) && !linkedFor.includes(id)
+    id => Object.hasOwn(added, id) && !linkedHere.includes(id)
   );
-  if (more.length) next.shortLinkedFor = [...linkedFor, ...more];
+  if (more.length) next.shortLinkedFor = [...linkedHere, ...more];
   return next;
 }
 
@@ -513,7 +535,7 @@ export function withOnlyTheirRecords<T extends object>(
   const had = isRec(day.parkedDays) ? day.parkedDays : {};
   const now = isRec(joined.parkedDays) ? joined.parkedDays : {};
   const comesIn = (cast: unknown) =>
-    typeof cast === 'string' && Object.hasOwn(now, cast) && !Object.hasOwn(had, cast);
+    typeof cast === 'string' && Object.hasOwn(now, cast) && now[cast] !== had[cast];
   const other: Rec = { ...theirs };
   for (const { tool, field, removedField } of TOOL_RECORD_LISTS) {
     const from = other[tool];

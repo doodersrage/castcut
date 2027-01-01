@@ -453,6 +453,104 @@ describe('two browsers with different Casts keep every Short', () => {
     }
   });
 
+  for (const lora of [false, true]) {
+    const way = { lora, script: true };
+    /** What a browser that has nothing yet gets from the server, by Cast. */
+    const gets = async (app: Modules) => {
+      await close(app, 'aside');
+      disks.delete('new');
+      await start(app, 'new');
+      const words = Object.fromEntries(
+        ['mia', 'nora'].map(id => {
+          open(app, id);
+          return [id, morning(app)];
+        })
+      );
+      return words;
+    };
+
+    /** A page left open: in step with the server since it started. */
+    const page = async (app: Modules, browser: string) => {
+      await load(app, browser);
+      app.pushes.markSettingsSyncedWithServer();
+    };
+
+    it(`both know both Casts, each edits its own: an older copy put away here never replaces the newer one: ${name(way)}`, async () => {
+      const app = await begin();
+      await fill(app, 'A', ['nora', 'mia'], way);
+      await start(app, 'A');
+      await save(app);
+      await close(app, 'A');
+      disks.set('B', structuredClone(disks.get('A')!));
+      // Two pages left open: neither starts again between its saves.
+      for (const round of [1, 2, 3]) {
+        for (const [browser, id] of [
+          ['A', 'mia'],
+          ['B', 'nora'],
+        ] as const) {
+          ahead += MINUTE;
+          await page(app, browser);
+          editMorning(app, id, `${id} ${round}`);
+          await save(app);
+          await close(app, browser);
+        }
+        assert.deepEqual(await gets(app), { mia: `mia ${round}`, nora: `nora ${round}` });
+      }
+      // And each has the other's newer one after its next start.
+      for (const browser of ['A', 'B', 'A']) {
+        ahead += 10 * MINUTE;
+        await start(app, browser);
+        await save(app);
+        for (const id of ['mia', 'nora']) {
+          open(app, id);
+          assert.equal(morning(app), `${id} 3`, `${id} in ${browser}`);
+        }
+        await close(app, browser);
+      }
+      assert.deepEqual(await gets(app), { mia: 'mia 3', nora: 'nora 3' });
+    });
+
+    it(`put away here before it had its script, edited in the other since: the newer one stays: ${name(way)}`, async () => {
+      const app = await begin();
+      await fill(app, 'B', [], way);
+      await load(app, 'B');
+      open(app, 'mia');
+      writeWordsOnly(app, 'mia');
+      await close(app, 'B');
+      disks.set('A', structuredClone(disks.get('B')!));
+      await page(app, 'A');
+      editMorning(app, 'mia', 'mia 1');
+      await save(app);
+      await close(app, 'A');
+      ahead += MINUTE;
+      await page(app, 'B');
+      open(app, 'nora');
+      write(app, 'nora', way);
+      await save(app);
+      assert.deepEqual(await gets(app), { mia: 'mia 1', nora: 'nora pours tea, morning' });
+    });
+  }
+
+  it('pictures put away here without a script stay, also when the other browser has a script for her', async () => {
+    const app = await begin();
+    const way = { lora: false, script: false };
+    await fill(app, 'A', ['mia'], { ...way, script: true });
+    await start(app, 'A');
+    await save(app);
+    await close(app, 'A');
+    ahead += MINUTE;
+    await fill(app, 'B', ['mia', 'nora'], way);
+    await load(app, 'B');
+    app.pushes.markSettingsSyncedWithServer();
+    await save(app);
+    openEach(app, ['mia'], way);
+    const stored = server.store.get('settings-cache') as Stored;
+    assert.equal(
+      (stored.tools.day?.parkedDays?.mia as { shortLink?: unknown } | undefined)?.shortLink,
+      undefined
+    );
+  });
+
   it('the open cut edited in both within a minute: a start leaves the one here, the next save keeps both', async () => {
     const app = await begin();
     const cutHere = () => app.cache.loadSettingsCache().tools.cut as Record<string, unknown>;
