@@ -809,11 +809,14 @@ export type SavedWorkPushResult =
  * Push the settings and studio extras now and wait (Gallery "Where it's used", 2026-12-10): a
  * lookup on the server must see the edit made a moment ago, not wait for the debounce. The
  * page-exit flush can't be awaited and its keepalive body is capped at 64 KB.
+ * `restored`: it is a backup just restored, whose Shorts go over newer ones on the server.
  */
-export async function pushSavedWorkNow(): Promise<SavedWorkPushResult> {
+export async function pushSavedWorkNow({
+  restored = false,
+}: { restored?: boolean } = {}): Promise<SavedWorkPushResult> {
   if (!isSettingsSyncedWithServer()) return { pushed: false, reason: 'not-synced' };
   const [settingsOk, extrasOk] = await Promise.all([
-    syncNamespaceToServer('settings-cache', loadSettingsCache()),
+    syncNamespaceToServer('settings-cache', loadSettingsCache(), Date.now, { restored }),
     syncNamespaceToServer('studio-extras', collectStudioExtras()),
   ]);
   if (settingsOk) clearSettingsPushPending();

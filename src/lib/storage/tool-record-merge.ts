@@ -436,15 +436,17 @@ function isOlderCopy(here: Rec, theirs: Rec, cast: string, hadScript: boolean): 
  * `mine` with the other side's Shorts it has none of, or only an older copy of put away: those put
  * away there, and the one open there, put away for its Cast. The open board stays as it is.
  * `openCast` is the Cast open on `mine`'s side: a board of words alone doesn't say whose it is.
+ * `restored`: `mine` is a restored backup, older on purpose, so only Shorts it has none of come in.
  */
-function withOtherShorts(mine: Rec, theirs: Rec, openCast: string): Rec {
+function withOtherShorts(mine: Rec, theirs: Rec, openCast: string, restored: boolean): Rec {
   const have = isRec(mine.parkedDays) ? mine.parkedDays : {};
   const open = boardCast(mine) || (boardIsLeftOver(mine) ? '' : openCast);
   const linkedHere = castsLinked(mine);
   const wants = (cast: string, entry: Rec) => {
     if (!cast || cast === open) return false;
     const here = Object.hasOwn(have, cast) ? have[cast] : undefined;
-    return !isRec(here) || isOlderCopy(here, entry, cast, linkedHere.includes(cast));
+    if (!isRec(here)) return true;
+    return !restored && isOlderCopy(here, entry, cast, linkedHere.includes(cast));
   };
   const added: Rec = {};
   for (const [cast, entry] of Object.entries(isRec(theirs.parkedDays) ? theirs.parkedDays : {})) {
@@ -472,17 +474,20 @@ function withOtherShorts(mine: Rec, theirs: Rec, openCast: string): Rec {
   return next;
 }
 
-/** `openCast`: the Cast open on `primary`'s side ({@link withOtherShorts}). */
+/** `openCast` is the Cast open on `primary`'s side; `restored` as in {@link withOtherShorts}. */
 export function withMergedToolRecords<T extends object | undefined | null>(
   primary: T,
   other: object | undefined | null,
-  openCast = ''
+  openCast = '',
+  restored = false
 ): T {
   if (!isRec(primary) || !isRec(other)) return primary;
   let next: Rec | null = null;
   if (isRec(other.day)) {
     // A side without Short's settings hasn't removed any: the other's are taken whole.
-    const day = isRec(primary.day) ? withOtherShorts(primary.day, other.day, openCast) : other.day;
+    const day = isRec(primary.day)
+      ? withOtherShorts(primary.day, other.day, openCast, restored)
+      : other.day;
     if (day !== primary.day) next = { ...primary, day };
   }
   for (const spec of TOOL_EDIT_LINEAGES) {
@@ -587,14 +592,16 @@ function removedByMerge(
  */
 export function withMergedSettingsRecords<T extends Record<string, unknown>>(
   incoming: T,
-  stored: unknown
+  stored: unknown,
+  restored = false
 ): T {
   const storedTools = isRec(stored) ? stored.tools : undefined;
   if (!isRec(storedTools)) return incoming;
   const tools = withMergedToolRecords(
     isRec(incoming.tools) ? incoming.tools : undefined,
     storedTools,
-    isRec(incoming.shared) ? textOf(incoming.shared.activeCharacterId) : ''
+    isRec(incoming.shared) ? textOf(incoming.shared.activeCharacterId) : '',
+    restored
   );
   return tools === incoming.tools || !tools ? incoming : { ...incoming, tools };
 }

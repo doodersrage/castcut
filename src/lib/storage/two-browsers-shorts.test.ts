@@ -20,13 +20,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return reply(input, init);
   }
   if (offline) throw new TypeError('Failed to fetch');
-  const { namespace, data } = JSON.parse(String(init.body));
+  const { namespace, data, restored } = JSON.parse(String(init.body));
   const stored = server.store.get(namespace);
   if (namespace === 'settings-cache') settingsSaves += 1;
   server.store.set(
     namespace,
     namespace === 'settings-cache'
-      ? withMergedSettingsRecords(data, stored)
+      ? withMergedSettingsRecords(data, stored, restored === true)
       : namespace === 'studio-extras'
         ? mergeStudioExtrasPush(data, (stored ?? {}) as Record<string, unknown>)
         : data
@@ -531,7 +531,7 @@ describe('two browsers with different Casts keep every Short', () => {
     });
   }
 
-  it('pictures put away here without a script stay, also when the other browser has a script for her', async () => {
+  it('pictures put away here without a script stay, also when the other browser has a script for them', async () => {
     const app = await begin();
     const way = { lora: false, script: false };
     await fill(app, 'A', ['mia'], { ...way, script: true });
@@ -764,6 +764,35 @@ describe('a start adds what only the server has, also when both copies have the 
       assert.deepEqual(shortsOnServer().sort(), ['ivy', 'mia', 'nora']);
       noraIsHere(app, way);
     });
+
+    for (const first of [false, true]) {
+      it(`a restored backup's older put-away Short goes over the server's newer one${first ? ', also when a plain save went first' : ''}: ${name(way)}`, async () => {
+        const app = await begin();
+        const { exportStudioBackup, importStudioBackup } = await import('./studio-backup');
+        await fill(app, 'A', ['mia', 'ivy'], way);
+        await start(app, 'A');
+        await save(app);
+        const file = structuredClone(exportStudioBackup());
+        ahead += 60 * MINUTE;
+        open(app, 'mia');
+        write(app, 'mia', way, 'changed since');
+        open(app, 'ivy');
+        await save(app);
+        ahead += MINUTE;
+        if (first) {
+          // The save every change schedules, sent before the restore's own.
+          importStudioBackup(file as Parameters<typeof importStudioBackup>[0]);
+          await save(app);
+        }
+        await restore(app, file);
+        for (const browser of ['A', 'new']) {
+          ahead += MINUTE;
+          if (browser === 'new') disks.delete('new');
+          await start(app, browser);
+          openEach(app, ['mia'], way);
+        }
+      });
+    }
 
     it(`a page left open saves over another browser's new Short: ${name(way)}`, async () => {
       const app = await begin();

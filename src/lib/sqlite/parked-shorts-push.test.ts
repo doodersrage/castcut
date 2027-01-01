@@ -57,4 +57,30 @@ describe('Shorts put away in two browsers, saved on the server', () => {
     assert.deepEqual(stored.parkedDays.ada, { at: 0, ...openShort('ada') });
     assert.equal(stored.parkedDays.bea.slots[0].sceneHints, 'bea');
   });
+
+  it('an older put-away copy takes the newer one, but not when it comes from a restored backup', async () => {
+    const { POST, PUT } = await import('../../app/api/storage/route');
+    const link = (syncedAt: number) => ({ castId: 'eve', scriptId: 'eve-script', fingerprint: 'f', syncedAt });
+    const push = async (words: string, syncedAt: number, more = {}) => {
+      const eve = { at: 1, slots: [{ id: 'morning', sceneHints: words }], shortLink: link(syncedAt) };
+      const data = { shared: {}, tools: { day: { parkedDays: { eve } } }, updatedAt: syncedAt };
+      const response = await POST(
+        new Request('http://x/api/storage', {
+          method: 'POST',
+          body: JSON.stringify({ namespace: 'settings-cache', data, ...more }),
+        })
+      );
+      assert.equal(response.status, 200);
+      const read = await PUT(
+        new Request('http://x/api/storage?namespace=settings-cache', { method: 'PUT' })
+      );
+      const stored = (await read.json()).data;
+      assert.equal('restored' in stored, false);
+      return stored.tools.day.parkedDays.eve.slots[0].sceneHints;
+    };
+    assert.equal(await push('newer', 200), 'newer');
+    assert.equal(await push('older', 100), 'newer');
+    assert.equal(await push('older', 100, { restored: 'yes' }), 'newer');
+    assert.equal(await push('older', 100, { restored: true }), 'older');
+  });
 });

@@ -1,5 +1,8 @@
 - Short: two browsers with different Casts open no longer lose each other's Shorts. The open one and all that were put away are kept, here and on the server. Opening a Cast shows their own Short.
 - A put-away Short that is older here than in the other browser takes the newer one, whichever browser saves. Which is newer goes by when its words last went into its script.
+- If two browsers made different Shorts of the same Cast, the one that went into its script last is shown. The other one's shots and their pictures stay on Shot, and its script stays on Script.
+- A new picture alone doesn't make a Short the newer one: until that Short is opened, its put-away copy can show the picture from before. A picture that arrives just before you open another Cast, in a browser with an older copy of that Short, can drop off the Short. It stays in the Gallery.
+- Restoring a backup still brings back the file's Shorts, also where the server has newer ones.
 - If the same Cast's Short is open and changed in both browsers, the one saved last still replaces the other, as before. A Short with only words, no pictures and no script yet, can also still be lost when another browser has a different Cast open. So can a Short waiting under "Bring back the short you had" in the browser that saved first.
 - A Short you emptied before it had a script can come back at the next start.
 - Restoring a backup no longer removes Shorts, Shots and scripts the server still has: Shorts that aren't in the file are put away beside the restored ones. The page now reloads by itself once the backup is saved here and on the server. If the page hasn't loaded the server's data yet, or the server can't be reached, nothing is restored and the page says what to do.

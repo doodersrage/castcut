@@ -49,7 +49,7 @@ async function saveEverything(): Promise<boolean> {
 async function sendEverything(): Promise<boolean> {
   if ((await serverKeepsData()) === false) return true;
   const { pushSavedWorkNow } = await import('./auto-storage-sync');
-  return (await pushSavedWorkNow()).pushed;
+  return (await pushSavedWorkNow({ restored: true })).pushed;
 }
 
 /** What `run` says; false when it breaks off or takes longer than `limitMs`. */
