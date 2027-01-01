@@ -3368,6 +3368,44 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
     }
   });
 
+  it('approved by you while its still is checked: its clip stays, and What it did says so', async () => {
+    for (const when of ['before', 'meanwhile']) {
+      let saves = 1;
+      let tool: { scenes: Array<{ takes: Array<Record<string, unknown>> }> } = { scenes: [] };
+      const { run, animated, take } = await waitingRun(
+        (n, state) => {
+          tool = state.sceneTool as never;
+          return n >= 3 && n <= 5 ? 'pending' : null;
+        },
+        {
+          hearClip: wrongOnce(),
+          savedScenes: () => {
+            if (!tool.scenes.length) return null;
+            const saved = structuredClone(tool);
+            const first = saved.scenes[0]!.takes[0]!;
+            if (when === 'meanwhile' && first.clipUrl) first.review = 'approved';
+            return { ...saved, stamp: (saves += 1) };
+          },
+        },
+        tool => {
+          withLine(tool as never);
+          if (when === 'before') {
+            (tool.scenes[0]!.takes as Array<Record<string, unknown>>)[0]!.review = 'approved';
+          }
+        }
+      );
+      const stays = when === 'meanwhile';
+      assert.equal(run.state, 'done');
+      assert.equal(take.review, 'approved');
+      assert.deepEqual(animated, stays ? ['s1', 's2'] : ['s1', 's2', 's1']);
+      assert.match(take.clipUrl ?? '', stays ? /clip-s1-1\.mp4/ : /clip-s1-3\.mp4/);
+      const said = run.log.filter(entry =>
+        /you approved it meanwhile — its clip stays, not made again$/.test(entry.detail ?? '')
+      );
+      assert.equal(said.length, stays ? 1 : 0);
+    }
+  });
+
   it('a clip set aside stays aside when the page saves meanwhile, and is made again after the check', async () => {
     for (const let_go of [true, false]) {
       let saves = 1;

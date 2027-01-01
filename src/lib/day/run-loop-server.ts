@@ -1434,9 +1434,12 @@ export async function runSceneRunOnServer(
    * Clips not made (or not made again) only because their still was waiting for its adult check
    * just then, by Scene: the run goes on with its other shots and makes each once the check lets
    * its still go. Each once. `clipUrl`: the clip it has meanwhile (one that was to be made again).
-   * `flagged`: what To check said of the Scene before.
+   * `flagged`: what To check said of the Scene before. `approved`: you had approved the take then.
    */
-  const clipWaits = new Map<string, { takeId: string; clipUrl?: string; flagged?: string }>();
+  const clipWaits = new Map<
+    string,
+    { takeId: string; clipUrl?: string; flagged?: string; approved?: boolean }
+  >();
   const clipWaited = new Set<string>();
   let clipWaitPolls = 0;
   /** The first clip whose still was let go; 'waits' while one may still be. */
@@ -1554,10 +1557,11 @@ export async function runSceneRunOnServer(
       )
     );
     if (stillWaited && animating && !clipWaited.has(`${sceneId}\u0000${animating}`)) {
-      const clipUrl = sceneOf(sceneId)?.takes.find(take => take.id === animating)?.clipUrl;
+      const waiting = sceneOf(sceneId)?.takes.find(take => take.id === animating);
       clipWaits.set(sceneId, {
         takeId: animating,
-        ...(clipUrl ? { clipUrl } : {}),
+        ...(waiting?.clipUrl ? { clipUrl: waiting.clipUrl } : {}),
+        ...(waiting?.review === 'approved' ? { approved: true } : {}),
         ...(flaggedBefore ? { flagged: flaggedBefore } : {}),
       });
     }
@@ -2102,6 +2106,19 @@ export async function runSceneRunOnServer(
       const take = scene?.takes.find(entry => entry.id === wait.takeId);
       const madeSince = take?.clipUrl && take.clipUrl !== wait.clipUrl;
       if (read === 'deleted' || !scene || scene.keptTakeId !== wait.takeId || madeSince) {
+        continue;
+      }
+      // Approved by you since the wait began: the clip it has is the one you saw, and it stays.
+      if (take?.clipUrl && take.review === 'approved' && !wait.approved) {
+        setRun(
+          withRunLog(runOf()!, {
+            at: now(),
+            sceneId,
+            event: 'animated',
+            detail: `${scene.name}: you approved it meanwhile — its clip stays, not made again`,
+          })
+        );
+        emit({ scene });
         continue;
       }
       // No clip wanted any more (place only now, its line gone): what was said of it stays. Asked
