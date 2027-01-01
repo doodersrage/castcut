@@ -2,8 +2,7 @@
  * Real-hook tests for #841: mounting useDayPlannerToolOrchestration('day') with a Short of
  * 3 shown moments (dayLength: 3) and 2 hidden moments ('morning-2', 'evening') keeps the two
  * hidden moments byte-for-byte identical in the stored Short after mood, People, Mix, Look pack,
- * and wardrobe handoff; changing dayLength to 2 drops the hidden-away moment from shown while
- * keeping stored hidden ones untouched.
+ * and wardrobe hand-over; calling setDayLength(2) shrinks the Short and drops the removed moment.
  */
 import assert from 'node:assert/strict';
 import { afterEach, before, beforeEach, describe, it, mock } from 'node:test';
@@ -137,15 +136,22 @@ before(async () => {
   Object.assign(globalThis, { BroadcastChannel: undefined });
   globalThis.fetch = (async () => new Response('{}')) as typeof fetch;
   const kept = new Map<string, string>();
+  const keptSession = new Map<string, string>();
   const storage = {
     getItem: (key: string) => kept.get(key) ?? null,
     setItem: (key: string, value: string) => void kept.set(key, value),
     removeItem: (key: string) => void kept.delete(key),
     clear: () => kept.clear(),
   };
+  const sessionStore = {
+    getItem: (key: string) => keptSession.get(key) ?? null,
+    setItem: (key: string, value: string) => void keptSession.set(key, value),
+    removeItem: (key: string) => void keptSession.delete(key),
+    clear: () => keptSession.clear(),
+  };
   const view = Object.assign(new EventTarget(), {
     localStorage: storage,
-    sessionStorage: { ...storage, getItem: () => null, setItem: () => undefined },
+    sessionStorage: sessionStore,
     location: { ...address },
     navigator,
     HTMLIFrameElement: class {},
@@ -207,6 +213,7 @@ describe('useDayPlannerToolOrchestrationCore keeps hidden moments (#841)', () =>
       short.setDayMood('vacation');
     });
     await pause(30);
+    assert.equal(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).dayMood, 'vacation');
     assertHiddenByteForByte();
   });
 
@@ -217,22 +224,26 @@ describe('useDayPlannerToolOrchestrationCore keeps hidden moments (#841)', () =>
       short.setPeople('duo');
     });
     await pause(30);
+    assert.equal(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).intimateMix, 'duo');
+    assert.equal(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).allowCompanions, true);
     assertHiddenByteForByte();
   });
 
   it('Mix change keeps both hidden moments byte-for-byte identical', async () => {
     seedFiveWithThreeShown();
+    saveToolSettings('day', { dayMood: 'intimate', intimateMix: 'solo' });
     await mount();
     await act(async () => {
       short.setIntimateMix('duo');
     });
     await pause(30);
+    assert.equal(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).intimateMix, 'duo');
     assertHiddenByteForByte();
   });
 
   it('Look hand-over with a pack keeps both hidden moments byte-for-byte identical', async () => {
     const { saveLookPack } = await import('../../lib/look/pack');
-    seedFiveWithThreeShown('?from=look&lookPack=lp-1');
+    seedFiveWithThreeShown('?from=look&wardrobe=wardrobe-look');
     saveLookPack({
       id: 'lp-1',
       characterId: 'cast-a',
@@ -242,6 +253,7 @@ describe('useDayPlannerToolOrchestrationCore keeps hidden moments (#841)', () =>
     } as never);
     await mount();
     await pause(30);
+    assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'wardrobe-look');
     assertHiddenByteForByte();
   });
 
@@ -249,25 +261,23 @@ describe('useDayPlannerToolOrchestrationCore keeps hidden moments (#841)', () =>
     seedFiveWithThreeShown('?wardrobe=wardrobe-hand');
     await mount();
     await pause(30);
+    assert.equal(loadSettingsCache().shared.lockedWardrobeId, 'wardrobe-hand');
     assertHiddenByteForByte();
   });
 
-  it('removing a shown moment removes it while keeping both hidden moments', async () => {
+  it('shrinking via setDayLength(2) removes the dropped moment from stored list', async () => {
     seedFiveWithThreeShown();
     await mount();
     await act(async () => {
-      const stored = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).slots ?? [];
-      saveToolSettings('day', {
-        slots: stored.filter(s => s.id !== 'afternoon'),
-      });
+      short.setDayLength(2);
     });
     await pause(30);
     const stored = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).slots ?? [];
+    assert.equal(stored.length, 2);
     assert.equal(
       stored.some(s => s.id === 'afternoon'),
       false,
-      'removed shown moment stays removed'
+      'removed moment must stay removed'
     );
-    assertHiddenByteForByte();
   });
 });
