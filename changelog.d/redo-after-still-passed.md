@@ -1,0 +1,2 @@
+- Short and Shot runs on the server: a clip that has to be made again while its picture's check isn't finished is now made again once it is. Before, the run kept the first clip, even when the check took only seconds.
+- A clip set aside because it talked no longer comes back into the film on its own when the page saves at the same moment.

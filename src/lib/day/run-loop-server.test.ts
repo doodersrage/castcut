@@ -3324,6 +3324,139 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
     assert.equal(run.flagged?.s1, undefined);
   });
 
+  const wrongOnce = () => {
+    let heard = 0;
+    return async (kept: { clipPromptId?: string } | null) =>
+      kept?.clipPromptId?.startsWith('clip-s1') && (heard += 1) === 1
+        ? { wrong: true, transcript: 'Words nobody wrote.' }
+        : { wrong: false };
+  };
+  const withLine = (tool: { scenes: Array<Record<string, unknown>> }) => {
+    const scene = tool.scenes[0]!;
+    scene.slot = { ...(scene.slot as object), line: 'The kettle is on.' };
+  };
+
+  it('a clip that didn’t say its line, its still checked just then: made again afterwards, the check asked for', async () => {
+    const asked: unknown[] = [];
+    const { run, animated, take } = await waitingRun(
+      n => (n >= 3 && n <= 5 ? 'pending' : null),
+      { hearClip: wrongOnce(), askStillCheck: (still: unknown) => asked.push(still) },
+      withLine as never
+    );
+    assert.deepEqual(animated, ['s1', 's2', 's1']);
+    assert.match(take.clipUrl ?? '', /clip-s1-3\.mp4/);
+    assert.equal(take.clipFailed, undefined);
+    assert.equal(run.flagged?.s1, undefined);
+    assert.equal(run.outcomes?.s1, 'landed');
+    assert.deepEqual(asked[0], { promptId: 's1-t', url: '/s1.png' });
+    assert.ok(run.log.some(entry => /its clip is made again now$/.test(entry.detail ?? '')));
+  });
+
+  it('the same, refused or never answered: its earlier clip stays, never made again', async () => {
+    for (const answer of ['withheld', 'pending']) {
+      const asked: unknown[] = [];
+      const { run, animated, take } = await waitingRun(
+        n => (n >= 3 ? answer : null),
+        { hearClip: wrongOnce(), askStillCheck: (still: unknown) => asked.push(still) },
+        withLine as never
+      );
+      assert.equal(run.state, 'done');
+      assert.deepEqual(animated, ['s1', 's2']);
+      assert.match(take.clipUrl ?? '', /clip-s1-1\.mp4/);
+      assert.ok(run.flagged?.s1, 'on To check');
+      assert.equal(asked.length > 0, answer === 'pending');
+    }
+  });
+
+  it('a clip set aside stays aside when the page saves meanwhile, and is made again after the check', async () => {
+    for (const let_go of [true, false]) {
+      let saves = 1;
+      let tool: { scenes: unknown[] } = { scenes: [] };
+      const { run, animated, take } = await waitingRun(
+        (n, state) => {
+          tool = state.sceneTool as typeof tool;
+          return n >= 3 && (n <= 5 || !let_go) ? 'pending' : null;
+        },
+        {
+          hearClip: wrongOnce(),
+          // The page saves again and again, and has the clip but not yet that it was set aside.
+          savedScenes: () =>
+            tool.scenes.length ? { ...structuredClone(tool), stamp: (saves += 1) } : null,
+        }
+      );
+      assert.equal(run.state, 'done');
+      assert.deepEqual(animated, let_go ? ['s1', 's2', 's1'] : ['s1', 's2']);
+      assert.equal(take.rejectedClip?.reason, let_go ? undefined : 'talked');
+      assert.equal(Boolean(take.clipUrl), let_go);
+    }
+  });
+
+  for (const owner of [null, 'alice']) {
+    for (const stored of ['clear', 'withheld', 'none'] as const) {
+      it(`by the lists themselves, sign-in ${owner ? 'on' : 'off'}: the page files the still’s pass as its clip renders, the server’s own answer ${stored}`, async () => {
+        const { askServerStillCheck, serverStillHold } = await import('./run-clip-adult-server');
+        const { upsertGalleryEntries } = await import('../sqlite/gallery');
+        const { adultReleasesIdle } = await import('../adult/adult-release-server');
+        const { gateFileKey, writeGateVerdict } = await import('../adult/server-verdict-server');
+        const { sha256Hex } = await import('../gallery/adult-seal-server');
+        const id = `redo-${owner ?? 'all'}-${stored}`;
+        const file = { filename: `${id}.png`, subfolder: '', type: 'output' };
+        const url = `/api/comfyui/view?${new URLSearchParams(file)}`;
+        const bytes = new TextEncoder().encode(`the picture ${id}`);
+        const seen: (string | undefined)[] = [];
+        const inner = globalThis.fetch;
+        const { animated, take } = await waitingRun(
+          () => null,
+          {
+            sleep: () => adultReleasesIdle(),
+            hearClip: wrongOnce(),
+            animate: async ({ sceneId }: { sceneId: string }) => {
+              seen.push(serverStillHold(owner, { promptId: id, url })?.state);
+              if (seen.length === 1) {
+                const through = globalThis.fetch;
+                globalThis.fetch = (async (...args: Parameters<typeof fetch>) =>
+                  String(args[0] instanceof Request ? args[0].url : args[0]).includes(`${id}.png`)
+                    ? new Response(bytes, { headers: { 'content-type': 'image/png' } })
+                    : through(...args)) as typeof fetch;
+                if (stored !== 'none') {
+                  writeGateVerdict(gateFileKey(file)!, sha256Hex(bytes), stored, ['age', 'bare'], 'answered');
+                }
+                upsertGalleryEntries(owner ?? '', [
+                  {
+                    id: `row-${id}`,
+                    promptId: id,
+                    prompt: 'p',
+                    status: 'completed',
+                    queuedAt: 1,
+                    images: [file],
+                    adultCheck: { state: 'passed', at: 1, sha256: sha256Hex(bytes) },
+                  },
+                ]);
+              }
+              return { promptId: `clip-${sceneId}-${seen.length}`, endPoseNote: '' };
+            },
+            stillHeld: (still: { promptId?: string; url?: string }) => serverStillHold(owner, still),
+            askStillCheck: (still: { promptId?: string; url?: string }) =>
+              askServerStillCheck(owner, still),
+          },
+          tool => {
+            withLine(tool as never);
+            tool.scenes.splice(1);
+            Object.assign(tool.scenes[0]!, {
+              takes: [{ id, promptId: id, imageUrl: url, at: 1 }],
+              keptTakeId: id,
+            });
+          }
+        );
+        assert.equal(globalThis.fetch, inner);
+        assert.deepEqual(animated, []);
+        // Made again only on the server's own yes; never while it is held.
+        assert.deepEqual(seen, stored === 'clear' ? [undefined, undefined] : [undefined]);
+        assert.match(take.clipUrl ?? '', stored === 'clear' ? /clip-s1-2/ : /clip-s1-1/);
+      });
+    }
+  }
+
   it('made afterwards and talking on every try: set aside and recorded as any such clip is', async () => {
     const { run, take } = await waitingRun(asked => (asked <= 3 ? 'pending' : null), {
       hearClip: async (kept: { clipPromptId?: string } | null) =>
