@@ -1,5 +1,7 @@
 'use client';
 
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+
 type NarrationLineInput = {
   line: string;
   speaker: 'woman' | 'man';
@@ -43,6 +45,45 @@ export async function renderSpokenLine(
     ...(typeof json.seconds === 'number' && json.seconds > 0 ? { seconds: json.seconds } : {}),
     ...(json.cutShort === true ? { cutShort: true } : {}),
   };
+}
+
+/** Whether a line isn't read because someone stopped it in ComfyUI (ComfyJobInterruptedError). */
+export function isNarrationStopped(error: unknown): boolean {
+  return error instanceof Error && error.message.endsWith('was stopped in ComfyUI.');
+}
+
+const joinMoments = (all: string[]) =>
+  all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all.join('');
+
+/** A queued film's name in the render queue, and in the notice once it is made (#858). */
+export function queueLabelWithUnread(label: string, unread: string[]): string {
+  if (!unread.length) return label;
+  const named = `${label} (no narration for ${joinMoments(unread)})`;
+  // The queue keeps 80 characters (cut-render-queue-server.ts).
+  if (named.length <= 80) return named;
+  const compact = ` (no narration for ${unread.length === 1 ? 'a moment' : `${unread.length} moments`})`;
+  return `${label.slice(0, Math.max(0, 80 - compact.length))}${compact}`;
+}
+
+/**
+ * Says which moments have no narration because their line couldn't be read, once a film is made
+ * (`inFilm`) or after Record narration. Empties `unread` so it is said once (#858).
+ */
+export function sayUnreadNarration(unread: string[], inFilm: boolean): void {
+  const missed = unread.splice(0);
+  if (!missed.length) return;
+  const [their, it] = missed.length === 1 ? ['its line', 'it'] : ['their lines', 'them'];
+  pushSystemTrayMessage({
+    text: [
+      inFilm
+        ? `The film has no narration for ${joinMoments(missed)}: ${their} couldn't be read.`
+        : `The narration for ${joinMoments(missed)} couldn't be read.`,
+      `${inFilm ? `Cut the film again to read ${it}` : `Record ${it} again`}; lines already read are kept.`,
+    ].join(' '),
+    tone: 'warning',
+    always: true,
+    ttlMs: 0,
+  });
 }
 
 /** Render one narration line (POST /api/film/narration); its ComfyUI audio view URL. */
