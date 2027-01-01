@@ -71,12 +71,9 @@ export default function RemovedBatchTargetNotice({
     <ToolSection title="Scheduled batch" id="settings-removed-batch">
       <p className="text-sm text-[var(--text-secondary)]">
         Your scheduled batch is set to the Adult generator, which was removed from Castcut, so it no
-        longer runs. Its settings are kept. Turn it off to stop the reminders.
+        longer runs. Its settings are kept. Turn it off to clear this notice.
       </p>
-      <StepButton
-        disabledReason={busy ? 'Turning it off…' : undefined}
-        onClick={() => void turnOff()}
-      >
+      <StepButton loading={busy} onClick={() => void turnOff()}>
         Turn off the scheduled batch
       </StepButton>
       {problem ? (

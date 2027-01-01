@@ -49,6 +49,26 @@ describe('Castcut does not offer the Adult generator, with the adult setting on'
     assert.equal(navLinksFromInstalledPlugins([other]).length, 1, 'another plugin stays');
   });
 
+  it('signing in: a page remembered from before is skipped, also as a link', async () => {
+    const { resolveLandingRoute } = await import('../app/last-tool-route');
+    assert.equal(resolveLandingRoute({ remembered: PAGE }), '/dashboard');
+    assert.equal(resolveLandingRoute({ explicitNext: `${PAGE}?a=1`, remembered: '/cut' }), '/cut');
+  });
+
+  it('the Dashboard: neither as the last tool nor as a draft; other work stays', async () => {
+    const { resumableWork } = await import('../app/last-tool-route');
+    const gone = { href: PAGE, label: 'Adult generator', preview: 'words' };
+    assert.deepEqual(resumableWork({ lastRoute: PAGE, draft: gone }), {
+      lastRoute: null,
+      draft: null,
+    });
+    const other = { ...gone, href: '/refine' };
+    assert.deepEqual(resumableWork({ lastRoute: '/cut', draft: other }), {
+      lastRoute: '/cut',
+      draft: other,
+    });
+  });
+
   it('the palette: not in its list, nor as a page visited before', async () => {
     const palette = await import('@/components/command-palette/useCommandPaletteData');
     let items: CommandItem[] = [];

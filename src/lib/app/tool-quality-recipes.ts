@@ -260,7 +260,10 @@ export function normalizeToolQualityRecipe(value: unknown): ToolQualityRecipe | 
   };
 }
 
-/** By id: a saved list holds the built-in ones too, no longer marked as such. */
+/**
+ * By id: a saved list holds the built-in ones too, no longer marked as such. One saved with changes
+ * under a built-in id is left out as well; it stays saved.
+ */
 const isNsfwGeneratorSeed = (recipe: ToolQualityRecipe) =>
   SUGGESTED_TOOL_QUALITY_RECIPES.some(
     seed => seed.id === recipe.id && seed.toolIds?.includes(NSFW_GENERATOR_PLUGIN_ID)
