@@ -98,27 +98,42 @@ export default function FilmCutShotList({
   const keys = ordered.map(shot => shot.key);
   // A shot's colour copied (Copy in its colour panel), to paste on another or on all.
   const [copiedGrade, setCopiedGrade] = useState<ShotGrade | null>(null);
+  // Every change builds on the edits as they are by then, not as this list was drawn: another
+  // change made since (a trim being typed) stays (#851).
+  const orderNow = (now?: CutShotEdits) => orderedCutShots(shots, now).map(shot => shot.key);
   const patchShot = (key: string, patch: NonNullable<CutShotEdits['shots']>[string]) =>
-    onChange({
-      ...edits,
-      order: keys,
+    onChange(now => ({
+      ...now,
+      order: orderNow(now),
       shots: {
+        // Edits of shots that left the cut go; one added since this list was drawn stays.
         ...Object.fromEntries(
-          Object.entries(edits?.shots ?? {}).filter(([shotKey]) => known.has(shotKey))
+          Object.entries(now?.shots ?? {}).filter(
+            ([shotKey]) => known.has(shotKey) || !edits?.shots?.[shotKey]
+          )
         ),
-        [key]: { ...edits?.shots?.[key], ...patch },
+        [key]: { ...now?.shots?.[key], ...patch },
       },
-    });
+    }));
+  const move = (key: string, delta: -1 | 1) =>
+    onChange(now => ({
+      ...now,
+      order: moveCutShot(orderNow(now), key, delta),
+    }));
 
   /** A picture read for a shot's corner, on the edits as they are by then. */
   const placePicture = (key: string, url: string) =>
     onChange(now => {
       const own = now?.shots?.[key];
       // It replaces a clip cutaway (and keeps its window).
-      const picture = { pipUrl: url, pipCorner: own?.pipCorner ?? 'tr', pipKind: undefined };
+      const picture = {
+        pipUrl: url,
+        pipCorner: own?.pipCorner ?? 'tr',
+        pipKind: undefined,
+      };
       return {
         ...now,
-        order: now?.order ?? keys,
+        order: now?.order ?? orderNow(now),
         shots: { ...now?.shots, [key]: { ...own, ...picture } },
       };
     });
@@ -135,7 +150,7 @@ export default function FilmCutShotList({
   const moveByKey = (shot: KeyedShot, delta: -1 | 1) => {
     const next = moveCutShot(keys, shot.key, delta);
     if (next === keys) return;
-    onChange({ ...edits, order: next });
+    move(shot.key, delta);
     refocusKey.current = shot.key;
     setAnnouncement(`${shot.title} moved to ${next.indexOf(shot.key) + 1} of ${next.length}`);
   };
@@ -186,7 +201,10 @@ export default function FilmCutShotList({
                 // Dropped on a later row: land after it; on an earlier one: before it.
                 const from = keys.indexOf(moved);
                 const before = from < index ? (keys[index + 1] ?? null) : shot.key;
-                onChange({ ...edits, order: moveCutShotBefore(keys, moved, before) });
+                onChange(now => ({
+                  ...now,
+                  order: moveCutShotBefore(orderNow(now), moved, before),
+                }));
               }}
               data-active={activeKey === shot.key ? 'true' : undefined}
               className={`flex items-start gap-2 rounded-[var(--radius-md)] border bg-[var(--bg-elevated)] p-1.5 text-xs ${
@@ -310,7 +328,9 @@ export default function FilmCutShotList({
                           className="w-14 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-[var(--text-primary)]"
                           value={edit?.holdSec ?? shot.holdSec ?? 2.5}
                           onChange={event =>
-                            patchShot(shot.key, { holdSec: Number(event.target.value) })
+                            patchShot(shot.key, {
+                              holdSec: Number(event.target.value),
+                            })
                           }
                         />
                         s
@@ -384,7 +404,9 @@ export default function FilmCutShotList({
                               value={edit?.[field] ?? (field === 'moveFrom' ? 'whole' : 'centre')}
                               data-testid={`${testIdPrefix}-shot-${field === 'moveFrom' ? 'move-from' : 'move-to'}-${shot.key}`}
                               onChange={event =>
-                                patchShot(shot.key, { [field]: event.target.value as CutFraming })
+                                patchShot(shot.key, {
+                                  [field]: event.target.value as CutFraming,
+                                })
                               }
                             >
                               {CUT_FRAMINGS.map(framing => (
@@ -409,7 +431,9 @@ export default function FilmCutShotList({
                           data-testid={`${testIdPrefix}-shot-volume-${shot.key}`}
                           onChange={event => {
                             const next = Number(event.target.value);
-                            patchShot(shot.key, { volume: next === 1 ? undefined : next });
+                            patchShot(shot.key, {
+                              volume: next === 1 ? undefined : next,
+                            });
                           }}
                         >
                           <option value="1">as recorded</option>
@@ -432,7 +456,9 @@ export default function FilmCutShotList({
                             data-testid={`${testIdPrefix}-shot-speed-${shot.key}`}
                             onChange={event => {
                               const next = clipSpeed(Number(event.target.value));
-                              patchShot(shot.key, { speed: next === 1 ? undefined : next });
+                              patchShot(shot.key, {
+                                speed: next === 1 ? undefined : next,
+                              });
                             }}
                           >
                             {CLIP_SPEEDS.map(speed => (
@@ -474,7 +500,9 @@ export default function FilmCutShotList({
                             checked={edit?.reverse === true}
                             data-testid={`${testIdPrefix}-shot-reverse-${shot.key}`}
                             onChange={event =>
-                              patchShot(shot.key, { reverse: event.target.checked || undefined })
+                              patchShot(shot.key, {
+                                reverse: event.target.checked || undefined,
+                              })
                             }
                           />
                           <span title="Play this clip backwards (in the cut; the monitor plays it forwards)">
@@ -500,7 +528,9 @@ export default function FilmCutShotList({
                               data-testid={`${testIdPrefix}-shot-${field === 'soundLeadSec' ? 'sound-lead' : 'sound-tail'}-${shot.key}`}
                               onChange={event => {
                                 const next = Number(event.target.value);
-                                patchShot(shot.key, { [field]: next > 0 ? next : undefined });
+                                patchShot(shot.key, {
+                                  [field]: next > 0 ? next : undefined,
+                                });
                               }}
                             >
                               <option value="0">no</option>
@@ -559,16 +589,19 @@ export default function FilmCutShotList({
                       copied={copiedGrade}
                       onCopy={grade => setCopiedGrade(grade)}
                       onPasteAll={() =>
-                        onChange({
-                          ...edits,
-                          order: keys,
+                        onChange(now => ({
+                          ...now,
+                          order: orderNow(now),
                           shots: Object.fromEntries(
                             keys.map(key => [
                               key,
-                              { ...edits?.shots?.[key], grade: copiedGrade ?? undefined },
+                              {
+                                ...now?.shots?.[key],
+                                grade: copiedGrade ?? undefined,
+                              },
                             ])
                           ),
-                        })
+                        }))
                       }
                       {...(onMatchTo
                         ? {
@@ -599,11 +632,11 @@ export default function FilmCutShotList({
                           className={SHOT_CARD_MENU_ITEM_CLASS}
                           data-testid={`${testIdPrefix}-shot-poster-${shot.key}`}
                           onClick={() =>
-                            onChange({
-                              ...edits,
-                              order: keys,
+                            onChange(now => ({
+                              ...now,
+                              order: orderNow(now),
                               poster: isPoster ? undefined : { key: shot.key },
-                            })
+                            }))
                           }
                         >
                           {isPoster ? '✓ Poster' : 'Use as poster'}
@@ -651,14 +684,14 @@ export default function FilmCutShotList({
                           data-testid={`${testIdPrefix}-shot-poster-at-${shot.key}`}
                           onChange={event => {
                             const value = Number(event.target.value);
-                            onChange({
-                              ...edits,
-                              order: keys,
+                            onChange(now => ({
+                              ...now,
+                              order: orderNow(now),
                               poster: {
                                 key: shot.key,
                                 ...(Number.isFinite(value) && value >= 0 ? { atSec: value } : {}),
                               },
-                            });
+                            }));
                           }}
                         />
                         s
@@ -673,7 +706,7 @@ export default function FilmCutShotList({
                   variant="icon"
                   disabled={disabled || index === 0}
                   aria-label={`Move ${shot.title} earlier`}
-                  onClick={() => onChange({ ...edits, order: moveCutShot(keys, shot.key, -1) })}
+                  onClick={() => move(shot.key, -1)}
                 >
                   ↑
                 </Button>
@@ -682,7 +715,7 @@ export default function FilmCutShotList({
                   disabled={disabled || index === ordered.length - 1}
                   aria-label={`Move ${shot.title} later`}
                   data-testid={`${testIdPrefix}-shot-down-${shot.key}`}
-                  onClick={() => onChange({ ...edits, order: moveCutShot(keys, shot.key, 1) })}
+                  onClick={() => move(shot.key, 1)}
                 >
                   ↓
                 </Button>
@@ -733,9 +766,20 @@ function ClipTrimInputs({
   // it is emptied, would put its digits in front of the next one. A trim changed by anything else
   // (Undo) shows as it is now.
   type Side = 'trimStartSec' | 'trimEndSec';
-  const shown = { trimStartSec: range.start, trimEndSec: range.end ?? full ?? '' };
-  const [typing, setTyping] = useState<{ key: Side; text: string; trim?: number } | null>(null);
-  const edited = (key: Side) => ({ key, text: String(shown[key]), trim: edit?.[key] });
+  const shown = {
+    trimStartSec: range.start,
+    trimEndSec: range.end ?? full ?? '',
+  };
+  const [typing, setTyping] = useState<{
+    key: Side;
+    text: string;
+    trim?: number;
+  } | null>(null);
+  const edited = (key: Side) => ({
+    key,
+    text: String(shown[key]),
+    trim: edit?.[key],
+  });
   if (typing && typing.trim !== edit?.[typing.key]) setTyping(edited(typing.key));
   const field = (key: Side) => ({
     value: typing?.key === key ? typing.text : shown[key],
