@@ -11,6 +11,7 @@ import { parseLlmRequestOptions } from '@/lib/llm/request-options';
 import { apiError, apiJson, apiMethodNotAllowed } from '@/lib/api/response';
 import { llmForPictures } from '@/lib/adult/held-picture-llm-server';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
+import { studioOnlyRoute } from '@/lib/server/studio-only-route';
 
 export const runtime = 'nodejs';
 
@@ -84,4 +85,4 @@ export async function GET() {
 }
 
 /** The LLM call stops when the page goes away (issue #142). */
-export const POST = stopsWithPage(handlePost);
+export const POST = studioOnlyRoute(stopsWithPage(handlePost));

@@ -6,6 +6,7 @@
 
 import { COMFYUI_SETTINGS_SECTIONS, type ComfyUiSettingsSectionId } from './comfyui-nav';
 import { SETTINGS_TABS, settingsTabHref, type SettingsTab } from './nav';
+import { APP_HAS_PLAY } from '../app/profile';
 import { UI_LABELS } from '../app/ui-labels';
 
 export type SettingsSearchEntry = {
@@ -222,7 +223,9 @@ const TAB_KEYWORDS: Record<SettingsTab, string> = {
   overview: 'health status ready heal server env readiness checks',
   llm: 'language model ollama openai vision text provider api key',
   comfyui: 'comfy engine connection models workflows queue loras nodes',
-  automation: 'webhooks schedule batch timer avoided tokens words',
+  automation: APP_HAS_PLAY
+    ? 'webhooks avoided tokens words'
+    : 'webhooks schedule batch timer avoided tokens words',
   advanced: 'recipes shootout usage storage sync compare',
   data: 'backup export import restore gallery storage reset',
   storage: 'disk space size usage free full cache temp per film cast clear clean thumbnails',
@@ -261,7 +264,11 @@ export function buildSettingsSearchEntries(): SettingsSearchEntry[] {
       .join(' '),
     tab: tab.id,
   }));
-  return [...FIELD_ENTRIES, ...sections, ...tabs];
+  // Scheduled scene batches are set up in Prompt Studio only (they run Generate).
+  const fields = APP_HAS_PLAY
+    ? FIELD_ENTRIES.filter(entry => entry.id !== 'scheduled-batch')
+    : FIELD_ENTRIES;
+  return [...fields, ...sections, ...tabs];
 }
 
 /** Every word of the query appears somewhere in the entry (label, subtitle, keywords). */

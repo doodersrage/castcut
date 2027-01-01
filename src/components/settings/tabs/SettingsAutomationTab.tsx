@@ -110,8 +110,10 @@ export default function SettingsAutomationTab({
     <>
       <ToolSection title="Automation hub">
         <p className="text-sm text-[var(--text-secondary)]">
-          Webhooks, browser scheduled batch, and per-user campaigns live here. ComfyUI queue
-          defaults are under{' '}
+          {APP_HAS_PLAY
+            ? 'Webhooks and the words kept out of prompts live here.'
+            : 'Webhooks, browser scheduled batch, and per-user campaigns live here.'}{' '}
+          ComfyUI queue defaults are under{' '}
           <Link href="/settings?tab=comfyui" className="text-[var(--accent-text)] hover:underline">
             ComfyUI settings
           </Link>
