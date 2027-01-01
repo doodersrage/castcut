@@ -6,7 +6,8 @@ import BlockingDiagram from '@/components/pose/BlockingDiagram';
 import { normalizeShotLighting, SHOT_LIGHTINGS } from '@/lib/day/shot-look';
 import { castCatchphrases } from '@/lib/cast/speech';
 import { getCharacter } from '@/lib/character/os';
-import { loadSettingsCache } from '@/lib/settings/cache';
+import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
+import { DEFAULT_DAY_TOOL_CACHE } from '@/lib/play/settings';
 import StillReferenceTray from '@/components/StillReferenceTray';
 import { poseLayoutFromGuideName } from '@/lib/still/references';
 import { daySlotPoseOverride } from '@/lib/day/slot-pose';
@@ -18,7 +19,7 @@ import NarrationField from '@/components/NarrationField';
 import PortraitTileStrip from '@/components/ui/PortraitTileStrip';
 import type { DayPartnerOption } from '@/components/day-planner/DayPartnerPicker';
 import SpokenLineField from '@/components/SpokenLineField';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DayBeatOwnership } from '@/components/day-planner/DayBeatOwnership';
 import { DaySameSeedRedo } from '@/components/day-planner/DaySameSeedRedo';
 import DaySlotLookPicker from '@/components/day-planner/DaySlotLookPicker';
@@ -224,24 +225,15 @@ export default function DaySlotEditor({
             every field ran under the Takes column beside it (2026-11-05). */}
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3" data-testid="day-active-plan">
           {withTime ? (
-            // The moment's title (its label): shown on its card and as its Scene's name.
+            // The moment's title (its label): keyed by Cast + slot so switching Cast remounts it
+            // and never writes the first Cast's title onto the second Cast's moment.
             <label className="space-y-1.5">
               <FieldLabel>Title</FieldLabel>
-              <TextInput
-                key={slot.id}
-                defaultValue={slot.label}
-                maxLength={40}
-                placeholder={daySlotDefaultLabel(slot.timeOfDay ?? slot.id)}
-                data-testid="day-slot-title"
-                onBlur={event => {
-                  const title = event.target.value.trim();
-                  updateSlot(slot.id, {
-                    label: title || daySlotDefaultLabel(slot.timeOfDay ?? slot.id),
-                  });
-                }}
-                onKeyDown={event => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                }}
+              <DaySlotTitleInput
+                key={`${character?.id ?? ''}:${slot.id}`}
+                ownerId={character?.id ?? ''}
+                slot={slot}
+                updateSlot={updateSlot}
               />
             </label>
           ) : null}
@@ -599,5 +591,79 @@ export default function DaySlotEditor({
         {clothingOpen ? renderClothingPicker() : null}
       </ClothingSheet>
     </>
+  );
+}
+
+function DaySlotTitleInput({
+  ownerId,
+  slot,
+  updateSlot,
+}: {
+  ownerId: string;
+  slot: DaySlot;
+  updateSlot: (slotId: DaySlotId, patch: Partial<DaySlot>) => void;
+}) {
+  const typedRef = useRef<string | null>(null);
+  const slotRef = useRef(slot);
+  const updateRef = useRef(updateSlot);
+  useEffect(() => {
+    slotRef.current = slot;
+    updateRef.current = updateSlot;
+  });
+
+  useEffect(() => {
+    const slotId = slotRef.current.id;
+    const defaultLabel = daySlotDefaultLabel(slotRef.current.timeOfDay ?? slotId);
+    return () => {
+      const raw = typedRef.current;
+      typedRef.current = null;
+      if (raw === null) return;
+      const nextLabel = raw.trim() || defaultLabel;
+      const activeId = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
+      if (!ownerId || activeId === ownerId) {
+        updateRef.current(slotId, { label: nextLabel });
+        return;
+      }
+      // Switched Cast while focused: keep the title on the first Cast if it still exists.
+      if (!getCharacter(ownerId)) return;
+      const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+      const parked = day.parkedDays?.[ownerId];
+      if (!parked?.slots?.some(entry => entry.id === slotId)) return;
+      saveToolSettings('day', {
+        parkedDays: {
+          ...day.parkedDays,
+          [ownerId]: {
+            ...parked,
+            slots: parked.slots.map(entry =>
+              entry.id === slotId ? { ...entry, label: nextLabel } : entry
+            ),
+          },
+        },
+      });
+    };
+  }, [ownerId]);
+
+  return (
+    <TextInput
+      defaultValue={slot.label}
+      maxLength={40}
+      placeholder={daySlotDefaultLabel(slot.timeOfDay ?? slot.id)}
+      data-testid="day-slot-title"
+      onChange={event => {
+        typedRef.current = event.target.value;
+      }}
+      onBlur={event => {
+        const title = event.target.value.trim();
+        typedRef.current = null;
+        const activeId = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
+        if (ownerId && activeId && activeId !== ownerId) return;
+        updateSlot(slot.id, {
+          label: title || daySlotDefaultLabel(slot.timeOfDay ?? slot.id),
+        });
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+    />
   );
 }
