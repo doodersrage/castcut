@@ -50,7 +50,7 @@ import {
   stagePlayCampaignHandoff,
   type PlayCampaignStepId,
 } from '@/lib/play/campaign';
-import { CHARACTERS_UPDATED_EVENT } from '@/lib/character/os';
+import { CHARACTERS_UPDATED_EVENT, uniqueCastName } from '@/lib/character/os';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 import { loadSettingsCache, saveSharedSettings, saveToolSettings } from '@/lib/settings/cache';
 import { DEFAULT_MOODBOARD_TOOL_CACHE, DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
@@ -423,7 +423,7 @@ export function usePlayCampaignWizardOrchestration({
       /** Marks picked on the create form — saved before the first plate, so it shows them. */
       marks?: CastMark[];
     }) => {
-      const name = input.name.trim() || 'Untitled character';
+      const name = uniqueCastName(input.name);
       const playAs = input.referenceFile ? ('photo' as const) : undefined;
       const record = createBlankCharacter(name, input.appearance, {
         personaId: input.personaId,

@@ -845,6 +845,22 @@ export function bundleFromCharacter(character: CharacterRecord): CharacterIdenti
   };
 }
 
+/**
+ * Number a new Cast's name when that name is already in use (case-insensitive):
+ * "Wren" → "Wren 2" (#627). Existing Casts and backup restores never call this.
+ */
+export function uniqueCastName(
+  name: string,
+  existing: readonly Pick<CharacterRecord, 'name'>[] = loadCharacters()
+): string {
+  const base = name.trim() || 'Untitled character';
+  const taken = new Set(existing.map(entry => entry.name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
+  return `${base} ${n}`;
+}
+
 export function characterFromShared(
   shared: SharedToolSettings,
   input: { name: string; hints?: string; notes?: string } & Partial<CharacterFeatureFields>

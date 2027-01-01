@@ -1,0 +1,49 @@
+/**
+ * #627 (first half): uniqueCastName numbers a new Cast's name when that name is already taken
+ * (case-insensitive), leaving existing Casts untouched.
+ */
+import assert from 'node:assert/strict';
+import { before, beforeEach, describe, it } from 'node:test';
+import { resetBrowserStorageCache } from '../storage/browser-storage';
+import { createBlankCharacter, saveCharacters, uniqueCastName } from './os';
+
+before(() => {
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+    clear: () => kept.clear(),
+  };
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
+  Object.defineProperty(globalThis, 'window', {
+    value: { localStorage: storage, dispatchEvent: () => true },
+    configurable: true,
+  });
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  resetBrowserStorageCache();
+});
+
+describe('uniqueCastName (#627)', () => {
+  it('returns the name as-is when free', () => {
+    saveCharacters([{ ...createBlankCharacter('Alice'), id: 'a' }]);
+    assert.equal(uniqueCastName('Wren'), 'Wren');
+  });
+
+  it('numbers a taken name case-insensitively and skips used numbers', () => {
+    saveCharacters([
+      { ...createBlankCharacter('Wren'), id: 'w1' },
+      { ...createBlankCharacter('wren 2'), id: 'w2' },
+    ]);
+    assert.equal(uniqueCastName('Wren'), 'Wren 3');
+    assert.equal(uniqueCastName('wren'), 'wren 3');
+  });
+
+  it('defaults blank names to Untitled character and numbers duplicates', () => {
+    saveCharacters([{ ...createBlankCharacter('Untitled character'), id: 'u1' }]);
+    assert.equal(uniqueCastName('   '), 'Untitled character 2');
+  });
+});

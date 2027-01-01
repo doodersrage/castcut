@@ -1,0 +1,1 @@
+- Cast: creating a new Cast with a name already in use numbers it (for example "Wren 2") while existing Casts and backup restores keep their names (#627).
