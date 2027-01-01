@@ -1,3 +1,4 @@
+import { APP_HAS_PLAY, STUDIO_ONLY_API_ROUTES } from '../app/profile';
 import {
   COMFY_IMAGE_MODELS,
   COMFY_MODEL_CATEGORIES,
@@ -375,7 +376,7 @@ export function buildApiCatalog(baseUrl: string) {
         method: 'POST',
         path: '/api/negative',
       },
-    ],
+    ].filter(tool => !APP_HAS_PLAY || !STUDIO_ONLY_API_ROUTES.includes(tool.path)),
     enums: {
       detail: detailLevels,
       mode: ['positive', 'negative'],

@@ -4,6 +4,7 @@ import { normalizeSharedGenerationOptions } from '@/lib/specialized/normalize';
 import type { LogoMotifId, LogoStylePresetId } from '@/lib/app/logo-presets';
 import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/response';
 import { stopsWithPage } from '@/lib/server/request-abort-server';
+import { studioOnlyRoute } from '@/lib/server/studio-only-route';
 
 export const runtime = 'nodejs';
 
@@ -54,4 +55,4 @@ export function OPTIONS() {
 }
 
 /** The LLM call stops when the page goes away (issue #142). */
-export const POST = stopsWithPage(handlePost);
+export const POST = studioOnlyRoute(stopsWithPage(handlePost));
