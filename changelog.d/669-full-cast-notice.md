@@ -1,0 +1,1 @@
+- Story: when Cast is full (48 members), saving a new story tells you right away that the story is saved and why the lead could not be added to Cast (#669).

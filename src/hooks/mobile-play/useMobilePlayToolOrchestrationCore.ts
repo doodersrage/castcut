@@ -7,7 +7,7 @@ import { usePhoneStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
-import { useStoryAutosave } from '@/hooks/useRoleplayLibraryPersist';
+import { notifyIfCastFull, useStoryAutosave } from '@/hooks/useRoleplayLibraryPersist';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
@@ -151,6 +151,9 @@ export function useMobilePlayToolOrchestrationCore() {
   const saveStory = useCallback(
     (draft: typeof toolSettings) => {
       const persisted = saveOpenStory(draft);
+      if (persisted) {
+        notifyIfCastFull(persisted);
+      }
       if (persisted && persisted.session.id !== draft.activeSessionId) {
         updateToolSettings({ activeSessionId: persisted.session.id });
       }
