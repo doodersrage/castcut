@@ -235,6 +235,33 @@ describe('applyCustomGarment keeps concurrent edits (#862)', () => {
     );
   });
 
+  it('a moment the Short hides stays as it is stored, its outfit too (#841)', async () => {
+    const hidden = {
+      id: 'evening' as const,
+      label: 'Evening',
+      location: 'rooftop',
+      sceneHints: 'Hidden.',
+      wardrobeId: 'hidden-kit',
+    };
+    const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    saveToolSettings('day', { ...day, slots: [...(day.slots ?? []), hidden] } as never);
+    await mount();
+    await act(async () => {
+      const run = short.applyCustomGarment({
+        file: new File(['png'], 'dress.png', { type: 'image/png' }),
+      });
+      releaseUpload();
+      await run;
+    });
+    await pause(30);
+    const stored = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).slots ?? [];
+    assert.equal(stored.find(s => s.id === 'morning')?.wardrobeId, undefined);
+    assert.deepEqual(
+      stored.find(s => s.id === 'evening'),
+      hidden
+    );
+  });
+
   it('when another Cast is open on completion, writes nothing over theirs and shows a notice', async () => {
     await mount();
     let run!: Promise<void>;

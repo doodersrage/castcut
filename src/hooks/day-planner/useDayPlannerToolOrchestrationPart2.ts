@@ -1924,12 +1924,23 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     [shared]
   );
 
+  /** The Short's hidden moments stay as they are stored, outfit too (#841). */
+  const keepHidden = useCallback(
+    (shown: DaySlot[]) =>
+      withStoredHiddenSlots(shown, {
+        sceneMode,
+        castId: shared.activeCharacterId,
+        scriptId: toolSettings.shortLink?.scriptId,
+      }),
+    [sceneMode, shared.activeCharacterId, toolSettings.shortLink?.scriptId]
+  );
+
   const clearDayKitLocks = useCallback(() => {
     updateShared({ lockedWardrobeId: undefined });
     updateToolSettings({
-      slots: slots.map(slot => ({ ...slot, wardrobeId: undefined })),
+      slots: keepHidden(slots.map(slot => ({ ...slot, wardrobeId: undefined }))),
     });
-  }, [slots, updateShared, updateToolSettings]);
+  }, [keepHidden, slots, updateShared, updateToolSettings]);
 
   const applyFootwearPhoto = useFootwearPhoto({
     shared,
@@ -1980,7 +1991,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           customGarmentImageFilename: result.filename,
           customGarmentImageUrl: result.previewUrl,
           customGarmentDescription: result.description,
-          slots: nextSlots,
+          slots: keepHidden(nextSlots),
         });
         updateShared({ lockedWardrobeId: undefined });
         setFilmStatus(`Using clothing photo for the short's stills.`);
@@ -1992,6 +2003,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     [
       actions,
       character?.activeLookId,
+      keepHidden,
       pressBoard,
       scanCustomGarmentDescription,
       setError,
@@ -2097,12 +2109,12 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         customGarmentImageFilename: entry.imageFilename,
         customGarmentImageUrl: previewUrl,
         customGarmentDescription: entry.description,
-        slots: slots.map(slot => ({ ...slot, wardrobeId: undefined })),
+        slots: keepHidden(slots.map(slot => ({ ...slot, wardrobeId: undefined }))),
       });
       updateShared({ lockedWardrobeId: undefined });
       setFilmStatus(`Using saved “${entry.label}”.`);
     },
-    [setFilmStatus, slots, updateShared, updateToolSettings]
+    [keepHidden, setFilmStatus, slots, updateShared, updateToolSettings]
   );
 
   const removeSavedCustomGarment = useCallback((garmentId: string) => {

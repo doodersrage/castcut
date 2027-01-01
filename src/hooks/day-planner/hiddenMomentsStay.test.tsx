@@ -289,6 +289,30 @@ describe('useDayPlannerToolOrchestrationCore keeps hidden moments (#841)', () =>
     assertHiddenByteForByte();
   });
 
+  it('taking the outfits off keeps both hidden moments byte-for-byte identical', async () => {
+    seedFiveWithThreeShown();
+    await mount();
+    await act(async () => short.clearDayKitLocks());
+    await pause(30);
+    assertHiddenByteForByte();
+  });
+
+  it('a saved clothing photo keeps both hidden moments byte-for-byte identical', async () => {
+    const { saveFittingGarment } = await import('../../lib/fitting/saved-garments');
+    seedFiveWithThreeShown();
+    const coat = saveFittingGarment({
+      imageFilename: 'coat.png',
+      imageUrl: '/api/comfyui/view?filename=coat.png',
+      description: 'a blue coat',
+    });
+    await mount();
+    await act(async () => short.applySavedCustomGarment(coat.id));
+    await pause(30);
+    const day = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE);
+    assert.equal(day.customGarmentDescription, 'a blue coat');
+    assertHiddenByteForByte();
+  });
+
   it('shrinking via setDayLength(2) removes the dropped moment from stored list', async () => {
     seedFiveWithThreeShown();
     await mount();
