@@ -41,7 +41,7 @@ import {
 } from '@/lib/day/late-take-client';
 import { saveDayAsShort } from '@/lib/day/scene-links';
 import { swapDayForCast } from '@/lib/day/cast-park';
-import { loadDayBoard, shortBoardOf } from '@/lib/day/day-board-client';
+import { loadDayBoard, shortBoardOf, withStoredHiddenSlots } from '@/lib/day/day-board-client';
 import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
 import { nextDayThread, planTomorrowSlots } from '@/lib/day/thread';
@@ -341,6 +341,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           intimateMix: toolSettings.intimateMix,
           allowCompanions: toolSettings.allowCompanions === true,
           keepSettings: sceneMode,
+          dayLength: toolSettings.dayLength,
         });
         const diversified = diversifyDaySlotScenes(moodAligned.slots, {
           forceLocations: false,
@@ -349,12 +350,19 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           allowCompanions: toolSettings.allowCompanions === true,
           dayMood: toolSettings.dayMood,
           intimateMix: toolSettings.intimateMix,
+          dayLength: toolSettings.dayLength,
         });
         const queueSlots = diversified.slots;
         if (moodAligned.changed || diversified.changed) {
           // queueSlot reads the latest slots before the next render.
           latestSlotsRef.current = queueSlots;
-          updateToolSettings({ slots: queueSlots });
+          updateToolSettings({
+            slots: withStoredHiddenSlots(queueSlots, {
+              sceneMode,
+              castId: shared.activeCharacterId,
+              scriptId: toolSettings.shortLink?.scriptId,
+            }),
+          });
         }
         const board = pressBoard();
         // One event: each moment is made from the one before, so they run in order and each
@@ -806,7 +814,16 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           return '';
         }
         const byId = new Map(changed.map(slot => [slot.id, slot]));
-        updateToolSettings({ slots: slots.map(slot => byId.get(slot.id) ?? slot) });
+        updateToolSettings({
+          slots: withStoredHiddenSlots(
+            slots.map(slot => byId.get(slot.id) ?? slot),
+            {
+              sceneMode,
+              castId: shared.activeCharacterId,
+              scriptId: toolSettings.shortLink?.scriptId,
+            }
+          ),
+        });
         let remade = 0;
         const talking = changed.filter(
           slot => stillsRef.current.find(entry => entry.slotId === slot.id)?.status === 'completed'

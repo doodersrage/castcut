@@ -34,15 +34,9 @@ import {
   getFittingKitPreview,
   upsertFittingKitPreview,
 } from '@/lib/fitting/kit-previews';
-import {
-  applyLookPackToDaySlots,
-  lookPackDayHref,
-  lookPackNotes,
-  loadLookPack,
-  saveLookPack,
-} from '@/lib/look/pack';
+import { lookPackDayHref, lookPackNotes, loadLookPack, saveLookPack } from '@/lib/look/pack';
 import { bumpPlayCampaignStep } from '@/lib/play/campaign';
-import { dayMoodFlavor, ensureDaySlotsMatchMood } from '@/lib/day/planner';
+import { keptOutfitSlots } from '@/lib/day/kept-outfit-slots';
 import { buildRoleplayQueueStillOptions } from '@/lib/story/roleplay-play-core';
 import { loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE } from '@/lib/play/settings';
@@ -378,20 +372,12 @@ export function useFittingRoomQueuePart2(
         lookIds: updated ? looksOf(updated).map(entry => entry.id) : undefined,
         at: Date.now(),
       });
-      const moodAligned = ensureDaySlotsMatchMood(
-        applyLookPackToDaySlots(handed.slots, nextPack, { wardrobe: false }),
-        {
-          dayMood: dayMoodFlavor(daySettings),
-          intimateMix: daySettings.intimateMix,
-          allowCompanions: daySettings.allowCompanions === true,
-        }
-      );
       // Preserve dayMood/intimateMix from disk — never reset chips on Keep→Day.
       // Soft-advance remount hydrates these; rewriting only slots/notes.
       saveToolSettings('day', {
         ...daySettings,
         ...handed,
-        slots: moodAligned.slots,
+        slots: keptOutfitSlots(daySettings, handed.slots, nextPack),
         ...keptOutfitNotesPatch(
           [input.toolSettings.notes, lookPackNotes(nextPack)],
           daySettings,

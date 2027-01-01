@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DEFAULT_DAY_SLOTS, diversifyDaySlotScenes, type DaySlot } from './planner';
+import {
+  DEFAULT_DAY_SLOTS,
+  daySlotsForLength,
+  diversifyDaySlotScenes,
+  type DaySlot,
+} from './planner';
 import { swapDayForCast } from './cast-park';
 import {
   dayThreadBeats,
@@ -61,6 +66,24 @@ describe('Tomorrow thread', () => {
     const yesterday = dayThreadBeats(today);
     const next = planTomorrowSlots(today, { yesterday, dayMood: 'everyday', random: seeded(3) });
     assert.equal(next.filter(slot => repeatsYesterday(slot.sceneHints, yesterday)).length, 0);
+  });
+
+  it('writes the moments the Short shows and adds none (#841)', () => {
+    for (const length of [2, 3, 4, 5, 6, 7, 8, 12]) {
+      const slots = daySlotsForLength(length).map(slot => ({
+        ...slot,
+        ...{ sceneHints: 'reading' },
+      }));
+      const ids = slots.map(slot => slot.id);
+      const beats = [{ slotId: ids[0]!, beat: 'sitting on a bench', setting: 'park' }];
+      for (const written of [undefined, beats]) {
+        const next = planTomorrowSlots(slots, { beats: written, yesterday: ['reading'] });
+        assert.deepEqual(
+          next.map(slot => slot.id),
+          ids
+        );
+      }
+    }
   });
 
   it('drops kits Day picked itself, keeps chosen outfits', () => {
