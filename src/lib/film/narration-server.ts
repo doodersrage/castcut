@@ -25,6 +25,7 @@ import {
   readLineWithVoiceEngine,
   voiceEngineReady,
 } from '../audio/voice-engine-server';
+import { freeComfyAndSettle, isGpuMemoryError } from '../server/heavy-graph-server';
 import {
   buildNarrationGraph,
   NARRATION_REQUIRED_NODES,
@@ -123,6 +124,13 @@ export async function renderNarration(input: {
       engineError = error;
       forgetVoiceEngineHealth();
       console.warn('[narration] voice engine failed:', error);
+      // No graphics memory left: ComfyUI can keep the last picture's model loaded, and a second try
+      // straight away meets the same full card. Freed only while ComfyUI has no jobs
+      // (free-server.ts); with one running, tried again as before.
+      const said = error instanceof Error ? error.message : String(error);
+      if (attempt === 0 && isGpuMemoryError(said) && !input.signal?.aborted) {
+        await freeComfyAndSettle(input.comfyUrl);
+      }
     }
   }
   if (input.engineOnly) throw new Error(voiceEngineFailure(engineReached, engineError));
