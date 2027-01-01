@@ -1112,6 +1112,19 @@ export function normalizeDaySlots(input?: DaySlot[] | null, length?: number | nu
   }));
 }
 
+/**
+ * What to save after filling the moments a Short shows: those, and the stored ones it doesn't show
+ * as they are (moments an earlier version added, #841).
+ */
+export function withHiddenDaySlots(
+  shown: DaySlot[],
+  stored: readonly DaySlot[] | null | undefined
+): DaySlot[] {
+  const ids = new Set<DaySlotId>(shown.map(slot => slot.id));
+  const hidden = (stored ?? []).filter(slot => slot?.id && !ids.has(slot.id));
+  return hidden.length ? [...shown, ...hidden] : shown;
+}
+
 /** Smallest Day length whose slots cover every saved slot id (legacy saves → four). */
 export function inferDayLength(ids: Array<DaySlotId | string>): DayLength {
   const present = ids.filter(isDaySlotId);
@@ -2795,6 +2808,8 @@ export function diversifyDaySlotScenes(
     dayMood?: DayMood | string | null;
     /** Solo / duo / mixed filter when dayMood is intimate or raunchy. */
     intimateMix?: DayIntimateMix | string | null;
+    /** How many moments the Short shows: only those are filled. Left out, it is guessed from `slots`. */
+    dayLength?: number | null;
     random?: () => number;
   }
 ): { slots: DaySlot[]; changed: boolean } {
@@ -2820,7 +2835,7 @@ export function diversifyDaySlotScenes(
   let changed = false;
 
   // A moment at a chosen time of day draws on that time's presets (slotPoolId).
-  const normalized = normalizeDaySlots(slots);
+  const normalized = normalizeDaySlots(slots, options?.dayLength);
   for (const slot of normalized) {
     const location = slot.location?.trim();
     if (location && !forceLocations) {
@@ -3332,6 +3347,8 @@ export function ensureDaySlotsMatchMood(
      * Day leaves it off (a stale Setting rerolls with its beat).
      */
     keepSettings?: boolean;
+    /** How many moments the Short shows: only those are filled. Left out, it is guessed from `slots`. */
+    dayLength?: number | null;
     random?: () => number;
   }
 ): { slots: DaySlot[]; changed: boolean } {
@@ -3342,10 +3359,10 @@ export function ensureDaySlotsMatchMood(
   // from the theme; plain Everyday rerolls a themed board left over from a theme.
   const themed = Boolean(theme) || dayMood === 'everyday';
   if (!isDayHeatMood(dayMood) && !themed) {
-    return { slots: normalizeDaySlots(slots), changed: false };
+    return { slots: normalizeDaySlots(slots, options.dayLength), changed: false };
   }
   const mix = normalizeDayIntimateMix(options.intimateMix);
-  const normalized = normalizeDaySlots(slots);
+  const normalized = normalizeDaySlots(slots, options.dayLength);
   const stale = normalized.map(slot => {
     const beat = slot.sceneHints?.trim() || '';
     const setting = keepSettings ? '' : slot.location?.trim() || '';
@@ -3387,6 +3404,7 @@ export function ensureDaySlotsMatchMood(
     allowCompanions: options.allowCompanions === true,
     dayMood: theme ? theme.id : dayMood,
     intimateMix: mix,
+    dayLength: options.dayLength,
     random: options.random,
   });
   return { slots: rerolled.slots, changed: true };
@@ -3487,6 +3505,8 @@ export function rerollDaySlotScene(
     allowCompanions?: boolean;
     dayMood?: DayMood | string | null;
     intimateMix?: DayIntimateMix | string | null;
+    /** How many moments the Short shows: only those are filled. Left out, it is guessed from `slots`. */
+    dayLength?: number | null;
     random?: () => number;
   }
 ): { slots: DaySlot[]; changed: boolean } {
@@ -3498,7 +3518,7 @@ export function rerollDaySlotScene(
   const theme = dayThemeOf(options?.dayMood);
   const intimateMix = normalizeDayIntimateMix(options?.intimateMix);
 
-  const normalized = normalizeDaySlots(slots);
+  const normalized = normalizeDaySlots(slots, options?.dayLength);
   const target = normalized.find(slot => slot.id === slotId);
   if (!target) {
     return { slots: normalized, changed: false };
@@ -3616,10 +3636,12 @@ export function alignDaySlotsToPeople(
     people: DayIntimateMix;
     /** The Scene page: the Setting stays (see ensureDaySlotsMatchMood). */
     keepSettings?: boolean;
+    /** How many moments the Short shows: only those are filled. Left out, it is guessed from `slots`. */
+    dayLength?: number | null;
     random?: () => number;
   }
 ): { slots: DaySlot[]; changed: boolean } {
-  const normalized = normalizeDaySlots(slots);
+  const normalized = normalizeDaySlots(slots, options.dayLength);
   const dayMood = normalizeDayMood(options.dayMood);
   if (isDayAdultMood(dayMood) || options.people === 'mixed') {
     return { slots: normalized, changed: false };
@@ -3646,6 +3668,7 @@ export function alignDaySlotsToPeople(
     allowCompanions,
     dayMood: options.dayMood,
     intimateMix: options.people,
+    dayLength: options.dayLength,
     random: options.random,
   });
   return { slots: filled.slots, changed: true };
