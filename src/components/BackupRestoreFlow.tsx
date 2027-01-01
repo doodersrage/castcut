@@ -192,7 +192,8 @@ export default function BackupRestoreFlow({
                 {losing
                   .map(row => (row.label === 'Cast' ? row.label : row.label.toLowerCase()))
                   .join(', ')}
-                . Restoring replaces what is in this browser. Shorts, shots and scripts still on the
+                . Restoring replaces what is in this browser. Where the file has a Short of the same
+                Cast, the file’s replaces the server’s. Other Shorts, shots and scripts on the
                 server stay.
               </p>
             ) : null}

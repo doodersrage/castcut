@@ -112,6 +112,15 @@ describe('after a backup was restored', () => {
       globalThis.fetch = (async () => new Response('Bad gateway', { status: 502 })) as typeof fetch;
       assert.deepEqual(await restoring(), [RESTORE_NO_SERVER_TEXT, 0]);
     });
+    it('an answer that doesn’t say whether data is kept (signed out): nothing is restored', async () => {
+      markSettingsSyncedWithServer();
+      globalThis.fetch = (async (input: RequestInfo | URL) =>
+        String(input) === '/api/health'
+          ? Response.json({ comfyui: { ok: true } })
+          : new Response('{}', { status: 401 })) as typeof fetch;
+      assert.deepEqual(await restoring(), [RESTORE_NO_SERVER_TEXT, 0]);
+      assert.equal(await finish(), RESTORE_NOT_SENT_TEXT);
+    });
     it('a server that keeps no data: restored on any page, as before', async () => {
       answer(false, false);
       markSettingsNotSyncedWithServer();

@@ -26,6 +26,7 @@ describe('Shorts put away in two browsers, saved on the server', () => {
     const push = async (updatedAt: number, live: string, away: string) => {
       const day = {
         stillsCharacterId: live,
+        ...openShort(live),
         parkedDays: { [away]: { at: updatedAt, slots: [{ id: 'morning', sceneHints: away }] } },
       };
       const response = await POST(
@@ -39,6 +40,12 @@ describe('Shorts put away in two browsers, saved on the server', () => {
       );
       assert.equal(response.status, 200);
     };
+    // As a browser stores an open Short with a script: its words are only in its Shots.
+    const openShort = (cast: string) => ({
+      slots: [{ id: 'morning' }],
+      stills: [{ slotId: 'morning', fromTake: `${cast}-take` }],
+      shortLink: { castId: cast, scriptId: `${cast}-script`, fingerprint: 'f', syncedAt: 1 },
+    });
     await push(1, 'ada', 'bea');
     await push(2, 'cy', 'dee');
     const read = await PUT(
@@ -46,7 +53,8 @@ describe('Shorts put away in two browsers, saved on the server', () => {
     );
     const stored = (await read.json()).data.tools.day;
     assert.equal(stored.stillsCharacterId, 'cy');
-    assert.deepEqual(Object.keys(stored.parkedDays).sort(), ['bea', 'dee']);
+    assert.deepEqual(Object.keys(stored.parkedDays).sort(), ['ada', 'bea', 'dee']);
+    assert.deepEqual(stored.parkedDays.ada, { at: 0, ...openShort('ada') });
     assert.equal(stored.parkedDays.bea.slots[0].sceneHints, 'bea');
   });
 });

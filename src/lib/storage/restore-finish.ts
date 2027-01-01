@@ -10,18 +10,19 @@ const STEP_LIMIT_MS = 15_000;
 const RELOAD_DELAY_MS = 600;
 
 export const RESTORE_NOT_SENT_TEXT =
-  'The backup is restored in this browser, but not on the server yet. Check that the server is running, then reload this page.';
+  'The backup is restored in this browser, but not on the server yet. Check that the server is running, then restore the file again.';
 
 export const RESTORE_RELOAD_FIRST_TEXT = 'Reload this page first, then restore.';
 export const RESTORE_NO_SERVER_TEXT =
-  'Castcut can’t reach its server. Check that it is running, reload this page, then restore.';
+  'Castcut’s server didn’t answer as it should. Check that it is running and that you are signed in, reload this page, then restore.';
 
-/** Whether the server keeps data. Null when it doesn't answer. */
+/** Whether the server keeps data. Null when it doesn't say: no answer, or this page is signed out. */
 async function serverKeepsData(): Promise<boolean | null> {
   try {
     const response = await fetch('/api/health', { signal: AbortSignal.timeout(STEP_LIMIT_MS) });
-    const health = (await response.json()) as { storage?: { enabled?: boolean } } | null;
-    return health ? Boolean(health.storage?.enabled) : null;
+    const health = (await response.json()) as { storage?: { enabled?: unknown } } | null;
+    const enabled = health?.storage?.enabled;
+    return typeof enabled === 'boolean' ? enabled : null;
   } catch {
     return null;
   }

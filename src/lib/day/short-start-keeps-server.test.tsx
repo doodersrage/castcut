@@ -611,24 +611,44 @@ describe('A browser with its own work, but no Short yet', () => {
 });
 
 describe('What a start does as before', () => {
-  for (const own of [false, true])
-    it(`a board emptied on purpose stays empty${own ? ', in a browser with its own work' : ''}`, async () => {
-      await serverHas(SERVER_DAY);
-      await startWhile(() => {});
-      assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
-      if (own)
-        savePromptHistoryStore([
-          { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
-        ] as never);
-      await serverHas(SERVER_DAY);
-      newPage();
-      await startWhile(() =>
-        saveToolSettings('day', { ...board(), slots: [], stills: [], shortLink: undefined, dayThread: undefined })
-      );
-      const { day } = (await onServer()).tools;
-      assert.deepEqual([words(day), pictures(day), day.shortLink], [[], [], undefined]);
-      assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
-    });
+  /** Ada's Short is here as on the server; then, as the next start waits, its board is emptied. */
+  const emptiedWithItsLink = async (own: boolean) => {
+    await serverHas(SERVER_DAY);
+    await startWhile(() => {});
+    assert.deepEqual(words(board()), ['ada reads', 'ada sleeps']);
+    if (own)
+      savePromptHistoryStore([
+        { id: 'p', tool: 'flux', prompt: 'x', model: 'flux', timestamp: 1 },
+      ] as never);
+    await serverHas(SERVER_DAY);
+    newPage();
+    await startWhile(() =>
+      saveToolSettings('day', { ...board(), slots: [], stills: [], shortLink: undefined, dayThread: undefined })
+    );
+    const { day } = (await onServer()).tools;
+    assert.deepEqual([words(day), pictures(day), day.shortLink], [[], [], undefined]);
+    return day;
+  };
+
+  it('a board emptied on purpose stays empty, in a browser with its own work', async () => {
+    const day = await emptiedWithItsLink(true);
+    assert.deepEqual(json(day.parkedDays), json(SERVER_DAY.parkedDays));
+  });
+
+  it('a board emptied with its link gone: the old Short is put away, and is back at the next start', async () => {
+    // To the server it looks as in a browser that never had her Short: kept rather than lost.
+    const { ada, ...others } = (await emptiedWithItsLink(false)).parkedDays ?? {};
+    assert.deepEqual(json(others), json(SERVER_DAY.parkedDays));
+    assert.equal(ada?.at, 0);
+    assert.deepEqual([words(ada), pictures(ada)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+    assert.deepEqual(json(ada?.shortLink), SERVER_DAY.shortLink);
+    newPage();
+    await startWhile(() => {});
+    for (const day of [board(), (await onServer()).tools.day]) {
+      assert.deepEqual([words(day), pictures(day)], [['ada reads', 'ada sleeps'], ['/view/ada.png']]);
+      assert.deepEqual(Object.keys(day.parkedDays ?? {}).sort(), ['bea', 'cy']);
+    }
+  });
 
   it('a Short changed during the wait: the change counts, nothing is kept aside', async () => {
     await serverHas(SERVER_DAY);
