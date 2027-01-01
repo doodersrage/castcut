@@ -3,8 +3,14 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import type { CutPreviewLoaded } from '@/hooks/useCutPreview';
+import { ROOM_TONE_PREFIX } from '@/lib/film/room-tone';
 import { cutRoomToneBeds, makeRoomTones } from '@/lib/film/room-tone-client';
-import type { CutEffect } from '@/lib/video/cut-sound';
+import {
+  CUT_EFFECTS_MAX,
+  cutEffectsBatchFits,
+  type CutEffect,
+  type CutSoundOptions,
+} from '@/lib/video/cut-sound';
 
 /**
  * Cut → Room tone by scene (room-tone.ts): one bed of each script scene's own sound, looped under
@@ -12,11 +18,13 @@ import type { CutEffect } from '@/lib/video/cut-sound';
  */
 export default function CutRoomTone({
   loaded,
+  sound,
   disabled,
   onAdd,
   onReplace,
 }: {
   loaded: CutPreviewLoaded | null;
+  sound?: CutSoundOptions | null;
   disabled?: boolean;
   onAdd: (id: string, effect: Partial<CutEffect>) => void;
   /** The beds made before taken off, once the first new one is ready. */
@@ -30,9 +38,25 @@ export default function CutRoomTone({
   const makeAll = async () => {
     setError(null);
     setDone(null);
-    const result = await makeRoomTones(beds, onAdd, setBusy, onReplace);
+    const keptCount = (sound?.effects ?? []).filter(
+      effect => !effect.id.startsWith(ROOM_TONE_PREFIX)
+    ).length;
+    const { fit, skipped } = cutEffectsBatchFits(keptCount, beds.length);
+    if (fit === 0) {
+      setError(
+        `This cut already has ${CUT_EFFECTS_MAX} other sounds, the limit. Remove one before making room tones.`
+      );
+      return;
+    }
+    const result = await makeRoomTones(beds.slice(0, fit), onAdd, setBusy, onReplace);
     if (result.error) setError(result.error);
-    else setDone(result.made);
+    else {
+      setDone(result.made);
+      if (skipped > 0)
+        setError(
+          `${skipped} room tone${skipped === 1 ? '' : 's'} didn’t fit within the ${CUT_EFFECTS_MAX}-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
+        );
+    }
     setBusy(null);
   };
   return (

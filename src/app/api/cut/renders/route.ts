@@ -6,6 +6,7 @@ import { apiError, apiJson, apiMethodNotAllowed, apiOptions } from '@/lib/api/re
 import { resolveRequestUser } from '@/lib/auth/access';
 import { isAuthEnabled } from '@/lib/auth/store';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
+import { tooManyHeardEffectsMessage } from '@/lib/video/cut-sound';
 import { refuseHeldFilmDownload, refuseHeldFilmFor } from '@/lib/gallery/adult-held-server';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { cutRenderQueue } from '@/lib/film/cut-render-queue-server';
@@ -106,6 +107,8 @@ export async function POST(request: Request) {
         })
       : null;
   if (!film) return apiError('Include at least one shot with url and kind.', 400);
+  const tooManySounds = tooManyHeardEffectsMessage(film.sound);
+  if (tooManySounds) return apiError(tooManySounds, 400);
   // One no one could be traced to waits for its picture check first (untraced-egress-server.ts):
   // asked before the held list, so the refusal says why.
   const waiting = await refuseUntracedWaitingShots(

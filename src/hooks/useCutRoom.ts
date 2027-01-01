@@ -309,6 +309,9 @@ import {
 import type { FilmOutputProbe } from '@/lib/video/output-probe';
 import {
   CUT_TRACK_LABELS,
+  CUT_EFFECTS_MAX,
+  canAddCutEffect,
+  tooManyHeardEffectsMessage,
   withCutEffect,
   withMutedTracksLeftOut,
   withTrackMuted,
@@ -2686,6 +2689,12 @@ export function useCutRoom() {
   const setEffect = useCallback(
     (id: string, patch: Partial<CutEffect> | null, step = false) => {
       const now = stateRef.current.options;
+      if (patch !== null && !canAddCutEffect(now.sound, id)) {
+        setError(
+          `This cut already has ${CUT_EFFECTS_MAX} sounds, the limit. Remove one before adding another.`
+        );
+        return;
+      }
       commitEdit({ options: { ...now, sound: withCutEffect(now.sound, id, patch) } }, step, false);
     },
     [commitEdit]
@@ -3213,6 +3222,12 @@ export function useCutRoom() {
       setAssembling(true);
       setError(null);
       setGuideHref(null);
+      const tooManySounds = tooManyHeardEffectsMessage(cutOptions.sound);
+      if (tooManySounds) {
+        setError(tooManySounds);
+        setAssembling(false);
+        return false;
+      }
       try {
         // Widescreen stills: Day's "widescreen film" setting or the Widen option.
         const widen =
