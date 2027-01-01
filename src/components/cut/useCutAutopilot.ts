@@ -32,6 +32,8 @@ export function useCutAutopilot(input: {
   const pathname = usePathname();
   const stage = useRef<'idle' | 'options' | 'music' | 'cut' | 'done'>('idle');
   const [note, setNote] = useState<string | null>(null);
+  /** Skipped / limit / stopped music note kept through cutting and the final message (#838). */
+  const [musicNote, setMusicNote] = useState<string | null>(null);
   /** Cut film was asked for (the last step). */
   const [cutting, setCutting] = useState(false);
   /** The music is in: cut on the next render, whose cutFilm has it. */
@@ -66,9 +68,9 @@ export function useCutAutopilot(input: {
       ).length;
       const { fit, skipped } = cutEffectsBatchFits(keptCount, cues.length);
       if (cues.length && fit === 0) {
-        setNote(
-          `Autopilot: this cut already has ${keptCount} other sounds, the limit — cutting without music by scene.`
-        );
+        const msg = `This cut already has ${keptCount} other sounds, the limit — cutting without music by scene.`;
+        setMusicNote(msg);
+        setNote(`Autopilot: ${msg}`);
       } else if (fit > 0) {
         const made = await makeTempMusic(
           cues.slice(0, fit),
@@ -76,12 +78,15 @@ export function useCutAutopilot(input: {
           label => setNote(`Autopilot: music by scene — ${label}`),
           clearTempMusicCues
         );
-        if (made.error)
-          setNote(`Autopilot: music stopped (${made.error}) — cutting without the rest.`);
-        else if (skipped > 0)
-          setNote(
-            `Autopilot: ${skipped} music cue${skipped === 1 ? '' : 's'} didn’t fit within the 60-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
-          );
+        if (made.error) {
+          const msg = `Music stopped (${made.error}) — cutting without the rest.`;
+          setMusicNote(msg);
+          setNote(`Autopilot: ${msg}`);
+        } else if (skipped > 0) {
+          const msg = `${skipped} music cue${skipped === 1 ? '' : 's'} didn’t fit within the 60-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`;
+          setMusicNote(msg);
+          setNote(`Autopilot: ${msg}`);
+        }
       }
       setReadyToCut(true);
     })();
@@ -92,10 +97,12 @@ export function useCutAutopilot(input: {
   useEffect(() => {
     if (!readyToCut || stage.current !== 'music') return;
     stage.current = 'cut';
-    setNote('Autopilot: cutting the film — reading the lines, widening the stills…');
+    setNote(
+      `Autopilot: cutting the film — reading the lines, widening the stills…${musicNote ? ` ${musicNote}` : ''}`
+    );
     setCutting(true);
     void cutFilm();
-  }, [cutFilm, readyToCut]);
+  }, [cutFilm, musicNote, readyToCut]);
 
   // 3. The pre-cut check found shots to look at: the run listed them already — cut anyway.
   const { problems, resolveProblems, cutDone, error } = vm;
@@ -104,7 +111,8 @@ export function useCutAutopilot(input: {
   }, [problems, resolveProblems]);
 
   // 4. Done (or not).
-  if (cutting && cutDone) return 'Autopilot: the episode is cut — it is in Your films.';
-  if (cutting && error) return `Autopilot: the cut stopped — ${error}`;
+  const tail = musicNote ? ` ${musicNote}` : '';
+  if (cutting && cutDone) return `Autopilot: the episode is cut — it is in Your films.${tail}`;
+  if (cutting && error) return `Autopilot: the cut stopped — ${error}${tail}`;
   return note;
 }
