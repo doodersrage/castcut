@@ -151,7 +151,8 @@ function InlineActionMenu({
         } ${panelClassName}`}
         onKeyDown={event => {
           // A field in the panel keeps its own arrow keys.
-          if ((event.target as HTMLElement).closest('input, select, textarea')) return;
+          if ((event.target as HTMLElement).closest('input, select, textarea, [role="radiogroup"]'))
+            return;
           moveMenuFocus(event.currentTarget, event);
         }}
         onClick={event => {

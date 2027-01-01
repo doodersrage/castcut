@@ -65,8 +65,8 @@ function tabIsActive(href: string, pathname: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** A menu item: full width, and a thumb's height below lg (phones and tablets). */
-const MENU_ITEM = `${ACTION_MENU_ITEM_CLASS} max-lg:!min-h-11 whitespace-nowrap`;
+/** A menu item: full width, and a thumb's height on touch screens and below lg. */
+const MENU_ITEM = `${ACTION_MENU_ITEM_CLASS} max-lg:!min-h-11 pointer-coarse:!min-h-11 whitespace-nowrap`;
 
 /** One page under More's Tools heading, with its pin. */
 function ToolRow({
@@ -108,7 +108,7 @@ function ToolRow({
         aria-pressed={pinned}
         aria-label={`Pin ${page.label}`}
         title={pinned ? 'Unpin' : 'Pin: show it first'}
-        className={`inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-sm transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] max-lg:min-h-11 max-lg:min-w-11 ${
+        className={`inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-sm transition hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] max-lg:min-h-11 max-lg:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
           pinned ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
         }`}
         onClick={event => {
@@ -229,8 +229,11 @@ export default function PlayKioskShell() {
   // The More button is on phones only: a page under More there lights it up and names it.
   const moreOpenPage = phoneMoreTabs.find(entry => tabIsActive(entry.href, pathname));
   // A tool's page lights it too, under its own word: a name like "Character stills" doesn't fit.
-  const openTool = [...tools, ...pinned].find(page =>
-    tabIsActive(page.href.split('?')[0] || '/', pathname)
+  // Not a pinned film step: its own tab is lit.
+  const openTool = [...tools, ...pinned].find(
+    page =>
+      !PLAY_KIOSK_TABS.some(tab => tab.href === page.href) &&
+      tabIsActive(page.href.split('?')[0] || '/', pathname)
   );
   const moreActive = Boolean(moreOpenPage ?? openTool);
   const moreOpenName = (moreOpenPage ?? openTool)?.label;

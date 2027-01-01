@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 import { useRecordVisitedTool } from '@/hooks/useRecordVisitedTool';
 import type { AppNavLink } from '@/lib/app/nav-catalog';
 import { hasChosenWorkspaceMode, WORKSPACE_MODE_CHANGED_EVENT } from '@/lib/app/workspace-mode';
@@ -22,7 +23,13 @@ function onChosen(listener: () => void): () => void {
  */
 export default function VisitedPageRecorder({ pages }: { pages: AppNavLink[] }) {
   const pathname = usePathname() ?? '';
+  // More controls is never the start: as with the sidebar, every page is kept there.
+  const moreControls = useWorkspaceMode() === 'studio';
   const chosen = useSyncExternalStore(onChosen, hasChosenWorkspaceMode, () => false);
-  useRecordVisitedTool(chosen ? pages : NO_PAGES, pathname, useSearchParams().toString());
+  useRecordVisitedTool(
+    chosen || moreControls ? pages : NO_PAGES,
+    pathname,
+    useSearchParams().toString()
+  );
   return null;
 }
