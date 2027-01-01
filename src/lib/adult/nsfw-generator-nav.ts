@@ -5,13 +5,18 @@ import {
   isNsfwGeneratorEnabledServer,
   NSFW_GENERATOR_ENV_SERVER,
 } from './nsfw-generator-env';
-import { NSFW_GENERATOR_ROUTE } from './nsfw-generator-plugin';
+import { appHasNsfwGenerator, NSFW_GENERATOR_ROUTE } from './nsfw-generator-plugin';
 
 export const NSFW_GENERATOR_NAV_LINK: AppNavLink = {
   href: NSFW_GENERATOR_ROUTE,
   label: 'Adult generator',
   description: 'NSFW scene prompts with presets',
 };
+
+/** The tool's link for the sidebar and the palette: none in an app without the tool. */
+export function nsfwGeneratorNavLinks(enabled: boolean): AppNavLink[] {
+  return enabled && appHasNsfwGenerator() ? [NSFW_GENERATOR_NAV_LINK] : [];
+}
 
 export function readNsfwGeneratorEnabledFromServerEnv(
   serverEnv: ServerEnvSummary | undefined

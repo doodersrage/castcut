@@ -45,7 +45,7 @@ First desktop launch opens **Settings → ComfyUI → Connection** and auto-runs
 3. Gallery, settings, and `server.log` live in the OS app-data folder (`PROMPT_DATA_DIR`).
 4. Later launches open the home page.
 
-Adult Roleplay ratings and the Adult generator plugin are **on** in desktop builds (`PROMPT_NSFW_GENERATOR_ENABLED` and `NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED`). Rebuild with those flags unset to ship a locked build. Web/Docker stays env-gated. See [configuration](configuration.md).
+Story's adult ratings and the adult moods in Short, Shot and Script are **on** in desktop builds (`PROMPT_NSFW_GENERATOR_ENABLED` and `NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED`). Rebuild with those flags unset to ship a locked build. Web/Docker stays env-gated. See [configuration](configuration.md).
 
 If the window stays on “Starting the local server…”, the splash shows the error. Check `desktop.log` and `server.log` in the app-data folder (Linux: `~/.local/share/app.promptstudio.desktop`; macOS: `~/Library/Application Support/app.promptstudio.desktop`). The bundled Node binary is named `node` (`castcut-node` on Linux); the server files live under `Contents/Resources/resources/server`.
 

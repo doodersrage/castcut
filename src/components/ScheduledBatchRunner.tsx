@@ -3,6 +3,7 @@
 import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { useEffect, useRef } from 'react';
 import {
+  isRemovedBatchTarget,
   loadScheduledBatchConfig,
   saveScheduledBatchConfig,
   shouldRunScheduledBatch,
@@ -30,7 +31,8 @@ export default function ScheduledBatchRunner() {
           void retryFailedWebhookDeliveries();
         }
 
-        if (!shouldRunScheduledBatch(config)) {
+        // Set to a tool this app no longer has: nothing runs (Settings → Automation says so).
+        if (isRemovedBatchTarget(config.target) || !shouldRunScheduledBatch(config)) {
           return;
         }
 

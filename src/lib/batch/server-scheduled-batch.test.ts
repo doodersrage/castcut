@@ -3,9 +3,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it, mock } from 'node:test';
-import { isServerScheduledBatchEnabled } from './server-scheduled-batch';
+import * as realBatch from './scheduled-batch';
 
-describe('isServerScheduledBatchEnabled', () => {
+/** Prompt Studio has the Adult generator, Castcut doesn't. */
+let hasAdultGenerator = false;
+mock.module('./scheduled-batch', {
+  namedExports: {
+    ...realBatch,
+    isRemovedBatchTarget: (target: 'nsfw-generator') =>
+      !hasAdultGenerator && realBatch.isRemovedBatchTarget(target),
+  },
+});
+
+describe('isServerScheduledBatchEnabled', async () => {
+  const { isServerScheduledBatchEnabled } = await import('./server-scheduled-batch');
   it('turns on from stored overlay even when env is unset', () => {
     assert.equal(isServerScheduledBatchEnabled(true, undefined), true);
     assert.equal(isServerScheduledBatchEnabled(true, 'false'), true);
@@ -32,8 +43,14 @@ describe('the jobs of a server batch', () => {
     else process.env.PROMPT_DATA_DIR = before;
   });
   const sent: { rating?: string }[] = [];
+  let written = 0;
   mock.module('../server/own-call', {
-    namedExports: { postOwnRoute: async () => Response.json({ prompt: 'A woman by the window.' }) },
+    namedExports: {
+      postOwnRoute: async () => {
+        written += 1;
+        return Response.json({ prompt: 'A woman by the window.' });
+      },
+    },
   });
   mock.module('../comfyui/client', {
     namedExports: {
@@ -51,6 +68,7 @@ describe('the jobs of a server batch', () => {
       folder = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-server-batch-'));
       process.env.PROMPT_DATA_DIR = folder;
       sent.length = 0;
+      hasAdultGenerator = target === 'nsfw-generator';
       const { runServerScheduledBatch } = await import('./server-scheduled-batch');
       await runServerScheduledBatch({ target, count: 2, autoQueueComfyUi: true } as never);
       assert.deepEqual(
@@ -59,4 +77,21 @@ describe('the jobs of a server batch', () => {
       );
     });
   }
+
+  it('nsfw-generator in Castcut, which no longer has it: nothing written, sent or saved', async () => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'castcut-server-batch-'));
+    process.env.PROMPT_DATA_DIR = folder;
+    sent.length = 0;
+    written = 0;
+    hasAdultGenerator = false;
+    const { runServerScheduledBatch } = await import('./server-scheduled-batch');
+    const { readServerStorage } = await import('../storage/server-storage');
+    const job = { target: 'nsfw-generator', count: 2, autoQueueComfyUi: true } as const;
+    const said = await runServerScheduledBatch(job).then(
+      () => 'it ran',
+      (error: Error) => error.message
+    );
+    assert.deepEqual([written, sent.length, readServerStorage('scheduled-batch')], [0, 0, null]);
+    assert.match(said, /^It is set to the Adult generator, which was removed from Castcut/);
+  });
 });

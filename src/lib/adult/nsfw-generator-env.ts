@@ -1,4 +1,7 @@
-/** Env-gated adult content — Adult generator plugin and Roleplay Sultry / Explicit / Raunchy. */
+/**
+ * Env-gated adult content: Story's Sultry / Explicit / Raunchy and the adult moods of Short, Shot
+ * and Script (and Prompt Studio's Adult generator, whose name the variables keep).
+ */
 
 export const NSFW_GENERATOR_ENV_SERVER = 'PROMPT_NSFW_GENERATOR_ENABLED';
 export const NSFW_GENERATOR_ENV_CLIENT = 'NEXT_PUBLIC_PROMPT_NSFW_GENERATOR_ENABLED';

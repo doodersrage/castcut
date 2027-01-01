@@ -1,3 +1,4 @@
+import { isMissingNsfwGeneratorHref } from '../adult/nsfw-generator-plugin';
 import { featureForPath, type AppFeatureId } from '../auth/features';
 import { readBrowserString, writeBrowserString } from '../storage/browser-storage';
 
@@ -52,7 +53,7 @@ export function resolveLandingRoute(input: {
 
   for (const candidate of candidates) {
     const href = candidate?.trim();
-    if (!href || !isAllowedRoute(href)) {
+    if (!href || !isAllowedRoute(href) || isMissingNsfwGeneratorHref(href)) {
       continue;
     }
     if (routeAllowedForFeatures(href, allowed)) {
@@ -61,6 +62,20 @@ export function resolveLandingRoute(input: {
   }
 
   return '/';
+}
+
+/**
+ * What "Pick up where you left off" offers: not a page this app no longer has. What is saved stays
+ * (the backup reads it).
+ */
+export function resumableWork<Draft extends { href: string }>(saved: {
+  lastRoute: string | null;
+  draft: Draft | null;
+}): { lastRoute: string | null; draft: Draft | null } {
+  return {
+    lastRoute: isMissingNsfwGeneratorHref(saved.lastRoute ?? undefined) ? null : saved.lastRoute,
+    draft: isMissingNsfwGeneratorHref(saved.draft?.href) ? null : saved.draft,
+  };
 }
 
 export function saveLastToolRoute(href: string): void {

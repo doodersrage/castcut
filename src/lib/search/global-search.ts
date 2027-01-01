@@ -151,7 +151,8 @@ export function searchGlobal(query: string, limit = 12): GlobalSearchResult[] {
 
 /** searchGlobal, keeping results that open a page this app has (Castcut: no Prompt Studio pages). */
 export function searchGlobalForApp(query: string, limit = 12): GlobalSearchResult[] {
-  return searchGlobal(query, limit * 2)
+  // Filtered before the cut: results it can't open would push out the ones it can.
+  return searchGlobal(query, Number.MAX_SAFE_INTEGER)
     .filter(result => appHasRoute(result.href))
     .slice(0, limit);
 }

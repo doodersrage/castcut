@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/Button';
 import UserScheduledCampaignSection from '@/components/settings/UserScheduledCampaignSection';
 import WebhookSettingsPanel from '@/components/settings/panels/WebhookSettingsPanel';
 import AvoidedTokensPanel from '@/components/settings/panels/AvoidedTokensPanel';
+import RemovedBatchTargetNotice from '@/components/settings/panels/RemovedBatchTargetNotice';
 import ScheduledBatchPanel from '@/components/settings/panels/ScheduledBatchPanel';
 import { APP_HAS_PLAY } from '@/lib/app/profile';
 
@@ -133,6 +134,12 @@ export default function SettingsAutomationTab({
           </p>
         ) : null}
       </ToolSection>
+
+      <RemovedBatchTargetNotice
+        scheduledBatch={scheduledBatch}
+        setScheduledBatch={setScheduledBatch}
+        serverStatus={serverScheduledBatchStatus}
+      />
 
       {/* Scheduled scene batches are Prompt Studio's (they run Generate). */}
       {APP_HAS_PLAY ? null : <UserScheduledCampaignSection onStatus={setStatus} />}

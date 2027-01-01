@@ -10,7 +10,8 @@ import {
 } from '@/lib/app/command-actions';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import type { AppFeatureId } from '@/lib/auth/features';
-import { NSFW_GENERATOR_NAV_LINK } from '@/lib/adult/nsfw-generator-nav';
+import { nsfwGeneratorNavLinks } from '@/lib/adult/nsfw-generator-nav';
+import { isMissingNsfwGeneratorHref } from '@/lib/adult/nsfw-generator-plugin';
 import { loadNavFavorites } from '@/lib/app/nav-favorites';
 import { loadRecentDestinations, type RecentDestination } from '@/lib/history/recent-destinations';
 import { clearLastToolRoute, loadLastToolRoute } from '@/lib/app/last-tool-route';
@@ -56,18 +57,18 @@ export function useCommandPaletteCatalog({
     const pluginExtras = playChrome
       ? []
       : pluginNavItems.filter(item => item.href && !existing.has(item.href));
-    const envGatedExtras =
-      !playChrome && nsfwGeneratorEnabled && !existing.has(NSFW_GENERATOR_NAV_LINK.href)
-        ? [
-            {
-              id: 'plugin-nav-nsfw-generator',
-              label: NSFW_GENERATOR_NAV_LINK.label,
-              subtitle: NSFW_GENERATOR_NAV_LINK.description,
-              href: NSFW_GENERATOR_NAV_LINK.href,
-              group: 'Plugins',
-            } satisfies CommandItem,
-          ]
-        : [];
+    const envGatedExtras = nsfwGeneratorNavLinks(!playChrome && nsfwGeneratorEnabled)
+      .filter(link => !existing.has(link.href))
+      .map(
+        link =>
+          ({
+            id: 'plugin-nav-nsfw-generator',
+            label: link.label,
+            subtitle: link.description,
+            href: link.href,
+            group: 'Plugins',
+          }) satisfies CommandItem
+      );
     return [
       ...base,
       ...pluginExtras,
@@ -349,7 +350,9 @@ export function filterCommandPaletteItems(options: {
     return aFav ? -1 : 1;
   });
 
+  // A page visited before the Adult generator was removed can still be in Recent or Continue.
   const isAllowed = (item: CommandItem) =>
+    !isMissingNsfwGeneratorHref(item.href) &&
     isCommandItemAllowed(item, allowedFeatures, guestShell) &&
     allowPaletteItemOnPath(item, pathname);
 

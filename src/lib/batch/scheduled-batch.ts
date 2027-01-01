@@ -1,3 +1,4 @@
+import { appHasNsfwGenerator } from '../adult/nsfw-generator-plugin';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import { normalizeDetailLevel, type DetailLevel } from '../prompt/detail-level';
 import { normalizeQueueQualityProfile, type QueueQualityProfile } from '../queue/quality-profile';
@@ -24,6 +25,27 @@ export type ScheduledBatchConfig = {
   /** Auto-retry failed webhook deliveries with backoff (browser log). */
   webhookAutoRetry?: boolean;
 };
+
+/** The targets Settings offers: those this app has. */
+export function scheduledBatchTargets(): { id: ScheduledBatchConfig['target']; label: string }[] {
+  return [
+    { id: 'random-scene', label: 'Random scene' },
+    { id: 'topics', label: 'Topics batch' },
+    ...(appHasNsfwGenerator() ? [{ id: 'nsfw-generator' as const, label: 'Adult generator' }] : []),
+  ];
+}
+
+/**
+ * Saved for a tool this app no longer has. Such a batch doesn't run, and it keeps its target: read
+ * as another tool's, it would start writing something nobody chose, without the adult check.
+ */
+export function isRemovedBatchTarget(target: ScheduledBatchConfig['target']): boolean {
+  return target === 'nsfw-generator' && !appHasNsfwGenerator();
+}
+
+/** What the server says instead of running one (its notice, and the run route's answer). */
+export const REMOVED_BATCH_TARGET_MESSAGE =
+  'It is set to the Adult generator, which was removed from Castcut, so no batch starts. Its settings are kept. Open Settings → Automation and turn off the scheduled batch there.';
 
 export const DEFAULT_SCHEDULED_BATCH: ScheduledBatchConfig = {
   enabled: false,

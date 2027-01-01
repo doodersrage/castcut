@@ -19,7 +19,7 @@ import {
   clearLastToolDraft,
   type ToolDraftSummary,
 } from '@/lib/app/tool-draft-memory';
-import { loadLastToolRoute, clearLastToolRoute } from '@/lib/app/last-tool-route';
+import { loadLastToolRoute, clearLastToolRoute, resumableWork } from '@/lib/app/last-tool-route';
 import { flattenAppNavLinks } from '@/lib/app/nav-catalog';
 import { buildGalleryFocusUrl, buildUseAsHintsUrlFromGallery } from '@/lib/prompt/use-as-hints-url';
 import {
@@ -100,8 +100,12 @@ export default function HomeDashboard() {
       setScheduled(loadScheduledBatchConfig());
       setActiveProjectId(loadActiveProjectId());
       setProjects(loadPromptProjects());
-      setDraft(loadLastToolDraft());
-      setLastRoute(loadLastToolRoute());
+      const work = resumableWork({
+        draft: loadLastToolDraft(),
+        lastRoute: loadLastToolRoute(),
+      });
+      setDraft(work.draft);
+      setLastRoute(work.lastRoute);
       // The welcome already asked what to make; the dashboard asks only if it was skipped.
       setShowGoalChooser(appFlag('home.showGoalChooser') && !loadFirstRunGoal());
     };
