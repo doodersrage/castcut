@@ -233,6 +233,31 @@ export type AnimateKeptOutcome = {
   rejected?: RejectedClipOutcome;
 };
 
+/** A clip with no line that talks, set aside: the film shows the still (null: no clip to set aside). */
+function talkedSetAside(
+  name: string,
+  kept: KeptClip,
+  talksAt: number | undefined,
+  /** Why it couldn't be animated again, when that is what ended it. */
+  failed?: string
+): AnimateKeptOutcome | null {
+  const clipUrl = kept?.clipUrl?.trim();
+  if (!clipUrl) return null;
+  const why = failed ? ` (not animated again: ${failed})` : '';
+  return {
+    ok: true,
+    flag: CLIP_TALKED_FLAG,
+    event: 'flagged',
+    detail: `${name}: ${CLIP_TALKED_FLAG}${why} — showing the still; the clip is kept to check`,
+    rejected: {
+      clipUrl,
+      ...(kept?.clipPromptId ? { clipPromptId: kept.clipPromptId } : {}),
+      reason: 'talked',
+      ...(talksAt !== undefined ? { talksAtSec: talksAt } : {}),
+    },
+  };
+}
+
 export async function animateKeptWithChecks(input: {
   name: string;
   /** The line it should say ('' when it has none). */
@@ -366,24 +391,26 @@ export async function animateKeptWithChecks(input: {
         });
       }
       // No line, still talking after every retry: set aside, never kept silently (2026-12-08).
-      const clipUrl = kept?.clipUrl?.trim();
-      if (!line && clipUrl) {
-        return {
-          ok,
-          flag: CLIP_TALKED_FLAG,
-          event: 'flagged',
-          detail: `${name}: ${CLIP_TALKED_FLAG} — showing the still; the clip is kept to check`,
-          rejected: {
-            clipUrl,
-            ...(clipId ? { clipPromptId: clipId } : {}),
-            reason: 'talked',
-            ...(talksAt !== undefined ? { talksAtSec: talksAt } : {}),
-          },
-        };
-      }
+      const aside = line ? null : talkedSetAside(name, kept, talksAt);
+      if (aside) return aside;
       break;
     }
+    const talked = steps.kept();
     ok = await animateOnce(line ? undefined : HOLD_THE_SHOT_DIRECTION);
+    // No line, heard talking, and the next try didn't land: the same, not its babble in the film.
+    if (!ok && !line) {
+      const talksAt = typeof hearing.talksAtSec === 'number' ? hearing.talksAtSec : undefined;
+      const aside = talkedSetAside(name, talked, talksAt, failure);
+      if (aside) {
+        if (talked?.clipPromptId) {
+          steps.recordChecks(talked.clipPromptId, {
+            clipTalks: true,
+            ...(talksAt !== undefined ? { clipTalksAt: talksAt } : {}),
+          });
+        }
+        return aside;
+      }
+    }
   }
   if (ok && heardWrong && line) {
     return {

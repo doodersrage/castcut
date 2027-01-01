@@ -47,6 +47,15 @@ describe('a one-sentence line said twice, by its sound (the flagship, 2026-11-16
     assert.equal(singleLineSaidTwice(b([0.4, 1.9]), 'How many books do you own?'), false);
   });
 
+  it('a first word, a pause, then the rest is the line said once: nothing is cut off after the word', () => {
+    // As read off a clip that said “Well, … here we go again.” and was ended after “Well,”.
+    const spans = [{ startSec: 3.3, endSec: 3.66 }, { startSec: 4.05, endSec: 5.05 }];
+    assert.equal(singleLineSaidTwice(spans, 'Well, here we go again.'), false);
+    // The whole line, then the whole line again: still twice.
+    const twice = [{ startSec: 0.5, endSec: 1.6 }, { startSec: 2.4, endSec: 3.5 }];
+    assert.equal(singleLineSaidTwice(twice, 'Well, here we go again.'), true);
+  });
+
   it('reads bursts off the sound: a breath inside a sentence is one, a gap is two', () => {
     const s = clip(5, 0.5, 1.5);
     for (let i = Math.round(1.7 * RATE); i < 1.9 * RATE; i += 1) s[i] = 0.3 * Math.sin(i * 0.7);

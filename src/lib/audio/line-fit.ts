@@ -201,11 +201,15 @@ export function heardWholeLine(transcript: string, line: string): boolean {
   return found >= Math.ceil(said.length * 0.85);
 }
 
+/** Quicker than anyone says a line (the quickest clip measured took 0.2 s a word). */
+const FASTEST_SEC_PER_WORD = 0.13;
+
 /**
  * A one-sentence line said twice, by its sound: two bursts of speech of about its length. Whisper
  * heard the flagship's 3D ("You can't build a shelf.", said again quieter 1.4 s later) as one
  * line; the user heard it twice (2026-11-16). A line of more than one sentence pauses between
- * them, so it isn't read this way.
+ * them, so it isn't read this way. Nor is a first burst too short to hold the line ("Well," …
+ * "here we go again."): that is a pause inside it, and ending the clip there cut the rest off.
  */
 export function singleLineSaidTwice(
   bursts: ReadonlyArray<{ startSec: number; endSec: number }>,
@@ -217,6 +221,7 @@ export function singleLineSaidTwice(
     .filter(part => /\w/.test(part));
   if (sentences.length !== 1 || bursts.length < 2) return false;
   const first = bursts[0]!.endSec - bursts[0]!.startSec;
+  if (first < lineWords(line).length * FASTEST_SEC_PER_WORD) return false;
   return bursts.slice(1).some(burst => burst.endSec - burst.startSec >= first * 0.5);
 }
 
