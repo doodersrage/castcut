@@ -339,14 +339,6 @@ export function useStoryBeatEdit({
         const kept = await keep();
         const after =
           storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at) ?? now;
-        if (!kept.promptId) {
-          return sceneTakeNotSaved({
-            title: after.title,
-            kind: 'clip',
-            what: 'the new clip with sound',
-            saveAgain: async () => (await keep()).promptId,
-          });
-        }
         if (sceneFull(after, 'clip')) {
           return sceneTakeNotAdded({
             title: after.title,
@@ -363,6 +355,14 @@ export function useStoryBeatEdit({
             clipRenderPromptId: after.clipRenderPromptId ?? after.clipPromptId,
           }),
         });
+        if (!kept.promptId) {
+          return sceneTakeNotSaved({
+            title: after.title,
+            kind: 'clip',
+            what: 'the new clip with sound',
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         return null;
       } catch (error) {
         return error instanceof Error ? error.message : 'Add voice failed.';
@@ -470,15 +470,6 @@ export function useStoryBeatEdit({
           });
         const kept = await keep();
         const after = storyRef.current.find(entry => entry.id === beat.id && entry.at === beat.at);
-        if (!kept.promptId) {
-          patchBeat(beat, { extendJobId: undefined });
-          return sceneTakeNotSaved({
-            title: (after ?? now).title,
-            kind: 'clip',
-            what: 'the longer clip',
-            saveAgain: async () => (await keep()).promptId,
-          });
-        }
         if (after && sceneFull(after, 'clip')) {
           patchBeat(beat, { extendJobId: undefined });
           return sceneTakeNotAdded({
@@ -495,6 +486,14 @@ export function useStoryBeatEdit({
           clipRenderPromptId: now.clipRenderPromptId ?? now.clipPromptId,
           extendJobId: undefined,
         });
+        if (!kept.promptId) {
+          return sceneTakeNotSaved({
+            title: (after ?? now).title,
+            kind: 'clip',
+            what: 'the longer clip',
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         return null;
       } catch (error) {
         patchBeat(beat, { extendJobId: undefined });
