@@ -361,6 +361,7 @@ import {
   removeCutAddedSceneAt,
   restoreCutAddedSceneAt,
 } from '@/lib/film/cut-loss';
+import { browserRecordedFilmLeftOutNote } from '@/lib/video/cut-overlay';
 import { filmEncodeLabel } from '@/lib/video/encode-label';
 
 const EMPTY_GALLERY: ComfyGalleryEntry[] = [];
@@ -3833,15 +3834,27 @@ export function useCutRoom() {
           .join('');
         // The missing shots' notes, then "Made with {profile}." last (#495).
         const missingTail = missingNotes.length ? ` ${missingNotes.join(' ')}` : '';
+        const browserLeftOut =
+          result.encodePath !== 'server'
+            ? browserRecordedFilmLeftOutNote({
+                hasOverlays: picked.some(shot =>
+                  Boolean(cutOptions.shotEdits?.shots?.[shot.key]?.pipUrl?.trim())
+                ),
+                hasLogo: Boolean(cutOptions.logoUrl?.trim()),
+              })
+            : null;
+        const statusNotes = browserLeftOut
+          ? `${notes}${notes ? ' · ' : ' · '}${browserLeftOut}`
+          : notes;
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
           cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${notes}) and started the download.${missingTail} Made with ${madeWith}.`
+            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${statusNotes}) and started the download.${missingTail} Made with ${madeWith}.`
             : !cast
-              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail} Made with ${madeWith}.`
+              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail} Made with ${madeWith}.`
               : result.reason === 'too-large'
-                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail} Made with ${madeWith}.`
-                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${notes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail} Made with ${madeWith}.`
+                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail} Made with ${madeWith}.`
+                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail} Made with ${madeWith}.`
         );
         markOnboardingFirstPlayCampaign();
         // The first-cut burst is the guide's ("Guide me through the steps", guide-me.ts).

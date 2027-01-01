@@ -4,6 +4,8 @@
  * (video-server-encode.ts) and the monitor (useCutPreview.ts) place them from the same numbers.
  */
 
+import { LONG_FORM_MIN_SHOTS } from './film-finish';
+
 /** What an encode laid nothing down for though the cut asked for it (server-encode.ts). */
 export type FilmLeftOut = {
   /** The shots (by index) made without the picture or clip over them: it couldn't be had. */
@@ -30,6 +32,25 @@ export function filmLeftOutNote(left: FilmLeftOut | null | undefined): string | 
 
 /** Is this note filmLeftOutNote's? (A finished render keeps it with the sound's, in one text.) */
 export const isFilmLeftOutNote = (note: string): boolean => note.startsWith(LEFT_OUT);
+
+/** Warning shown before encoding when a film has more than LONG_FORM_MIN_SHOTS shots and a logo (#772). */
+export function longFilmLogoWarning(shotCount: number, hasLogo: boolean): string | null {
+  if (!hasLogo || shotCount <= LONG_FORM_MIN_SHOTS) return null;
+  return `Films over ${LONG_FORM_MIN_SHOTS} shots are made in pieces and without its logo.`;
+}
+
+/** Notice for a film recorded in the browser (which draws neither overlay pictures nor logo) (#773). */
+export function browserRecordedFilmLeftOutNote(input: {
+  hasOverlays: boolean;
+  hasLogo: boolean;
+}): string | null {
+  const parts = [
+    ...(input.hasOverlays ? ['overlay pictures'] : []),
+    ...(input.hasLogo ? ['the logo'] : []),
+  ];
+  if (!parts.length) return null;
+  return `Recording in the browser leaves out ${parts.join(' and ')}.`;
+}
 
 export type OverlayCorner = 'tl' | 'tr' | 'bl' | 'br';
 
