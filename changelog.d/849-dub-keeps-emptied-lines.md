@@ -1,0 +1,1 @@
+- Short: Dub keeps emptied dubbed lines and replies empty (no clip made), warns before replacing edited dubbed lines, notes that Undo brings them back (not the clips), and clears dub metadata when a new still clears a moment's line (#849).

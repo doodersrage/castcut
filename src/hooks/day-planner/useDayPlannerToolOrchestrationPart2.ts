@@ -756,47 +756,63 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
   const dubDay = useCallback(
     async (language: string | null): Promise<string> => {
       const target = normalizeDubLanguage(language ?? '');
-      const spoken = slots.filter(slot => normalizeSpokenLine(slot.lineOriginal || slot.line));
+      const spoken = slots.filter(slot =>
+        normalizeSpokenLine(slot.lineOriginal || slot.line || slot.replyOriginal || slot.replyLine)
+      );
       if (spoken.length === 0) throw new Error('No moment has a spoken line to dub.');
       const current = spoken.find(slot => slot.lineLanguage)?.lineLanguage;
       if ((target ?? null) === (current ?? null)) {
         return target ? `Already in ${target}.` : 'The lines are already as written.';
       }
+      const wasDubbed = Boolean(current);
       const board = pressBoard(true);
       setBusy(true);
       setError(null);
       try {
-        const sources = spoken.map(slot => ({
-          line: normalizeSpokenLine(slot.lineOriginal || slot.line),
-          reply: normalizeSpokenLine(slot.replyOriginal || slot.replyLine),
-        }));
+        const sources = spoken.map(slot => {
+          const alreadyDubbed = Boolean(slot.lineLanguage);
+          return {
+            line: normalizeSpokenLine(slot.lineOriginal || slot.line),
+            reply: normalizeSpokenLine(slot.replyOriginal || slot.replyLine),
+            dubLine: !alreadyDubbed || Boolean(normalizeSpokenLine(slot.line)),
+            dubReply: !alreadyDubbed || Boolean(normalizeSpokenLine(slot.replyLine)),
+          };
+        });
         let changed: DaySlot[];
         if (!target) {
           changed = spoken.map((slot, index) => ({
             ...slot,
-            line: sources[index]!.line,
+            line: sources[index]!.line || undefined,
             replyLine: sources[index]!.reply || undefined,
             lineLanguage: undefined,
             lineOriginal: undefined,
             replyOriginal: undefined,
           }));
         } else {
-          const translated = await requestDubLines(
-            sources.flatMap(source => (source.reply ? [source.line, source.reply] : [source.line])),
-            target,
-            sharedLlmRequestBody(loadSettingsCache().shared)
-          );
+          const toTranslate = sources.flatMap(source => [
+            ...(source.dubLine && source.line ? [source.line] : []),
+            ...(source.dubReply && source.reply ? [source.reply] : []),
+          ]);
+          const translated = toTranslate.length
+            ? await requestDubLines(
+                toTranslate,
+                target,
+                sharedLlmRequestBody(loadSettingsCache().shared)
+              )
+            : [];
           let next = 0;
           changed = spoken.map((slot, index) => {
             const source = sources[index]!;
-            const line = normalizeSpokenLine(translated[next++]);
-            const reply = source.reply ? normalizeSpokenLine(translated[next++]) : '';
+            const line =
+              source.dubLine && source.line ? normalizeSpokenLine(translated[next++]) : '';
+            const reply =
+              source.dubReply && source.reply ? normalizeSpokenLine(translated[next++]) : '';
             return {
               ...slot,
-              line,
+              line: line || undefined,
               replyLine: reply || undefined,
               lineLanguage: target,
-              lineOriginal: source.line,
+              lineOriginal: source.line || undefined,
               replyOriginal: source.reply || undefined,
             };
           });
@@ -809,7 +825,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         updateToolSettings({ slots: slots.map(slot => byId.get(slot.id) ?? slot) });
         let remade = 0;
         const talking = changed.filter(
-          slot => stillsRef.current.find(entry => entry.slotId === slot.id)?.status === 'completed'
+          slot =>
+            Boolean(normalizeSpokenLine(slot.line) || normalizeSpokenLine(slot.replyLine)) &&
+            stillsRef.current.find(entry => entry.slotId === slot.id)?.status === 'completed'
         );
         await board.inTurn(talking, 'talking clips', async slot => {
           const clip = await animateSlot(slot, { manageBusy: false, quiet: true });
@@ -820,7 +838,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         const clips = remade
           ? ` — ${remade} talking clip${remade === 1 ? '' : 's'} queued again`
           : ' — Animate the moments to hear them';
-        return target ? `${lines} in ${target}${clips}.` : `${lines} back as written${clips}.`;
+        const undoNote = wasDubbed ? ' Undo brings your changes back (not the clips).' : '';
+        return target
+          ? `${lines} in ${target}${clips}.${undoNote}`
+          : `${lines} back as written${clips}.${undoNote}`;
       } finally {
         setBusy(false);
       }
