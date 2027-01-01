@@ -3,6 +3,8 @@ import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 import { parseComfyJobList } from '@/lib/comfyui/jobs';
 import { comfyJobFilterFor } from '@/lib/comfyui/file-access-server';
+import { jobFilesAreItsOwn } from '@/lib/comfyui/job-files-server';
+import { watchedPromptStatus } from '@/lib/server/run-watcher-server';
 
 export const runtime = 'nodejs';
 
@@ -23,12 +25,16 @@ export async function GET(request: Request) {
   if (promptId) {
     // The owner rule (file-access-server.ts): someone else's job is not found.
     if (!comfyJobFilterFor(request)(promptId)) return apiError('Not found.', 404);
-    const { fetchComfyJobImportItem, getComfyUiPromptStatus } =
-      await import('@/lib/comfyui/status');
+    const { fetchComfyJobImportItem } = await import('@/lib/comfyui/status');
     const [item, status] = await Promise.all([
       fetchComfyJobImportItem(promptId, baseUrl),
-      getComfyUiPromptStatus(promptId, runtime),
+      // As /api/comfyui/status answers it: a job queued again (ComfyUI restarted) as the job it is
+      // now. The Gallery asks here first; told "not found", its entry kept no picture (#750).
+      watchedPromptStatus(promptId, runtime),
     ]);
+    // Asked before an old entry gets a finished job's picture (gallery/stalled-recovery.ts).
+    const filesAreItsOwn =
+      searchParams.get('files') === '1' ? { filesAreItsOwn: await jobFilesAreItsOwn(status) } : {};
     return apiJson({
       ok: true,
       promptId,
@@ -36,6 +42,7 @@ export async function GET(request: Request) {
       item,
       status,
       found: Boolean(item || status),
+      ...filesAreItsOwn,
     });
   }
 
