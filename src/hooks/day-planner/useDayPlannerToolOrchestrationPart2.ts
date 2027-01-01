@@ -1636,6 +1636,17 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     writingTomorrow,
   ]);
 
+  // Cut's "Start tomorrow in Short" (?tomorrow=1): write the next Short once on both desk and phone,
+  // then drop the param so a reload starts nothing (#881). Shot (sceneMode) is left as it was.
+  const tomorrowAsked = useRef(false);
+  useEffect(() => {
+    if (sceneMode || tomorrowAsked.current || !castId || typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).get('tomorrow') !== '1') return;
+    tomorrowAsked.current = true;
+    changePageAddress({ tomorrow: undefined });
+    queueMicrotask(() => void startTomorrow());
+  }, [castId, sceneMode, startTomorrow]);
+
   const remixSameLookDay = useCallback(() => {
     runRemixDay({}, 'Same look · new short — queueing fresh stills…');
   }, [runRemixDay]);
