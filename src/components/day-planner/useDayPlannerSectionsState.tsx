@@ -29,7 +29,6 @@ import { useDayQualityPreset } from '@/hooks/day-planner/useDayQualityPreset';
 import type { ImageLightboxSlideChrome } from '@/components/ui/image-lightbox/types';
 import { useWardrobeGarmentThumbManifestGeneration } from '@/hooks/useWardrobeGarmentThumbManifest';
 import { welcomeSampleFilmShots } from '@/lib/film/welcome-sample-film';
-import { changePageAddress } from '@/lib/app/page-address';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import {
   useCallback,
@@ -624,15 +623,6 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
 
   // Cut is the film's own step (/cut): arriving from here, the Day's shots are picked.
   const cutHref = '/cut?from=day';
-  // Cut's "Start tomorrow on Day" (?tomorrow=1): write the next Day once, then drop the param.
-  const tomorrowAsked = useRef(false);
-  useEffect(() => {
-    if (tomorrowAsked.current || !character?.id) return;
-    if (new URLSearchParams(window.location.search).get('tomorrow') !== '1') return;
-    tomorrowAsked.current = true;
-    changePageAddress({ tomorrow: undefined });
-    void startTomorrow();
-  }, [character?.id, startTomorrow]);
 
   const engineControls = (
     <SharedToolControls
@@ -979,7 +969,6 @@ export function useDayPlannerSectionsState({ description, ...vm }: Props) {
     stills,
     stitchSeason,
     suggestDayScenes,
-    tomorrowAsked,
     toolSettings,
     twoTakesIntimate,
     twoTakesOrderStatus,

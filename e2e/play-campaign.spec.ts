@@ -3714,6 +3714,7 @@ test('Day notes a seated look plate and links to Prepare plate; dismissed per pl
 });
 
 test('a Cast file imports as a new Cast with its Day plan', async ({ page }) => {
+  test.setTimeout(180_000);
   const file = {
     kind: 'castcut-cast',
     version: 1,
@@ -3738,15 +3739,18 @@ test('a Cast file imports as a new Cast with its Day plan', async ({ page }) => 
   };
   await gotoStable(page, '/characters');
   await dismissBlockingOverlays(page);
-  // The file input only reacts once the page has hydrated; a file set before that is dropped.
-  await expect(async () => {
-    await page.getByTestId('cast-import-input').setInputFiles({
-      name: 'imported-ines.castcut-cast.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(file)),
-    });
-    await page.waitForURL(/\/characters\/e2e-imported-cast/, { timeout: 5_000, waitUntil: 'commit' });
-  }).toPass({ timeout: 45_000 });
+  // Set once, when the page reacts to it: a second import gets another id, by design (#745).
+  const input = page.getByTestId('cast-import-input');
+  await waitForHydrated(input, 60_000);
+  await input.setInputFiles({
+    name: 'imported-ines.castcut-cast.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await page.waitForURL(/\/characters\/e2e-imported-cast(?:$|[?#])/, {
+    timeout: 60_000,
+    waitUntil: 'commit',
+  });
   await expect(page.getByRole('heading', { name: 'Imported Ines' }).first()).toBeVisible();
   // Picking the imported Cast on Day brings its plan back.
   await page.getByTestId('character-home-day').click();

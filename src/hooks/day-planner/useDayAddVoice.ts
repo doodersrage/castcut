@@ -1,6 +1,7 @@
 'use client';
 
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
+import { sceneTakeNotSaved } from '@/lib/story/scene-take-notices';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DayPlannerToolOrchestrationCore } from '@/hooks/day-planner/useDayPlannerToolOrchestrationCore';
 import { clipUrlIsAnimatedImage } from '@/lib/clip/media-kind';
@@ -47,13 +48,15 @@ export function useDayAddVoice(ctx: DayPlannerToolOrchestrationCore) {
           return 'The clip changed while its voice was being made — try again.';
         }
         // Kept in the Gallery (not only as a ComfyUI input file).
-        const kept = await keepClipInGallery({
-          url,
-          kind: 'voice',
-          prompt: `Add voice · ${slot.label}`,
-          tool: 'day',
-          sourcePromptId: latest.clipPromptId,
-        });
+        const keep = () =>
+          keepClipInGallery({
+            url,
+            kind: 'voice',
+            prompt: `Add voice · ${slot.label}`,
+            tool: 'day',
+            sourcePromptId: latest.clipPromptId,
+          });
+        const kept = await keep();
         const now = stillsRef.current.find(entry => entry.slotId === slot.id) ?? latest;
         updateToolSettings({
           stills: upsertDaySlotStill(stillsRef.current, {
@@ -64,6 +67,15 @@ export function useDayAddVoice(ctx: DayPlannerToolOrchestrationCore) {
             clipRenderPromptId: now.clipRenderPromptId ?? now.clipPromptId,
           }),
         });
+        // The clip is on its moment: done. Not in the Gallery is its own notice, with a button (#956).
+        if (!kept.promptId) {
+          sceneTakeNotSaved({
+            title: slot.label,
+            kind: 'clip',
+            what: 'the new clip with sound',
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         return null;
       } catch (error) {
         return error instanceof Error ? error.message : 'Add voice failed.';

@@ -95,8 +95,53 @@ describe('system tray messages (the one notice store)', async () => {
     for (const text of ['one', 'two', 'three', 'four', 'five']) pushSystemTrayMessage({ text });
     assert.deepEqual(
       getSystemTrayMessages().map(message => message.text),
-      ['five', 'four', 'three', 'not saved']
+      ['five', 'four', 'three', 'two', 'not saved']
     );
+  });
+
+  it('keeps every notice with buttons even past MAX_VISIBLE (#963)', () => {
+    installWindow();
+    const buttons = [{ label: 'Action', onClick() {} }];
+    for (const text of ['one', 'two', 'three', 'four', 'five', 'six']) {
+      pushSystemTrayMessage({ text, ttlMs: 0, buttons });
+    }
+    assert.deepEqual(
+      getSystemTrayMessages().map(message => message.text),
+      ['six', 'five', 'four', 'three', 'two', 'one']
+    );
+  });
+
+  it('four notices with buttons plus a new plain one keeps all five (#963)', () => {
+    installWindow();
+    const buttons = [{ label: 'Action', onClick() {} }];
+    for (const text of ['b1', 'b2', 'b3', 'b4']) {
+      pushSystemTrayMessage({ text, ttlMs: 0, buttons });
+    }
+    pushSystemTrayMessage({ text: 'plain-new' });
+    assert.deepEqual(
+      getSystemTrayMessages().map(message => message.text),
+      ['plain-new', 'b4', 'b3', 'b2', 'b1']
+    );
+  });
+
+  it('treats action/onAction and actionEvent as notices with buttons (#963)', () => {
+    installWindow();
+    pushSystemTrayMessage({
+      text: 'undo-one',
+      ttlMs: 0,
+      action: { label: 'Undo', onClick() {} },
+    });
+    pushSystemTrayMessage({
+      text: 'event-one',
+      ttlMs: 0,
+      actionLabel: 'Open',
+      actionEvent: 'castcut:test',
+    });
+    for (const text of ['p1', 'p2', 'p3', 'p4', 'p5']) pushSystemTrayMessage({ text });
+    const texts = getSystemTrayMessages().map(message => message.text);
+    assert.ok(texts.includes('undo-one'));
+    assert.ok(texts.includes('event-one'));
+    assert.deepEqual(texts.slice(0, 4), ['p5', 'p4', 'p3', 'p2']);
   });
 
   it('one that keeps words is never replaced or pushed out, however many there are', () => {

@@ -12,6 +12,7 @@ import {
   unloadedClipsNotice,
   unloadedMediaNotice,
   unloadedStillsNotice,
+  unloadedVoicesNotice,
 } from './cut-preview-fallback';
 
 const clip = (key: string, extra: Partial<FilmPlaylistShot> = {}): FilmPlaylistShot => ({
@@ -94,8 +95,12 @@ describe('a Cut preview clip that will not load (cut-preview-fallback)', () => {
     );
     assert.equal(unloadedMediaNotice({ clips: [], stills: [] }), null);
     assert.equal(
-      unloadedMediaNotice({ clips: [2], stills: [3] }),
-      `${unloadedClipsNotice([2])} ${unloadedStillsNotice([3])}`
+      unloadedMediaNotice({ clips: [2], stills: [3], voices: [4] }),
+      `${unloadedClipsNotice([2])} ${unloadedStillsNotice([3])} ${unloadedVoicesNotice([4])}`
+    );
+    assert.equal(
+      unloadedVoicesNotice([5, 3]),
+      "Shot 3 and 1 more couldn't load their narration lines, so they play without those voices. Record narration again if they stay silent."
     );
     // Its slot keeps the still's planned hold: the timeline doesn't change.
     const timeline = previewTimeline({

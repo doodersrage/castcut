@@ -16,6 +16,7 @@ import {
 } from '@/lib/video/assemble-jobs';
 import { isServerFilmEncodeAvailable } from '@/lib/video/server-encode';
 import { parseFilmAssembleRequest } from '@/lib/video/assemble-request';
+import { tooManyHeardEffectsMessage } from '@/lib/video/cut-sound';
 import { comfyReaderOf, refuseUnreadableComfyUrls } from '@/lib/comfyui/file-read-server';
 import { refuseHeldFilmDownload, refuseHeldFilmFor } from '@/lib/gallery/adult-held-server';
 
@@ -134,6 +135,8 @@ export async function POST(request: Request) {
   if (!input) {
     return apiError('Include at least one shot with url and kind.', 400);
   }
+  const tooManySounds = tooManyHeardEffectsMessage(input.sound);
+  if (tooManySounds) return apiError(tooManySounds, 400);
   // A shot, logo or music this account may not have is not there (file-read-server.ts): refused
   // before the encode starts. The encode reads each again as this account.
   const unreadable = await refuseUnreadableComfyUrls(comfyReaderOf(request), [

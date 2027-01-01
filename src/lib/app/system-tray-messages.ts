@@ -126,11 +126,16 @@ export function pushSystemTrayMessage(input: {
     message => message.keep || message.text !== text || message.tone !== tone
   );
   const next = [entry, ...rest];
-  // Too many: the oldest goes, but not one that stays until its pusher takes it away. (One to keep
-  // doesn't count, and never goes.)
-  if (next.filter(message => !message.keep).length > MAX_VISIBLE) {
-    const plain = next.findLastIndex(message => !message.keep && !message.buttons);
-    next.splice(plain < 0 ? next.findLastIndex(message => !message.keep) : plain, 1);
+  // Too many plain notices: the oldest plain notice goes. Notices with buttons (buttons, action
+  // or actionEvent) and kept ones do not count toward the cap and stay until used, closed, or
+  // taken away by the part that showed them (#963). The newest notice is never dropped.
+  const hasButtons = (message: SystemTrayMessage) =>
+    Boolean(message.buttons?.length || message.onAction || message.actionEvent);
+  if (next.filter(message => !message.keep && !hasButtons(message)).length > MAX_VISIBLE) {
+    const plain = next.findLastIndex(
+      (message, index) => index > 0 && !message.keep && !hasButtons(message)
+    );
+    if (plain >= 0) next.splice(plain, 1);
   }
   setMessages(next);
   if (ttl > 0) {

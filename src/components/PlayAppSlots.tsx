@@ -14,6 +14,7 @@ import PlayChecksReadinessRows from '@/components/play/PlayChecksReadinessRows';
 import PlayStudioFilmContext from '@/components/play/PlayStudioFilmContext';
 import ReadyToCutBanner from '@/components/play/ReadyToCutBanner';
 import PlayGuideMeSetting from '@/components/play/PlayGuideMeSetting';
+import { ScriptNotOnServerNotice } from '@/components/day-planner/ScriptNotOnServerNotice';
 import { usePlayChecksReadiness } from '@/hooks/usePlayChecksReadiness';
 
 /** Play's cards in shared screens (AppSlot), registered once by PlayFeatures. */
@@ -69,3 +70,13 @@ registerAppSlot('profile.preferences', 'play-guide-me', PlayGuideMeSetting, 0);
 
 // Any page: an episode the server finished and read ahead is ready to cut (Cut it now).
 registerAppSlot('shell.banners', 'play-ready-to-cut', ReadyToCutBanner, 0);
+
+// Settings → Overview: scripts that are only in this browser, by name (#926).
+registerAppSlot(
+  'settings.healthNotices',
+  'play-scripts-not-on-server',
+  function ScriptsNotOnServer() {
+    return <ScriptNotOnServerNotice className="mt-2" showNames />;
+  },
+  0
+);

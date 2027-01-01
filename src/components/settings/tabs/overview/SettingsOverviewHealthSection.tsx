@@ -6,6 +6,7 @@ import ServerEnvPanel from '@/components/settings/ServerEnvPanel';
 import StorageHealthChip from '@/components/StorageHealthChip';
 import { ToolSection, HealthCard } from '@/components/ui/ToolPageShell';
 import { Button } from '@/components/ui/Button';
+import AppSlot from '@/components/AppSlot';
 import type { SharedToolSettings } from '@/lib/settings/cache';
 import type { HealthResponse } from '@/components/settings/tabs/settings-tool-shared';
 import { settingsComfyUiSectionHref } from '@/lib/settings/comfyui-nav';
@@ -189,6 +190,7 @@ export function SettingsOverviewHealthSection({
             <li>Server storage: {health.storage?.enabled ? 'enabled' : 'disabled'}</li>
           </ul>
         ) : null}
+        <AppSlot name="settings.healthNotices" />
 
         {!slimSettings && health && (
           <>

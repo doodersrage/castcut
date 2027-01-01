@@ -19,10 +19,10 @@ export function shotDeletePromptText(input: {
   const name = input.name.trim() || 'this shot';
   const takes = Math.max(0, Math.floor(input.takeCount));
   if (takes === 0) {
-    return `Delete ${name}? Its takes stay in the Gallery.`;
+    return `Delete ${name}?`;
   }
   const kept = input.hasKeptTake ? ' (including its kept take)' : '';
-  return `Delete ${name}? It has ${countOf(takes, 'take')}${kept}; they stay in the Gallery.`;
+  return `Delete ${name}? It has ${countOf(takes, 'take')}${kept}; ordinary takes stay in the Gallery, and takes cut from a scene’s master stay in ComfyUI’s output folder.`;
 }
 
 /** Counted danger question for Discard run (H4). */
@@ -47,7 +47,7 @@ export function unkeptTakeRemoveLoss(takeNumber: number): {
     ask: {
       what: 'Remove',
       lost: [`take ${takeNumber}`],
-      kept: 'It stays in the Gallery and in Recently deleted.',
+      kept: 'It stays in Recently deleted; ordinary takes stay in the Gallery and cuts from a scene’s master stay in ComfyUI’s output folder.',
       confirmLabel: 'Remove take',
       testId: 'scene-remove-take-question',
     },

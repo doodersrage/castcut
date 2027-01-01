@@ -21,6 +21,7 @@ import {
   type ClipExtendRequest,
 } from '@/lib/clip/extend';
 import { keepClipInGallery } from '@/lib/clip/gallery-keep';
+import { sceneTakeNotSaved } from '@/lib/story/scene-take-notices';
 import {
   extendClipGalleryChecks,
   extendLinesHeardWrongNote,
@@ -47,7 +48,7 @@ function clipIdentity(still: DaySlotStill): string {
 }
 
 export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
-  const { stillsRef, toolSettings, updateToolSettings } = ctx;
+  const { slots, stillsRef, toolSettings, updateToolSettings } = ctx;
   const leadIsMan = ctx.character?.traits?.sex === 'man';
   const dayMood = toolSettings.dayMood;
   const [extending, setExtending] = useState<{ slotId: string; note: string } | null>(null);
@@ -146,17 +147,19 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         if (job.faceDropped?.trim())
           pushAppToast({ text: job.faceDropped.trim(), tone: 'warning' });
         const queueNotes = extendGalleryQueueNotes(job);
-        const kept = await keepClipInGallery({
-          url: job.url!,
-          kind: 'extend',
-          prompt,
-          tool: 'day',
-          sourcePromptId: latest.clipPromptId,
-          // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
-          // check couldn't look at: unchecked, with why — never clean.
-          ...(keyframeChecks ? { checks: keyframeChecks } : {}),
-          ...(queueNotes ? { queueNotes } : {}),
-        });
+        const keep = () =>
+          keepClipInGallery({
+            url: job.url!,
+            kind: 'extend',
+            prompt,
+            tool: 'day',
+            sourcePromptId: latest.clipPromptId,
+            // A part's keyframe that failed every draft (M12 T3): a finding on the clip; one a
+            // check couldn't look at: unchecked, with why — never clean.
+            ...(keyframeChecks ? { checks: keyframeChecks } : {}),
+            ...(queueNotes ? { queueNotes } : {}),
+          });
+        const kept = await keep();
         patchStill(slotId, {
           clipUrl: kept.url,
           // The kept copy's entry, so the gallery sync keeps showing it.
@@ -164,6 +167,20 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
           clipRenderPromptId: latest.clipRenderPromptId ?? latest.clipPromptId,
           extendJobId: undefined,
         });
+        // The clip is on its moment: done. Not in the Gallery is its own notice, with a button (#956).
+        if (!kept.promptId) {
+          const fromPrompt = prompt.includes(' · ')
+            ? prompt.split(' · ').slice(1).join(' · ').trim()
+            : '';
+          const title =
+            slots.find(entry => entry.id === slotId)?.label?.trim() || fromPrompt || slotId;
+          sceneTakeNotSaved({
+            title,
+            kind: 'clip',
+            what: 'the longer clip',
+            saveAgain: async () => (await keep()).promptId,
+          });
+        }
         return null;
       } catch (error) {
         patchStill(slotId, { extendJobId: undefined });
@@ -173,7 +190,7 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
         setExtending(null);
       }
     },
-    [patchStill, stillsRef]
+    [patchStill, slots, stillsRef]
   );
 
   const extendSlotClip = useCallback(
@@ -244,7 +261,6 @@ export function useDayExtendClip(ctx: DayPlannerToolOrchestrationCore) {
   // Longer dialogue from the Animate sheet: once the clip it was queued with lands, continue it
   // in parts, one line each; a failed or replaced clip drops it. One extension at a time — a
   // slot waiting behind another job starts when that one is done (the stills change then).
-  const { slots } = ctx;
   const dialogueRef = useRef(false);
   // Bumped when a dialogue job ends, so a slot waiting behind it is looked at again.
   const [dialogueTick, setDialogueTick] = useState(0);

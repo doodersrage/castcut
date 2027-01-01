@@ -107,6 +107,119 @@ function lineUp(id: string): number {
   return ++sends;
 }
 
+export type SceneScriptServerStatus = {
+  count: number;
+  refused: number;
+  unreachable: number;
+  removed: number;
+  names: string[];
+  ids: string[];
+  refusedIds: string[];
+};
+
+let statusSnapshot: SceneScriptServerStatus = {
+  count: 0,
+  refused: 0,
+  unreachable: 0,
+  removed: 0,
+  names: [],
+  ids: [],
+  refusedIds: [],
+};
+const statusListeners = new Set<() => void>();
+
+function emitScriptServerStatus(): void {
+  const store = loadSceneScriptStore();
+  const byId = new Map(store.scripts.map(script => [script.id, script]));
+  let refused = 0;
+  let unreachable = 0;
+  let removed = 0;
+  const names: string[] = [];
+  const ids: string[] = [];
+  const refusedIds: string[] = [];
+  for (const [id, entry] of unsent.entries()) {
+    const script = byId.get(id);
+    if (!script || store.removedAt[id]) {
+      removed += 1;
+      continue;
+    }
+    if (entry.refused) {
+      refused += 1;
+      refusedIds.push(id);
+    } else unreachable += 1;
+    ids.push(id);
+    names.push(script.name?.trim() || 'Untitled script');
+  }
+  const count = refused + unreachable;
+  if (
+    count === statusSnapshot.count &&
+    refused === statusSnapshot.refused &&
+    unreachable === statusSnapshot.unreachable &&
+    removed === statusSnapshot.removed &&
+    ids.join(',') === statusSnapshot.ids.join(',') &&
+    refusedIds.join(',') === statusSnapshot.refusedIds.join(',')
+  ) {
+    return;
+  }
+  statusSnapshot = { count, refused, unreachable, removed, names, ids, refusedIds };
+  for (const listener of statusListeners) listener();
+}
+
+export function getSceneScriptServerStatus(): SceneScriptServerStatus {
+  return statusSnapshot;
+}
+
+export function subscribeSceneScriptServerStatus(listener: () => void): () => void {
+  statusListeners.add(listener);
+  return () => statusListeners.delete(listener);
+}
+
+/** Plain-language message when one or more scripts are only in this browser (#926). */
+export function sceneScriptNotOnServerMessage(
+  status: Pick<SceneScriptServerStatus, 'count' | 'refused' | 'unreachable'> & {
+    removed?: number;
+    names?: string[];
+    ids?: string[];
+    refusedIds?: string[];
+  },
+  options?: { showNames?: boolean; scriptId?: string }
+): string | null {
+  if (options?.scriptId !== undefined) {
+    if (!options.scriptId || !status.ids?.includes(options.scriptId)) return null;
+    const isRefused = status.refusedIds?.includes(options.scriptId) ?? status.refused > 0;
+    return isRefused
+      ? 'The server refused to save this script, so it is only in this browser. Trying again won’t fix it by itself.'
+      : 'This script is saved in this browser, but not on the server yet.';
+  }
+  const parts: string[] = [];
+  const named =
+    options?.showNames && status.names?.length
+      ? `: ${status.names.slice(0, 5).join(', ')}${status.names.length > 5 ? ` and ${status.names.length - 5} more` : ''}`
+      : '';
+  if (status.refused > 0) {
+    parts.push(
+      status.refused === 1
+        ? `The server refused to save this script${named}, so it is only in this browser. Trying again won’t fix it by itself.`
+        : `The server refused to save ${status.refused} scripts${named}, so they are only in this browser. Trying again won’t fix it by itself.`
+    );
+  } else if (status.unreachable > 0) {
+    parts.push(
+      status.unreachable === 1
+        ? `This script${named} is saved in this browser, but not on the server yet.`
+        : `${status.unreachable} scripts${named} are saved in this browser, but not on the server yet.`
+    );
+  }
+  if ((status.removed ?? 0) > 0) {
+    const r = status.removed!;
+    parts.push(
+      r === 1
+        ? '1 script removal hasn’t reached the server yet.'
+        : `${r} script removals haven’t reached the server yet.`
+    );
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
 /** One request for one script; what came of it noted. */
 async function sendOne(id: string, sent: number, request: () => Promise<Response>): Promise<void> {
   let refused = false;
@@ -127,6 +240,7 @@ async function sendOne(id: string, sent: number, request: () => Promise<Response
   } else if (sent > (delivered.get(id) ?? 0) && sent > (unsent.get(id)?.sent ?? 0)) {
     unsent.set(id, { sent, refused });
   }
+  emitScriptServerStatus();
 }
 
 const sendScript = (script: SavedScript, sent = lineUp(script.id)) =>
@@ -173,7 +287,10 @@ async function retryUnsent(refusedToo = false): Promise<void> {
     const script = scripts.find(entry => entry.id === id);
     if (script) await sendScript(script);
     else if (removedAt[id] !== undefined) await sendRemoval(id, removedAt[id]);
-    else unsent.delete(id);
+    else {
+      unsent.delete(id);
+      emitScriptServerStatus();
+    }
   }
   scheduleRetry();
 }

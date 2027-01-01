@@ -50,13 +50,26 @@ export function unloadedStillsNotice(shotNumbers: readonly number[]): string | n
   return `Shot ${first} and ${rest.length} more couldn't load their stills, so their slots show black instead. Relink the shots or re-render the stills.`;
 }
 
-/** The preview's notice for missing media: the clips' line, then the stills', each when it applies. */
+/** The notice for narration lines that couldn't load (their shots play silent); null for none. */
+export function unloadedVoicesNotice(shotNumbers: readonly number[]): string | null {
+  if (!shotNumbers.length) return null;
+  const [first, ...rest] = [...shotNumbers].sort((a, b) => a - b);
+  if (!rest.length) {
+    return `Shot ${first} couldn't load its narration line, so it plays without that voice. Record narration again if it stays silent.`;
+  }
+  return `Shot ${first} and ${rest.length} more couldn't load their narration lines, so they play without those voices. Record narration again if they stay silent.`;
+}
+
+/** The preview's notice for missing media: clips, stills, then narration lines, each when it applies. */
 export function unloadedMediaNotice(input: {
   clips: readonly number[];
   stills: readonly number[];
+  voices?: readonly number[];
 }): string | null {
-  const parts = [unloadedClipsNotice(input.clips), unloadedStillsNotice(input.stills)].filter(
-    (part): part is string => Boolean(part)
-  );
+  const parts = [
+    unloadedClipsNotice(input.clips),
+    unloadedStillsNotice(input.stills),
+    unloadedVoicesNotice(input.voices ?? []),
+  ].filter((part): part is string => Boolean(part));
   return parts.length ? parts.join(' ') : null;
 }

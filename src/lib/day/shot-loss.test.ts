@@ -7,15 +7,15 @@ describe('Shot delete prompt & Discard run (UI2 H1/H2/H3/H4)', () => {
   it('names take count and kept take, and notes takes stay in Gallery (H1/H2)', () => {
     assert.equal(
       shotDeletePromptText({ name: 'Kitchen entry', takeCount: 4, hasKeptTake: true }),
-      'Delete Kitchen entry? It has 4 takes (including its kept take); they stay in the Gallery.'
+      'Delete Kitchen entry? It has 4 takes (including its kept take); ordinary takes stay in the Gallery, and takes cut from a scene’s master stay in ComfyUI’s output folder.'
     );
     assert.equal(
       shotDeletePromptText({ name: 'Kitchen entry', takeCount: 1, hasKeptTake: false }),
-      'Delete Kitchen entry? It has 1 take; they stay in the Gallery.'
+      'Delete Kitchen entry? It has 1 take; ordinary takes stay in the Gallery, and takes cut from a scene’s master stay in ComfyUI’s output folder.'
     );
     assert.equal(
       shotDeletePromptText({ name: 'Empty shot', takeCount: 0, hasKeptTake: false }),
-      'Delete Empty shot? Its takes stay in the Gallery.'
+      'Delete Empty shot?'
     );
   });
 

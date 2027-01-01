@@ -15,7 +15,11 @@ import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { isH3Model } from '@/lib/engine/h3-renderer';
 import { makeFilmAngles } from '@/lib/film/angles-client';
 import { castVoiceOf } from '@/lib/cast/voice';
-import { renderNarrationLine } from '@/lib/film/narration-client';
+import {
+  isNarrationStopped,
+  renderNarrationLine,
+  sayUnreadNarration,
+} from '@/lib/film/narration-client';
 import { applyDayNarration, type DayNarrationLine } from '@/lib/day/narration';
 import { filmShapeOf } from '@/lib/video/resolution';
 import {
@@ -918,15 +922,19 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
 
   /** Record narration lines not yet rendered (Cut film, and the Cut preview's Record button). */
   const recordDayNarration = useCallback(
-    async (lines: DayNarrationLine[], board = pressBoard(true)) => {
+    async (lines: DayNarrationLine[], board = pressBoard(true)): Promise<string[]> => {
+      const unread: string[] = [];
       for (const { slotId, label, line } of lines) {
         setFilmStatus(`Recording the narration for ${label}…`);
         const url = await renderNarrationLine({
           line,
           speaker: dayPartnerNoun(character ?? {}) === 'man' ? 'man' : 'woman',
           voiceSample: castVoiceOf(character?.id)?.sample,
-        }).catch(() => undefined);
-        if (!board.same()) return;
+        }).catch(error => {
+          if (!isNarrationStopped(error)) unread.push(label);
+          return undefined;
+        });
+        if (!board.same()) return [];
         if (!url) continue;
         const nextStills = upsertDaySlotStill(stillsRef.current, {
           slotId: slotId as DaySlotId,
@@ -936,6 +944,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
         stillsRef.current = nextStills;
         updateToolSettings(dayStillsCachePatch(nextStills, shared.activeCharacterId));
       }
+      return unread;
     },
     [character, pressBoard, setFilmStatus, shared.activeCharacterId, stillsRef, updateToolSettings]
   );
@@ -985,7 +994,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       }
       // Narration: each slot's voice-over, rendered once per line and kept on the still (the
       // Cut preview records them the same way — recordDayNarration).
-      await recordDayNarration(applyDayNarration(shots, slots, stillsRef.current).missing, board);
+      const unreadNarration = await recordDayNarration(
+        applyDayNarration(shots, slots, stillsRef.current).missing,
+        board
+      );
       // Its shots and narration are read from the open one.
       if (!board.same()) {
         board.say('film', false);
@@ -1031,6 +1043,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           beatSnap: filmCutOptions.beatSnap,
           onProgress: progress => setFilmStatus(progress.label),
         });
+        sayUnreadNarration(unreadNarration, true);
         downloadFilmBlob(result.blob, result.filename);
         assembledFilmRef.current = {
           filename: result.filename,
@@ -1622,6 +1635,17 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     toolSettings.intimateMix,
     writingTomorrow,
   ]);
+
+  // Cut's "Start tomorrow in Short" (?tomorrow=1): write the next Short once on both desk and phone,
+  // then drop the param so a reload starts nothing (#881). Shot (sceneMode) is left as it was.
+  const tomorrowAsked = useRef(false);
+  useEffect(() => {
+    if (sceneMode || tomorrowAsked.current || !castId || typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).get('tomorrow') !== '1') return;
+    tomorrowAsked.current = true;
+    changePageAddress({ tomorrow: undefined });
+    queueMicrotask(() => void startTomorrow());
+  }, [castId, sceneMode, startTomorrow]);
 
   const remixSameLookDay = useCallback(() => {
     runRemixDay({}, 'Same look · new short — queueing fresh stills…');

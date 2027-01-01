@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import { test, expect, type Page } from '@playwright/test';
 import { ensureAuthenticated } from './helpers/auth';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
-import { gotoStable } from './helpers/navigation';
+import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { apiGet, apiPost } from './helpers/read-retry';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { isolateServerStorage } from './helpers/storage';
@@ -253,15 +253,18 @@ test('a Cast transfer: its P3 picture arrives in sRGB, and the plate says it was
     };
     await gotoStable(page, '/characters');
     await dismissBlockingOverlays(page);
-    // The file input only reacts once the page has hydrated: set again until the Cast opens.
-    await expect(async () => {
-      await page.getByTestId('cast-import-input').setInputFiles({
-        name: 'transfer-arrival.castcut-cast.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(castFile)),
-      });
-      await page.waitForURL(/\/characters\/transfer-arrival/, { timeout: 5_000, waitUntil: 'commit' });
-    }).toPass({ timeout: 60_000 });
+    // Set once, when the page reacts to it: a second import gets another id, by design (#745).
+    const input = page.getByTestId('cast-import-input');
+    await waitForHydrated(input, 60_000);
+    await input.setInputFiles({
+      name: 'transfer-arrival.castcut-cast.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(castFile)),
+    });
+    await page.waitForURL(/\/characters\/transfer-arrival(?:$|[?#])/, {
+      timeout: 60_000,
+      waitUntil: 'commit',
+    });
     // The Cast's own 64×48 plate, not whatever else reached the stand-in first.
     await expect.poll(() => receivedOfSize(comfy, 64, 48), { timeout: 60_000 }).toBeTruthy();
     const plate = (await receivedOfSize(comfy, 64, 48))!;

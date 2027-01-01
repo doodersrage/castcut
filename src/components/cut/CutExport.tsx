@@ -53,6 +53,7 @@ export default function CutExport({
   settingsLabel,
   preflight,
   output,
+  leftOutBefore,
   disabled,
   onProfile,
 }: {
@@ -62,6 +63,8 @@ export default function CutExport({
   settingsLabel?: string;
   preflight: { checks: ExportCheck[]; remains: string[]; blocks: boolean };
   output: ExportCheck[] | null;
+  /** Warnings shown before cutting about logo / overlay pictures that won’t be drawn (#772, #773). */
+  leftOutBefore?: string[];
   disabled?: boolean;
   onProfile: (id: ExportProfileId) => void;
 }) {
@@ -100,6 +103,18 @@ export default function CutExport({
           Before cutting{preflight.blocks ? ' — fix what’s marked ✗ first' : ''}
         </p>
         <Checks checks={preflight.checks} testId="cut-preflight" />
+        {leftOutBefore?.length ? (
+          <ul
+            className="mt-1 space-y-0.5 text-[var(--tint-warning-text,var(--accent-text))]"
+            data-testid="cut-left-out-warning"
+          >
+            {leftOutBefore.map(warning => (
+              <li key={warning} className="type-caption">
+                {warning}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <p className="type-caption mt-1 text-[var(--text-muted)]">
           Still to check: {preflight.remains.join('; ')}.
         </p>

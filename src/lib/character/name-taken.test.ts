@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import { placeImportedCast } from '../cast/transfer';
 import {
   castNameKeptNote,
+  castNamesOf,
+  putCastNameBack,
   saveCharacterBio,
   upsertCharacterFromRoleplaySession,
 } from '../play/cast';
@@ -179,6 +181,45 @@ describe('castNameKeptNote', () => {
       assert.equal(castNameKeptNote('ida'), '');
       saveCharacters([getCharacter('copy')!]);
       assert.equal(castNameKeptNote('copy'), '');
+    });
+  });
+});
+
+describe('putCastNameBack (#730)', () => {
+  const pasted = { name: 'The Night Keeper', look: 'a red coat', personality: 'Quiet.' };
+
+  it('puts back the Cast’s and the bible’s names, and keeps the rest of the bible', () => {
+    withMockLocalStorage(() => {
+      // An imported Cast: its two names differ.
+      wrenAndHerImport();
+      const before = getCharacter('copy')!;
+      assert.equal(saveCharacterBio('copy', pasted)?.name, 'The Night Keeper');
+      const back = putCastNameBack('copy', castNamesOf(before));
+      assert.equal(back?.name, before.name);
+      assert.equal(back?.characterName, before.characterName);
+      assert.deepEqual(back?.bio, { ...pasted, name: before.bio?.name });
+      assert.deepEqual(getCharacter('copy'), back);
+    });
+  });
+
+  it('a Cast that had no bible: the pasted one takes the Cast’s name', () => {
+    withMockLocalStorage(() => {
+      upsertCharacter({ id: 'ida', name: 'Ida', version: 1, updatedAt: 1 });
+      const before = castNamesOf(getCharacter('ida')!);
+      saveCharacterBio('ida', pasted);
+      assert.deepEqual(putCastNameBack('ida', before)?.bio, { ...pasted, name: 'Ida' });
+    });
+  });
+
+  it('changes nothing when another Cast took the name since', () => {
+    withMockLocalStorage(() => {
+      upsertCharacter({ id: 'ida', name: 'Ida', version: 1, updatedAt: 1 });
+      const before = castNamesOf(getCharacter('ida')!);
+      saveCharacterBio('ida', pasted);
+      upsertCharacter({ id: 'other', name: 'Ida', version: 1, updatedAt: 1 });
+      assert.equal(putCastNameBack('ida', before), undefined);
+      assert.equal(getCharacter('ida')?.name, 'The Night Keeper');
+      assert.equal(getCharacter('ida')?.bio?.name, 'The Night Keeper');
     });
   });
 });
