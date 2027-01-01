@@ -176,13 +176,17 @@ import { dayMoodFlavor } from '@/lib/day/mood-flavor';
 import { dayPartnerNoun } from '@/lib/day/partner';
 import {
   dayStillShownImage,
-  dayStillsCachePatch,
   normalizeDaySlots,
   normalizeDaySlotStills,
   upsertDaySlotStill,
   type DaySlotId,
   type DaySlotStill,
 } from '@/lib/day/planner';
+import {
+  sayNarrationNotKept,
+  useKeepOnOwnShort,
+  type NarrationNotKept,
+} from '@/hooks/day-planner/useKeepOnOwnShort';
 import { mergeDeliveryProblems } from '@/lib/film/delivery-check';
 import { fitLineToClip } from '@/lib/audio/line-fit-client';
 import { lineSpanCap, roomForSceneBreaks, tightLineTrim } from '@/lib/audio/line-fit';
@@ -3044,35 +3048,50 @@ export function useCutRoom() {
   const wideCache = useRef(new Map<string, string>());
 
   const { updateToolSettings: updateDay } = day;
-  /** Record Day narration lines not yet rendered (kept on the Day's stills, as Day does). */
-  const readDayNarration = useCallback(async (): Promise<string[]> => {
-    const unread: string[] = [];
-    const lines = applyDayNarration(unprefixed(bySource.day), slots, dayStillsRef.current).missing;
-    for (const { slotId, label, line } of lines) {
-      setStatus(`Recording the narration for ${label}…`);
-      const url = await renderNarrationLine({
-        line,
-        speaker: dayPartnerNoun(dayCast ?? {}) === 'man' ? 'man' : 'woman',
-        voiceSample: castVoiceOf(dayCast?.id)?.sample,
-      }).catch(error => {
-        if (!isNarrationStopped(error)) unread.push(label);
-        return undefined;
-      });
-      if (!url) continue;
-      const next = upsertDaySlotStill(dayStillsRef.current, {
-        slotId: slotId as DaySlotId,
-        narrationUrl: url,
-        narrationFor: line,
-      });
-      dayStillsRef.current = next;
-      updateDay(dayStillsCachePatch(next, day.toolSettings.stillsCharacterId));
-    }
-    setStatus(null);
-    return unread;
-  }, [bySource.day, dayCast, day.toolSettings.stillsCharacterId, slots, updateDay]);
+  const keepOnOwnShort = useKeepOnOwnShort({
+    castId: shared.activeCharacterId,
+    mark: day.toolSettings.stillsCharacterId,
+    slots,
+    stillsRef: dayStillsRef,
+    update: updateDay,
+  });
+  /**
+   * Reads the Short's narration lines not read yet, each kept on that Short. Gives its stills with
+   * them, the moments whose line couldn't be read, and those whose line isn't on the Short.
+   */
+  const readDayNarration = useCallback(
+    async (stills: DaySlotStill[]) => {
+      const unread: string[] = [];
+      const notKept: NarrationNotKept[] = [];
+      const lines = applyDayNarration(unprefixed(bySource.day), slots, stills).missing;
+      for (const { slotId, label, line } of lines) {
+        setStatus(`Recording the narration for ${label}…`);
+        const url = await renderNarrationLine({
+          line,
+          speaker: dayPartnerNoun(dayCast ?? {}) === 'man' ? 'man' : 'woman',
+          voiceSample: castVoiceOf(dayCast?.id)?.sample,
+        }).catch(error => {
+          if (!isNarrationStopped(error)) unread.push(label);
+          return undefined;
+        });
+        if (!url) continue;
+        const read = { narrationUrl: url, narrationFor: line };
+        stills = upsertDaySlotStill(stills, { ...read, slotId: slotId as DaySlotId });
+        const why = keepOnOwnShort(slotId as DaySlotId, (_, slot) =>
+          slot.narration?.trim() === line ? read : null
+        );
+        if (why) notKept.push({ label, why });
+      }
+      setStatus(null);
+      return { stills, unread, notKept };
+    },
+    [bySource.day, dayCast, keepOnOwnShort, slots]
+  );
   const recordDayNarration = useCallback(async () => {
-    sayUnreadNarration(await readDayNarration(), false);
-  }, [readDayNarration]);
+    const { unread, notKept } = await readDayNarration(dayStillsRef.current);
+    sayUnreadNarration(unread, false);
+    sayNarrationNotKept(shared.activeCharacterId, notKept, false);
+  }, [readDayNarration, shared.activeCharacterId]);
 
   /**
    * What each shot says happens, in words — its Day slot's beat and place, its Story scene, its
@@ -3228,7 +3247,10 @@ export function useCutRoom() {
         setAssembling(false);
         return false;
       }
+      let notKept: NarrationNotKept[] = [];
       try {
+        // (Another Cast's Short can be on the page before the film is made.)
+        let filmStills = dayStillsRef.current;
         // Widescreen stills: Day's "widescreen film" setting or the Widen option.
         const widen =
           filmShapeOf(cutOptions) === 'wide' &&
@@ -3239,7 +3261,7 @@ export function useCutRoom() {
             const { source, key } = splitCutRoomKey(shot.key);
             const dayStill =
               source === 'day' && !key.includes('#')
-                ? dayStillsRef.current.find(entry => entry.slotId === key)
+                ? filmStills.find(entry => entry.slotId === key)
                 : undefined;
             let wide: string | undefined =
               dayStill?.wideUrl && dayStill.wideFor === shot.url
@@ -3263,16 +3285,17 @@ export function useCutRoom() {
               if (wide) {
                 wideCache.current.set(shot.url, wide);
                 // Kept for the next cut (a long episode widens each still once).
-                if (!dayStill) rememberWideStill(shot.url, wide);
-                if (dayStill) {
-                  const next = upsertDaySlotStill(dayStillsRef.current, {
-                    slotId: dayStill.slotId,
-                    wideUrl: wide,
-                    wideFor: shot.url,
-                  });
-                  dayStillsRef.current = next;
-                  updateDay(dayStillsCachePatch(next, day.toolSettings.stillsCharacterId));
+                // (Not on a moment with another picture: an older version's, another Short's.)
+                const made = { wideUrl: wide, wideFor: shot.url };
+                const isIts = (still?: DaySlotStill) =>
+                  still?.imageUrl === shot.url || dayStillShownImage(still) === shot.url;
+                if (dayStill && isIts(dayStill)) {
+                  filmStills = upsertDaySlotStill(filmStills, { ...made, slotId: dayStill.slotId });
                 }
+                const why =
+                  dayStill &&
+                  keepOnOwnShort(dayStill.slotId, still => (isIts(still) ? made : null));
+                if (!dayStill || (why && why !== 'unreadable')) rememberWideStill(shot.url, wide);
               }
             }
             if (wide) picked[index] = { ...shot, url: wide };
@@ -3280,11 +3303,14 @@ export function useCutRoom() {
         }
         // Narration: Day slots' voice-over (recorded once, kept on the still); Story scenes'
         // written narration, or every scene's first sentence with Narrate on.
-        let unreadNarration = withDay ? await readDayNarration() : [];
+        const read = withDay ? await readDayNarration(filmStills) : null;
+        filmStills = read?.stills ?? filmStills;
+        notKept = read?.notKept ?? [];
+        let unreadNarration = read?.unread ?? [];
         const narrated = applyDayNarration(
           unprefixed(picked.filter(shot => splitCutRoomKey(shot.key).source === 'day')),
           slots,
-          dayStillsRef.current
+          filmStills
         );
         const dayNarrated = new Map(
           narrated.shots.map(shot => [cutRoomKey('day', shot.key), shot])
@@ -3748,6 +3774,7 @@ export function useCutRoom() {
             label: queueLabelWithUnread(queueAs, unreadNarration),
           });
           sayUnreadNarration(unreadNarration, true);
+          sayNarrationNotKept(shared.activeCharacterId, notKept, true);
           setStatus(
             `${queueAs} is in the render queue — it renders on the server, so this page can be closed; it waits there to download.`
           );
@@ -3756,6 +3783,7 @@ export function useCutRoom() {
         }
         const result = await assembleAndStampFilm(assembleInput);
         sayUnreadNarration(unreadNarration, true);
+        sayNarrationNotKept(shared.activeCharacterId, notKept, true);
         downloadFilmBlob(result.blob, result.filename);
         if (result.stemsZip) {
           downloadFilmBlob(
@@ -3809,16 +3837,14 @@ export function useCutRoom() {
             theme: dayThemeOf(dayMoodFlavor(day.toolSettings))?.label,
             posterUrl:
               slots
-                .map(slot =>
-                  dayStillShownImage(dayStillsRef.current.find(still => still.slotId === slot.id))
-                )
+                .map(slot => dayStillShownImage(filmStills.find(still => still.slotId === slot.id)))
                 .find(url => url && !url.startsWith('data:')) || undefined,
             places: slots.map(slot => slot.location?.trim() ?? '').filter(Boolean),
             beats: slots.map(slot => slot.sceneHints?.trim() ?? '').filter(Boolean),
             day: dayEpisodeSnapshot({
               ...day.toolSettings,
               slots,
-              stills: dayStillsRef.current,
+              stills: filmStills,
             }),
           });
         }
@@ -3900,6 +3926,7 @@ export function useCutRoom() {
         }
         return true;
       } catch (err) {
+        sayNarrationNotKept(shared.activeCharacterId, notKept, false);
         const playbook = resolveFilmFailurePlaybook(
           err instanceof Error ? err.message : 'Could not assemble the film.'
         );
@@ -3921,6 +3948,8 @@ export function useCutRoom() {
       options,
       readEncodeServer,
       readDayNarration,
+      keepOnOwnShort,
+      shared.activeCharacterId,
       sceneCast,
       filmScriptName,
       shared.activeLookId,
@@ -3930,7 +3959,6 @@ export function useCutRoom() {
       sources,
       story.toolSettings,
       storyName,
-      updateDay,
       refreshRenders,
     ]
   );
