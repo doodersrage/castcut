@@ -347,11 +347,24 @@ export function saveDayAsShort(input: {
       error: `A run is ${current.state === 'prepared' ? 'listed' : current.state === 'paused' ? 'paused' : 'going'} on Shot (“${current.label}”) — finish or cancel it there first.`,
     };
   }
-  let scripts: ScriptsCache = scriptsCacheOf(loadSceneScriptStore());
+  const rawStore = loadSceneScriptStore();
+  let scripts: ScriptsCache = scriptsCacheOf(rawStore);
   const linked =
     !input.fresh && input.link?.castId === castId
       ? scripts.scripts?.find(entry => entry.id === input.link!.scriptId && entry.castId === castId)
       : undefined;
+  if (
+    !input.fresh &&
+    input.link?.castId === castId &&
+    input.link.scriptId &&
+    !linked &&
+    !rawStore.removedAt?.[input.link.scriptId]
+  ) {
+    return {
+      error:
+        'This Short’s script isn’t in this browser yet — wait for it to load (or reload the page) and try again. No new script was made.',
+    };
+  }
   const fingerprint = dayShortFingerprint(input.day);
   const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
   // The open Scene's working copy written back by the revision rule (scenes.ts reconcileWorking):

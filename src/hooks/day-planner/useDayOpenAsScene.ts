@@ -38,7 +38,11 @@ export function useDayOpenAsScene(input: {
       const link = day.shortLink?.castId === castId ? day.shortLink : undefined;
       if (link) {
         // The board's latest edit into its short first, so the Scene opens as the card reads now.
-        saveDayAsShort({ day, castId, leadName, link });
+        const saved = saveDayAsShort({ day, castId, leadName, link });
+        if ('error' in saved) {
+          setError(saved.error);
+          return;
+        }
         const scenes = normalizeSavedScenes(
           loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes
         );
