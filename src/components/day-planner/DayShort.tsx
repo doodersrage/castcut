@@ -93,6 +93,14 @@ export function useDayShort(input: {
   // The Day's short, for this Cast — and its script here to open (Its script, Cut, the next one).
   const ours = Boolean(castId && link?.castId === castId);
   const linked = ours && Boolean(sync.scriptName);
+  // Whose moments are on the board when this Cast has no Short of their own (#778).
+  const boardOwnerId = !ours
+    ? link?.castId?.trim() || toolSettings.stillsCharacterId?.trim() || ''
+    : '';
+  const otherCastName =
+    castId && boardOwnerId && boardOwnerId !== castId
+      ? getCharacter(boardOwnerId)?.name?.trim() || 'another Cast'
+      : null;
   // How many shots the short has (a moment written as a scene has several): what a render takes.
   const shotCount =
     linked && link
@@ -207,6 +215,7 @@ export function useDayShort(input: {
     castId,
     link,
     linked,
+    otherCastName,
     runHere,
     startedHere,
     review: reviewing
@@ -579,6 +588,15 @@ export function DayShortPanel({
         className="@container flex flex-wrap items-center gap-x-3 gap-y-1.5"
         data-testid="day-short-head"
       >
+        {short.otherCastName ? (
+          <p
+            className="type-caption basis-full text-[var(--tint-warning-text,var(--accent-text))]"
+            role="status"
+            data-testid="day-short-other-cast"
+          >
+            These moments are from {short.otherCastName}.
+          </p>
+        ) : null}
         {linked ? (
           <p className="type-caption basis-full" data-testid="day-short-sync">
             <span className="text-[var(--text-secondary)]">Script:</span>{' '}
