@@ -281,7 +281,7 @@ export function useDayShortSync(input: {
       if (!current) return;
       const result = save(now, current);
       // Changed on Script too: the card's own fields go in, the script's other edits stay.
-      if ('link' in result) update({ shortLink: result.link });
+      if ('link' in result) update({ ...result.stills, shortLink: result.link });
     }, SYNC_AFTER_MS);
     return () => window.clearTimeout(timer);
   }, [castId, fingerprint, linkedFingerprint, save, script]);

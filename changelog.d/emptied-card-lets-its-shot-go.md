@@ -1,0 +1,1 @@
+- Short: a card you empty lets go of its Shot and its picture at once, whichever button saves it. With Short open in two tabs, a take that came in at that moment for another card stays.

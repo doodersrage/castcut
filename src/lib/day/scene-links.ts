@@ -12,7 +12,7 @@ import { shotIdsInUse } from './script-shots';
 import { sharedLlmRequestBody } from '../llm/request-options';
 import { loadSettingsCache } from '../settings/cache';
 import { coveredMasterCuts } from './scene-master';
-import { loadToolSettings, saveToolSettings } from '../settings/cache';
+import { loadToolSettings, notifySettingsCacheUpdated, saveToolSettings } from '../settings/cache';
 import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '../play/settings';
 import {
   addScenePatch,
@@ -52,7 +52,8 @@ import {
   bringSceneScript,
   loadSceneScriptStore,
 } from './scene-script-store-client';
-import type { DaySlotId } from './planner';
+import { dayStillsCachePatch, type DaySlotId } from './planner';
+import { shortCardsOfRemovedScenes } from './short-cards-removed';
 import {
   shortFollowAskCount,
   shortFollowAskFields,
@@ -339,6 +340,44 @@ export async function ensureLinkedShortScript(
 }
 
 /**
+ * A short's two stores: its Shots, then its script, told of only when both are in. The script goes
+ * last because it is sent at once, with a new time: written with its Shots not saved, it went over
+ * other browsers' copies and read as edited on Script. The script can't be saved: the Shots go
+ * back, or they would say the script has words it hasn't. An error to say, or null.
+ */
+function saveShortStores(
+  before: SceneToolCache,
+  after: SceneToolCache,
+  scripts: ScriptsCache | null
+): string | null {
+  try {
+    saveToolSettings('scene', after, { notify: false });
+    try {
+      if (scripts) applySceneScriptsPatch(scripts);
+    } catch (error) {
+      // A save adds to what is stored: what wasn't there before (a run) has to be taken out.
+      const added = Object.keys(after).filter(key => !(key in before));
+      const none = Object.fromEntries(added.map(key => [key, undefined]));
+      saveToolSettings('scene', { ...none, ...before }, { notify: false });
+      throw error;
+    }
+  } catch (error) {
+    console.error('Short: could not be saved into its script', error);
+    return error instanceof Error ? error.message : String(error);
+  }
+  notifySettingsCacheUpdated();
+  return null;
+}
+
+type SavedDayShort = {
+  scriptId: string;
+  runId?: string;
+  link: DayShortLink;
+  /** For the board, if this save took a moment out of the script: its pictures without that one's. */
+  stills?: ReturnType<typeof dayStillsCachePatch>;
+};
+
+/**
  * "This Day as a script" / "Make the short" (day-as-short.ts): the Day's one short, written to
  * the Scene page's stores — the script (and its shots, the lead in Who's who) in the scripts'
  * own store, its Scenes beside the Cast's others (the open one stays open). The Day is not
@@ -369,7 +408,9 @@ export function saveDayAsShort(input: {
   keepTakes?: readonly DaySlotId[];
   /** True once the server confirmed the linked script is gone or archived (#962). */
   linkGone?: boolean;
-}): { scriptId: string; runId?: string; link: DayShortLink } | { error: string } {
+  /** Moments with an edit that is still to wait on their Shot: it keeps its card until then. */
+  waiting?: readonly string[];
+}): SavedDayShort | { error: string } {
   const castId = input.castId.trim();
   // One run at a time on Scene: one going (or paused, or listed) is never replaced.
   const before = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
@@ -409,6 +450,8 @@ export function saveDayAsShort(input: {
   const saved = settled.scenes ?? cache.scenes ?? [];
   let scenes = normalizeSavedScenes(saved);
   let scriptId: string;
+  // The scripts to write, once everything is worked out: after the Shots (saveShortStores).
+  let write: ScriptsCache | null = null;
   const boardChanged = fingerprint !== input.link?.fingerprint;
   if (linked && !boardChanged) {
     // As it is: nothing new on the board.
@@ -451,7 +494,7 @@ export function saveDayAsShort(input: {
     if (linked && written && sameScriptIgnoringTime(linked, written)) {
       scripts = { ...scripts, scripts: scripts.scripts!.map(e => (e === written ? linked : e)) };
     }
-    applySceneScriptsPatch({ scripts: scripts.scripts });
+    write = { scripts: scripts.scripts };
     scenes = normalizeSavedScenes(
       short.scenes.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), [...scenes])
     );
@@ -459,6 +502,13 @@ export function saveDayAsShort(input: {
   }
   let script = scripts.scripts?.find(entry => entry.id === scriptId);
   if (!script) return { error: 'The script could not be kept — try again.' };
+  // A moment taken off the board is out of the script now: its Shot is let go in this same save,
+  // with its takes. In a save of its own, another tab did it too, over what was saved meanwhile.
+  const tied = scenes.filter(scene => !input.waiting?.includes(scene.fromDaySlot ?? ''));
+  const removed =
+    write && shortCardsOfRemovedScenes({ day: input.day, script, scenes: tied, castId });
+  if (removed)
+    scenes = removed.scenes.reduce<SavedScene[]>((all, scene) => upsertScene(all, scene), scenes);
   if (input.render) {
     // Every shot of every moment (Step 5d): a moment written as a scene has shots with no Scene
     // yet — made now, dressed as the board is, so the run renders them all.
@@ -482,7 +532,7 @@ export function saveDayAsShort(input: {
         ...scenes.map(scene => untied.get(scene.id) ?? scene),
         ...made.created,
       ]);
-      applySceneScriptsPatch(addScriptPatch(scriptsCacheOf(loadSceneScriptStore()), script));
+      write = addScriptPatch(scripts, script);
     }
   }
   // The moments with no kept take are the run (a kept one is left out, as Prepare a run does).
@@ -505,13 +555,12 @@ export function saveDayAsShort(input: {
     open && JSON.stringify(sceneSlotOf(cache.slots)) !== JSON.stringify(open.slot)
       ? { slots: [open.slot], workingBase: sceneWorkingBaseOf(open) }
       : {};
-  saveToolSettings('scene', {
-    ...cache,
-    scenes,
-    ...(settled.working ?? {}),
-    ...working,
-    ...(run ? { run } : {}),
-  });
+  const failed = saveShortStores(
+    cache,
+    { ...cache, scenes, ...(settled.working ?? {}), ...working, ...(run ? { run } : {}) },
+    write
+  );
+  if (failed) return { error: failed };
   return {
     scriptId,
     ...(run ? { runId: run.id } : {}),
@@ -521,6 +570,7 @@ export function saveDayAsShort(input: {
       fingerprint,
       syncedAt: script.updatedAt,
     },
+    ...(removed ? { stills: dayStillsCachePatch(removed.stills ?? [], castId) } : {}),
   };
 }
 
