@@ -18,14 +18,18 @@ const fromFile = existsSync('.private-names') ? readFileSync('.private-names', '
 const names = parsePrivateNames(`${process.env.CASTCUT_PRIVATE_NAMES ?? ''}\n${fromFile}`);
 if (!names.length) {
   console.log(
-    'check-private-names: SKIPPED — no list of real Cast names here (.private-names or CASTCUT_PRIVATE_NAMES). Only the maintainer\'s machine has one; its pre-push hook runs this check.'
+    "check-private-names: SKIPPED — no list of real Cast names here (.private-names or CASTCUT_PRIVATE_NAMES). Only the maintainer's machine has one; its pre-push hook runs this check."
   );
   process.exit(0);
 }
 
 const TEXT =
   /\.(ts|tsx|mts|mjs|js|cjs|json|md|txt|yml|yaml|css|html|sh|py|fountain|srt|edl|fcpxml)$/i;
-const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+const files = execFileSync('git', ['ls-files', '-z'], {
+  encoding: 'utf8',
+  // The list passed 1 MB, Node's limit unless it's given, on 2027-01-01.
+  maxBuffer: 64 * 1024 * 1024,
+})
   .split('\0')
   .filter(file => file && TEXT.test(file) && !file.startsWith('node_modules/'));
 
