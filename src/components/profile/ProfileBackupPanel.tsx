@@ -36,10 +36,7 @@ export default function ProfileBackupPanel() {
         </Button>
         <BackupRestoreFlow
           testId="profile-backup-restore"
-          onRestored={message => {
-            setStatus(`${message.replace(/ Reload to finish\.$/, '')} Reloading…`);
-            window.setTimeout(() => window.location.reload(), 600);
-          }}
+          onRestored={setStatus}
           onError={setStatus}
         />
       </div>

@@ -1,0 +1,4 @@
+- Short: two browsers with different Casts open no longer lose each other's Shorts. The open one and all that were put away are kept, here and on the server. Opening a Cast shows their own Short.
+- If both browsers have a Short of the same Cast, the one saved last still replaces the other, as before. A Short with only words, no pictures and no script yet, can also still be lost when another browser has a different Cast open. So can a Short waiting under "Bring back the short you had" in the browser that saved first.
+- A Short you emptied before it had a script can come back at the next start.
+- Restoring a backup no longer removes Shorts, Shots and scripts the server still has: Shorts that aren't in the file are put away beside the restored ones. The page now reloads by itself once the backup is saved here and on the server. If the page hasn't loaded the server's data yet, or the server can't be reached, nothing is restored and the page says what to do.

@@ -255,6 +255,14 @@ app, so keep the vision model available for that. Everything stays visible meanw
 
 **Rolling back**, when a count went down or something is wrong:
 
+Shorts that the older data folder doesn't have come back from any browser that still has them. To
+get exactly the folder's Shorts, do this in every browser before the commands below:
+
+1. Export a backup (Settings → Data).
+2. Press **Reset local data**. It also clears the API keys typed in this browser, which no backup
+   holds, and anything that isn't on the server yet.
+3. Castcut then says to reload the page: don't, close it. A reload takes the server's Shorts back in.
+
 ```bash
 cd docker
 docker compose stop castcut
@@ -266,6 +274,9 @@ docker compose up -d castcut
 
 Then restore the browser's JSON backup if the browser's copy changed too (Settings → Data →
 **Restore backup** shows what the file has against what's there before it replaces anything).
+
+A JSON backup restored afterwards adds its Shorts again; it doesn't remove any the server still has.
+A Short you emptied can come back the same way at the next start, if it has no script.
 
 Rolling back from a version with scripts in their own store (M6 V6, after v3.0.0) to one without:
 the snapshot above brings back the scripts as they were before the upgrade. Scripts written
