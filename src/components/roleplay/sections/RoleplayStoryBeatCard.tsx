@@ -39,8 +39,10 @@ import StoryBeatSheet from '@/components/roleplay/sections/StoryBeatSheet';
 import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
 import { SCENE_AT_WORK, SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { useStoryBeatEditActions } from '@/components/roleplay/StoryBeatEditContext';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
   storyBeatAwaitsRewrite,
+  canRetryStuckClipWrite,
   storyBeatKey,
   storyBeatTextLocked,
 } from '@/hooks/roleplay/story-beat-edit';
@@ -231,7 +233,22 @@ export function RoleplayStoryBeatCard({
     beatMotionUrl(shown) && looksLikeMotionUrl(beatMotionUrl(shown) ?? '')
   );
   const canRetryStillAction = Boolean(!motionClip && onRetry && canRetryRoleplayStill(beat));
-  const canRetryClipAction = Boolean(onRetryClip && canRetryRoleplayClip(beat));
+  const canRetryClipAction = Boolean(
+    onRetryClip && (canRetryRoleplayClip(beat) || canRetryStuckClipWrite(beat))
+  );
+  const stuckClipWrite = canRetryStuckClipWrite(beat);
+  const retryClipClick = async () => {
+    if (!onRetryClip) return;
+    if (stuckClipWrite) {
+      const ok = await confirmAction({
+        title: 'Another tab or window may still be making this clip. Make it again?',
+        confirmLabel: 'Make it again',
+        cancelLabel: 'Cancel',
+      });
+      if (!ok) return;
+    }
+    onRetryClip(beat);
+  };
   // The shown take's exact graph can go to ComfyUI's editor once it has rendered.
   const comfyPromptId =
     shown.stillStatus === 'completed' && beat.promptId?.trim() ? beat.promptId.trim() : '';
@@ -332,9 +349,9 @@ export function RoleplayStoryBeatCard({
                   disabled={busy || clipsFull}
                   title={clipsFull ? SCENE_FULL.clip : 'Play another clip with a new seed'}
                   data-testid="story-beat-retry-clip"
-                  onClick={() => onRetryClip?.(beat)}
+                  onClick={() => void retryClipClick()}
                 >
-                  Play another clip
+                  {stuckClipWrite ? 'Retry clip' : 'Play another clip'}
                 </button>
               ) : null}
               {stillsFull ? <MenuNote>{SCENE_FULL.still}</MenuNote> : null}
