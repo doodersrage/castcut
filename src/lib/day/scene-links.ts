@@ -309,19 +309,6 @@ const sameScriptIgnoringTime = (a: SavedScript, b: SavedScript): boolean =>
   stableJson({ ...a, updatedAt: 0 }) === stableJson({ ...b, updatedAt: 0 });
 
 /**
- * "This Day as a script" / "Make the short" (day-as-short.ts): the Day's one short, written to
- * the Scene page's stores — the script (and its shots, the lead in Who's who) in the scripts'
- * own store, its Scenes beside the Cast's others (the open one stays open). The Day is not
- * changed. Made once, then kept up to date: a Day changed since is synced into the same script
- * (each moment's Scene keeps its takes). Each moment's card owns its heading, beat and lead line:
- * only what the card changed since its Scene last took it is written, the rest of the script
- * kept as written on Script. When both changed the same one, neither wins silently (Scene
- * revision design, step 2, 2026-12-07): that field stays as the Scene had it and the card's
- * version waits on the Scene as its pending edit, chosen on Shot (2026-12-03 to 12-07 the card's
- * went in; before that, nothing was written until "Use it as it is" or "Copy again"). `fresh`: a new copy whatever the link says. A short's script never counts in the 12
- * a Cast keeps, and this never replaces a run on Scene.
- */
-/**
  * Ensure a Short's linked script is present locally before saving (#962).
  * Calls `bringSceneScript(link.scriptId)` when the script is missing locally and not marked removed:
  * - `true`  -> `{ ok: true, linkGone: false, asked: true }`
@@ -351,6 +338,19 @@ export async function ensureLinkedShortScript(
   };
 }
 
+/**
+ * "This Day as a script" / "Make the short" (day-as-short.ts): the Day's one short, written to
+ * the Scene page's stores — the script (and its shots, the lead in Who's who) in the scripts'
+ * own store, its Scenes beside the Cast's others (the open one stays open). The Day is not
+ * changed. Made once, then kept up to date: a Day changed since is synced into the same script
+ * (each moment's Scene keeps its takes). Each moment's card owns its heading, beat and lead line:
+ * only what the card changed since its Scene last took it is written, the rest of the script
+ * kept as written on Script. When both changed the same one, neither wins silently (Scene
+ * revision design, step 2, 2026-12-07): that field stays as the Scene had it and the card's
+ * version waits on the Scene as its pending edit, chosen on Shot (2026-12-03 to 12-07 the card's
+ * went in; before that, nothing was written until "Use it as it is" or "Copy again"). `fresh`: a new copy whatever the link says. A short's script never counts in the 12
+ * a Cast keeps, and this never replaces a run on Scene.
+ */
 export function saveDayAsShort(input: {
   day: DayToolCache;
   castId: string;

@@ -95,10 +95,11 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
       stopRef.current = false;
       // The board as Write it left it, its short brought up to it.
       let day = loadDayBoard();
+      const checkedLink = day.shortLink;
       checkingRef.current = true;
       let checked: Awaited<ReturnType<typeof ensureLinkedShortScript>>;
       try {
-        checked = await ensureLinkedShortScript(day.shortLink, castId);
+        checked = await ensureLinkedShortScript(checkedLink, castId);
       } finally {
         checkingRef.current = false;
       }
@@ -111,12 +112,27 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
       }
       const activeNow = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
       if (activeNow && activeNow !== castId) return;
+      const refusedAfter = planRefusal(started);
+      if (refusedAfter) {
+        setState({
+          writing: null,
+          note: planNoticeText(leadName, refusedAfter, "its dialogue wasn't written"),
+        });
+        return;
+      }
       day = loadDayBoard();
+      if ((day.shortLink?.scriptId ?? '') !== (checkedLink?.scriptId ?? '')) {
+        setState({
+          writing: null,
+          note: planNoticeText(leadName, 'take-changed', "its dialogue wasn't written"),
+        });
+        return;
+      }
       const synced = saveDayAsShort({
         day,
         castId,
         leadName,
-        ...(day.shortLink ? { link: day.shortLink } : {}),
+        ...(checkedLink ? { link: checkedLink } : {}),
         ...(checked.linkGone ? { linkGone: true } : {}),
       });
       if (!('link' in synced)) {
