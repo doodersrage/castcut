@@ -67,6 +67,20 @@ export function resolveVoiceEngineDir(): string | null {
     : null;
 }
 
+/** Why no engine on this machine could be started (voiceEngineReady said no), as the app says it. */
+export function voiceEngineAbsentReason(): string {
+  if (process.env.VOICE_ENGINE_URL?.trim() || resolveVoiceEngineDir()) {
+    return 'The voice engine is not running.';
+  }
+  // Copied here, and no version file: install.sh didn't get to its end.
+  const begun = fs.existsSync(
+    /* turbopackIgnore: true */ path.join(installedVoiceEngineDir(), 'run.sh')
+  );
+  return begun
+    ? 'The voice engine’s install didn’t finish. Install it again in Settings.'
+    : 'The voice engine is not installed.';
+}
+
 function findPython(): string | null {
   for (const command of [process.env.PYTHON?.trim(), 'python3', 'python'].filter(Boolean)) {
     const result = spawnSync(

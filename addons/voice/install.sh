@@ -6,7 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"
 if command -v uv >/dev/null 2>&1; then
-  uv venv -q --python 3.12 .venv || uv venv -q .venv
+  # Installed again: the environment that is there and works is kept and updated below (uv won't
+  # make one over it, and stopped the install there, with no version file and so no engine).
+  if ! .venv/bin/python -c '' >/dev/null 2>&1; then
+    rm -rf .venv
+    uv venv -q --python 3.12 .venv || uv venv -q .venv
+  fi
   PIP=(uv pip install -q --python .venv/bin/python)
 else
   "$PY" -m venv .venv

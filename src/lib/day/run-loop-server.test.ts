@@ -3536,6 +3536,20 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
     assert.equal(slept <= 1, true, `waited ${slept} times`);
   });
 
+  it('stopped before its clip was queued: said as stopped, not as a clip that didn’t queue', async () => {
+    let stop: string | null = null;
+    const { run, take } = await waitingRun(() => null, {
+      shouldStop: () => stop,
+      animate: async () => {
+        stop = 'Paused.';
+        return { endPoseNote: '', error: 'The run was stopped.' };
+      },
+    });
+    assert.equal(run.state, 'paused');
+    assert.equal(take.clipFailed, 'the run stopped before it landed');
+    assert.equal(run.log.some(entry => /didn't queue/.test(entry.detail ?? '')), false);
+  });
+
   it('stopped while it waits: the run stops at once', async () => {
     let asks = 0;
     const { run } = await waitingRun(() => (asks += 1, 'pending'), {

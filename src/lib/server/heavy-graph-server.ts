@@ -7,7 +7,7 @@
  */
 
 import { runComfyUtilityGraph } from '../comfyui/comfy-utility-graph-server';
-import { freeComfyUiMemoryServer } from '../comfyui/free-server';
+import { freeComfyUiMemoryServer, freeIdleComfyUiAt } from '../comfyui/free-server';
 import { freeLocalLlmVram } from '../llm/vram-free-server';
 import { isOomOrExecutionErrorMessage } from '../queue/oom-retry';
 import { comfyUnreachableMessage, isUnreachableError } from './friendly-error';
@@ -36,6 +36,40 @@ export async function freeComfyAndSettle(
 ): Promise<void> {
   const freed = await (deps.free ?? freeComfyUiMemoryServer)(comfyUrl).catch(() => false);
   if (freed) await (deps.wait ?? sleep)(COMFY_FREE_SETTLE_MS);
+}
+
+/** How long a run's read waits for ComfyUI's jobs: a clip takes about a minute and a half. */
+export const COMFY_IDLE_WAIT_MS = 120_000;
+const COMFY_IDLE_POLL_MS = 2_000;
+
+/**
+ * For a server run only: as freeComfyAndSettle, but a ComfyUI with jobs is waited for (up to
+ * COMFY_IDLE_WAIT_MS) and freed once it has none. 'stopped': the run was stopped meanwhile. Any
+ * other answer: the caller goes on as it is. Nothing running is interrupted. Never throws.
+ */
+export async function freeComfyWhenIdle(
+  baseUrl: string,
+  stopped: () => boolean,
+  deps: {
+    free?: typeof freeIdleComfyUiAt;
+    wait?: (ms: number) => Promise<void>;
+    now?: () => number;
+  } = {}
+): Promise<'freed' | 'stopped' | 'busy' | 'not freed'> {
+  const wait = deps.wait ?? sleep;
+  const now = deps.now ?? Date.now;
+  const until = now() + COMFY_IDLE_WAIT_MS;
+  for (;;) {
+    if (stopped()) return 'stopped';
+    const did = await (deps.free ?? freeIdleComfyUiAt)(baseUrl).catch(() => 'failed' as const);
+    if (did === 'freed') {
+      await wait(COMFY_FREE_SETTLE_MS);
+      return stopped() ? 'stopped' : 'freed';
+    }
+    if (did !== 'busy') return 'not freed';
+    if (now() >= until) return 'busy';
+    await wait(COMFY_IDLE_POLL_MS);
+  }
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
