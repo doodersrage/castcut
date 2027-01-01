@@ -120,12 +120,18 @@ function GalleryPoseDialog({ entryId, onClose }: { entryId: string; onClose: () 
             data-testid="gallery-pose-save"
             onClick={() => {
               if (!pose) return;
-              void import('@/lib/pose/library-import').then(({ savePhotoPoseToLibrary }) => {
-                const { key } = savePhotoPoseToLibrary(pose, layout);
-                setDone({
-                  text: `Saved to the pose library as ${poseLayoutLabel(layout)} (${key}).`,
-                });
-              });
+              void import('@/lib/pose/library-import')
+                .then(({ savePhotoPoseToLibrary }) => {
+                  const { key } = savePhotoPoseToLibrary(pose, layout);
+                  setDone({
+                    text: `Saved to the pose library as ${poseLayoutLabel(layout)} (${key}).`,
+                  });
+                })
+                .catch(error =>
+                  setDone({
+                    text: error instanceof Error ? error.message : 'Could not save the pose.',
+                  })
+                );
             }}
           >
             Save

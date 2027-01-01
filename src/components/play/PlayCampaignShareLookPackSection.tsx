@@ -144,15 +144,21 @@ export default function PlayCampaignShareLookPackSection({
                   pack: activeLookPack,
                   name: character?.name,
                   id: effectiveLookPackId || undefined,
-                }).then(result => {
-                  if (result.tooLarge) {
-                    setShareCopyStatus('Pack too large for a URL — use Export JSON instead.');
-                    return;
-                  }
-                  setShareCopyStatus(
-                    result.ok ? 'Share link copied.' : (result.error ?? 'Could not copy link.')
+                })
+                  .then(result => {
+                    if (result.tooLarge) {
+                      setShareCopyStatus('Pack too large for a URL — use Export JSON instead.');
+                      return;
+                    }
+                    setShareCopyStatus(
+                      result.ok ? 'Share link copied.' : (result.error ?? 'Could not copy link.')
+                    );
+                  })
+                  .catch(error =>
+                    setShareCopyStatus(
+                      error instanceof Error ? error.message : 'Could not copy link.'
+                    )
                   );
-                });
               }}
             >
               Copy share link
