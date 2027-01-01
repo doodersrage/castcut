@@ -13,10 +13,10 @@ import {
 } from '@/lib/story/roleplay';
 import { writingRoleplayStillIndex } from '@/lib/story/roleplay-gallery-takes';
 
-/** One key per scene in the reel (ids repeat when the same card is played twice). */
-export function storyBeatKey(beat: Pick<RoleplayStoryBeat, 'id' | 'at'>): string {
-  return `${beat.id}:${beat.at}`;
-}
+import { storyBeatKey } from '@/lib/play/pose-targets';
+
+/** One key per scene in the reel (`id@at`, shared with pose-targets and media tools, #947). */
+export { storyBeatKey };
 
 /**
  * The scene's text cannot change right now: its still is being written, queued or rendered (the
