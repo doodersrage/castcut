@@ -3330,7 +3330,11 @@ export function useCutRoom() {
             url = await renderNarrationLine({
               line,
               speaker: storyMan ? 'man' : 'woman',
-            }).catch(() => undefined);
+            }).catch(error => {
+              if (!isNarrationStopped(error) && !unreadNarration.includes(shot.title))
+                unreadNarration.push(shot.title);
+              return undefined;
+            });
             if (url) keepReadLine(narrationKey, url);
           }
           if (url)
@@ -3436,7 +3440,11 @@ export function useCutRoom() {
             if (url && keptReadCut(said.text, cacheKey, before)) url = undefined;
             if (!url) {
               setStatus(`Reading ${shot.title}’s line…`);
-              const read = await renderSpokenLine(input).catch(() => undefined);
+              const read = await renderSpokenLine(input).catch(error => {
+                if (!isNarrationStopped(error) && !unreadNarration.includes(shot.title))
+                  unreadNarration.push(shot.title);
+                return undefined;
+              });
               url = read?.url;
               seconds = read?.seconds;
               if (url) keepReadLine(cacheKey, url);
@@ -3584,7 +3592,11 @@ export function useCutRoom() {
               url = await renderNarrationLine({
                 line,
                 speaker: leadMan ? 'woman' : 'man',
-              }).catch(() => undefined);
+              }).catch(error => {
+                if (!isNarrationStopped(error) && !unreadNarration.includes(shot.title))
+                  unreadNarration.push(shot.title);
+                return undefined;
+              });
               if (url) keepReadLine(describeKey, url);
             }
             if (url) {

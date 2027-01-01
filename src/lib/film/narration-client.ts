@@ -1,5 +1,7 @@
 'use client';
 
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+
 type NarrationLineInput = {
   line: string;
   speaker: 'woman' | 'man';
@@ -44,8 +46,6 @@ export async function renderSpokenLine(
     ...(json.cutShort === true ? { cutShort: true } : {}),
   };
 }
-
-import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 
 /** Whether a line isn't read because someone stopped it in ComfyUI (ComfyJobInterruptedError). */
 export function isNarrationStopped(error: unknown): boolean {
