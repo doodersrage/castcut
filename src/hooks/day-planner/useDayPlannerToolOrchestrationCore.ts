@@ -1018,6 +1018,8 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
     if (!mounted || !deepLinkHandled.current || sceneMode) return;
     if (!searchCharacterId) {
       lastLinkCharacterId.current = null;
+      stopLinkedCastWait.current?.();
+      stopLinkedCastWait.current = null;
       return;
     }
     if (searchCharacterId === lastLinkCharacterId.current) return;

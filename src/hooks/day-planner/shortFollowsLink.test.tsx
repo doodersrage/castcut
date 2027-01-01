@@ -289,4 +289,36 @@ describe('Short follows ?character= while open (#951)', () => {
     const aKept = JSON.stringify(stored.parkedDays?.[a.id] ?? stored.slots ?? '');
     assert.match(aKept, /Alice secret kitchen note/);
   });
+
+  it('stops waiting for a missing linked Cast when going to plain /day (#951)', async () => {
+    const a = { ...createBlankCharacter('Alice'), id: 'cast-a' };
+    saveCharacters([a]);
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: a.id });
+    go('/day?character=cast-late');
+
+    const container = Object.assign(new EventTarget(), {
+      nodeType: 1,
+      nodeName: 'DIV',
+      tagName: 'DIV',
+      namespaceURI: 'http://www.w3.org/1999/xhtml',
+      ownerDocument: document,
+    });
+    root = createRoot(container as never);
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(40);
+    assert.equal(short.character?.id, a.id);
+
+    // Go to plain /day before cast-late arrives.
+    go('/day');
+    await act(async () => root!.render(createElement(ShortPage)));
+    await pause(40);
+
+    // Now cast-late arrives: page must stay on Alice.
+    const late = { ...createBlankCharacter('Late'), id: 'cast-late' };
+    await act(async () => {
+      saveCharacters([a, late]);
+    });
+    await pause(60);
+    assert.equal(short.character?.id, a.id);
+  });
 });
