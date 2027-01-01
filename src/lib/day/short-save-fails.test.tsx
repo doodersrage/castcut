@@ -717,6 +717,34 @@ describe('a Short that can’t be saved into its script', () => {
       assert.deepEqual(notices(), []);
     });
 
+  it('failed with Short open, then Short is left: saved by itself, its notice gone', async () => {
+    await openShort();
+    await typeWhileFailing('bea walks', 'script');
+    await wait(4000);
+    assert.equal(notices().length, 1);
+    works();
+    await leave();
+    await wait(40_000);
+    savedWith(bea, 'bea walks');
+    assert.deepEqual(notices(), []);
+  });
+
+  it('failed with Short open, and again when it is left: tried once, then quiet', async () => {
+    await openShort();
+    await typeWhileFailing('bea walks', 'script');
+    await wait(4000);
+    const before = tries.script;
+    await leave();
+    await wait(4000);
+    assert.equal(tries.script, before + 1);
+    assert.equal(notices().length, 1);
+    assert.match(notices().join(), /Open Bea's Short to try again/);
+    const first = everything();
+    await wait(40_000);
+    assert.equal(tries.script, before + 1);
+    assert.deepEqual(everything(), first);
+  });
+
   it('failed with Short closed, and again with it open: no longer says to open it', async () => {
     await typeWhileFailing('bea walks');
     await wait(4000);

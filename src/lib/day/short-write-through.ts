@@ -99,11 +99,13 @@ function standsAs(castId: string): string {
 /**
  * Not again after a failed try until its board, link, script or Shots changed (or the page is
  * loaded anew): a try's own saves start the next one, and each sent the script with a new time,
- * over what other browsers wrote.
+ * over what other browsers wrote. Short's own failed try, and Short is closed now: once more, as
+ * the app's own.
  */
 export function mayTryShort(castId: string): boolean {
   const failed = failedShorts.get(castId);
-  return !failed || failed.stood !== howItStands(castId);
+  if (!failed || (failed.onShort && !isShortPageSyncing())) return true;
+  return failed.stood !== howItStands(castId);
 }
 
 /**
