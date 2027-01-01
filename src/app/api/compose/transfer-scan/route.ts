@@ -48,6 +48,9 @@ async function handlePost(request: Request) {
     if (images.length > 4 || known.length > 4) {
       return apiError('At most 4 reference images are supported.', 400);
     }
+    if (images.some(entry => entry.image.length > 12_000_000)) {
+      return apiError('Image payload is too large.', 400);
+    }
 
     const recipe = normalizeComposeTransferRecipe(body.recipe);
     const result = await runComposeTransferScan({

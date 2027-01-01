@@ -70,6 +70,10 @@ export function useComposePictureNames(input: {
     .map((slot, index) => ({ index: index + 1, file: slot.file, previewUrl: slot.previewUrl }))
     .filter(slot => slot.file || slot.previewUrl);
   const picturesKey = filled.map(slot => `${slot.index} ${slot.previewUrl}`).join('\n');
+  const picturesRef = useRef(picturesKey);
+  useEffect(() => {
+    picturesRef.current = picturesKey;
+  }, [picturesKey]);
   const namesPictures =
     mode === 'transfer' &&
     filled.length >= 2 &&
@@ -182,9 +186,12 @@ export function useComposePictureNames(input: {
       const prompt = rescan
         ? `${text.trim().slice(0, -rescan.text.length)}${answer.prompt}`
         : answer.prompt;
-      if (rescan) {
+      // Words typed, or a picture changed, while these were read: the box stays as it is. What was
+      // pressed is what is queued.
+      const unchanged = outputRef.current === text && picturesRef.current === picturesKey;
+      if (rescan && unchanged) {
         scanRef.current = { ...rescan, text: answer.prompt, pictures: picturesKey };
-        if (outputRef.current === text) setInstruction(answer.prompt);
+        setInstruction(answer.prompt);
       }
       const message = unnamed.length
         ? `Castcut couldn’t tell what should come from ${pictures(unnamed)}. ${SAY_IT}`
@@ -202,8 +209,7 @@ export function useComposePictureNames(input: {
         setNamesNote({ state: 'named', text: prompt, message });
       }
       if (!unnamed.length) remember(prompt, rescan ? prompt : text);
-      // Words typed while the pictures were read stay; what was pressed is what is queued.
-      if (outputRef.current === text) setOutput(prompt);
+      if (unchanged) setOutput(prompt);
       return prompt;
     } catch (err) {
       const reason = (err instanceof Error ? err.message : 'no answer').trim().replace(/\.?$/, '.');

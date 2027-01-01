@@ -6,6 +6,7 @@
  * ("replace the clothes with the outfit from Image 2": 0 of 9). Naming what goes and what comes,
  * and for a person who is no longer in the photo, worked in 13 of 14 (measured 2027-01-01).
  */
+import { asksForNudity } from '../adult/clothed-words';
 import type { ComposeTransferRecipe } from './compose-transfer-scan-shared';
 
 export type ComposeClothes = {
@@ -71,6 +72,9 @@ function phrase(value: unknown, max = 80): string {
     .replace(/^(?:an?|the|his|her|their)\s+/i, '');
   if (!text || NOTHING.test(text)) return '';
   const short = text.length <= max ? text : text.slice(0, max + 1).replace(/[\s,]+[^\s,]*$/, '');
+  // What the finished prompt asks for is the person's choice, never the picture's. Both lengths:
+  // "nude heels" can be cut to "nude".
+  if (asksForNudity(text) || asksForNudity(short)) return '';
   // "Red sweater" mid-sentence reads "red sweater"; an all-caps word (a logo) stays.
   return /^[A-Z][a-z]/.test(short) ? short[0]!.toLowerCase() + short.slice(1) : short;
 }

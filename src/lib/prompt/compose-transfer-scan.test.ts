@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { asksForNudity } from '../adult/clothed-words';
 import {
   composeAnotherPictureLeads,
   composeCompletedInstruction,
@@ -210,6 +211,44 @@ describe('what the person’s own words move', () => {
     const { prompt } = composeCompletedInstruction(words, parts(woman, man, park), moves);
     assert.match(prompt, /both the woman from Image 1 and the man from Image 2/);
     assert.match(prompt, /The woman with long red hair from Image 3 is not in the photo\.$/);
+  });
+
+  it('words read from a picture never ask for nudity the person didn’t', () => {
+    const seen = facts({
+      people: [
+        {
+          who: 'woman',
+          looks: 'topless with freckles',
+          hair: 'long red hair',
+          pose: 'lying naked on her side',
+          clothes: { top: 'black lace lingerie', bottom: 'nude', extras: 'nude heels' },
+        },
+      ],
+      place: 'bedroom with a nude statue',
+      light: 'warm lamp light',
+    });
+    const complete = (words: string) =>
+      composeCompletedInstruction(words, parts(man, seen), composeMovesFromWords(words, [2]).moves)
+        .prompt;
+    for (const [words, comes] of [
+      ['Replace the person with the person from Image 2.', /long red hair/],
+      ['Replace the clothes with the outfit from Image 2.', /black lace lingerie/],
+      ['Use the pose from Image 2.', /^Use the pose/],
+      ['Put the man in the place from Image 2.', /^Put the man/],
+    ] as const) {
+      const text = complete(words);
+      assert.equal(asksForNudity(text), false, text);
+      assert.match(text, comes);
+    }
+    const typed = 'Replace the person with the topless person from Image 2.';
+    assert.equal(asksForNudity(complete(typed)), true);
+    for (const recipe of COMPOSE_TRANSFER_RECIPE_IDS) {
+      const text = composeRecipeInstruction(parts(man, seen), recipe);
+      assert.equal(asksForNudity(text), false, text);
+    }
+    // Cut to length, "nude heels" must not end as "nude".
+    const cut = facts({ people: [{ who: 'woman', clothes: { extras: `${'long '.repeat(11)}nude heels` } }] });
+    assert.equal(asksForNudity(cut.people[0]!.clothes.extras), false);
   });
 
   it('only the person the words name is replaced', () => {

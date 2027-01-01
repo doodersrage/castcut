@@ -109,6 +109,13 @@ describe('POST /api/compose/transfer-scan', () => {
     assert.match(answered.prompt!, /^Make her look like Image 2\. Replace the red sweater with/);
   });
 
+  it('refuses a picture over the size limit, and asks nothing', async () => {
+    const large = { index: 2, image: `data:image/png;base64,${'A'.repeat(12_000_000)}` };
+    const { status, error } = await scan({ images: [images[0], large], recipe: 'outfit-from-2' });
+    assert.deepEqual([status, error], [400, 'Image payload is too large.']);
+    assert.equal(asked.length, 0);
+  });
+
   it('tries a picture once more, then says which one it could not read', async () => {
     sees[picture('two')] = 'I see a beach.';
     const { status, error } = await scan({ images, recipe: 'outfit-from-2' });

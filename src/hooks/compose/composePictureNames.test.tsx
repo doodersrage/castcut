@@ -320,6 +320,43 @@ describe('Compose reads the pictures before a transfer is queued (Qwen-Image 2.1
     assert.equal(vm.instruction, last());
   });
 
+  it('a picture changed while they are read: the pressed job goes, the box keeps the words', async () => {
+    let go = () => {};
+    holdVision = new Promise(done => (go = done));
+    await open();
+    await press(desk.onSendComfyUi);
+    await put(1, 'boy');
+    go();
+    await settle(60);
+    assert.equal(last(), NAMED);
+    assert.equal(desk.output, WORDS);
+    await press(desk.onSendComfyUi);
+    assert.equal(
+      last(),
+      `${WORDS} Replace the red sweater with the clothes from Image 2: the yellow shirt.`
+    );
+  });
+
+  it('the same while a scan’s instruction is written anew', async () => {
+    await open({ instruction: 'at sunset', transferScanRecipe: 'outfit-from-2' });
+    await act(async () => vm.scanTransferWithVision());
+    await settle();
+    const scanned = vm.instruction;
+    await put(1, 'boy');
+    let go = () => {};
+    holdVision = new Promise(done => (go = done));
+    await press(desk.onSendComfyUi);
+    await put(1, 'cut-out');
+    go();
+    await settle(60);
+    assert.match(last(), /Image 2: the yellow shirt\. at sunset$/);
+    assert.equal(vm.instruction, scanned);
+    await press(desk.onSendComfyUi);
+    assert.match(last(), /Image 2: the red sweater\. at sunset$/);
+    assert.equal(/yellow|green/.test(last()), false);
+    assert.equal(vm.instruction, last());
+  });
+
   it('changed words are completed again without reading', async () => {
     await open();
     await press(desk.onSendComfyUi);
