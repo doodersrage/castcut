@@ -1,5 +1,7 @@
 'use client';
 
+import { browserRecordedFilmLeftOutNote, longFilmLogoWarning } from '@/lib/video/cut-overlay';
+
 /**
  * Cut — the film's own step (useCutRoom). Pick what goes in (this Day, the current Story, or
  * both), watch the cut, arrange the shots, set music and the look, then Cut film. The Cast's
@@ -1287,6 +1289,22 @@ export default function CutRoom() {
                             settingsLabel={exportSettingsLabel(vm.options)}
                             preflight={preflight}
                             output={vm.outputChecks}
+                            leftOutBefore={[
+                              longFilmLogoWarning(
+                                vm.previewShots.length,
+                                Boolean(vm.options.logoUrl?.trim())
+                              ),
+                              vm.encodeServer && !vm.encodeServer.available
+                                ? browserRecordedFilmLeftOutNote({
+                                    hasOverlays: vm.previewShots.some(shot =>
+                                      Boolean(
+                                        vm.options.shotEdits?.shots?.[shot.key]?.pipUrl?.trim()
+                                      )
+                                    ),
+                                    hasLogo: Boolean(vm.options.logoUrl?.trim()),
+                                  })
+                                : null,
+                            ].filter((item): item is string => Boolean(item))}
                             disabled={busy}
                             onProfile={vm.applyProfile}
                           />
