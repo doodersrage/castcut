@@ -36,7 +36,13 @@ import { loadWardrobeGarmentThumbManifest } from '@/lib/wardrobe/garment-thumbs'
 import type { DayDressPlateEntry } from './dress-plate-cache';
 import { adoptResentAdultSetting, withServerAdultSetting, type RunBundle } from './run-bundle';
 import { isNsfwGeneratorEnabledServer } from '@/lib/adult/nsfw-generator-env';
-import { checkServerTake, repairServerMarks, roomReferenceFor } from './run-checks-server';
+import {
+  checkServerTake,
+  repairServerMarks,
+  roomReferenceFor,
+  roomReferenceOf,
+  roomScriptsOf,
+} from './run-checks-server';
 import { takeFaceMatchMemo } from './run-face-match-server';
 import { appendReviewLogLine, reviewLogPath } from '@/lib/checks/review-log-server';
 import type { ReviewCheckNote } from '@/lib/checks/review-set';
@@ -410,6 +416,7 @@ async function renderOnServer(
   const reviewNotes = new Map<string, ReviewCheckNote>();
   // One face reading per take: the checks measure it, Auto-review reads the same outcome.
   const faceMatch = takeFaceMatchMemo();
+  const roomScript = roomScriptsOf(scope);
   // The run's own dressed plates (the page's shared store reaches it through the patches).
   const plates = new Map<string, DayDressPlateEntry>(
     ((state as { dressPlates?: DayDressPlateEntry[] }).dressPlates ?? []).map(plate => [
@@ -815,6 +822,7 @@ async function renderOnServer(
         const finished = comfyOutputViewUrl({ images: [result.image], comfyUrl });
         return finished ? { imageUrl: finished, note: 'Face finish applied' } : null;
       },
+      roomToCompare: (now, sceneId) => roomReferenceOf(now.sceneTool, sceneId, roomScript),
       checkTake: async ({ promptId, imageUrl, report, sceneId, state: now, marksDone }) => {
         const checks = report
           ? await checkServerTake({
@@ -827,8 +835,8 @@ async function renderOnServer(
                   }
                 : {}),
               ...(marksDone ? { skipMarks: true } : {}),
-              // The scene's room photo or first kept shot: the same-room check (advisory).
-              roomReferenceUrl: roomReferenceFor(now.sceneTool, sceneId),
+              // The scene's room photo or its first kept shot in this Short: the same-room check (advisory).
+              roomReferenceUrl: roomReferenceFor(now.sceneTool, sceneId, roomScript),
               ...screenSideOfScene(now.sceneTool, sceneId),
               shared: bundle.queue!.shared,
               comfyUrl,

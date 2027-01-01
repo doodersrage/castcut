@@ -169,7 +169,9 @@ describe('the same room as the scene’s reference (still/room.ts, advisory)', (
     const { roomReferenceFor } = await import('./run-checks-server');
     const take = (id: string, extra = {}) => ({ id, imageUrl: `/${id}.png`, ...extra });
     const link = { scriptId: 'sc', sceneId: 'int-kitchen' };
+    const run = { items: ['a', 'b', 'c', 'h', 'p', 'x', 'y', 'z'].map(sceneId => ({ sceneId })) };
     const tool = {
+      run,
       scenes: [
         { id: 'a', keptTakeId: 'pa', takes: [take('pa', { tier: 'preview' })], fromScript: link },
         { id: 'b', keptTakeId: 'b1', takes: [take('b1')], fromScript: link },
@@ -190,6 +192,7 @@ describe('the same room as the scene’s reference (still/room.ts, advisory)', (
     // and never anyone's.
     const park = { scriptId: 'sc', sceneId: 'ext-park-day' };
     const linked = {
+      run,
       scenes: [
         { id: 'h', keptTakeId: 'h1', takes: [take('h1')], fromScript: park, slot: { location: 'dim hotel suite' } },
         { id: 'p', keptTakeId: 'p1', takes: [take('p1')], fromScript: park, slot: { location: 'park, outdoors' } },
@@ -200,6 +203,7 @@ describe('the same room as the scene’s reference (still/room.ts, advisory)', (
     // A close-up is not held against the room, nor anyone's reference.
     const kitchen = { scriptId: 'sc', sceneId: 'int-kitchen' };
     const close = {
+      run,
       scenes: [
         { id: 'x', keptTakeId: 'x1', takes: [take('x1')], fromScript: kitchen, slot: { poseCamera: { shot: 'head' } } },
         { id: 'y', keptTakeId: 'y1', takes: [take('y1')], fromScript: kitchen, slot: { poseCamera: { shot: 'waist' } } },
@@ -209,6 +213,62 @@ describe('the same room as the scene’s reference (still/room.ts, advisory)', (
     };
     assert.equal(roomReferenceFor(close, 'x'), null);
     assert.equal(roomReferenceFor(close, 'z'), '/y1.png');
+  });
+
+  it('only a shot of the same Short: its run’s first, else one its script has now — never an earlier Short’s', async () => {
+    const { roomReferenceOf } = await import('./run-checks-server');
+    const shot = (id: string, shotId: string, kept = true) => ({
+      id,
+      ...(kept ? { keptTakeId: `${id}-t` } : {}),
+      takes: [{ id: `${id}-t`, imageUrl: `/${id}.png` }],
+      fromScript: { scriptId: 'sc', sceneId: 'int-kitchen', shotId },
+    });
+    // An earlier Short's Shots stay on the script, first in the list: a card, and a shot whose id
+    // the script gave out again.
+    const earlier = [shot('card', 'int-kitchen-card'), shot('old', 'k~1')];
+    const script = {
+      shots: [
+        { id: 'k~1', madeSceneId: 'one' },
+        { id: 'k~2', madeSceneId: 'two' },
+        { id: 'k~3', madeSceneId: 'three' },
+      ],
+    };
+    const scriptOf = (id: string) => (id === 'sc' ? script : null);
+    const tool = (keptOne: boolean, run: string[]) => ({
+      scenes: [...earlier, shot('three', 'k~3'), shot('one', 'k~1', keptOne), shot('two', 'k~2')],
+      run: { items: run.map(sceneId => ({ sceneId })) },
+    });
+    // The run's own shot goes before another of the script.
+    assert.deepEqual(roomReferenceOf(tool(true, ['one', 'two']), 'two', scriptOf), { url: '/one.png' });
+    // The first of its scene in the run: the script's other shot, else nothing — said as such.
+    assert.deepEqual(roomReferenceOf(tool(false, ['one']), 'one', scriptOf), { url: '/three.png' });
+    assert.equal(roomReferenceOf(tool(false, ['one']), 'one'), 'none');
+    // Made on its own, outside the run.
+    assert.deepEqual(roomReferenceOf(tool(true, []), 'two', scriptOf), { url: '/three.png' });
+    // An earlier Short's own shot isn't compared with this one's.
+    assert.equal(roomReferenceOf(tool(true, ['one', 'two']), 'old', scriptOf), 'none');
+    // A script saved before it named its Shots: by the shot's id.
+    assert.deepEqual(
+      roomReferenceOf(tool(true, []), 'two', () => ({ shots: [{ id: 'k~2' }, { id: 'k~3' }] })),
+      { url: '/three.png' }
+    );
+  });
+
+  it('the script’s shots as the server keeps them, by account; a script it hasn’t is none', async () => {
+    const { roomScriptsOf } = await import('./run-checks-server');
+    const { writeSceneScript } = await import('../sqlite/scene-scripts');
+    const shots = [{ id: 'k~1', madeSceneId: 'one' }];
+    writeSceneScript('user:alice', {
+      id: 'room-script',
+      castId: 'c',
+      name: 'Script',
+      source: 'INT. KITCHEN - DAY',
+      shots,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    assert.deepEqual(roomScriptsOf('user:alice')('room-script'), { shots });
+    assert.equal(roomScriptsOf('user:bob')('room-script'), null);
   });
 
   it('a different room is said on the take; the same room clears it; no reference, no question', async () => {

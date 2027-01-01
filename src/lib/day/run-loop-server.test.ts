@@ -268,6 +268,63 @@ describe('a Scene run on the server (Phase 3, step 8)', () => {
     }
   });
 
+  it('the first shot of a scene with only an earlier Short’s to compare with: What it did says so, once', async () => {
+    const { ROOM_NOT_COMPARED, roomReferenceOf } = await import('./room-reference');
+    const original = globalThis.fetch;
+    const link = (shotId: string) => ({ scriptId: 'sc', sceneId: 'int-scene', shotId });
+    const { bundle, deps } = await harness(tool => {
+      const scenes = tool.scenes as unknown as Array<Record<string, unknown>>;
+      for (const scene of scenes) scene.fromScript = link(`shot-${String(scene.id)}`);
+      scenes.unshift({
+        ...structuredClone(scenes[0]!),
+        id: 'earlier',
+        name: 'Earlier',
+        fromScript: link('int-scene-card'),
+        takes: [{ id: 'e1', promptId: 'e1', imageUrl: '/earlier.png', at: 1 }],
+        keptTakeId: 'e1',
+      });
+      tool.run.auto = { keep: true, redo: 1, animate: false };
+    });
+    globalThis.fetch = deps.fetchImpl;
+    try {
+      const { runSceneRunOnServer, serverRunState } = await import('./run-loop-server');
+      const state = serverRunState(bundle as never)!;
+      const compared: Array<[string, unknown]> = [];
+      let checked = 0;
+      const run = await runSceneRunOnServer(bundle as never, state, {
+        ...deps,
+        roomToCompare: (now: typeof state, sceneId: string) => {
+          const found = roomReferenceOf(now.sceneTool, sceneId);
+          compared.push([sceneId, found]);
+          return found;
+        },
+        // Each shot's first take misses and is made again.
+        checkTake: async () =>
+          (checked += 1) <= 2
+            ? { outfitChecked: true, outfitMiss: 'a red dress', face: 0.7 }
+            : { outfitChecked: true, face: 0.8 },
+      } as never);
+      assert.equal(run?.state, 'done');
+      const said = run!.log.filter(line => line.detail?.endsWith(ROOM_NOT_COMPARED));
+      // Each once, though looked at twice; the second's redo is held against the first, kept by then.
+      const kept = state.sceneTool.scenes!.find(scene => scene.id === 's1')!;
+      const url = kept.takes.find(take => take.id === kept.keptTakeId)!.imageUrl;
+      assert.deepEqual(compared, [
+        ['s1', 'none'],
+        ['s2', 'none'],
+        ['s1', 'none'],
+        ['s2', { url }],
+      ]);
+      assert.deepEqual(
+        said.map(line => line.sceneId),
+        ['s1', 's2']
+      );
+      assert.ok(!JSON.stringify(compared).includes('earlier.png'));
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('OpenRouter picked (B7): What it did says the checks used the server’s LLM, once; no key kept', async () => {
     const KEY = 'sk-or-never-kept-1234';
     const original = globalThis.fetch;

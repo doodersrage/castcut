@@ -204,6 +204,7 @@ import {
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
+import { ROOM_NOT_COMPARED } from './room-reference';
 
 /** A take's gallery entry as the page registers it, and its checks. */
 export type RunPatchTake = {
@@ -400,6 +401,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     /** Her marks were checked (and repaired) before it was filed: not again. */
     marksDone?: boolean;
   }) => Promise<GalleryPlayChecks | undefined>;
+  /**
+   * What a take's room is compared with (roomReferenceOf): `'none'` is said in What it did, once a
+   * shot. Unset: nothing said.
+   */
+  roomToCompare?: (state: ServerRunState, sceneId: string) => { url: string } | 'none' | null;
   /**
    * Auto-review of a landed take, when the run's settings have it on (run-review-server.ts).
    * Unset: not reviewed (as on a page with it off).
@@ -2802,6 +2808,18 @@ export async function runSceneRunOnServer(
       const tier = runOf()?.tier;
       // A preview (run-tier.ts): marked on its Scene, and not checked — the animatic's draft.
       if (tier === 'preview') state.sceneTool = markPreviewTake(state.sceneTool, sceneId, promptId);
+      // Nothing of its scene in this Short to hold its room against: said once a shot.
+      if (
+        tier !== 'preview' &&
+        report &&
+        !report.slot.placeOnly &&
+        deps.roomToCompare?.(state, sceneId) === 'none'
+      ) {
+        const detail = `${scene.name}: ${ROOM_NOT_COMPARED}`;
+        if (!runOf()!.log.some(line => line.sceneId === sceneId && line.detail === detail)) {
+          setRun(withRunLog(runOf()!, { at: now(), sceneId, event: 'finished', detail }));
+        }
+      }
       const checks =
         tier === 'preview'
           ? undefined
