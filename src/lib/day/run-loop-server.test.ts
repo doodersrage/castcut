@@ -3225,8 +3225,9 @@ describe('a take ComfyUI ran out of memory on (the LLM unloaded, tried once more
 describe('the adult check on a server run’s clips (2026-12-08)', () => {
   /** Two kept takes to animate; `held` answers for s1's still, asked the nth time. */
   const waitingRun = async (
-    held: (asked: number) => string | { state: string; unreadable?: true } | null,
-    more: Record<string, unknown> = {}
+    held: (asked: number, state: { sceneTool: unknown }) => string | { state: string; unreadable?: true } | null,
+    more: Record<string, unknown> = {},
+    setUp?: (tool: { scenes: Array<Record<string, unknown>>; run: Record<string, unknown> }) => void
   ) => {
     const original = globalThis.fetch;
     const kept = (id: string) => ({
@@ -3239,6 +3240,7 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
       tool.run.skipKept = true;
       tool.run.auto = { keep: true, redo: 0, animate: true };
       (tool.run as { onServer?: boolean }).onServer = true;
+      setUp?.(tool as never);
     });
     globalThis.fetch = deps.fetchImpl;
     try {
@@ -3262,7 +3264,7 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
           return { promptId: `clip-${sceneId}-${animated.length}`, endPoseNote: '' };
         },
         stillHeld: (still: { promptId?: string }) =>
-          still.promptId === 's1-t' ? held((asked += 1)) : null,
+          still.promptId === 's1-t' ? held((asked += 1), state) : null,
         clipLanded: async () => ({ state: 'clear' as const, reason: 'the picture read as clean' }),
         ...more,
       } as never);
@@ -3320,6 +3322,47 @@ describe('the adult check on a server run’s clips (2026-12-08)', () => {
     assert.match(take.clipUrl ?? '', /clip-s1-3\.mp4/);
     assert.equal(take.rejectedClip, undefined);
     assert.equal(run.flagged?.s1, undefined);
+  });
+
+  it('made afterwards and talking on every try: set aside and recorded as any such clip is', async () => {
+    const { run, take } = await waitingRun(asked => (asked <= 3 ? 'pending' : null), {
+      hearClip: async (kept: { clipPromptId?: string } | null) =>
+        kept?.clipPromptId?.startsWith('clip-s1')
+          ? { wrong: true, transcript: 'Words nobody wrote.' }
+          : { wrong: false },
+    });
+    assert.equal(take.clipUrl, undefined);
+    assert.equal(take.rejectedClip?.reason, 'talked');
+    assert.equal(run.outcomes?.s1, 'landed');
+    assert.ok(run.log.some(entry => /talked on every try — showing the still$/.test(entry.detail ?? '')));
+  });
+
+  it('a shot that wants no clip any more when its check is done: left, with what was said of it', async () => {
+    const { run, animated, take } = await waitingRun((asked, state) => {
+      if (asked < 4) return 'pending';
+      const tool = state.sceneTool as { scenes: Array<{ id: string; slot: { placeOnly?: boolean } }> };
+      for (const scene of tool.scenes) if (scene.id === 's1') scene.slot.placeOnly = true;
+      return null;
+    });
+    assert.deepEqual(animated, ['s2']);
+    assert.equal(take.clipFailed, 'its still is held for the adult check');
+    assert.equal(run.outcomes?.s1, 'failed');
+    assert.ok(run.clipFailed?.s1, 'its reason stays');
+  });
+
+  it('the run’s own time limit isn’t stretched by the wait', async () => {
+    let clock = 1_000_000;
+    const { slept } = await waitingRun(
+      asked => {
+        if (asked >= 2) clock += 3_600_000;
+        return 'pending';
+      },
+      { now: () => clock },
+      tool => {
+        Object.assign(tool.run, { maxMinutes: 30, startedAt: clock });
+      }
+    );
+    assert.equal(slept <= 1, true, `waited ${slept} times`);
   });
 
   it('stopped while it waits: the run stops at once', async () => {

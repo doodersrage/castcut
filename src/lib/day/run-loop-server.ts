@@ -1548,6 +1548,32 @@ export async function runSceneRunOnServer(
   };
 
   /**
+   * A kept take's animate counted. Landed only with its clip on the kept take; else failed, with
+   * why (never silent). A clip set aside (talked on every try) landed: the still is shown, and it
+   * is on To check.
+   */
+  const recordClipOutcome = (sceneId: string, name: string) => {
+    const animated = sceneOf(sceneId);
+    const keptTake = animated?.takes.find(take => take.id === animated.keptTakeId);
+    const keptClip = keptTake?.clipUrl;
+    const setAside = takeClipRejected(keptTake);
+    const failedWhy = runOf()!.clipFailed?.[sceneId]?.reason;
+    setRun(
+      withRunOutcome(
+        runOf()!,
+        sceneId,
+        keptClip || setAside ? 'landed' : 'failed',
+        keptClip
+          ? `${name}: animated`
+          : setAside
+            ? `${name}: ${CLIP_TALKED_FLAG} — showing the still`
+            : `${name}: ${clipFailedText(failedWhy ?? clipFailedReason('unknown'))}`,
+        now()
+      )
+    );
+  };
+
+  /**
    * A take you kept, with no clip, on a Scene the run already made a clip for (3b, the user's rule
    * 2026-12-07: "if the run already animated its own take before I chose mine, keep that clip on
    * its take and make one for mine; say so in 'What it did'"): re-read while the run goes on, never
@@ -2059,6 +2085,19 @@ export async function runSceneRunOnServer(
       if (read === 'deleted' || !scene || scene.keptTakeId !== wait.takeId || take?.clipUrl) {
         continue;
       }
+      // No clip wanted any more (place only now, its line gone): what was said of it stays. Asked
+      // without a clip set aside on it: that one talked once, its second try never ran.
+      const asked: SavedScene = {
+        ...scene,
+        takes: scene.takes.map(({ rejectedClip: _aside, ...entry }) => entry),
+      };
+      if (
+        !keptTakeNeedsClip(runOf()!, asked, state.sceneTool.scenes ?? [asked], {
+          serverAnimates: true,
+        })
+      ) {
+        continue;
+      }
       clipWaited.add(`${sceneId}\u0000${wait.takeId}`);
       const { [sceneId]: _said, ...flagged } = runOf()!.flagged ?? {};
       setRun(
@@ -2076,14 +2115,8 @@ export async function runSceneRunOnServer(
         )
       );
       await animateKept(sceneId, scene.name);
-      const after = sceneOf(sceneId);
-      if (
-        runOf()!.outcomes?.[sceneId] === 'failed' &&
-        after?.takes.find(entry => entry.id === wait.takeId)?.clipUrl
-      ) {
-        setRun(withRunOutcome(runOf()!, sceneId, 'landed', `${scene.name}: animated`, now()));
-      }
-      emit({ scene: after });
+      if (runOf()!.outcomes?.[sceneId] === 'failed') recordClipOutcome(sceneId, scene.name);
+      emit({ scene: sceneOf(sceneId) });
       continue;
     }
     let latest = runOf()!;
@@ -2101,8 +2134,19 @@ export async function runSceneRunOnServer(
     );
     if (step.kind === 'done') {
       // Through its shots, a clip still waiting for its still's check: looked at again for a few
-      // minutes, then left as it is (its shot says why).
-      if (waited === 'waits' && clipWaitPolls < STILL_CHECK_POLLS) {
+      // minutes, then left as it is (its shot says why). Never past the run's own time limit.
+      if (waited === 'waits' && step.reason !== 'time-limit' && clipWaitPolls < STILL_CHECK_POLLS) {
+        if (!clipWaitPolls) {
+          const count = clipWaits.size;
+          setRun(
+            withRunLog(latest, {
+              at: now(),
+              event: 'finished',
+              detail: `waiting up to 3 minutes for the check of ${count} still${count === 1 ? '' : 's'}, to make ${count === 1 ? 'its clip' : 'their clips'}`,
+            })
+          );
+          emit();
+        }
         clipWaitPolls += 1;
         await sleep(STILL_CHECK_POLL_MS);
         continue;
@@ -2185,26 +2229,7 @@ export async function runSceneRunOnServer(
     }
     if (step.kind === 'animate') {
       await animateKept(sceneId, scene.name);
-      // Landed only with its clip on the kept take; else failed, with why (never silent). A clip
-      // set aside (talked on every try) landed: the still is shown, and it is on To check.
-      const animated = sceneOf(sceneId);
-      const keptTake = animated?.takes.find(take => take.id === animated.keptTakeId);
-      const keptClip = keptTake?.clipUrl;
-      const setAside = takeClipRejected(keptTake);
-      const failedWhy = runOf()!.clipFailed?.[sceneId]?.reason;
-      setRun(
-        withRunOutcome(
-          runOf()!,
-          sceneId,
-          keptClip || setAside ? 'landed' : 'failed',
-          keptClip
-            ? `${scene.name}: animated`
-            : setAside
-              ? `${scene.name}: ${CLIP_TALKED_FLAG} — showing the still`
-              : `${scene.name}: ${clipFailedText(failedWhy ?? clipFailedReason('unknown'))}`,
-          now()
-        )
-      );
+      recordClipOutcome(sceneId, scene.name);
       emit({ scene: sceneOf(sceneId) });
       continue;
     }
