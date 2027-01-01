@@ -305,6 +305,7 @@ import {
   CUT_TRACK_LABELS,
   CUT_EFFECTS_MAX,
   canAddCutEffect,
+  tooManyHeardEffectsMessage,
   withCutEffect,
   withMutedTracksLeftOut,
   withTrackMuted,
@@ -3206,6 +3207,12 @@ export function useCutRoom() {
       setAssembling(true);
       setError(null);
       setGuideHref(null);
+      const tooManySounds = tooManyHeardEffectsMessage(options.sound);
+      if (tooManySounds) {
+        setError(tooManySounds);
+        setAssembling(false);
+        return false;
+      }
       try {
         // Widescreen stills: Day's "widescreen film" setting or the Widen option.
         const widen =

@@ -295,6 +295,16 @@ export function cutEffectsBatchFits(
   return { fit, skipped: incoming - fit };
 }
 
+/** Error message when a cut has more heard (non-muted) sounds than CUT_EFFECTS_MAX, or null (#838). */
+export function tooManyHeardEffectsMessage(
+  sound: CutSoundOptions | null | undefined
+): string | null {
+  const heard = heardEffects(sound).length;
+  if (heard <= CUT_EFFECTS_MAX) return null;
+  const over = heard - CUT_EFFECTS_MAX;
+  return `This cut has ${heard} heard sounds, more than the ${CUT_EFFECTS_MAX}-sound limit. Remove or mute ${over} before cutting the film.`;
+}
+
 /** The sound with one effect added, changed (by id) or removed (patch null). */
 export function withCutEffect(
   sound: CutSoundOptions | null | undefined,

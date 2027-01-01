@@ -1875,12 +1875,14 @@ export default function CutRoom() {
                   <CutTempMusic
                     loaded={preview.loaded}
                     feelingOf={feelingOf}
+                    sound={vm.options.sound}
                     disabled={busy}
                     onAdd={(id, effect) => vm.setEffect(id, effect, true)}
                     onReplace={vm.clearTempMusicCues}
                   />
                   <CutRoomTone
                     loaded={preview.loaded}
+                    sound={vm.options.sound}
                     disabled={busy}
                     onAdd={(id, effect) => vm.setEffect(id, effect, true)}
                     onReplace={vm.clearRoomTones}

@@ -3,8 +3,17 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { formatCutTime, type CutPreviewLoaded } from '@/hooks/useCutPreview';
-import { cutTempMusicCues, makeTempMusic } from '@/lib/film/temp-music-client';
-import type { CutEffect } from '@/lib/video/cut-sound';
+import {
+  cutTempMusicCues,
+  makeTempMusic,
+  TEMP_MUSIC_CUE_PREFIX,
+} from '@/lib/film/temp-music-client';
+import {
+  CUT_EFFECTS_MAX,
+  cutEffectsBatchFits,
+  type CutEffect,
+  type CutSoundOptions,
+} from '@/lib/video/cut-sound';
 
 /**
  * Cut → Music by scene (temp-music.ts): where the film's feeling turns — happy, then sad, then
@@ -15,6 +24,7 @@ import type { CutEffect } from '@/lib/video/cut-sound';
 export default function CutTempMusic({
   loaded,
   feelingOf,
+  sound,
   disabled,
   onAdd,
   onReplace,
@@ -22,6 +32,7 @@ export default function CutTempMusic({
   loaded: CutPreviewLoaded | null;
   /** A shot's feeling in words: its story state's emotion, else its beat. */
   feelingOf: (key: string) => string;
+  sound?: CutSoundOptions | null;
   disabled?: boolean;
   onAdd: (id: string, effect: Partial<CutEffect>) => void;
   /** The cues made before taken off, once the first new one is ready. */
@@ -36,8 +47,22 @@ export default function CutTempMusic({
   if (!loaded || !cues.length) return null;
   const makeAll = async () => {
     setError(null);
-    const result = await makeTempMusic(cues, onAdd, setBusy, onReplace);
+    const keptCount = (sound?.effects ?? []).filter(
+      effect => !effect.id.startsWith(TEMP_MUSIC_CUE_PREFIX)
+    ).length;
+    const { fit, skipped } = cutEffectsBatchFits(keptCount, cues.length);
+    if (fit === 0) {
+      setError(
+        `This cut already has ${CUT_EFFECTS_MAX} other sounds, the limit. Remove one before making music cues.`
+      );
+      return;
+    }
+    const result = await makeTempMusic(cues.slice(0, fit), onAdd, setBusy, onReplace);
     if (result.error) setError(result.error);
+    else if (skipped > 0)
+      setError(
+        `${skipped} music cue${skipped === 1 ? '' : 's'} didn't fit within the ${CUT_EFFECTS_MAX}-sound limit and ${skipped === 1 ? 'was' : 'were'} not made.`
+      );
     setBusy(null);
   };
   return (

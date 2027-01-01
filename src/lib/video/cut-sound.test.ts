@@ -342,4 +342,22 @@ describe('sounds are never silently dropped past CUT_EFFECTS_MAX (#838)', () => 
     assert.equal(typeof batch, 'function');
     assert.deepEqual(batch!(58, 5), { fit: 2, skipped: 3 });
   });
+
+  it('refuses more than 60 heard sounds on the server, while allowing muted extras (#838)', async () => {
+    const { tooManyHeardEffectsMessage } = await import('./cut-sound');
+    const make = (count: number, mutedLast = false) => ({
+      effects: Array.from({ length: count }, (_, i) => ({
+        id: `fx-${i}`,
+        url: `/s/${i}.wav`,
+        atSec: i,
+        ...(mutedLast && i === count - 1 ? { muted: true } : {}),
+      })),
+    });
+    assert.equal(tooManyHeardEffectsMessage(make(60)), null);
+    assert.match(
+      tooManyHeardEffectsMessage(make(61)) ?? '',
+      /61 heard sounds.*60-sound limit.*Remove or mute 1/
+    );
+    assert.equal(tooManyHeardEffectsMessage(make(61, true)), null);
+  });
 });

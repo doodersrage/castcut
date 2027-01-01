@@ -49,6 +49,12 @@ export default function CutEffects({
   const makeSound = () => {
     const said = words.trim();
     if (!said) return;
+    if (effects.length >= CUT_EFFECTS_MAX) {
+      setError(
+        `This cut already has ${CUT_EFFECTS_MAX} sounds, the limit. Remove one before adding another.`
+      );
+      return;
+    }
     const at = normalizeEffectAt(time);
     setMaking('Starting…');
     setError(null);

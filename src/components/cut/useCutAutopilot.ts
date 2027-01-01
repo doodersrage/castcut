@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { CutPreviewLoaded } from '@/hooks/useCutPreview';
 import type { useCutRoom } from '@/hooks/useCutRoom';
-import { cutTempMusicCues, makeTempMusic } from '@/lib/film/temp-music-client';
+import {
+  cutTempMusicCues,
+  makeTempMusic,
+  TEMP_MUSIC_CUE_PREFIX,
+} from '@/lib/film/temp-music-client';
+import { cutEffectsBatchFits } from '@/lib/video/cut-sound';
 import { filmShapeOf } from '@/lib/video/resolution';
 
 type CutRoomView = ReturnType<typeof useCutRoom>;
@@ -56,9 +61,13 @@ export function useCutAutopilot(input: {
     stage.current = 'music';
     void (async () => {
       const cues = cutTempMusicCues(loaded, feelingOf);
-      if (cues.length) {
+      const keptCount = (options.sound?.effects ?? []).filter(
+        effect => !effect.id.startsWith(TEMP_MUSIC_CUE_PREFIX)
+      ).length;
+      const { fit } = cutEffectsBatchFits(keptCount, cues.length);
+      if (fit > 0) {
         const made = await makeTempMusic(
-          cues,
+          cues.slice(0, fit),
           (id, effect) => setEffect(id, effect, true),
           label => setNote(`Autopilot: music by scene — ${label}`),
           clearTempMusicCues

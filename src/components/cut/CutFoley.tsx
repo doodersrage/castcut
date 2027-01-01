@@ -5,7 +5,12 @@ import { Button } from '@/components/ui/Button';
 import { formatCutTime, type CutPreviewLoaded } from '@/hooks/useCutPreview';
 import { makeSoundEffectForCut } from '@/lib/clip/sound-effect-client';
 import { foleySuggestions, type FoleySuggestion } from '@/lib/film/foley';
-import type { CutEffect, CutSoundOptions } from '@/lib/video/cut-sound';
+import {
+  CUT_EFFECTS_MAX,
+  cutEffectsBatchFits,
+  type CutEffect,
+  type CutSoundOptions,
+} from '@/lib/video/cut-sound';
 
 /** Foley suggestions listed before Show all. */
 const FOLEY_SHOWN = 3;
@@ -55,7 +60,14 @@ export default function CutFoley({
     );
   }, [beatText, loaded, skipped, sound?.effects]);
 
+  const existingCount = sound?.effects?.length ?? 0;
   const make = async (suggestion: FoleySuggestion) => {
+    if (cutEffectsBatchFits(existingCount, 1).fit === 0) {
+      setError(
+        `This cut already has ${CUT_EFFECTS_MAX} sounds, the limit. Remove one before adding another.`
+      );
+      return false;
+    }
     setMaking({ id: suggestion.id, label: 'Starting…' });
     setError(null);
     try {
@@ -80,8 +92,20 @@ export default function CutFoley({
     }
   };
   const makeAll = async () => {
-    for (const suggestion of suggestions) {
+    const { fit, skipped: over } = cutEffectsBatchFits(existingCount, suggestions.length);
+    if (fit === 0) {
+      setError(
+        `This cut already has ${CUT_EFFECTS_MAX} sounds, the limit. Remove one before adding more.`
+      );
+      return;
+    }
+    for (const suggestion of suggestions.slice(0, fit)) {
       if (!(await make(suggestion))) break;
+    }
+    if (over > 0) {
+      setError(
+        `${over} foley sound${over === 1 ? '' : 's'} didn't fit within the ${CUT_EFFECTS_MAX}-sound limit and ${over === 1 ? 'was' : 'were'} not made.`
+      );
     }
   };
 
