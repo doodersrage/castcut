@@ -39,10 +39,10 @@ import StoryBeatSheet from '@/components/roleplay/sections/StoryBeatSheet';
 import { storyBeatKey as mediaSceneKey } from '@/lib/play/pose-targets';
 import { SCENE_AT_WORK, SCENE_FULL, sceneFull } from '@/lib/story/scene-takes';
 import { useStoryBeatEditActions } from '@/components/roleplay/StoryBeatEditContext';
+import { confirmAction } from '@/components/ui/ConfirmDialog';
 import {
   storyBeatAwaitsRewrite,
   canRetryStuckClipWrite,
-  isAnotherTabWritingClip,
   storyBeatKey,
   storyBeatTextLocked,
 } from '@/hooks/roleplay/story-beat-edit';
@@ -240,13 +240,12 @@ export function RoleplayStoryBeatCard({
   const retryClipClick = async () => {
     if (!onRetryClip) return;
     if (stuckClipWrite) {
-      const lockState = await isAnotherTabWritingClip(storyBeatKey(beat));
-      if (
-        lockState !== 'free' &&
-        !window.confirm('Another tab or window may still be making this clip. Make it again?')
-      ) {
-        return;
-      }
+      const ok = await confirmAction({
+        title: 'Another tab or window may still be making this clip. Make it again?',
+        confirmLabel: 'Make it again',
+        cancelLabel: 'Cancel',
+      });
+      if (!ok) return;
     }
     onRetryClip(beat);
   };

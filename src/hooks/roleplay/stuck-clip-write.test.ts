@@ -79,4 +79,43 @@ describe('stuck clip writing Retry (#754)', () => {
       if (orig) Object.defineProperty(globalThis, 'navigator', orig);
     }
   });
+
+  it('withClipWriteLock holds the lock while writing and releases it on throw (#754)', async () => {
+    const mod = (await import('./story-beat-edit')) as {
+      withClipWriteLock: <T>(key: string, work: () => Promise<T>) => Promise<T>;
+      isAnotherTabWritingClip: (key: string) => Promise<'locked' | 'free' | 'unknown'>;
+    };
+    const held = new Set<string>();
+    const orig = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    try {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: {
+          locks: {
+            query: async () => ({ held: [...held].map(name => ({ name })) }),
+            request: async (name: string, _opts: unknown, fn: () => Promise<unknown>) => {
+              held.add(name);
+              try {
+                return await fn();
+              } finally {
+                held.delete(name);
+              }
+            },
+          },
+        },
+      });
+      assert.equal(await mod.isAnotherTabWritingClip('b1:1000'), 'free');
+      await assert.rejects(
+        () =>
+          mod.withClipWriteLock('b1:1000', async () => {
+            assert.equal(await mod.isAnotherTabWritingClip('b1:1000'), 'locked');
+            throw new Error('boom');
+          }),
+        /boom/
+      );
+      assert.equal(await mod.isAnotherTabWritingClip('b1:1000'), 'free');
+    } finally {
+      if (orig) Object.defineProperty(globalThis, 'navigator', orig);
+    }
+  });
 });
