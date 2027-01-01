@@ -8,7 +8,14 @@ import type { DayToolCache } from '../play/settings';
 import type { ParkedDay } from './cast-park';
 import { dayAsShort, dayShortFingerprint } from './day-as-short';
 import { isSlimSlot, storedDayBoard, wholeDayBoard } from './day-board-whole';
-import { normalizeDaySlots, normalizeDaySlotStills, type DaySlot, type DaySlotStill } from './planner';
+import {
+  dayStillFixAreaPatch,
+  normalizeDaySlots,
+  normalizeDaySlotStills,
+  restorePreviousDayTake,
+  type DaySlot,
+  type DaySlotStill,
+} from './planner';
 import {
   normalizeSavedScenes,
   SCENE_OUTFIT_FIELDS,
@@ -30,6 +37,7 @@ import {
   type ShortField,
 } from './short-fields';
 import { onlyLacksFiles, shortPrints } from './short-fingerprint';
+import { AGREED_LIMITS, withPartMemory, type PartMemory } from './shorts-agreed';
 
 const HERE = dirname(new URL(import.meta.url).pathname);
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -236,6 +244,42 @@ describe('pictures, clips, narration and end poses', () => {
   });
   it('the same picture with its face finished in two browsers is the same', () =>
     assert.deepEqual(files({ ...done, finishedUrl: '/f1.png', finishedFor: 'p-n' }), files(done)));
+  for (const [name, take] of [
+    ['with no script', undefined],
+    ['its take on the Shot', { id: 'p-n', promptId: 'p-n', imageUrl: '/n.png', at: 1 } as SceneTake],
+  ] as const)
+    describe(`an area fixed, ${name}`, () => {
+      const its = take ? sceneWith({ takes: [take], keptTakeId: take.id }, 2) : [];
+      const still = { slotId: 'night', ...done } as DaySlotStill;
+      const fixed = (on: DaySlotStill, number: number): DaySlotStill => ({
+        ...on,
+        ...dayStillFixAreaPatch(on, `/api/comfyui/view?filename=Castcut-fix_0000${number}_.png&subfolder=&type=output`),
+      });
+      const boardOf = (entry: DaySlotStill) =>
+        ({ ...(take ? linked : plain), stills: [entry] }) as DayToolCache;
+      const of = (entry: DaySlotStill) => prints(boardOf(entry), its).board;
+
+      it('in one browser only: another picture', () => assert.notEqual(of(fixed(still, 1)), of(still)));
+      it('differently in two browsers: two pictures', () =>
+        assert.notEqual(of(fixed(still, 1)), of(fixed(still, 2))));
+      it('and undone: the picture as it was', () => {
+        const undo = (entry: DaySlotStill) =>
+          restorePreviousDayTake([entry], 'night').find(each => each.slotId === 'night')!;
+        assert.equal(of(undo(fixed(still, 1))), of(still));
+        assert.equal(of(undo(fixed(fixed(still, 1), 2))), of(fixed(still, 1)));
+      });
+      it('slim and whole are the same', () => {
+        const whole = boardOf(fixed(still, 1));
+        if (take) whole.shortLink = { ...linked.shortLink!, fingerprint: dayShortFingerprint(whole) };
+        const slim = json(storedDayBoard(whole, its));
+        assert.equal(slim.slots!.some(isSlimSlot), Boolean(take));
+        assert.deepEqual(prints(slim, its), prints(whole, its));
+        assert.deepEqual(shortPrints('ada', slim, its).board.files, [
+          'night/fix:output:/Castcut-fix_00001_.png',
+          ...(take ? [] : ['night/still:p-n']),
+        ]);
+      });
+    });
   it('what the moment’s Scene holds as a take isn’t the board’s own', () => {
     const take = { id: 'p-n', promptId: 'p-n', imageUrl: '/x.png', clipUrl: '/c.mp4', clipPromptId: 'c', at: 1 };
     const its = sceneWith({ takes: [take] }, 2);
@@ -299,7 +343,9 @@ describe('each field does what its table says', () => {
   /** A value that differs from the sample's and survives the app's own readers. */
   const VALUES: Record<string, unknown> = {
     label: 'Brunch', timeOfDay: 'evening', wardrobeId: 'kit-1', poseLayout: 'cook', poseVariant: 2,
-    posePhoto: null, poseCamera: 'low', poseLead: 'left', poseLook: 'camera', poseLookSide: 'left',
+    posePhoto: { aspect: 1, people: [Array.from({ length: 18 }, (_, at) => ({ x: at, y: at }))] },
+    poseCamera: { height: 'low' }, poseLead: 'left', poseLook: 'away', poseLookSide: 'left',
+    lighting: 'candle', engine: 'qwen-edit-2511', state: { emotion: 'sad' }, lineLanguage: 'German',
     outfitByHand: true, lineFullFrame: true, lineTone: 'whisper', placeOnly: true,
     dayMood: 'everyday', intimatePlayful: true, intimateMix: 'solo', allowCompanions: true,
     dayWeather: 'rain', dayThread: { premise: 'a week in Rome' }, continuousTake: true,
@@ -324,7 +370,7 @@ describe('each field does what its table says', () => {
   });
   it('a moment', () => {
     const base = prints(plain).board;
-    const skip = ['id', 'wardrobeAuto', 'posePhoto', 'poseCamera', 'lighting', 'engine', 'state', 'fourthCastId', 'lineLanguage', 'lineClearedByApp', 'poseLook'];
+    const skip = ['id', 'wardrobeAuto', 'fourthCastId', 'lineClearedByApp'];
     check(SHORT_MOMENT_FIELDS, skip, key => prints({ ...plain, ...slot('morning', { [key]: valueOf(key) }) }).board !== base);
     const with_ = (patch: object) => prints({ ...plain, ...slot('morning', patch) }).board;
     assert.notEqual(with_({ wardrobeId: 'kit-1', wardrobeAuto: true }), with_({ wardrobeId: 'kit-1' }));
@@ -374,12 +420,14 @@ describe('each field does what its table says', () => {
     });
     check(SHORT_OUTFIT_FIELDS, [], key => of({ outfit: { [key]: '/other' } }) !== of({}));
   });
-  it('a take kept by hand counts; one a run kept, or nobody knows who, doesn’t', () => {
+  it('a take kept by hand counts, also when nobody knows who kept it; one a run kept doesn’t', () => {
     const takes = [{ id: 't1', imageUrl: '/1.png', at: 1 }, { id: 't2', imageUrl: '/2.png', at: 2 }];
     const of = (id?: string, by?: string) =>
       prints(linked, sceneWith({ takes, keptTakeId: id, ...(by ? { keptBy: { takeId: id, by } } : {}) })).scenes['scene-0'];
     assert.equal(of('t1', 'run'), of());
-    assert.equal(of('t1'), of('t2'));
+    assert.notEqual(of('t1'), of('t2'));
+    assert.notEqual(of('t1'), of());
+    assert.equal(of('t1'), of('t1', 'hand'));
     assert.notEqual(of('t1', 'hand'), of());
     assert.notEqual(of('t1', 'hand'), of('t2', 'hand'));
   });
@@ -438,10 +486,28 @@ describe('page and server', () => {
     assert.deepEqual([prints(plain).board, now.board, now.scenes['scene-0']], GOLDEN);
   });
 });
-const GOLDEN = ['k493ag3lu', 'nvu63gys0', '72w8tnf77'];
+const GOLDEN = ['k493ag3lu', 'nvu63gys0', 'kj1mfeb5h'];
 
-it('2,000 of them fit in 30 KB', () => {
-  const part = prints(plain).board;
-  assert.equal(part.length, 9);
-  assert.ok(JSON.stringify(Array.from({ length: 2000 }, () => part)).length < 30 * 1024);
+describe('what a browser remembers of every Short, with the list full', () => {
+  for (const [casts, most] of [
+    [3, 30],
+    [8, 40],
+  ] as const)
+    it(`${casts} Casts with 40 moments each: at most ${most} KB`, () => {
+      const print = prints(plain).board;
+      assert.equal(print.length, 9);
+      let parts: Record<string, PartMemory> = {};
+      const sent = Array.from({ length: AGREED_LIMITS.sentPerPart }, () => print);
+      for (let cast = 0; cast < casts; cast += 1)
+        for (const id of [
+          `cast-1234567890abc${cast}`,
+          ...Array.from({ length: 40 }, (_, at) => `scene-script-${cast}-bcfc513d-${at}`),
+        ])
+          parts = withPartMemory(parts, id, { here: print, base: print, sent });
+      assert.equal(Object.keys(parts).length, casts * 41);
+      const all = Object.values(parts).reduce((sum, part) => sum + part.sent.length, 0);
+      assert.equal(all, AGREED_LIMITS.sentInAll);
+      const size = JSON.stringify(parts).length / 1024;
+      assert.ok(size <= most, `${size.toFixed(1)} KB`);
+    });
 });

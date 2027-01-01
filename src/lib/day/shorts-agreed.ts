@@ -42,7 +42,7 @@ export type AgreedLimits = {
   /** Of each kind, so typing never pushes out a content another browser may have agreed on. */
   heldPerKind: number;
 };
-export const AGREED_LIMITS: AgreedLimits = { sentPerPart: 200, sentInAll: 2000, heldPerKind: 1000 };
+export const AGREED_LIMITS: AgreedLimits = { sentPerPart: 200, sentInAll: 1000, heldPerKind: 1000 };
 
 /**
  * Whose copy is newer. `held` is the server's list once {@link heldNow} has looked at what is
@@ -107,9 +107,19 @@ export function memoryAfterAnswer(
   return {
     here,
     base: live,
-    sent: memory ? memory.sent.slice(memory.sent.indexOf(live) + 1) : [],
+    sent: sentAfter(memory, here, live),
     ...(memory?.emptied && here !== live ? { emptied: true } : {}),
   };
+}
+
+/** What was sent after `live`, which both now have. */
+function sentAfter(memory: PartMemory | undefined, here: string, live: string): string[] {
+  if (!memory) return [];
+  const at = memory.sent.indexOf(live);
+  if (at >= 0) return memory.sent.slice(at + 1);
+  // Still on the page, so not in `sent`: all in there is older. Unless it was agreed on before: then
+  // it may be a return to it, with a later send on its way.
+  return here === live && live !== memory.base ? [] : memory.sent;
 }
 
 /** After the page took the server's part. */

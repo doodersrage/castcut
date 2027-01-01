@@ -4,14 +4,18 @@
  * the same ones however it is stored: open, put away or set aside, slim or whole.
  *
  * Nothing here reads settings or the clock; the Scenes are passed in.
+ *
+ * Only for when a record is stored or sent, never on a key: it reads the whole Short each time.
  */
 import type { DayToolCache } from '../play/settings';
 import { migrateDayMoodFields } from '../settings/day-mood-migration';
 import { dayMomentsFromShort } from './day-as-short';
+import { FIX_AREA_OUTPUT_PREFIX } from '../edit/fix-area';
 import { wholeDayBoard } from './day-board-whole';
 import { normalizeDayEvent } from './event';
 import {
   daySlotDefaultLabel,
+  dayStillShownImage,
   normalizeDayIntimateMix,
   normalizeDayMood,
   normalizeDaySlotOrder,
@@ -43,7 +47,7 @@ export type ShortPart = {
   print: string;
   /** The same without the board's own files. */
   words: string;
-  /** The board's own finished files, as "night/still:<job or file>". */
+  /** The board's own finished files, as "night/still:<job or file>"; a fixed area by its file. */
   files: string[];
 };
 
@@ -53,7 +57,7 @@ export type ShortPrints = {
   scenes: Map<string, ShortPart>;
 };
 
-/** Nine characters: a browser keeps up to 2,000 of these beside its settings. */
+/** Nine characters: a browser keeps over 1,000 of these beside its settings. */
 const printOf = (content: unknown) => shortHash(stableJson(content)).slice(-9).padStart(9, '0');
 
 /** The fields of `value` that `table` has as one of `fields`, empty ones left out. */
@@ -116,6 +120,9 @@ function fileOfUrl(url: string | undefined): string {
   }
 }
 
+const isAreaFix = (file: string) =>
+  file.slice(file.lastIndexOf('/') + 1).startsWith(FIX_AREA_OUTPUT_PREFIX);
+
 const filesNamed = (values: Record<string, unknown>) =>
   Object.fromEntries(
     Object.entries(values).map(([key, value]) => [
@@ -143,7 +150,7 @@ function scenePart(scene: SavedScene): ShortPart {
       ? { continuesFrom: picked(scene.continuesFrom, SHORT_CONTINUES_FIELDS, 'content') }
       : {}),
     ...(scene.pendingEdit ? { pendingEdit: shotWords(scene.pendingEdit) } : {}),
-    ...(sceneKeptBy(scene) === 'hand' ? { kept: scene.keptTakeId } : {}),
+    ...(scene.keptTakeId && sceneKeptBy(scene) !== 'run' ? { kept: scene.keptTakeId } : {}),
   });
   return { print, words: print, files: [] };
 }
@@ -161,7 +168,7 @@ function momentScenes(cast: string, scriptId: string, stored: readonly SavedScen
   return byMoment;
 }
 
-/** The board's finished files that its moments' Scenes don't hold as a take. */
+/** The board's finished files that its moments' Scenes don't hold as a take, and its fixed areas. */
 function ownFiles(
   cast: string,
   board: Partial<DayToolCache>,
@@ -187,6 +194,10 @@ function ownFiles(
       )
     )
       add('still', still.promptId || image);
+    const shown = fileOfUrl(dayStillShownImage(still));
+    // The same job as the picture before the fix, and work of its own. A Scene's take has the job,
+    // not the fix.
+    if (still.status === 'completed' && isAreaFix(shown)) add('fix', shown);
     const clip = fileOfUrl(still.clipUrl);
     if (
       // A clip from before its state was kept has none.

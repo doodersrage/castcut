@@ -591,6 +591,60 @@ const ROWS: Array<[name: string, result: string, row: Row]> = [
       return end(w, a);
     },
   ],
+  [
+    '100 edits stored, one save answered: nothing is left to remember',
+    '0 remembered; server F0+100; asked 0',
+    (w, o) => {
+      const a = agreed(w, o);
+      keys(w, w.start(a), 100);
+      return `${w.storedMemory(a)!.short!.sent.length} remembered; ${end(w, a)}`;
+    },
+  ],
+  [
+    'an answer lost, the next one read, then the server put back to the first',
+    'server F1; kept F2; asked 1 for nothing',
+    (w, o) => {
+      const a = agreed(w, o);
+      const page = w.start(a);
+      type(w, page, 'F1');
+      const sent = w.save(page)!;
+      w.deliver(sent);
+      w.takeBackup();
+      save(w, page, 'F2');
+      w.drop(sent);
+      w.crash(page);
+      w.restore();
+      return end(w, a);
+    },
+  ],
+  [
+    // Random order 6753. No loss: a person took F1 back by hand, and later the last browser with F1
+    // moved on. The return itself was gone by then, and the test world has to remember it.
+    'put back by hand in one tab, a new edit in the other, and a third browser still on the first',
+    'server F2; asked 0; return undone',
+    (w, o) => {
+      const a = agreed(w, o);
+      const b = another(w);
+      const first = w.start(a);
+      w.edit(first, 'short', 'F1');
+      const exit = w.close(first)!;
+      const [one, two] = [w.open(a), w.open(a)];
+      w.edit(one, 'short', 'F0');
+      w.persist(one);
+      w.deliver(exit);
+      w.crash(w.start(b));
+      w.pull(one);
+      w.finishStart(one);
+      w.answer(w.save(one));
+      w.crash(one);
+      w.edit(two, 'short', 'F2');
+      w.persist(two);
+      w.pull(two);
+      w.finishStart(two);
+      w.answer(w.save(two));
+      return end(w, a);
+    },
+  ],
 ];
 
 const found = (row: Row, guards: Partial<Guards> = {}, options?: Options) =>
@@ -648,7 +702,7 @@ describe('the lists', () => {
       ['two ', 'one ab', 'three efg']
     );
     assert.equal(AGREED_LIMITS.sentPerPart, 200);
-    assert.equal(AGREED_LIMITS.sentInAll, 2000);
+    assert.equal(AGREED_LIMITS.sentInAll, 1000);
     assert.equal(AGREED_LIMITS.heldPerKind, 1000);
   });
 

@@ -138,7 +138,8 @@ export const SHORT_MOMENT_FIELDS: Table<DaySlot> = {
 
 export const SHORT_STILL_FIELDS: Table<DaySlotStill> = {
   ...all('content', ['slotId', 'narrationUrl', 'endPose']),
-  // A finished picture or clip, by its job: a face finish of the same one isn't another picture.
+  // A finished picture or clip, by its job: a face finish of the same one isn't another picture. A
+  // fixed area is: then the file shown counts too, `finishedUrl` or `imageUrl`.
   ...all('shots', ['promptId', 'imageUrl', 'status', 'clipPromptId', 'clipUrl', 'clipStatus']),
   ...all('out', [
     'finishedUrl',
@@ -195,7 +196,7 @@ export const SHORT_SCENE_FIELDS: Table<SavedScene> = {
     'continuousTake',
     'continuesFrom',
     'pendingEdit',
-    // Only a take you kept by hand.
+    // Not a take a run kept.
     'keptTakeId',
     'keptBy',
   ]),
