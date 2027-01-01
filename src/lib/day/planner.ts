@@ -557,10 +557,25 @@ export type DaySlot = {
  * a clip made before it is not marked "made before the line changed" (take-made-from.ts).
  */
 export function clearDaySlotLine(slot: DaySlot): DaySlot {
-  if (slot.line === undefined && slot.lineTone === undefined && slot.replyLine === undefined) {
+  if (
+    slot.line === undefined &&
+    slot.lineTone === undefined &&
+    slot.replyLine === undefined &&
+    slot.lineOriginal === undefined &&
+    slot.replyOriginal === undefined &&
+    slot.lineLanguage === undefined
+  ) {
     return slot;
   }
-  const { line: _line, lineTone: _lineTone, replyLine: _replyLine, ...rest } = slot;
+  const {
+    line: _line,
+    lineTone: _lineTone,
+    replyLine: _replyLine,
+    lineOriginal: _lineOriginal,
+    replyOriginal: _replyOriginal,
+    lineLanguage: _lineLanguage,
+    ...rest
+  } = slot;
   // Cleared by the app, not by you (stale takes): a clip made before is not marked for it.
   return { ...rest, lineClearedByApp: clipLineWordsHash(rest) };
 }
