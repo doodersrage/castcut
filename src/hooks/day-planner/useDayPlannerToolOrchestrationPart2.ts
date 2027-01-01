@@ -41,6 +41,7 @@ import {
 } from '@/lib/day/late-take-client';
 import { saveDayAsShort } from '@/lib/day/scene-links';
 import { swapDayForCast } from '@/lib/day/cast-park';
+import { mergeDubbedSlots } from '@/lib/day/dub-merge';
 import { loadDayBoard, shortBoardOf } from '@/lib/day/day-board-client';
 import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
@@ -821,8 +822,9 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           board.say('dub', false);
           return '';
         }
-        const byId = new Map(changed.map(slot => [slot.id, slot]));
-        updateToolSettings({ slots: slots.map(slot => byId.get(slot.id) ?? slot) });
+        const nextSlots = mergeDubbedSlots(latestSlotsRef.current, spoken, changed);
+        latestSlotsRef.current = nextSlots;
+        updateToolSettings({ slots: nextSlots });
         let remade = 0;
         const talking = changed.filter(
           slot =>
