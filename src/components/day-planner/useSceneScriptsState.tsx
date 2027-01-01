@@ -219,12 +219,17 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   }, [scenes, scripts]);
   // /script?script=<id> opens that script (Film Director's next actions, M5 W2).
   const locations = useLocations();
-  const [openId, setOpenId] = useState<string | null>(() => {
+  const [openId, setOpenIdState] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const id = new URLSearchParams(window.location.search).get('script')?.trim() || null;
     // ?script=import is Short's Import a script… (the import box below), not a script's id.
     return id === 'import' ? null : id;
   });
+  const openIdRef = useRef<string | null>(openId);
+  const setOpenId = useCallback((next: string | null) => {
+    openIdRef.current = next;
+    setOpenIdState(next);
+  }, []);
   const [draft, setDraft] = useState<string | null>(null);
   // What the writer handed to the box, as it wrote it: what you change before keeping it is
   // kept for the writer to learn from (writer-edits.ts).
@@ -383,10 +388,6 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
   // M9 T3: the open script as a storyboard instead of its reading.
   const [board, setBoard] = useState(false);
   const open = scripts.find(script => script.id === openId) ?? null;
-  const openIdRef = useRef(openId);
-  useEffect(() => {
-    openIdRef.current = openId;
-  }, [openId]);
   const openParsed = useMemo(() => (open ? parseScript(open.source) : null), [open]);
   const draftParsed = useMemo(() => (draft?.trim() ? parseScript(draft) : null), [draft]);
   const madeSceneIds = useMemo(() => new Set(scenes.map(scene => scene.id)), [scenes]);
