@@ -1937,7 +1937,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       asPackshot?: boolean;
     }) => {
       const board = pressBoard(true);
-      const slotIdsAtStart = new Set(slots.map(slot => slot.id));
+      const wardrobeAtStart = new Map(slots.map(slot => [slot.id, slot.wardrobeId]));
       setGarmentUploading(true);
       setGarmentScanStatus(null);
       setError(null);
@@ -1953,10 +1953,13 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           onSoftError: setError,
         });
         if (!board.same()) {
+          board.say('clothing photo', false);
           return;
         }
         const nextSlots = latestSlotsRef.current.map(slot =>
-          slotIdsAtStart.has(slot.id) ? { ...slot, wardrobeId: undefined } : slot
+          wardrobeAtStart.has(slot.id) && slot.wardrobeId === wardrobeAtStart.get(slot.id)
+            ? { ...slot, wardrobeId: undefined }
+            : slot
         );
         latestSlotsRef.current = nextSlots;
         updateToolSettings({
