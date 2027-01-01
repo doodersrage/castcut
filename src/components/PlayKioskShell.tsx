@@ -249,8 +249,10 @@ export default function PlayKioskShell() {
           <VisitedPageRecorder pages={pages} />
         </Suspense>
       ) : null}
-      <header className="fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[color-mix(in_oklab,var(--bg-base)_88%,transparent)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="fixed inset-x-0 top-0 z-40 flex items-center justify-between gap-3 lg:max-xl:gap-2 border-b border-[var(--border-subtle)] bg-[color-mix(in_oklab,var(--bg-base)_88%,transparent)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md">
+        {/* From lg as wide as its longest line ("Film · Outfit (optional)"): the steps beside it
+            stay where they are whatever the line says. */}
+        <div className="flex min-w-0 items-center gap-2 lg:w-40 lg:shrink-0">
           <BrandMark size={28} />
           <div className="min-w-0">
             {/* Logo only on phones — beside the Continue button the name truncated to "Ca…". */}
@@ -270,8 +272,9 @@ export default function PlayKioskShell() {
           </div>
         </div>
         {/* Desktop: the sections are a tab row in the header, not a phone dock along the bottom
-            of a wide screen (UI review 2026-10-15). */}
-        <nav aria-label="Film sections" className="hidden min-w-0 flex-1 justify-center lg:flex">
+            of a wide screen (UI review 2026-10-15). From the left, not centred in what Continue
+            leaves: the steps jumped between a page with it and one without. */}
+        <nav aria-label="Film sections" className="hidden min-w-0 flex-1 lg:flex">
           <ul className="flex items-center gap-1">
             {deskTabs.map((entry, index) => {
               const active = tabIsActive(entry.href, pathname);
@@ -291,8 +294,8 @@ export default function PlayKioskShell() {
                     data-active={active ? 'true' : 'false'}
                     aria-current={active ? 'page' : undefined}
                     className={[
-                      // Padded less at 1024–1279 px, where the status line needs the room (4C).
-                      'block rounded-[var(--radius-md)] px-3 py-1.5 text-sm font-medium transition lg:max-xl:px-1.5 xl:max-[90rem]:px-2',
+                      // Padded less below 1440 px, where the status line needs the room (4C).
+                      'block rounded-[var(--radius-md)] px-1 py-1.5 text-sm font-medium transition xl:px-1.5 min-[90rem]:px-2.5',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]',
                       active
                         ? 'bg-[var(--accent-muted)] text-[var(--accent-text)]'
