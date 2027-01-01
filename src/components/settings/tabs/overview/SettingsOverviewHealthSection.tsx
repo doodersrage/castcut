@@ -190,7 +190,7 @@ export function SettingsOverviewHealthSection({
             <li>Server storage: {health.storage?.enabled ? 'enabled' : 'disabled'}</li>
           </ul>
         ) : null}
-        <ScriptNotOnServerNotice className="mt-2" />
+        <ScriptNotOnServerNotice className="mt-2" showNames />
 
         {!slimSettings && health && (
           <>

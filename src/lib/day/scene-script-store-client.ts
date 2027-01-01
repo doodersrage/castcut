@@ -111,27 +111,51 @@ export type SceneScriptServerStatus = {
   count: number;
   refused: number;
   unreachable: number;
+  removed: number;
+  names: string[];
+  ids: string[];
 };
 
-let statusSnapshot: SceneScriptServerStatus = { count: 0, refused: 0, unreachable: 0 };
+let statusSnapshot: SceneScriptServerStatus = {
+  count: 0,
+  refused: 0,
+  unreachable: 0,
+  removed: 0,
+  names: [],
+  ids: [],
+};
 const statusListeners = new Set<() => void>();
 
 function emitScriptServerStatus(): void {
+  const store = loadSceneScriptStore();
+  const byId = new Map(store.scripts.map(script => [script.id, script]));
   let refused = 0;
   let unreachable = 0;
-  for (const entry of unsent.values()) {
+  let removed = 0;
+  const names: string[] = [];
+  const ids: string[] = [];
+  for (const [id, entry] of unsent.entries()) {
+    const script = byId.get(id);
+    if (!script || store.removedAt[id]) {
+      removed += 1;
+      continue;
+    }
     if (entry.refused) refused += 1;
     else unreachable += 1;
+    ids.push(id);
+    names.push(script.name?.trim() || 'Untitled script');
   }
   const count = refused + unreachable;
   if (
     count === statusSnapshot.count &&
     refused === statusSnapshot.refused &&
-    unreachable === statusSnapshot.unreachable
+    unreachable === statusSnapshot.unreachable &&
+    removed === statusSnapshot.removed &&
+    ids.join(',') === statusSnapshot.ids.join(',')
   ) {
     return;
   }
-  statusSnapshot = { count, refused, unreachable };
+  statusSnapshot = { count, refused, unreachable, removed, names, ids };
   for (const listener of statusListeners) listener();
 }
 
@@ -145,16 +169,40 @@ export function subscribeSceneScriptServerStatus(listener: () => void): () => vo
 }
 
 /** Plain-language message when one or more scripts are only in this browser (#926). */
-export function sceneScriptNotOnServerMessage(status: SceneScriptServerStatus): string | null {
-  if (status.count === 0) return null;
+export function sceneScriptNotOnServerMessage(
+  status: Pick<SceneScriptServerStatus, 'count' | 'refused' | 'unreachable'> & {
+    removed?: number;
+    names?: string[];
+  },
+  options?: { showNames?: boolean }
+): string | null {
+  const parts: string[] = [];
+  const named =
+    options?.showNames && status.names?.length
+      ? `: ${status.names.slice(0, 5).join(', ')}${status.names.length > 5 ? ` and ${status.names.length - 5} more` : ''}`
+      : '';
   if (status.refused > 0) {
-    return status.refused === 1
-      ? "The server refused to save this script, so it is only in this browser. Trying again won't fix it by itself."
-      : `The server refused to save ${status.refused} scripts, so they are only in this browser. Trying again won't fix it by itself.`;
+    parts.push(
+      status.refused === 1
+        ? `The server refused to save this script${named}, so it is only in this browser. Trying again won’t fix it by itself.`
+        : `The server refused to save ${status.refused} scripts${named}, so they are only in this browser. Trying again won’t fix it by itself.`
+    );
+  } else if (status.unreachable > 0) {
+    parts.push(
+      status.unreachable === 1
+        ? `This script${named} is saved in this browser, but not on the server yet.`
+        : `${status.unreachable} scripts${named} are saved in this browser, but not on the server yet.`
+    );
   }
-  return status.count === 1
-    ? 'This script is saved in this browser, but not on the server yet.'
-    : `${status.count} scripts are saved in this browser, but not on the server yet.`;
+  if ((status.removed ?? 0) > 0) {
+    const r = status.removed!;
+    parts.push(
+      r === 1
+        ? '1 script removal hasn’t reached the server yet.'
+        : `${r} script removals haven’t reached the server yet.`
+    );
+  }
+  return parts.length ? parts.join(' ') : null;
 }
 
 /** One request for one script; what came of it noted. */
