@@ -689,6 +689,7 @@ export async function runDayTake(
       allowCompanions: toolSettings.allowCompanions === true,
       // A scene's Setting is the player's: a blank beat is filled under it, never rerolled.
       keepSettings: sceneMode,
+      dayLength: toolSettings.dayLength,
     });
     if (moodAligned.changed) {
       saveSlots(moodAligned.slots);

@@ -34,7 +34,11 @@ import {
 } from '../app/system-tray-messages';
 import { loadComfyGallery, saveComfyGallery } from '../gallery/comfyui-gallery';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
-import { storyBeatAwaitsRewrite, storyBeatTextLocked } from '../../hooks/roleplay/story-beat-edit';
+import {
+  forgetStillsWrittenHereForTest,
+  storyBeatAwaitsRewrite,
+  storyBeatTextLocked,
+} from '../../hooks/roleplay/story-beat-edit';
 import { savePromptHistoryStore } from '../prompt/history';
 import {
   invalidateSettingsCache,
@@ -351,6 +355,8 @@ let kept: Browser = new Map();
 
 /** Opens a browser holding `data`, as a new page does. */
 function openBrowser(data: Browser = new Map()) {
+  // A page opened anew remembers no job the last one was running (#922).
+  forgetStillsWrittenHereForTest();
   kept = new Map(data);
   const storage = {
     getItem: (key: string) => kept.get(key) ?? null,
