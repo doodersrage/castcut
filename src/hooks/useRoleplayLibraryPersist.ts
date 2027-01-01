@@ -62,13 +62,21 @@ export function useStoryAutosave(
   }, []);
 }
 
+const notifiedFullCastSessions = new Set<string>();
+
+/** Notify once per story when Cast is full, until Cast has room again or the page reloads (#669). */
 export function notifyIfCastFull(persisted: {
   session: { id: string };
   cast: CharacterRecord | undefined;
 }): void {
-  if (persisted.cast) return;
-  if (castOfStoryWasRemoved(persisted.session.id)) return;
-  if (loadCharacters().length < MAX_CHARACTERS) return;
+  const sessionId = persisted.session.id;
+  if (persisted.cast || loadCharacters().length < MAX_CHARACTERS) {
+    notifiedFullCastSessions.delete(sessionId);
+    return;
+  }
+  if (castOfStoryWasRemoved(sessionId)) return;
+  if (notifiedFullCastSessions.has(sessionId)) return;
+  notifiedFullCastSessions.add(sessionId);
   pushSystemTrayMessage({
     text: `Your story is saved, but Cast is full (${MAX_CHARACTERS} max) — remove a Cast member to save this lead onto Cast.`,
     tone: 'warning',

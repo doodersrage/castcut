@@ -64,4 +64,35 @@ describe('notifyIfCastFull (#669)', () => {
     notifyIfCastFull({ session: { id: 'rp-existing' }, cast: full[0] });
     assert.equal(getSystemTrayMessages().length, 0);
   });
+
+  it('announces only once per story across five saves until Cast has room again', () => {
+    const full = Array.from({ length: MAX_CHARACTERS }, (_, i) => ({
+      ...createBlankCharacter(`Cast ${i + 1}`),
+      id: `c-${i + 1}`,
+    }));
+    saveCharacters(full);
+    notifyIfCastFull({ session: { id: 'rp-dedup' }, cast: undefined });
+    assert.equal(getSystemTrayMessages().length, 1);
+
+    // Dismiss the notice: four more autosaves for the same story must NOT re-show it.
+    clearSystemTrayMessages();
+    for (let i = 0; i < 4; i += 1) {
+      notifyIfCastFull({ session: { id: 'rp-dedup' }, cast: undefined });
+    }
+    assert.equal(
+      getSystemTrayMessages().length,
+      0,
+      'four more autosaves for the same story must not re-show the dismissed notice'
+    );
+
+    // Cast has room again: resets the notice flag for this story.
+    saveCharacters(full.slice(0, MAX_CHARACTERS - 1));
+    notifyIfCastFull({ session: { id: 'rp-dedup' }, cast: undefined });
+    assert.equal(getSystemTrayMessages().length, 0);
+
+    // Cast fills back up: notifies once again.
+    saveCharacters(full);
+    notifyIfCastFull({ session: { id: 'rp-dedup' }, cast: undefined });
+    assert.equal(getSystemTrayMessages().length, 1);
+  });
 });
