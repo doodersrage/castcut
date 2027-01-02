@@ -3,7 +3,7 @@
 import { shotLineInScene } from '@/lib/day/script-edit';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { CardAction, DangerAction } from '@/components/ui/clickables';
 import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
 import {
   MADE_SHOT_REMOVE_QUESTION,
@@ -385,15 +385,13 @@ export default function SceneScriptShots({
                   <option value="nice">Nice to have</option>
                 </select>
                 <span className="flex items-center gap-0.5" role="group" aria-label="Arrange">
-                  <Button
-                    variant="icon"
-                    aria-label={`Move shot ${shotLabel(number, index)} up`}
-                    data-testid={`script-shot-up-${shot.id}`}
-                    disabled={index === 0}
+                  <CardAction
+                    icon="↑"
+                    label={`Move shot ${shotLabel(number, index)} up`}
+                    testId={`script-shot-up-${shot.id}`}
+                    disabledReason={index === 0 ? 'Already the first shot.' : null}
                     onClick={() => onShots(movedShot(shots, shot.id, -1))}
-                  >
-                    ↑
-                  </Button>
+                  />
                   <Button
                     variant="icon"
                     aria-label={`Move shot ${shotLabel(number, index)} down`}

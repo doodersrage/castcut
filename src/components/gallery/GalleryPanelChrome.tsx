@@ -5,6 +5,7 @@ import GalleryModeSwitch from '@/components/gallery/GalleryModeSwitch';
 import { useGalleryManageMode } from '@/lib/gallery/manage-mode';
 
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import {
   galleryHandoffHomePath,
   galleryPickPurposeLabel,
@@ -42,14 +43,13 @@ export function GalleryPanelHeader({
       <GalleryModeSwitch />
       <div className="flex flex-wrap gap-2">
         {onUpload ? (
-          <button
-            type="button"
+          <CardAction
+            label={uploading ? 'Uploading…' : 'Upload images'}
+            loading={uploading}
+            loadingLabel="Uploading…"
+            disabledReason={uploading ? 'Wait for the upload to finish.' : null}
             onClick={onUpload}
-            disabled={uploading}
-            className="ui-btn-ghost ui-btn-sm text-xs"
-          >
-            {uploading ? 'Uploading…' : 'Upload images'}
-          </button>
+          />
         ) : null}
         <button type="button" onClick={onRefreshPending} className="ui-btn-ghost ui-btn-sm text-xs">
           Refresh jobs
