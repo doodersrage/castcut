@@ -25,11 +25,16 @@ import { usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import { refreshSharedHealth, subscribeSharedHealth } from '@/lib/storage/shared-health-poll';
+import {
+  refreshSharedHealth,
+  subscribeSharedHealth,
+  type RawHealthResponse,
+} from '@/lib/storage/shared-health-poll';
 import { useSystemTrayState } from '@/hooks/useSystemTrayState';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import { estimateQueueEta, formatEta } from '@/lib/queue/eta';
+import HeldBestAutoFlush from '@/components/queue/HeldBestAutoFlush';
 import { openSystemTrayPanel, systemTrayPanelCanOpen } from '@/lib/app/system-tray-panel';
 import {
   appStatusHealth,
@@ -247,6 +252,7 @@ export default function AppStatusLine({
   onNavigate?: () => void;
 }) {
   const [health, setHealth] = useState<AppStatusHealth | null>(null);
+  const [rawHealth, setRawHealth] = useState<RawHealthResponse>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const {
     activeGalleryJobs,
@@ -266,7 +272,10 @@ export default function AppStatusLine({
 
   useEffect(() => {
     const unsubscribe = subscribeSharedHealth(data => {
-      scheduleAfterCommit(() => setHealth(appStatusHealth(data)));
+      scheduleAfterCommit(() => {
+        setRawHealth(data);
+        setHealth(appStatusHealth(data));
+      });
     }, HEALTH_POLL_MS);
     const onFocus = () => void refreshSharedHealth({ force: true });
     window.addEventListener('focus', onFocus);
@@ -275,6 +284,10 @@ export default function AppStatusLine({
       window.removeEventListener('focus', onFocus);
     };
   }, []);
+
+  // One global auto-flush for held Best jobs across every page (desk and phone, #1130).
+  // Reuses the shared health poll above; flushHeldBestJobs locks across open tabs.
+  const autoFlushNode = <HeldBestAutoFlush rawHealth={rawHealth} heldJobs={heldJobs} />;
 
   // A rough time left, only where the jobs data has one: this browser's renders, timed against
   // how long recent ones took (never a guess from no history), as the jobs chip showed it.
@@ -387,8 +400,6 @@ export default function AppStatusLine({
       </Link>
     );
 
-  if (variant === 'compact') return compactButton();
-
   const sidebar = variant === 'sidebar';
 
   const line = (
@@ -468,11 +479,19 @@ export default function AppStatusLine({
       ) : null}
     </div>
   );
-  if (!phoneCompact) return line;
   return (
     <>
-      {compactButton('sm:hidden')}
-      {line}
+      {autoFlushNode}
+      {variant === 'compact' ? (
+        compactButton()
+      ) : phoneCompact ? (
+        <>
+          {compactButton('sm:hidden')}
+          {line}
+        </>
+      ) : (
+        line
+      )}
     </>
   );
 }
