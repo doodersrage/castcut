@@ -1,0 +1,1 @@
+- Shot: when a run finishes on the page, "What it did" names any Castcut node calls that fell back to the queue while the run was going, or says if those counts could not be read (#606).
