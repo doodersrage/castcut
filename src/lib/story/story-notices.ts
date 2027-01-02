@@ -7,10 +7,16 @@ import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
  * those words until it is dismissed. Shown with Activity notifications off too.
  */
 export function sayScenesNotKept(text: string, scenes: readonly RoleplayStoryBeat[]): void {
-  const typed = scenes
-    .filter(scene => scene.id.startsWith('own-') || scene.textEdited)
-    .map(scene => scene.blurb.trim())
-    .filter(Boolean);
+  const typed = scenes.filter(scene => scene.id.startsWith('own-') || scene.textEdited);
+  sayNotKept(
+    text,
+    typed.map(scene => scene.blurb)
+  );
+}
+
+/** Story says that something was not kept; the message keeps `words`, if any, as above. */
+export function sayNotKept(text: string, words: readonly (string | undefined)[]): void {
+  const typed = words.map(entry => entry?.trim()).filter(Boolean);
   if (typed.length === 0) {
     pushSystemTrayMessage({ text, ttlMs: 20_000, always: true });
     return;

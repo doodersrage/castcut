@@ -528,4 +528,54 @@ describe('switching to another Cast member', () => {
       'my-own-jacket.png'
     );
   });
+
+  it('leaves the clothes of the saved story still open; its shoes, kept in no story, follow', () => {
+    installMemoryWindow();
+    const { lookB } = seedTwoPlates('char-lena');
+    const dress = { customGarmentImageFilename: 'cream-dress.png', footwear: 'silver heels' };
+    setLookKeptOutfit('char-lena', lookB, {
+      outfit: keptLookOutfitFromTryOn(
+        { wardrobeId: 'custom-garment', galleryEntryId: 'g-dress' },
+        dress
+      ),
+    });
+    upsertCharacter({ id: 'char-rob', name: 'Rob', version: 1, updatedAt: 1 });
+    const open = (activeSessionId: string | undefined) => {
+      saveToolSettings('roleplay', { ...DEFAULT_ROLEPLAY_TOOL_CACHE, ...dress, activeSessionId });
+      followCastOutfitInSessions(getCharacter('char-lena'), getCharacter('char-rob'));
+      const story = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+      return [story.customGarmentImageFilename, story.footwear];
+    };
+    assert.deepEqual(open('cast-char-lena'), ['cream-dress.png', undefined]);
+    // A draft that is nobody's yet takes the next Cast's, as before.
+    assert.deepEqual(open(undefined), [undefined, undefined]);
+  });
+
+  it('a look picked for a Cast leaves another Cast’s open story in its clothes', () => {
+    installMemoryWindow();
+    const { lookA, lookB } = seedTwoPlates('char-lena');
+    setLookKeptOutfit('char-lena', lookA, {
+      outfit: keptLookOutfitFromTryOn({ wardrobeId: 'denim-01', galleryEntryId: 'g-kit' }, {}),
+    });
+    setLookKeptOutfit('char-lena', lookB, {
+      outfit: keptLookOutfitFromTryOn(
+        { wardrobeId: 'custom-garment', galleryEntryId: 'g-dress' },
+        { customGarmentImageFilename: 'cream-dress.png' }
+      ),
+    });
+    const worn = (session: string) => {
+      switchCastPlate('char-lena', lookA);
+      saveToolSettings('roleplay', {
+        ...DEFAULT_ROLEPLAY_TOOL_CACHE,
+        activeSessionId: session,
+        wardrobeId: 'kit-rob',
+        customGarmentImageFilename: undefined,
+      });
+      switchCastPlate('char-lena', lookB);
+      const story = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+      return [story.customGarmentImageFilename, story.wardrobeId];
+    };
+    assert.deepEqual(worn('cast-char-rob'), [undefined, 'kit-rob']);
+    assert.deepEqual(worn('cast-char-lena'), ['cream-dress.png', undefined]);
+  });
 });

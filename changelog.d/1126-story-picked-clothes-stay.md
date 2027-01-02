@@ -1,0 +1,3 @@
+- Story: a clothing photo, the words for it or a kit you pick before the first scene are kept when you open another story and come back (#1126).
+- Story: a clothing photo, or its new words from Rescan, that is ready after you opened another story no longer goes into that one. It doesn't replace clothes you changed meanwhile either. A message says it wasn't used (#1127).
+- Story: clothes you pick before the Cast's saved story has loaded don't hide that story. It opens with its own clothes, and a message says yours weren't kept, with the words for them to copy (#1126).
