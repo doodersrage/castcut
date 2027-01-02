@@ -318,5 +318,48 @@ describe('Short buttons stop on damaged non-list Shots (#782 Round 153)', async 
         root.unmount();
       });
     });
+
+    it(`useDayOpenAsScene (Open as a Shot), a Short with no script, stops on ${label} scenes`, async () => {
+      seed(damaged);
+      const { errors, press } = await openAsShot();
+      const before = JSON.stringify(loadSettingsCache().tools.scene);
+      // Twice: the first press doesn't leave it busy.
+      await press();
+      await press();
+      assert.deepEqual(errors, [MSG, MSG]);
+      assert.equal(JSON.stringify(loadSettingsCache().tools.scene), before);
+      assert.deepEqual(navCalls, []);
+    });
+  }
+
+  it('useDayOpenAsScene, a Short with no script and good Shots: the new Shot is saved beside them and opens', async () => {
+    const { createScene } = await import('@/lib/day/scenes');
+    const had = createScene({ castId: 'mia', id: 'had', name: 'Had', slot: sampleSlot, now: 1 } as never);
+    seed([had]);
+    const { errors, press } = await openAsShot();
+    await press();
+    assert.deepEqual(errors, []);
+    const stored = loadSettingsCache().tools.scene?.scenes as { id: string }[];
+    assert.equal(stored.length, 2);
+    assert.equal(stored.some(scene => scene.id === 'had'), true);
+    assert.deepEqual(navCalls, ['push:/scene']);
+  });
+
+  async function openAsShot() {
+    const errors: Array<string | null> = [];
+    let open!: ReturnType<typeof useDayOpenAsScene>;
+    function Probe() {
+      open = useDayOpenAsScene({
+        character: mia,
+        toolSettings: loadSettingsCache().tools.day as never,
+        slots: [sampleSlot] as never,
+        stills: [],
+        setError: msg => errors.push(msg),
+      });
+      return null;
+    }
+    const root = createRoot(makeNode('div', doc) as never);
+    await act(async () => root.render(React.createElement(Probe)));
+    return { errors, press: () => act(async () => void (await open?.('morning'))) };
   }
 });
