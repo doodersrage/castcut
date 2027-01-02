@@ -2981,6 +2981,23 @@ function settleCheckingTakes(
 }
 
 /**
+ * The page as the open Shot is saved on a Cast change, the plate its own. Shots that couldn't be
+ * read wait on the card with the plate taken off, or the next Cast's put on (#782): with no plate
+ * on the page, or one that names another Cast, the Shot's saved plate fields are used, together.
+ */
+function withOwnPlate(cache: SceneToolCache, open: SavedScene | undefined): SceneToolCache {
+  if (!open) return cache;
+  const pageCast = cache.plateCharacterId?.trim();
+  const own = sceneOutfitHasPlate(sceneOutfitOf(cache as Record<string, unknown>));
+  if (own && (!pageCast || pageCast === open.castId)) return cache;
+  const saved = open.outfit as Record<string, unknown> | undefined;
+  return {
+    ...cache,
+    ...Object.fromEntries([...SCENE_PLATE_FIELDS].map(field => [field, saved?.[field]])),
+  };
+}
+
+/**
  * The Scene page after the active Cast changes: the open scene is saved, and the next Cast's
  * newest scene opens (none: the page waits for New scene). Like Day's swapDayForCast, fields it
  * does not own (the plate) are the caller's to clear.
@@ -3002,7 +3019,10 @@ export function swapSceneForCast(
   // recorded over it.
   const open = cache.scenes?.find(scene => scene.id === cache.activeSceneId);
   const saved =
-    scenesWithWorking(cache, now, { leaving: true, firstSeen: open?.castId === nextCast }) ??
+    scenesWithWorking(withOwnPlate(cache, open), now, {
+      leaving: true,
+      firstSeen: open?.castId === nextCast,
+    }) ??
     cache.scenes ??
     [];
   const mine = scenesForCast(saved, nextCast);
