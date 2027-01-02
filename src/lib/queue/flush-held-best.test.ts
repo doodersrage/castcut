@@ -90,8 +90,16 @@ mock.module('@/lib/gallery/comfyui-gallery-poller', {
   },
 });
 
+mock.module('@/lib/storage/browser-storage', {
+  namedExports: {
+    reloadBrowserStorageKeys: async () => true,
+    flushBrowserStorageNow: async () => undefined,
+  },
+});
+
 mock.module('@/lib/queue/held-max-queue', {
   namedExports: {
+    HELD_MAX_JOBS_STORAGE_KEY: 'prompt-studio.held-max-jobs.v1',
     listHeldMaxJobs: () => [...stored],
     heldJobRegistration: () => ({ prompt: 'a portrait', tool: 'image' }),
     heldMaxFlushStatus: (flushed: number, dropped: number) =>

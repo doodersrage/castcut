@@ -398,8 +398,6 @@ export default function AppStatusLine({
       </Link>
     );
 
-  if (variant === 'compact') return compactButton();
-
   const sidebar = variant === 'sidebar';
 
   const line = (
@@ -463,7 +461,6 @@ export default function AppStatusLine({
         )}
         <span className="sr-only">{status.ariaLabel}</span>
       </Link>
-      {autoFlushNode}
       {showPanelToggle ? (
         <Button
           variant="outline"
@@ -480,11 +477,19 @@ export default function AppStatusLine({
       ) : null}
     </div>
   );
-  if (!phoneCompact) return line;
   return (
     <>
-      {compactButton('sm:hidden')}
-      {line}
+      {autoFlushNode}
+      {variant === 'compact' ? (
+        compactButton()
+      ) : phoneCompact ? (
+        <>
+          {compactButton('sm:hidden')}
+          {line}
+        </>
+      ) : (
+        line
+      )}
     </>
   );
 }

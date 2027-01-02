@@ -9,7 +9,9 @@ import {
 } from '@/lib/comfyui/requeue';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
+import { flushBrowserStorageNow, reloadBrowserStorageKeys } from '@/lib/storage/browser-storage';
 import {
+  HELD_MAX_JOBS_STORAGE_KEY,
   heldJobRegistration,
   heldMaxFlushStatus,
   listHeldMaxJobs,
@@ -123,6 +125,18 @@ export async function flushHeldBestJobs(
   const setStatus = (msg: string | null, isError = false) => options?.onStatus?.(msg, isError);
   try {
     return await withFlushLock(async hasLock => {
+      // Reload from IndexedDB inside the lock so another tab's removals are seen (#1131/#1130).
+      if (!(await reloadBrowserStorageKeys([HELD_MAX_JOBS_STORAGE_KEY]))) {
+        return {
+          flushed: 0,
+          dropped: 0,
+          failed: 0,
+          heldAgain: false,
+          skipped: true,
+          error: null,
+          message: '',
+        };
+      }
       // Read the stored list fresh inside the lock so a tab waiting with an old list never
       // re-sends jobs another tab already flushed (#1130).
       const storedNow = listHeldMaxJobs();
@@ -155,6 +169,9 @@ export async function flushHeldBestJobs(
 
       for (const job of jobs) {
         // Re-check right before each job: Clear held or another tab may have removed it (#1130).
+        if (!(await reloadBrowserStorageKeys([HELD_MAX_JOBS_STORAGE_KEY]))) {
+          break;
+        }
         if (!listHeldMaxJobs().some(item => item.id === job.id)) {
           continue;
         }
@@ -162,6 +179,7 @@ export async function flushHeldBestJobs(
         // if sending fails so two open tabs never send the same job twice (#1130).
         if (!hasLock) {
           removeHeldMaxJob(job.id);
+          await flushBrowserStorageNow();
         }
         try {
           if (job.kind === 'generate') {
@@ -189,7 +207,10 @@ export async function flushHeldBestJobs(
             });
             if (!queued.ok || !queued.promptId) {
               queued.releaseLiveSocket();
-              if (!hasLock) restoreClearedHeldMaxJobs([job]);
+              if (!hasLock) {
+                restoreClearedHeldMaxJobs([job]);
+                await flushBrowserStorageNow();
+              }
               failed += 1;
               lastError = queued.error ?? 'Held generate flush failed.';
               if (auto) noteAutoFailure(job.id, lastError, nowFn());
@@ -214,7 +235,10 @@ export async function flushHeldBestJobs(
               clientId: queued.clientId,
             });
             queued.releaseLiveSocket();
-            if (hasLock) removeHeldMaxJob(job.id);
+            if (hasLock) {
+              removeHeldMaxJob(job.id);
+              await flushBrowserStorageNow();
+            }
             failedAtByJob.delete(job.id);
             toastedByJob.delete(job.id);
             flushed += 1;
@@ -223,7 +247,10 @@ export async function flushHeldBestJobs(
 
           const entry = gallery.find(item => item.id === job.entryId);
           if (!entry) {
-            if (hasLock) removeHeldMaxJob(job.id);
+            if (hasLock) {
+              removeHeldMaxJob(job.id);
+              await flushBrowserStorageNow();
+            }
             dropped += 1;
             continue;
           }
@@ -247,17 +274,26 @@ export async function flushHeldBestJobs(
                   });
           if (result.ok && result.held) {
             // ComfyUI became busy again halfway: not a failure; keep the job and stop for now.
-            if (!hasLock) restoreClearedHeldMaxJobs([job]);
+            if (!hasLock) {
+              restoreClearedHeldMaxJobs([job]);
+              await flushBrowserStorageNow();
+            }
             heldAgain = true;
             break;
           }
           if (result.ok) {
-            if (hasLock) removeHeldMaxJob(job.id);
+            if (hasLock) {
+              removeHeldMaxJob(job.id);
+              await flushBrowserStorageNow();
+            }
             failedAtByJob.delete(job.id);
             toastedByJob.delete(job.id);
             flushed += 1;
           } else {
-            if (!hasLock) restoreClearedHeldMaxJobs([job]);
+            if (!hasLock) {
+              restoreClearedHeldMaxJobs([job]);
+              await flushBrowserStorageNow();
+            }
             failed += 1;
             lastError =
               ('error' in result && typeof result.error === 'string' && result.error) ||
@@ -267,7 +303,10 @@ export async function flushHeldBestJobs(
             setStatus(lastError, true);
           }
         } catch (err) {
-          if (!hasLock) restoreClearedHeldMaxJobs([job]);
+          if (!hasLock) {
+            restoreClearedHeldMaxJobs([job]);
+            await flushBrowserStorageNow();
+          }
           failed += 1;
           lastError = err instanceof Error ? err.message : 'Held job flush failed.';
           if (auto) noteAutoFailure(job.id, lastError, nowFn());
@@ -286,6 +325,7 @@ export async function flushHeldBestJobs(
           ? `${summary} (${failed} failed: ${lastError})`
           : `Could not send held Best job: ${lastError}`
         : summary;
+      await flushBrowserStorageNow();
       setStatus(message, failed > 0);
       return { flushed, dropped, failed, heldAgain, skipped: false, error: lastError, message };
     });

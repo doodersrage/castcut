@@ -5,7 +5,8 @@ import { normalizeQueueQualityProfile } from './quality-profile';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import { pushSystemTrayMessage } from '../app/system-tray-messages';
 
-const STORAGE_KEY = 'prompt-studio.held-max-jobs.v1';
+export const HELD_MAX_JOBS_STORAGE_KEY = 'prompt-studio.held-max-jobs.v1';
+const STORAGE_KEY = HELD_MAX_JOBS_STORAGE_KEY;
 
 export const HELD_MAX_UPDATED_EVENT = 'prompt-studio-held-max-updated';
 
