@@ -34,6 +34,7 @@ import {
   type CharacterRecord,
   renameActiveLook,
   upsertCharacter,
+  uniqueCastName,
 } from '@/lib/character/os';
 import { prepareCharacterStore, switchCharacterLook } from '@/lib/character/hooks';
 import { notePersonPickedCast } from '@/lib/storage/linked-cast';
@@ -172,7 +173,7 @@ export default function CharacterOsPicker({
   const saveCurrent = () => {
     // With a Cast active the field names the LOOK. The typed text used to become the Cast's
     // name — renaming the character, and replacing any other Cast with that name.
-    const resolvedName = active?.name || name.trim() || 'Untitled character';
+    const resolvedName = active?.name || uniqueCastName(name);
     const record = characterFromShared(shared, {
       name: resolvedName,
       hints,

@@ -49,7 +49,7 @@ type UseRoleplayLookPackDeepLinkOptions = {
  * unwritten scene go with it. What a person typed is nowhere else, so the message keeps those words
  * until it is dismissed. Shown with Activity notifications off too.
  */
-function sayDraftGone(
+export function sayDraftGone(
   draft: RoleplayToolCache,
   cast: ReturnType<typeof getCharacter>,
   leaving = false

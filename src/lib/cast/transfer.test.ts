@@ -158,13 +158,13 @@ describe('Cast files', () => {
     const file = buildCastFile({ character: nora, stories: [story] });
     const placed = placeImportedCast(file, {
       idTaken: id => id === 'char-nora',
-      nameTaken: name => name === 'Nora',
+      nameTaken: name => name === 'Nora' || name === 'Nora-2',
       newId: () => 'char-new',
       sessionIdFor: id => `cast-${id}`,
       now: 9,
     });
     assert.equal(placed.character.id, 'char-new');
-    assert.equal(placed.character.name, 'Nora (imported)');
+    assert.equal(placed.character.name, 'Nora-3');
     assert.equal(placed.renamed, true);
     assert.equal(placed.stories[0]?.id, 'cast-char-new');
     assert.equal(placed.stories[0]?.snapshot.activeSessionId, 'cast-char-new');

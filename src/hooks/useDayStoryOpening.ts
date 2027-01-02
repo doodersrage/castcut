@@ -27,6 +27,8 @@ export function useDayStoryOpening(input: {
   story: RoleplayStoryBeat[] | undefined;
   castId: string | null | undefined;
   updateToolSettings: (patch: Partial<RoleplayToolCache>) => void;
+  /** A first scene can't be written yet (useStoryFirstScene). */
+  firstSceneWaits?: () => boolean;
 }): DayStoryOpening | null {
   const castId = input.castId?.trim() || '';
   const empty = (input.story?.length ?? 0) === 0;
@@ -40,9 +42,9 @@ export function useDayStoryOpening(input: {
       cancelled = true;
     };
   }, [castId, empty]);
-  const { updateToolSettings } = input;
+  const { firstSceneWaits, updateToolSettings } = input;
   const use = useCallback(() => {
-    if (!castId) return;
+    if (!castId || firstSceneWaits?.()) return;
     const scenes = readDayScenes(castId);
     if (scenes.length === 0) return;
     // The Day's tone, rating, place and outfit come along (as "Continue as a story"), so an
@@ -55,6 +57,6 @@ export function useDayStoryOpening(input: {
       lockedWardrobeId: shared.lockedWardrobeId,
     });
     updateToolSettings({ ...seed, story: scenes });
-  }, [castId, updateToolSettings]);
+  }, [castId, firstSceneWaits, updateToolSettings]);
   return empty && count > 0 ? { count, use } : null;
 }

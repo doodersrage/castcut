@@ -10,6 +10,7 @@ import {
 } from '@/lib/character/os';
 import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
 import { type RoleplayToolCache } from '@/lib/play/settings';
+import { giveUnsentSceneTextItsStory } from '@/lib/story/own-scene-text';
 import { castOfStoryWasRemoved, saveOpenStory } from '@/lib/story/roleplay-library';
 
 type UseRoleplayLibraryPersistOptions = {
@@ -90,7 +91,7 @@ export function useRoleplayLibraryPersist({
 }: UseRoleplayLibraryPersistOptions) {
   const save = useCallback(
     (draft: RoleplayToolCache) => {
-      const persisted = saveOpenStory(draft);
+      const persisted = saveOpenStory(draft, { autosave: true });
       if (!persisted) {
         return;
       }
@@ -106,6 +107,7 @@ export function useRoleplayLibraryPersist({
         saveCastSettings(character);
       }
       if (persisted.session.id !== draft.activeSessionId) {
+        if (!draft.activeSessionId) giveUnsentSceneTextItsStory(persisted.session.id);
         updateToolSettings({ activeSessionId: persisted.session.id });
       }
     },

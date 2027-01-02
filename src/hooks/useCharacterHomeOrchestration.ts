@@ -41,6 +41,7 @@ import { selectCharacterKeepers } from '@/lib/gallery/lora-dataset-export';
 import {
   getRoleplayLibrarySession,
   resolveRoleplayContinueFromCharacter,
+  saveDraftHeldBack,
   roleplayLibraryIdForCharacter,
 } from '@/lib/story/roleplay-library';
 import { confirmLoss, loseWithUndo } from '@/components/ui/confirm-loss';
@@ -58,7 +59,7 @@ import {
   saveSharedSettings,
   saveToolSettings,
 } from '@/lib/settings/cache';
-import { DEFAULT_DAY_TOOL_CACHE } from '@/lib/play/settings';
+import { DEFAULT_DAY_TOOL_CACHE, DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
 import {
   downloadLookPackFile,
   lookPackDayHref,
@@ -392,6 +393,7 @@ export function useCharacterHomeOrchestration(characterId: string) {
       return;
     }
     persistApply();
+    saveDraftHeldBack(loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE));
     const result = resolveRoleplayContinueFromCharacter(character.id);
     if (!result.ok) {
       setContinueError(result.message);

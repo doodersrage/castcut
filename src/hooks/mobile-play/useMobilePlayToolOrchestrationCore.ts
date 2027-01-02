@@ -8,6 +8,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRoleplayFilmActions } from '@/hooks/useRoleplayFilmActions';
 import { useCachedSettings } from '@/hooks/useCachedSettings';
 import { notifyIfCastFull, useStoryAutosave } from '@/hooks/useRoleplayLibraryPersist';
+import { giveUnsentSceneTextItsStory } from '@/lib/story/own-scene-text';
+import { useStoryFirstScene } from '@/hooks/roleplay/useStoryFirstScene';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
 import { useRoleplayBeatQueue } from '@/hooks/useRoleplayBeatQueue';
@@ -122,6 +124,14 @@ export function useMobilePlayToolOrchestrationCore() {
     updateToolSettings,
     onMessage: message => setError(message),
   });
+  const firstScene = useStoryFirstScene({
+    mounted,
+    activeSessionId: toolSettings.activeSessionId,
+    story: toolSettings.story,
+    storyRef,
+    sessionRef,
+    updateToolSettings,
+  });
 
   const personaId = toolSettings.personaId ?? '';
   // As on desk: with the adult gate off, a saved adult rating plays as the clean one.
@@ -150,11 +160,12 @@ export function useMobilePlayToolOrchestrationCore() {
 
   const saveStory = useCallback(
     (draft: typeof toolSettings) => {
-      const persisted = saveOpenStory(draft);
+      const persisted = saveOpenStory(draft, { autosave: true });
       if (persisted) {
         notifyIfCastFull(persisted);
       }
       if (persisted && persisted.session.id !== draft.activeSessionId) {
+        if (!draft.activeSessionId) giveUnsentSceneTextItsStory(persisted.session.id);
         updateToolSettings({ activeSessionId: persisted.session.id });
       }
     },
@@ -429,6 +440,7 @@ export function useMobilePlayToolOrchestrationCore() {
     setOwnBibleOpen,
     referenceMissingMessage: 'Capture a plate first.',
     sessionRef,
+    firstSceneWaits: firstScene.waits,
   });
   const { bioLoading, writeBio, applyOwnBible } = bioFlow;
 
@@ -457,6 +469,7 @@ export function useMobilePlayToolOrchestrationCore() {
     story,
     storyRef,
     sessionRef,
+    firstScene,
     storyProgress,
     autoQueue,
     beatOutput,
