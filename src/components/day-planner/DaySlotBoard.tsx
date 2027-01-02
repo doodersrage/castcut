@@ -446,6 +446,7 @@ export default function DaySlotBoard({
                     type="button"
                     className={SHOT_CARD_MENU_ITEM_CLASS}
                     disabled={busy}
+                    title={busy ? 'Wait for the current job to finish.' : undefined}
                     data-testid={`day-progress-requeue-${slot.id}`}
                     onClick={() => {
                       onSelectSlot(slot.id);
@@ -475,6 +476,13 @@ export default function DaySlotBoard({
                     type="button"
                     className={SHOT_CARD_MENU_ITEM_CLASS}
                     disabled={busy || queueBlocked}
+                    title={
+                      busy
+                        ? 'Wait for the current job to finish.'
+                        : queueBlocked
+                          ? 'Fix what is blocking the queue first.'
+                          : undefined
+                    }
                     data-testid={`day-progress-retry-${slot.id}`}
                     onClick={() => onRetrySlot(slot)}
                   >
@@ -486,6 +494,7 @@ export default function DaySlotBoard({
                     type="button"
                     className={SHOT_CARD_MENU_ITEM_CLASS}
                     disabled={busy}
+                    title={busy ? 'Wait for the current job to finish.' : undefined}
                     data-testid={`day-progress-queue-${slot.id}`}
                     onClick={() => {
                       onSelectSlot(slot.id);
@@ -500,6 +509,7 @@ export default function DaySlotBoard({
                     type="button"
                     className={SHOT_CARD_MENU_ITEM_CLASS}
                     disabled={busy}
+                    title={busy ? 'Wait for the current job to finish.' : undefined}
                     aria-label={`Reroll ${slot.label} plan`}
                     data-testid={`day-progress-reroll-${slot.id}`}
                     onClick={() => {
@@ -568,6 +578,7 @@ export default function DaySlotBoard({
                     type="button"
                     className={SHOT_CARD_MENU_ITEM_CLASS}
                     disabled={busy}
+                    title={busy ? 'Wait for the current job to finish.' : undefined}
                     data-testid={`day-progress-animate-${slot.id}`}
                     onClick={() => onAnimateSlot?.(slot)}
                   >

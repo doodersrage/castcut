@@ -320,6 +320,13 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
               size="sm"
               variant={solid('new-shot')}
               disabled={!character || rendering}
+              title={
+                !character
+                  ? 'Pick a Cast lead first.'
+                  : rendering
+                    ? 'Wait for the current render to finish.'
+                    : undefined
+              }
               data-testid="scene-new"
               onClick={newScene}
             >
@@ -381,6 +388,11 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                             aria-checked={timeOfDay === part}
                             data-active={timeOfDay === part ? 'true' : 'false'}
                             disabled={busy || inFlight}
+                            title={
+                              busy || inFlight
+                                ? 'Wait for the current render to finish.'
+                                : undefined
+                            }
                             data-testid={`scene-time-${part}`}
                             onClick={() => setTimeOfDay(part)}
                           >

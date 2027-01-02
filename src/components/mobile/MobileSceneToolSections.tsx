@@ -314,6 +314,13 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
             variant={solid('new-shot')}
             className="!min-h-11 shrink-0"
             disabled={!character || rendering}
+            title={
+              !character
+                ? 'Pick a Cast lead first.'
+                : rendering
+                  ? 'Wait for the current render to finish.'
+                  : undefined
+            }
             data-testid="scene-new"
             onClick={newScene}
           >
