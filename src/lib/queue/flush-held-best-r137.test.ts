@@ -12,6 +12,7 @@
  * 6. Manual flush pressed while already sending says "Already sending held Best jobs."
  */
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { beforeEach, describe, it, mock } from 'node:test';
 
 let healthPayload: Record<string, unknown> = {
@@ -127,6 +128,11 @@ mock.module('@/lib/app/toast', {
   },
 });
 
+// The real one: require, because the file is replaced below and imports come later.
+const { isRawHealthIdle } = createRequire(import.meta.url)(
+  './held-max-queue.ts'
+) as typeof import('./held-max-queue');
+
 mock.module('@/lib/queue/held-max-queue', {
   namedExports: {
     HELD_MAX_JOBS_STORAGE_KEY: 'prompt-studio.held-max-jobs.v1',
@@ -158,14 +164,9 @@ mock.module('@/lib/queue/held-max-queue', {
       }
       return out;
     },
-    // Forward to the real helper tested directly below.
-    isRawHealthIdle: (data: Record<string, unknown> | null | undefined) =>
-      realIsRawHealthIdle(data),
+    isRawHealthIdle,
   },
 });
-
-let realIsRawHealthIdle: (data: Record<string, unknown> | null | undefined) => boolean = () =>
-  false;
 
 const genJob = (id: string) => ({
   id,
@@ -187,38 +188,9 @@ const upscaleJob = (id: string, entryId: string) => ({
 });
 
 describe('flushHeldBestJobs Rounds 137 & 140 fixes (#1130)', async () => {
-  const realHeld = await import('./held-max-queue');
-  // Because held-max-queue is mocked above, load the real pure function file directly via TS source check
-  // isn't needed — wait: let's import with query string to bypass mock? No, Node mock applies to specifier.
-  // Keep a dedicated pure test file for real isRawHealthIdle.
-  void realHeld;
   const { flushHeldBestJobs, getLastHeldBestFlushError, resetHeldBestFlushState } = await import(
     './flush-held-best'
   );
-
-  // Local mirror only inside this mocked test; real isRawHealthIdle is tested unmocked in held-max-queue.test.ts
-  realIsRawHealthIdle = data => {
-    const typed = data as {
-      comfyui?: { ok?: boolean; queuePending?: number; queueRunning?: number };
-      comfyuiPool?: {
-        enabled?: boolean;
-        endpoints?: Array<{ ok?: boolean; queuePending?: number; queueRunning?: number }>;
-      };
-    } | null;
-    const c = typed?.comfyui;
-    if (!c || c.ok !== true || c.queuePending !== 0 || c.queueRunning !== 0) return false;
-    const pool = typed?.comfyuiPool;
-    if (pool?.enabled && pool.endpoints?.length) {
-      let anyOk = false;
-      for (const ep of pool.endpoints) {
-        if (ep.ok !== true) continue;
-        anyOk = true;
-        if (ep.queuePending !== 0 || ep.queueRunning !== 0) return false;
-      }
-      if (!anyOk) return false;
-    }
-    return true;
-  };
 
   beforeEach(() => {
     resetHeldBestFlushState();
@@ -382,5 +354,28 @@ describe('flushHeldBestJobs Rounds 137 & 140 fixes (#1130)', async () => {
     assert.ok(statuses.includes('Already sending held Best jobs.'));
     releasePost?.();
     await first;
+  });
+
+  it('the reason belongs to its job: it stays beside another send, and goes with its job', async () => {
+    allEntries.set('other-entry', { id: 'other-entry' });
+    stored = [upscaleJob('kept', 'other-entry')];
+    await flushHeldBestJobs(undefined, { auto: true });
+    const why = "1 kept: its picture isn't in your Gallery.";
+    assert.equal(getLastHeldBestFlushError(), why);
+    stored = [...stored, genJob('new')];
+    const sent = await flushHeldBestJobs(undefined, { auto: true });
+    assert.equal(sent.flushed, 1);
+    assert.deepEqual(stored.map(job => job.id), ['kept']);
+    assert.equal(getLastHeldBestFlushError(), why, 'the kept job still says why');
+    stored = [genJob('next')];
+    assert.equal(getLastHeldBestFlushError(), null, 'a cleared job takes its reason along');
+  });
+
+  it('two kept jobs are said as two', async () => {
+    allEntries.set('a', { id: 'a' });
+    allEntries.set('b', { id: 'b' });
+    stored = [upscaleJob('k1', 'a'), upscaleJob('k2', 'b')];
+    const res = await flushHeldBestJobs();
+    assert.equal(res.message, "2 kept: their pictures aren't in your Gallery.");
   });
 });
