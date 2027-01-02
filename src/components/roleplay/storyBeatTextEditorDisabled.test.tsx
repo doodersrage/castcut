@@ -29,7 +29,8 @@ mock.module('react', {
 
 type AnyProps = {
   children?: ReactNode;
-  title?: string;
+  disabledReason?: string | null;
+  testId?: string;
   'data-testid'?: string;
 };
 
@@ -42,7 +43,7 @@ function findByTestId(node: ReactNode, testId: string): AnyProps | null {
     return null;
   }
   if (!isValidElement<AnyProps>(node)) return null;
-  if (node.props['data-testid'] === testId) return node.props;
+  if (node.props.testId === testId || node.props['data-testid'] === testId) return node.props;
   return findByTestId(node.props.children, testId);
 }
 
@@ -56,7 +57,10 @@ describe('StoryBeatTextEditor Save scene disabled reason', () => {
       onSave: () => true,
       onCancel: () => undefined,
     });
-    assert.equal(findByTestId(empty, 'story-beat-edit-save')?.title, 'Write the scene text first.');
+    assert.equal(
+      findByTestId(empty, 'story-beat-edit-save')?.disabledReason,
+      'Write the scene text first.'
+    );
 
     box = { slots: [], at: 0 };
     const saving = StoryBeatTextEditor({
@@ -65,6 +69,9 @@ describe('StoryBeatTextEditor Save scene disabled reason', () => {
       onSave: () => true,
       onCancel: () => undefined,
     });
-    assert.equal(findByTestId(saving, 'story-beat-edit-save')?.title, 'Wait for saving to finish.');
+    assert.equal(
+      findByTestId(saving, 'story-beat-edit-save')?.disabledReason,
+      'Wait for saving to finish.'
+    );
   });
 });

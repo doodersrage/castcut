@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { formatCutTime, type CutPreviewLoaded } from '@/hooks/useCutPreview';
 import { makeSoundEffectForCut } from '@/lib/clip/sound-effect-client';
 import { foleySuggestions, type FoleySuggestion } from '@/lib/film/foley';
@@ -158,22 +159,18 @@ export default function CutFoley({
                 </span>
               ) : (
                 <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={disabled || making !== null}
-                    title={
+                  <CardAction
+                    label="Make it"
+                    disabledReason={
                       making !== null
                         ? 'Wait for the current sound to finish.'
                         : disabled
                           ? 'Wait until this cut is ready.'
-                          : undefined
+                          : null
                     }
-                    data-testid="cut-foley-make"
+                    testId="cut-foley-make"
                     onClick={() => void make(suggestion)}
-                  >
-                    Make it
-                  </Button>
+                  />
                   <Button
                     size="sm"
                     variant="underline"

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { TextArea, TextInput } from '@/components/ui/Field';
 import {
   MAX_ROLEPLAY_SCENE_BLURB,
@@ -62,23 +63,17 @@ export default function StoryBeatTextEditor({
         onChange={event => setBlurb(event.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <StepButton
           type="submit"
           size="sm"
           // Secondary: Story has one solid button (story-main-action.ts).
-          variant="secondary"
-          disabled={disabled || !next}
-          title={
-            disabled
-              ? 'Wait for saving to finish.'
-              : !next
-                ? 'Write the scene text first.'
-                : undefined
+          disabledReason={
+            disabled ? 'Wait for saving to finish.' : !next ? 'Write the scene text first.' : null
           }
-          data-testid="story-beat-edit-save"
+          testId="story-beat-edit-save"
         >
           Save scene
-        </Button>
+        </StepButton>
         <Button
           type="button"
           size="sm"

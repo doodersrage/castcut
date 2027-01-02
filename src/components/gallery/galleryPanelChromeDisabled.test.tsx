@@ -17,20 +17,21 @@ mock.module('@/lib/gallery/manage-mode', {
 
 type AnyProps = {
   children?: ReactNode;
-  title?: string;
+  label?: string;
+  disabledReason?: string | null;
 };
 
-function findButton(node: ReactNode, label: string): AnyProps | null {
+function findAction(node: ReactNode, label: string): AnyProps | null {
   if (Array.isArray(node)) {
     for (const child of node) {
-      const found = findButton(child, label);
+      const found = findAction(child, label);
       if (found) return found;
     }
     return null;
   }
   if (!isValidElement<AnyProps>(node)) return null;
-  if (node.props.children === label) return node.props;
-  return findButton(node.props.children, label);
+  if (node.props.label === label) return node.props;
+  return findAction(node.props.children, label);
 }
 
 describe('GalleryPanelChrome Upload images disabled reason', () => {
@@ -42,6 +43,6 @@ describe('GalleryPanelChrome Upload images disabled reason', () => {
       onRefreshPending: () => undefined,
       activeJobs: 0,
     } as never);
-    assert.equal(findButton(tree, 'Uploading…')?.title, 'Wait for the upload to finish.');
+    assert.equal(findAction(tree, 'Uploading…')?.disabledReason, 'Wait for the upload to finish.');
   });
 });
