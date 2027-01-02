@@ -68,6 +68,13 @@ export default function StoryBeatTextEditor({
           // Secondary: Story has one solid button (story-main-action.ts).
           variant="secondary"
           disabled={disabled || !next}
+          title={
+            disabled
+              ? 'Wait for saving to finish.'
+              : !next
+                ? 'Write the scene text first.'
+                : undefined
+          }
           data-testid="story-beat-edit-save"
         >
           Save scene

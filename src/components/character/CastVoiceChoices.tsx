@@ -259,6 +259,7 @@ export function CastVoiceAuditions({ choices }: { choices: CastVoiceChoicesState
                 size="sm"
                 variant="secondary"
                 disabled={choices.busy}
+                title={choices.busy ? 'Wait for the voice step to finish.' : undefined}
                 data-testid={`cast-voice-keep-${item.index}`}
                 onClick={() => void choices.keep(item.url!)}
               >

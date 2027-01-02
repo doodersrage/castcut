@@ -115,6 +115,15 @@ export default function CutGeneratePanel({
               size="sm"
               variant="secondary"
               disabled={disabled || busy || !prompt.trim()}
+              title={
+                busy
+                  ? 'Wait while queueing finishes.'
+                  : !prompt.trim()
+                    ? 'Write what to make first.'
+                    : disabled
+                      ? 'Wait until this cut is ready.'
+                      : undefined
+              }
               loading={busy}
               loadingLabel="Queueing"
               data-testid="cut-generate-go"

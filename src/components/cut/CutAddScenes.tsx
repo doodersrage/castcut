@@ -96,6 +96,15 @@ export default function CutAddScenes({
             size="sm"
             variant="secondary"
             disabled={busy || !script || !scene}
+            title={
+              busy
+                ? 'Wait for the current step to finish.'
+                : !script
+                  ? 'Pick a script first.'
+                  : !scene
+                    ? 'Pick a scene first.'
+                    : undefined
+            }
             data-testid="cut-add-scenes-add"
             onClick={() => script && scene && onAdd(script.id, [scene.sceneId], after || null)}
           >

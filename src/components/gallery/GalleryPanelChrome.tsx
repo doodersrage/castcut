@@ -46,6 +46,7 @@ export function GalleryPanelHeader({
             type="button"
             onClick={onUpload}
             disabled={uploading}
+            title={uploading ? 'Wait for the upload to finish.' : undefined}
             className="ui-btn-ghost ui-btn-sm text-xs"
           >
             {uploading ? 'Uploading…' : 'Upload images'}

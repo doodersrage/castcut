@@ -144,13 +144,20 @@ export default function CastReferenceSheetSection({
             size="sm"
             variant="secondary"
             disabled={Boolean(busy)}
+            title={busy ? 'Wait for the reference sheet to finish.' : undefined}
             data-testid="cast-reference-sheet-make"
             onClick={() => void make()}
           >
             {busy ?? (sheet.length ? 'Make it again' : 'Make reference sheet')}
           </Button>
           {sheet.length ? (
-            <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={printCard}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={Boolean(busy)}
+              title={busy ? 'Wait for the reference sheet to finish.' : undefined}
+              onClick={printCard}
+            >
               Print card
             </Button>
           ) : null}

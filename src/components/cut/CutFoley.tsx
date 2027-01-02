@@ -162,6 +162,13 @@ export default function CutFoley({
                     size="sm"
                     variant="ghost"
                     disabled={disabled || making !== null}
+                    title={
+                      making !== null
+                        ? 'Wait for the current sound to finish.'
+                        : disabled
+                          ? 'Wait until this cut is ready.'
+                          : undefined
+                    }
                     data-testid="cut-foley-make"
                     onClick={() => void make(suggestion)}
                   >

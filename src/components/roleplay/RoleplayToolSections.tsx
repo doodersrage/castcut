@@ -332,6 +332,13 @@ export default function RoleplayToolSections({
       loading={session.exporting}
       loadingLabel="Packing story"
       disabled={(!bio && story.length === 0) || (busy && !session.exporting)}
+      title={
+        !bio && story.length === 0
+          ? 'Start a story first.'
+          : busy && !session.exporting
+            ? 'Wait for the current step to finish.'
+            : undefined
+      }
       onClick={() => void session.downloadStory()}
     >
       Download story + stills + clips
@@ -549,6 +556,15 @@ export default function RoleplayToolSections({
                     <Button
                       variant="secondary"
                       disabled={busy || film.assemblingFilm || renderOffline}
+                      title={
+                        renderOffline
+                          ? 'Wait for the render backend to come back.'
+                          : film.assemblingFilm
+                            ? 'Wait for the film to finish assembling.'
+                            : busy
+                              ? 'Wait for the current step to finish.'
+                              : undefined
+                      }
                       data-testid="story-animate-all"
                       onClick={() => void animateAllReady()}
                     >
