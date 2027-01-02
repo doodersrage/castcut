@@ -1,0 +1,1 @@
+- With sign-in on, a new account works at once, and a removed or switched-off one stops at once. Parts of the server could go by the old list of accounts for up to two seconds.
