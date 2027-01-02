@@ -1252,7 +1252,9 @@ export const DEFAULT_SHARED_SETTINGS: SharedToolSettings = {
   freeVramAfterMax: false,
   modelSamplerMemory: {},
   toolQueueQualityProfiles: SUGGESTED_TOOL_QUEUE_QUALITY_PROFILES,
-  toolQualityRecipes: mergeToolQualityRecipes(undefined),
+  get toolQualityRecipes() {
+    return mergeToolQualityRecipes(undefined);
+  },
   modelCheckpointMap: {},
   modelVaeMap: {},
   modelRefinerMap: {},
