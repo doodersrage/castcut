@@ -144,6 +144,44 @@ const runOf = (saved: Saved) =>
   };
 
 describe('the missed checks run again after a server run (run-recheck-server.ts)', () => {
+  it('the room again: against a shot of the same Short, never an earlier one’s; else why not', async () => {
+    const { recheckTake } = await import('./run-recheck-server');
+    const { sceneTool } = savedState();
+    const [s1] = sceneTool.scenes;
+    const other = (id: string) => ({
+      ...s1!,
+      id,
+      takes: [{ id: `${id}-t`, promptId: `${id}-t`, imageUrl: `/${id}.png`, at: 1 }],
+      keptTakeId: `${id}-t`,
+    });
+    const seen: string[] = [];
+    const again = (shots: Array<{ id: string; madeSceneId: string }>) =>
+      recheckTake({
+        entry: { sceneId: 's1', imageUrl: '/one.png', kinds: ['room'] } as never,
+        pending: [{ check: 'room', reason: 'busy', at: 1 }],
+        state: {
+          sceneTool: { ...sceneTool, scriptRooms: {}, scenes: [other('old'), other('new'), s1] },
+        } as never,
+        checks: {
+          room: async ({ referenceUrl }: { referenceUrl: string }) => {
+            seen.push(referenceUrl);
+            return { same: true };
+          },
+        } as never,
+        now: 1,
+        roomScript: () => ({ shots }),
+      });
+    const found = await again([
+      { id: 'a', madeSceneId: 's1' },
+      { id: 'b', madeSceneId: 'new' },
+    ]);
+    assert.equal(found.fields.roomMiss, '');
+    assert.deepEqual(seen, ['/new.png']);
+    const none = await again([{ id: 'a', madeSceneId: 's1' }]);
+    assert.deepEqual(seen, ['/new.png']);
+    assert.match(none.failed[0]?.detail ?? '', /no room of its scene to compare it with/);
+  });
+
   it('clears and flags each take: exactly its phrases off To check, what it found on', async () => {
     const { beginRunRecheck, runRecheckPass } = await import('./run-recheck-server');
     const h = harness();

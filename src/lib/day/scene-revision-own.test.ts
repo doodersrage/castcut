@@ -23,6 +23,8 @@ import {
   serverScenePatch,
   setSceneTakeNotes,
   setSceneTakeReview,
+  withRejectedClipUsed,
+  withTakeClipRejected,
   workingWriteBack,
   type SavedScene,
   type SceneTake,
@@ -73,6 +75,35 @@ const merge = (page: SavedScene, server: SavedScene) => sceneFromServerRun(page,
 const takeOf = (scene: SavedScene, id: string) => scene.takes.find(entry => entry.id === id);
 
 describe('the run’s update keeps what you set on a Scene (name, kept take, notes)', () => {
+  describe('a clip the run set aside because it talked', () => {
+    const withClip: SavedScene = {
+      ...start,
+      takes: [{ ...take('t1', 1100), clipUrl: '/c1.mp4', clipPromptId: 'c1' }, take('t2', 1200)],
+    };
+    for (const talksAtSec of [2, undefined]) {
+      const aside = withTakeClipRejected(
+        withClip,
+        't1',
+        { clipUrl: '/c1.mp4', reason: 'talked', talksAtSec },
+        1500
+      );
+      it(`you used it anyway, ${talksAtSec ? 'heard when it talks' : 'not heard when (an empty mark)'}: it stays`, () => {
+        const page = withRejectedClipUsed(aside, 't1', undefined, 2000);
+        const kept = takeOf(sceneFromServerRun(page, aside, sceneRunBaseOf(aside)).scene, 't1')!;
+        assert.equal(kept.clipUrl, '/c1.mp4');
+        assert.equal(kept.clipPromptId, 'c1');
+        assert.deepEqual(kept.clipTalks, talksAtSec ? { atSec: talksAtSec } : {});
+        assert.equal(kept.rejectedClip, undefined);
+      });
+    }
+    it('the page only hasn’t heard yet that it was set aside: it stays aside', () => {
+      const aside = withTakeClipRejected(withClip, 't1', { clipUrl: '/c1.mp4', reason: 'talked' }, 1500);
+      const kept = takeOf(sceneFromServerRun(withClip, aside, sceneRunBaseOf(withClip)).scene, 't1')!;
+      assert.equal(kept.clipUrl, undefined);
+      assert.ok(kept.rejectedClip);
+    });
+  });
+
   describe('its name', () => {
     it('you renamed it: yours stays, the run’s take lands', () => {
       const merged = merge(renamed(start, 'Kitchen, dawn'), landed(start, 'job-1'));
