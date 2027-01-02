@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
 import { EmptyState } from '@/components/ui/ViewState';
 import type { AppEditorMeta, ComfyApiPrompt } from '@/lib/comfyui/comfy-editor-graph';
@@ -131,19 +132,16 @@ export default function SettingsComfyEditorImportPanel({
           then compare it here.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
+          <StepButton
             size="sm"
-            disabled={loading}
-            data-testid="comfy-editor-import-list"
+            loading={loading && !loaded}
+            loadingLabel="Loading…"
+            disabledReason={loading ? 'Wait for the workflow list to load.' : null}
+            testId="comfy-editor-import-list"
             onClick={() => void listFiles()}
           >
-            {loading && !loaded
-              ? 'Loading…'
-              : files
-                ? 'Refresh list'
-                : `List ${PRODUCT_OUTPUT_PREFIX} workflows`}
-          </Button>
+            {files ? 'Refresh list' : `List ${PRODUCT_OUTPUT_PREFIX} workflows`}
+          </StepButton>
         </div>
         {error ? (
           <p className="text-sm text-[var(--tint-danger-text)]" role="alert">

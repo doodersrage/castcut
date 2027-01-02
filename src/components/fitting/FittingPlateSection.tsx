@@ -6,6 +6,7 @@ import { useState } from 'react';
 import UploadButton from '@/components/ui/UploadButton';
 import PlateStanceNudge from '@/components/character/PlateStanceNudge';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { ChipButton } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { galleryPickPath } from '@/lib/gallery/handoff';
@@ -147,17 +148,14 @@ export default function FittingPlateSection({
               From Gallery
             </ButtonLink>
             {hasReference ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
+              <CardAction
+                label="Clear"
+                disabledReason={busy ? 'Wait for the current step to finish.' : null}
                 onClick={() => {
                   setJustCleared(true);
                   onClearReference();
                 }}
-              >
-                Clear
-              </Button>
+              />
             ) : null}
           </div>
         </div>

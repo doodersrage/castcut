@@ -8,6 +8,7 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import { OptionRow } from '@/components/cut/CutOptionParts';
 import { ToolActionRow } from '@/components/ui/ToolPageShell';
 import { OVERLAY_CORNERS, type OverlayCorner } from '@/lib/video/cut-overlay';
@@ -79,16 +80,25 @@ function PictureButton({
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <Button
-        type="button"
-        size="sm"
-        variant={variant}
-        disabled={disabled}
-        onClick={() => ref.current?.click()}
-        data-testid={testId}
-      >
-        {label}
-      </Button>
+      {variant === 'secondary' ? (
+        <StepButton
+          type="button"
+          size="sm"
+          disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+          onClick={() => ref.current?.click()}
+          testId={testId}
+        >
+          {label}
+        </StepButton>
+      ) : (
+        <CardAction
+          type="button"
+          label={label}
+          disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+          onClick={() => ref.current?.click()}
+          testId={testId}
+        />
+      )}
       <input
         ref={ref}
         type="file"
@@ -142,15 +152,12 @@ export function CutLogoControl({
           }}
         />
         {logo ? (
-          <Button
+          <CardAction
             type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
+            label="Remove"
+            disabledReason={disabled ? 'Wait until this cut is ready.' : null}
             onClick={() => onChange({ ...value, logoUrl: undefined, logoName: undefined })}
-          >
-            Remove
-          </Button>
+          />
         ) : null}
       </OptionRow>
       {logo ? (

@@ -1,0 +1,1 @@
+- More disabled buttons across Cut, Settings, Wardrobe, and Outfit now say why on hover, keyboard focus, and tap instead of showing no reason.
