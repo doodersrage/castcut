@@ -1513,7 +1513,7 @@ export function useCutRoom() {
         // A take of a copy is stored as one of the source shot: the copy is the shot before it.
         // So is a take of one piece of a split take or longer copy.
         const standsInFor = (entry: string) => {
-          let at = order.indexOf(entry);
+          let at = order.findIndex(one => one === entry || (taken(one) && samePiece(one, entry)));
           while (taken(order[at])) {
             const before = order[at]!;
             if (before !== entry && !samePiece(before, entry) && isPiece(before)) return before;

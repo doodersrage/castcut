@@ -429,6 +429,19 @@ describe('Cut: pieces of a shot added or made on Cut', () => {
       assert.deepEqual(await pieces(), ['one', 'two']);
     });
   }
+  it('a split take of one half, its last piece left out by hand: it stays out when the other half goes', async () => {
+    world('day');
+    await openCut();
+    const first = await longer('day:morning', 'l1');
+    await act(async () => page.split(first, 1));
+    const second = last().key;
+    const made = await take(first, 't7');
+    await act(async () => page.split(made, 0.5));
+    await leaveOut(last().key);
+    assert.deepEqual(playing(), ['t7[0-0.5]', 'l1[1-end]', 'two']);
+    await act(async () => page.removeAdded(second));
+    assert.deepEqual(await pieces(), ['t7[0-0.5]', 'two']);
+  });
   for (const added of [lamp, generated]) {
     it(`${added.kind}: a take of one half taken out: that half comes back`, async () => {
       for (const at of [0, 1] as const) {
