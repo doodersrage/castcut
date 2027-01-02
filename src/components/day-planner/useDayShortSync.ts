@@ -30,10 +30,13 @@ import {
 } from '@/lib/day/scene-script-store-client';
 import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
+import { PARKED_FIELDS } from '@/lib/day/cast-park';
+import { loadDayBoard } from '@/lib/day/day-board-client';
 import { storedDayStills } from '@/lib/day/day-board-store';
 import { shortPageSyncing } from '@/lib/day/short-page-syncing';
 import { withMoodFlavor } from '@/lib/day/mood-flavor';
 import { boardArrived } from '@/lib/day/short-start';
+import { startsJoined } from '@/lib/storage/merge';
 import { startPhase, subscribeSyncStatus } from '@/lib/storage/sync-status';
 
 /** How long the board is left alone before its edits go into the short. */
@@ -46,6 +49,14 @@ const NOT_LOADED =
   "This Short's script couldn't be loaded. What you change here stays on its cards for now. It will be tried again by itself.";
 /** A card's edit into its Scene: soon, once typing pauses. */
 const EDIT_INTO_SCENES_MS = 250;
+
+/** The page's board is the one stored: its moments, and the Short's own mood, weather, people… */
+function showsStoredBoard(page: DayToolCache): boolean {
+  const stored = withMoodFlavor(loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE));
+  return PARKED_FIELDS.every(
+    field => JSON.stringify(stored[field]) === JSON.stringify(page[field])
+  );
+}
 
 /**
  * The app's own write of every Short that waits, a moment later: also when Short is left
@@ -93,6 +104,10 @@ export function useDayShortSync(input: {
     ? loadSceneScriptStore().scripts.find(entry => entry.id === scriptId)
     : undefined;
   const day: DayToolCache = { ...toolSettings, slots, stills };
+  // The starts that had answered when the page last showed the stored board: it draws what one
+  // brought up to half a second later, and its Shots before that.
+  const [drawnAt, setDrawnAt] = useState(startsJoined);
+  if (drawnAt !== startsJoined() && showsStoredBoard(toolSettings)) setDrawnAt(startsJoined());
   // The latest of everything, for the timer (the page re-renders all the time while it renders;
   // the sync is started by what the short reads, not by every render).
   const latest = useRef({ day, link, updateDay, leadName: character?.name ?? '' });
@@ -161,6 +176,15 @@ export function useDayShortSync(input: {
       current = pending.link;
     } else pulledRef.current = null;
     if (!current || dayShortFingerprint(now) !== current.fingerprint) return;
+    // What a start brought isn't drawn yet: this board, and its link, are older than the stored
+    // ones. The page takes the stored board whole: with the cards' words alone, the old mood,
+    // weather and people were saved over the newer ones (#1157).
+    if (drawnAt !== startsJoined()) {
+      const board = loadDayBoard();
+      if (board.shortLink?.scriptId === current.scriptId)
+        update(Object.fromEntries(PARKED_FIELDS.map(field => [field, board[field]])));
+      return;
+    }
     // The script's text changed on Script since doesn't stop it (part 2b, 2026-11-09): the
     // Scenes still hold the moments — and a slim copy (slimDayBoard) holds nothing else.
     const sceneCache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
@@ -203,7 +227,7 @@ export function useDayShortSync(input: {
       ...(added ? { dayLength: added.dayLength, slotOrder: added.slotOrder } : {}),
       shortLink,
     });
-  }, [castId, scenesStamp, script]);
+  }, [castId, drawnAt, scenesStamp, script]);
 
   // Past the board's 40 moments a scene written on Script gets no card (2026-11-10): said, not
   // left silent. Below 40 the pull above gives it one.

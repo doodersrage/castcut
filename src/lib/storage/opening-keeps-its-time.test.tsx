@@ -671,38 +671,188 @@ describe('what somebody does is an edit as before', () => {
     });
 });
 
-describe('a Short with a script: its mood, changed in the newer browser', () => {
-  /** The mood picked on the Short that is open, and its script brought in step. */
-  const pick = (dayMood: string) => {
+describe('a Short with a script, changed in the newer browser', () => {
+  const PHONE = ['Short', 'Short on a phone'];
+  const scenes = () =>
+    app.cache.loadToolSettings('scene', app.play.DEFAULT_SCENE_TOOL_CACHE).scenes ?? [];
+  /** The Short that is open with `fields` and, on the night's card, `card`; its script in step. */
+  const write = (fields: Partial<DayToolCache>, card: object = {}, morning?: string) => {
     touched(true);
-    app.cache.saveToolSettings('day', { ...day(), dayMood } as never);
+    const { slots } = app.whole.wholeDayBoard(day(), scenes());
+    const cards = (fields.slots ?? slots)!.map(slot => ({
+      ...slot,
+      ...(slot.id === 'night' ? card : {}),
+      ...(slot.id === 'morning' && morning ? { sceneHints: morning } : {}),
+    }));
+    app.cache.saveToolSettings('day', { ...day(), ...fields, slots: cards } as never);
     const link = app.links.normalizeDayShortLink(day().shortLink);
-    const made = app.links.saveDayAsShort({ day: day(), castId: 'mia', leadName: 'mia', link });
+    const whole = app.whole.wholeDayBoard(day(), scenes());
+    const made = app.links.saveDayAsShort({ day: whole, castId: 'mia', leadName: 'mia', link });
     assert.ok('link' in made);
     app.cache.saveToolSettings('day', { ...day(), shortLink: made.link });
   };
-  for (const page of ['Home', 'Short', 'Shot', 'Script', 'Cut'])
-    // To do: as its Shots arrive, the open Short saves their words with its old link, and the old
-    // mood goes with that.
-    it(page, { todo: page === 'Short' && '#716' }, async () => {
-      const [first] = await twoBrowsers({ script: true });
-      await open(first, 'Home', 'Short');
-      pick('sport');
-      await send();
-      await loadIn(first);
-      const newer = copyOf(first);
-      time += 47 * HOUR;
-      await open(newer, 'Home', 'Short');
-      work({ morning: 'third tea' });
-      pick('vacation');
-      await wait(1_800);
-      await send();
-      assert.equal((await onServer())?.tools.day?.dayMood, 'vacation', 'the newer mood is saved');
-      time += HOUR;
-      await open(first, page);
-      assert.equal((await onServer())?.tools.day?.dayMood, 'vacation', 'on the server');
-      await holds({ ...NEW, morning: 'third tea' });
+  /** What the server has of the Short itself. */
+  const board = async () => {
+    const tools = (await onServer())!.tools;
+    const whole = app.whole.wholeDayBoard(tools.day!, tools.scene?.scenes ?? []);
+    const night = whole.slots?.find(slot => slot.id === 'night');
+    return {
+      cards: whole.slots?.map(slot => slot.id).join(),
+      morning: whole.slots?.find(slot => slot.id === 'morning')?.sceneHints,
+      mood: whole.dayMood,
+      playful: whole.intimatePlayful,
+      weather: whole.dayWeather,
+      people: whole.intimateMix,
+      companions: whole.allowCompanions,
+      idea: whole.dayThread?.premise,
+      event: whole.dayEvent?.text,
+      eventMove: night?.eventMove,
+      dayWords: night?.sceneHintsDay,
+      voice: whole.stills?.[0]?.narrationUrl,
+      endPose: whole.stills?.[0]?.endPose?.imageUrl,
+    };
+  };
+  const fields = (age: string, is: boolean) => {
+    const still = { slotId: 'night', promptId: 'p', status: 'completed', imageUrl: '/p.png' };
+    const endPose = { imageUrl: `/${age}.png`, source: 'photo' };
+    return {
+      dayMood: is ? 'vacation' : 'sport',
+      intimatePlayful: is,
+      dayWeather: is ? 'snow' : 'rain',
+      intimateMix: is ? 'duo' : 'solo',
+      allowCompanions: is,
+      dayThread: { premise: `${age} idea` },
+      stills: [{ ...still, narrationUrl: `/${age}.wav`, endPose }],
+    } as Partial<DayToolCache>;
+  };
+  const own = (age: string) => ({ eventMove: `${age} move`, sceneHintsDay: `${age} day` });
+  const event = (text: string) =>
+    ({ dayEvent: { text, place: 'kitchen', time: 'Night' } }) as Partial<DayToolCache>;
+  /** An older browser with the old Short, and `change` made and sent in a newer one since. */
+  const after = async (
+    change: () => void,
+    { first = () => write(fields('old', false), own('old')) } = {}
+  ) => {
+    const older: Browser = { db: new Map(), local: new Map(), clock: 0 };
+    await seed(older, { script: true });
+    first();
+    await send();
+    await open(older, 'Home', 'Short');
+    await loadIn(older);
+    const newer = copyOf(older);
+    time += 47 * HOUR;
+    await open(newer, 'Home');
+    touched(true);
+    change();
+    await send();
+    time += HOUR;
+    return older;
+  };
+  const changeAll = () => write(fields('new', true), own('new'), 'third tea');
+
+  for (const page of ['Home', 'Shot', 'Script', 'Cut', ...PHONE])
+    it(`${page} opened in the older one: all of the Short stays as changed`, async () => {
+      const older = await after(changeAll);
+      const changed = await board();
+      assert.deepEqual(
+        [changed.mood, changed.weather, changed.people, changed.eventMove, changed.endPose],
+        ['vacation', 'snow', 'duo', 'new move', '/new.png'],
+        'the change is saved'
+      );
+      await open(older, page);
+      assert.deepEqual(await board(), changed);
     });
+  for (const page of PHONE) {
+    it(`${page}: its event, and a moment added`, async () => {
+      const older = await after(
+        () => {
+          const [morning, night] = app.whole.wholeDayBoard(day(), scenes()).slots!;
+          const added = { ...morning!, id: 'afternoon', label: 'afternoon', sceneHints: 'cake' };
+          const slots = [morning, added, night] as DayToolCache['slots'];
+          write({ ...event('new dinner'), slots, dayLength: 3 }, {}, 'third tea');
+        },
+        { first: () => write(event('old dinner')) }
+      );
+      await open(older, page);
+      const { cards, event: text, morning } = await board();
+      assert.deepEqual([cards, text, morning], ['morning,afternoon,night', 'new dinner', 'third tea']);
+    });
+    it(`${page}: its weather and people, and the words changed on Shot`, async () => {
+      const older = await after(() => {
+        const { dayWeather, intimateMix } = fields('new', true);
+        app.cache.saveToolSettings('day', { ...day(), dayWeather, intimateMix });
+        const scene = app.cache.loadToolSettings('scene', app.play.DEFAULT_SCENE_TOOL_CACHE);
+        const said = { sceneHints: 'shot tea', sceneHintsTyped: 'shot tea' };
+        const shots = scene.scenes!.map(shot =>
+          shot.fromDaySlot === 'morning'
+            ? { ...shot, slot: { ...shot.slot, ...said }, updatedAt: Date.now() }
+            : shot
+        );
+        app.cache.saveToolSettings('scene', { ...scene, scenes: shots });
+      });
+      await open(older, page);
+      const { morning, weather, people } = await board();
+      assert.deepEqual([morning, weather, people], ['shot tea', 'snow', 'duo']);
+    });
+
+    const pick = () =>
+      act(async () => short!.updateToolSettings({ dayMood: 'suggestive' } as never));
+    for (const when of ['before the answer', 'before the answer is drawn', 'later'])
+      it(`${page}: a mood picked in the older one, ${when}, wins, and the newer words stay`, async () => {
+        const older = await after(changeAll);
+        await loadIn(older);
+        await draw(page);
+        touched(true);
+        if (when === 'before the answer') await pick();
+        await begin();
+        if (when === 'before the answer is drawn') await pick();
+        await settle();
+        await wait(700);
+        if (when === 'later') await pick();
+        await wait(1_700);
+        await send();
+        const { mood, morning } = await board();
+        assert.deepEqual([mood, morning], ['suggestive', 'third tea']);
+      });
+    it(`${page}: a mood picked in the older one and never sent wins`, async () => {
+      const older: Browser = { db: new Map(), local: new Map(), clock: 0 };
+      await seed(older, { script: true });
+      write(fields('old', false), own('old'));
+      await send();
+      await loadIn(older);
+      const newer = copyOf(older);
+      time += HOUR;
+      reachable = false;
+      await open(older, 'Home', page);
+      await wait(600);
+      touched(true);
+      await pick();
+      await wait(1_700);
+      await loadIn(older);
+      reachable = true;
+      time += 47 * HOUR;
+      await open(newer, 'Home');
+      changeAll();
+      await send();
+      assert.equal((await board()).mood, 'vacation', 'the newer mood is saved');
+      time += HOUR;
+      await open(older, page);
+      assert.equal((await board()).mood, 'suggestive');
+    });
+    it(`${page}: changed in another tab while this one isn't drawn: its link isn't put back`, async () => {
+      const older = await after(() => undefined);
+      await open(older, 'Home', page);
+      await wait(600);
+      await act(async () => short!.updateToolSettings({ notes: 'a note' } as never));
+      await act(async () => changeAll());
+      const { syncedAt } = day().shortLink!;
+      await wait(2_300);
+      await send();
+      assert.ok(day().shortLink!.syncedAt >= syncedAt, 'the link isn’t older');
+      const { mood, weather, morning } = await board();
+      assert.deepEqual([mood, weather, morning], ['vacation', 'snow', 'third tea']);
+    });
+  }
 });
 
 describe('two Shorts of one Cast, neither with a script', () => {

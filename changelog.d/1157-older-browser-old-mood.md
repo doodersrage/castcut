@@ -1,0 +1,1 @@
+- Opening a Short that has a script, in a browser you hadn't used for a while, no longer brings back its older mood, weather, people, idea or event, and a moment you added elsewhere stays on the board (#1157).
