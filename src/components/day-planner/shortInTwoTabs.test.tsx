@@ -13,7 +13,10 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement, useEffect } from 'react';
 import type { Root } from 'react-dom/client';
+import { sceneListGroups } from '@/lib/day/scene-list';
+import { parseScript } from '@/lib/script/parse';
 import type { TabSyncMessage } from '@/lib/storage/tab-sync';
+import { scriptsNotOnServer } from '@/lib/day/__tests__/scripts-not-on-server';
 
 const router = { push() {}, replace() {}, prefetch() {} };
 mock.module('next/navigation', {
@@ -261,7 +264,7 @@ describe('Short open in two tabs', () => {
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const { pathname } = new URL(String(input), 'http://localhost');
       if (init?.method && init.method !== 'GET') sent.push(`${init.method} ${pathname}`);
-      return Response.json({ ok: true });
+      return scriptsNotOnServer(input, init) ?? Response.json({ ok: true });
     }) as typeof fetch;
     await import('@/lib/play/features');
     play = await import('@/lib/play/settings');
@@ -449,4 +452,79 @@ describe('Short open in two tabs', () => {
     await secondTab(first);
     oneOfEach(4);
   });
+
+  it('one removes a moment whose Shot has a kept take: that stays on the Shot, under no scene, its picture leaves the board', async () => {
+    const take = { id: 'take-1', promptId: 'take-1', imageUrl: '/view/1.png', createdAt: 1 };
+    const tool = settingsOf('scene') as { scenes: Shot[] };
+    cache.saveToolSettings('scene', {
+      ...tool,
+      scenes: tool.scenes.map(shot =>
+        shot.fromDaySlot === 'afternoon' ? { ...shot, takes: [take], keptTakeId: take.id } : shot
+      ),
+    } as never);
+    const still = { ...take, slotId: 'afternoon', status: 'completed' };
+    const board = settingsOf('day');
+    cache.saveToolSettings('day', {
+      ...board,
+      stills: [still, { ...still, slotId: 'night', promptId: 'take-2' }],
+      stillsCharacterId: MARA,
+    } as never);
+    await storage.flushBrowserStorageNow();
+    await saving;
+
+    const state = () => {
+      const { id, name, source } = script();
+      const rows = sceneListGroups({
+        scenes: shots(),
+        scripts: [{ id, name, scenes: parseScript(source).scenes }],
+        source: id,
+        filter: 'all',
+        flagged: new Set(),
+      });
+      const loose = rows.filter(row => row.label === 'No longer in the script');
+      const { stills } = settingsOf('day') as {
+        stills?: Array<{ slotId: string; promptId?: string }>;
+      };
+      return [
+        loose.flatMap(row => row.scenes.map(shot => [shot.keptTakeId, shot.fromDaySlot])),
+        stills?.filter(({ promptId }) => promptId).map(({ slotId }) => slotId),
+      ];
+    };
+    const first = await firstTab(CHANGES['removes a moment']!);
+    assert.deepEqual(state(), [[['take-1', undefined]], ['night']]);
+    const second = await secondTab(first);
+    assert.deepEqual(state(), [[['take-1', undefined]], ['night']]);
+    assert.deepEqual(second.after, first.after);
+  });
+
+  // Its Shot was let go in a save of its own, a moment after the script: the other tab did the same
+  // from what it had read, and its whole list of Shots went over what came in between.
+  for (const later of [3, 8])
+    it(`one removes a moment and a take comes for another Shot ${later} ms later: it stays`, async () => {
+      const take = { id: 'take-9', promptId: 'take-9', imageUrl: '/view/9.png', createdAt: 9 };
+      const takes = () =>
+        shots()
+          .find(shot => shot.fromDaySlot === 'night')!
+          .takes?.map(({ id }) => id);
+      const first = await firstTab(async () => {
+        const comes = () =>
+          void setTimeout(() => {
+            const tool = settingsOf('scene') as { scenes: Shot[] };
+            cache.saveToolSettings('scene', {
+              ...tool,
+              scenes: tool.scenes.map(shot =>
+                shot.fromDaySlot === 'night'
+                  ? { ...shot, takes: [take], updatedAt: Math.max(Date.now(), shot.updatedAt + 1) }
+                  : shot
+              ),
+            } as never);
+          }, later);
+        window.addEventListener('castcut-scene-scripts-changed', comes, { once: true });
+        await CHANGES['removes a moment']!();
+      });
+      assert.deepEqual(takes(), ['take-9'], 'the first tab has it');
+      const second = await secondTab(first);
+      assert.deepEqual(takes(), ['take-9']);
+      assert.equal(second.saved, 0, 'saved over the first tab’s');
+    });
 });

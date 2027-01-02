@@ -46,6 +46,7 @@ import {
 import ShortScriptWatcher from '../../components/play/ShortScriptWatcher';
 import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
+import { scriptsNotOnServer } from './__tests__/scripts-not-on-server';
 
 type Part = 1 | 2 | 3 | 4;
 /** The part this run is for, by the file that was started. */
@@ -201,7 +202,7 @@ before(async () => {
       const { body, headers } = init!;
       return server[method](new Request(url, { method, body, headers }));
     }
-    return Response.json({ ok: true });
+    return scriptsNotOnServer(url, init) ?? Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
   ({ createRoot } = await import('react-dom/client'));

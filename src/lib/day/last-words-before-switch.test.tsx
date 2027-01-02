@@ -39,6 +39,7 @@ import {
 import ShortScriptWatcher from '../../components/play/ShortScriptWatcher';
 import { useDayShortSync } from '../../components/day-planner/useDayShortSync';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
+import { scriptsNotOnServer } from './__tests__/scripts-not-on-server';
 
 const router = { push() {}, replace() {}, prefetch() {} };
 mock.module('next/navigation', {
@@ -177,7 +178,7 @@ before(async () => {
       const { body, headers } = init!;
       return server[method](new Request(url, { method, body, headers }));
     }
-    return Response.json({ ok: true });
+    return scriptsNotOnServer(url, init) ?? Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
   ({ createRoot } = await import('react-dom/client'));
@@ -1033,4 +1034,89 @@ describe('the last words typed before another Cast is opened', () => {
     assert.equal(JSON.stringify(loadSceneScriptStore().scripts), before);
     assert.equal(board().parkedDays?.[bea]?.slots?.length, 2);
   });
+});
+
+describe('a moment emptied on Short, and a button pressed before it is saved', () => {
+  type Buttons = {
+    short: ReturnType<typeof import('../../components/day-planner/DayShort').useDayShort>;
+    open: ReturnType<typeof import('../../hooks/day-planner/useDayOpenAsScene').useDayOpenAsScene>;
+    dialogue: ReturnType<
+      typeof import('../../components/day-planner/useShortDialogue').useShortDialogue
+    >;
+  };
+  let buttons: Buttons;
+  let page: () => null;
+  before(async () => {
+    const { useDayShort } = await import('../../components/day-planner/DayShort');
+    const { useDayOpenAsScene } = await import('../../hooks/day-planner/useDayOpenAsScene');
+    const { useShortDialogue } = await import('../../components/day-planner/useShortDialogue');
+    page = function Page() {
+      const vm = useShort('day');
+      const { character, toolSettings, slots, stills, updateToolSettings: updateDay } = vm;
+      const held = { character, toolSettings, slots, stills, updateDay } as never as Parameters<
+        typeof useDayShort
+      >[0];
+      const own = useDayShort(held);
+      const open = useDayOpenAsScene({ ...held, setError: () => {} });
+      const dialogue = useShortDialogue(held);
+      useEffect(() => {
+        short = vm;
+        buttons = { short: own, open, dialogue };
+      });
+      return null;
+    };
+  });
+  beforeEach(() => {
+    installBrowser();
+    Object.assign(window, { history: { state: null, replaceState() {} } });
+    Object.assign(document, { querySelector: () => null });
+    saveCharacters([{ ...createBlankCharacter('Ada'), id: ada }]);
+  });
+  afterEach(leave);
+
+  const PRESSED: Record<string, () => unknown> = {
+    'nothing (it is saved by itself)': () => {},
+    'Make the short': () => buttons.short.go(true),
+    'the short saved as a script': () => buttons.short.go(false),
+    'the other moment opened on Shot': () => buttons.open!('morning'),
+    'its dialogue written': () => buttons.dialogue.write('Two at the harbour.'),
+  };
+  for (const [name, press] of Object.entries(PRESSED))
+    it(`${name}: its picture leaves the board, the other one’s stays`, async () => {
+      await writtenShort(ada);
+      const still = (slotId: string) => ({
+        slotId,
+        promptId: `${slotId}-1`,
+        imageUrl: `/view/${slotId}.png`,
+        status: 'completed',
+      });
+      saveToolSettings('day', {
+        ...board(),
+        stills: [still('morning'), still('night')],
+        stillsCharacterId: ada,
+      } as never);
+      await visit(createElement(page));
+      const pictures = () =>
+        board().stills?.flatMap(({ slotId, promptId }) => (promptId ? [slotId] : []));
+      assert.deepEqual(pictures(), ['morning', 'night']);
+      const night = short!.slots.find(slot => slot.id === 'night')!;
+      assert.ok(night.location);
+      await act(async () =>
+        short!.updateSlot('night', {
+          location: '',
+          sceneHints: '',
+          line: undefined,
+          narration: undefined,
+          label: undefined,
+        } as never)
+      );
+      await act(async () => void (await press()));
+      await wait(2 * SETTLED);
+      assert.deepEqual(pictures(), ['morning']);
+      await leave();
+      await wait(2 * SETTLED);
+      assert.deepEqual(pictures(), ['morning']);
+      const { scenes = [] } = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      assert.deepEqual(scenes.flatMap(scene => scene.fromDaySlot ?? []), ['morning']);
+    });
 });
