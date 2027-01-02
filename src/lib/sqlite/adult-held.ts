@@ -417,6 +417,8 @@ export function noteGalleryRowsChanged(): void {
  * Call it just before a write that asks about many files: what is worked out from the rows then
  * holds for the whole write, until a row changes. Inside a write that is the first to ask, nothing
  * could be kept, and every file asked about read all the rows again.
+ * A mark changed in place (gallery.ts storeNewRowsOnly) is not seen until that write ends: ask
+ * nothing about the rows after one.
  */
 export function readGalleryRowsStateAhead(): void {
   try {
