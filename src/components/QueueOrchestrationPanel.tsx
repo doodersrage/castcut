@@ -7,6 +7,7 @@ import { StepButton } from '@/components/ui/clickables';
 import { StatCard, ToolActionRow } from '@/components/ui/ToolPageShell';
 import HeldBestJobsControls from '@/components/queue/HeldBestJobsControls';
 import { useHeldBestJobsActions } from '@/hooks/useHeldBestJobsActions';
+import { getLastHeldBestFlushError } from '@/lib/queue/flush-held-best';
 import {
   loadComfyGallery,
   COMFYUI_GALLERY_UPDATED_EVENT,
@@ -204,7 +205,8 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
         flushing={flushing}
         onToggleHold={toggleHoldMax}
         onFlush={jobs => void flushHeldJobs(jobs)}
-        onStatus={setStatus}
+        onStatus={reportStatus}
+        lastError={getLastHeldBestFlushError()}
       />
 
       <ToolActionRow className="mt-4">

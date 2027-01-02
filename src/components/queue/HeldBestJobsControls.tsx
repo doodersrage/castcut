@@ -23,6 +23,7 @@ export default function HeldBestJobsControls({
   onToggleHold,
   onFlush,
   onStatus,
+  lastError = null,
   showCount = false,
   onlyToggleWhenIdle = false,
 }: {
@@ -31,7 +32,9 @@ export default function HeldBestJobsControls({
   flushing: boolean;
   onToggleHold: (next: boolean) => void;
   onFlush: (jobs: HeldMaxJob[]) => void;
-  onStatus: (message: string | null) => void;
+  onStatus: (message: string | null, isError?: boolean) => void;
+  /** Last automatic flush error, if any (#1130). */
+  lastError?: string | null;
   /** Show a compact "Held Best jobs: N" count line (phone). */
   showCount?: boolean;
   /** On phone, show only the toggle when nothing is held and hold is off. */
@@ -115,6 +118,15 @@ export default function HeldBestJobsControls({
             the ComfyUI queue is empty, then flush automatically (VRAM is re-checked on flush).
           </p>
         )
+      ) : null}
+      {showFull && lastError && heldJobs.length > 0 ? (
+        <p
+          className="type-caption ui-status-danger"
+          role="alert"
+          data-testid="held-best-last-error"
+        >
+          Last error: {lastError}
+        </p>
       ) : null}
     </div>
   );

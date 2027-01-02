@@ -1,5 +1,6 @@
 import { ADULT_GENERATOR_TOOL } from '@/lib/adult/adult-check-needed';
 import { queueRatingOf } from '@/lib/adult/queue-rating';
+import { pushAppToast } from '@/lib/app/toast';
 import { postComfyUiPrompt } from '@/lib/comfyui/queue-request';
 import {
   requeueMoireCleanFromGalleryEntry,
@@ -11,6 +12,7 @@ import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
 import {
   heldJobRegistration,
   heldMaxFlushStatus,
+  listHeldMaxJobs,
   notifyHeldMaxDropped,
   removeHeldMaxJob,
   restoreClearedHeldMaxJobs,
@@ -18,17 +20,35 @@ import {
 } from '@/lib/queue/held-max-queue';
 
 const FLUSH_LOCK_NAME = 'castcut-held-best-flush';
+export const AUTO_FLUSH_RETRY_COOLDOWN_MS = 5 * 60_000;
 
 export type FlushHeldBestResult = {
   flushed: number;
   dropped: number;
   failed: number;
+  heldAgain: boolean;
   skipped: boolean;
   error: string | null;
   message: string;
 };
 
 let inFlight = false;
+const failedAtByJob = new Map<string, { at: number; reason: string }>();
+const toastedByJob = new Map<string, string>();
+let lastAutoError: string | null = null;
+
+/** For UI display on Queue (desk & phone): the last automatic flush error, if any. */
+export function getLastHeldBestFlushError(): string | null {
+  return lastAutoError;
+}
+
+/** Test helper: clear in-memory cooldowns and dedupe maps between test cases. */
+export function resetHeldBestFlushState(): void {
+  inFlight = false;
+  failedAtByJob.clear();
+  toastedByJob.clear();
+  lastAutoError = null;
+}
 
 /**
  * Only one tab flushes held Best jobs at a time (Web Locks API, same pattern as
@@ -47,37 +67,97 @@ async function withFlushLock(
     { ifAvailable: true },
     async (lock): Promise<FlushHeldBestResult> => {
       if (!lock) {
-        return { flushed: 0, dropped: 0, failed: 0, skipped: true, error: null, message: '' };
+        return {
+          flushed: 0,
+          dropped: 0,
+          failed: 0,
+          heldAgain: false,
+          skipped: true,
+          error: null,
+          message: '',
+        };
       }
       return work(true);
     }
   )) as FlushHeldBestResult;
 }
 
+function noteAutoFailure(jobId: string, reason: string, now: number): void {
+  failedAtByJob.set(jobId, { at: now, reason });
+  lastAutoError = reason;
+  if (toastedByJob.get(jobId) !== reason) {
+    toastedByJob.set(jobId, reason);
+    pushAppToast({ tone: 'danger', text: `Held Best job could not be sent: ${reason}` });
+  }
+}
+
 /**
  * Flush held Best jobs when ComfyUI is idle (or when the user presses "Flush held Best").
- * Keeps failed jobs in the held list and preserves the failure reason so callers never show
- * an error in green or lose why a job stayed held (#1130).
+ * - Reads the latest stored list inside the lock and before each job so stale tabs or Clear held
+ *   never send removed jobs.
+ * - Automatic flushes back off for 5 minutes after a failure (manual flushes retry at once).
+ * - `result.held` (ComfyUI became busy again) is not a failure: the job stays and the loop stops.
  */
 export async function flushHeldBestJobs(
-  jobs: HeldMaxJob[],
-  options?: { onStatus?: (message: string | null, isError?: boolean) => void }
+  requestedJobs?: HeldMaxJob[],
+  options?: {
+    auto?: boolean;
+    now?: () => number;
+    onStatus?: (message: string | null, isError?: boolean) => void;
+  }
 ): Promise<FlushHeldBestResult> {
-  if (jobs.length === 0 || inFlight) {
-    return { flushed: 0, dropped: 0, failed: 0, skipped: true, error: null, message: '' };
+  const auto = options?.auto === true;
+  const nowFn = options?.now ?? Date.now;
+  if ((requestedJobs && requestedJobs.length === 0) || inFlight) {
+    return {
+      flushed: 0,
+      dropped: 0,
+      failed: 0,
+      heldAgain: false,
+      skipped: true,
+      error: null,
+      message: '',
+    };
   }
   inFlight = true;
   const setStatus = (msg: string | null, isError = false) => options?.onStatus?.(msg, isError);
   try {
     return await withFlushLock(async hasLock => {
+      // Read the stored list fresh inside the lock so a tab waiting with an old list never
+      // re-sends jobs another tab already flushed (#1130).
+      const storedNow = listHeldMaxJobs();
+      const now = nowFn();
+      const jobs = auto
+        ? storedNow.filter(job => {
+            const fail = failedAtByJob.get(job.id);
+            return !fail || now - fail.at >= AUTO_FLUSH_RETRY_COOLDOWN_MS;
+          })
+        : storedNow;
+      if (jobs.length === 0) {
+        return {
+          flushed: 0,
+          dropped: 0,
+          failed: 0,
+          heldAgain: false,
+          skipped: true,
+          error: null,
+          message: '',
+        };
+      }
+
       setStatus(`Flushing ${jobs.length} held Best job(s)…`, false);
       const gallery = loadComfyGallery();
       let flushed = 0;
       let dropped = 0;
       let failed = 0;
+      let heldAgain = false;
       let lastError: string | null = null;
 
       for (const job of jobs) {
+        // Re-check right before each job: Clear held or another tab may have removed it (#1130).
+        if (!listHeldMaxJobs().some(item => item.id === job.id)) {
+          continue;
+        }
         // Without navigator.locks, take the job out of the list before sending and restore it
         // if sending fails so two open tabs never send the same job twice (#1130).
         if (!hasLock) {
@@ -112,6 +192,8 @@ export async function flushHeldBestJobs(
               if (!hasLock) restoreClearedHeldMaxJobs([job]);
               failed += 1;
               lastError = queued.error ?? 'Held generate flush failed.';
+              if (auto) noteAutoFailure(job.id, lastError, nowFn());
+              else failedAtByJob.set(job.id, { at: nowFn(), reason: lastError });
               setStatus(lastError, true);
               continue;
             }
@@ -133,6 +215,8 @@ export async function flushHeldBestJobs(
             });
             queued.releaseLiveSocket();
             if (hasLock) removeHeldMaxJob(job.id);
+            failedAtByJob.delete(job.id);
+            toastedByJob.delete(job.id);
             flushed += 1;
             continue;
           }
@@ -161,8 +245,16 @@ export async function flushHeldBestJobs(
                     force: true,
                     onStatus: msg => setStatus(msg, false),
                   });
-          if (result.ok && !result.held) {
+          if (result.ok && result.held) {
+            // ComfyUI became busy again halfway: not a failure; keep the job and stop for now.
+            if (!hasLock) restoreClearedHeldMaxJobs([job]);
+            heldAgain = true;
+            break;
+          }
+          if (result.ok) {
             if (hasLock) removeHeldMaxJob(job.id);
+            failedAtByJob.delete(job.id);
+            toastedByJob.delete(job.id);
             flushed += 1;
           } else {
             if (!hasLock) restoreClearedHeldMaxJobs([job]);
@@ -170,16 +262,23 @@ export async function flushHeldBestJobs(
             lastError =
               ('error' in result && typeof result.error === 'string' && result.error) ||
               'Held job flush failed.';
+            if (auto) noteAutoFailure(job.id, lastError, nowFn());
+            else failedAtByJob.set(job.id, { at: nowFn(), reason: lastError });
             setStatus(lastError, true);
           }
         } catch (err) {
           if (!hasLock) restoreClearedHeldMaxJobs([job]);
           failed += 1;
           lastError = err instanceof Error ? err.message : 'Held job flush failed.';
+          if (auto) noteAutoFailure(job.id, lastError, nowFn());
+          else failedAtByJob.set(job.id, { at: nowFn(), reason: lastError });
           setStatus(lastError, true);
         }
       }
 
+      if (flushed > 0 && failed === 0) {
+        lastAutoError = null;
+      }
       if (dropped > 0) notifyHeldMaxDropped(dropped);
       const summary = heldMaxFlushStatus(flushed, dropped);
       const message = lastError
@@ -188,7 +287,7 @@ export async function flushHeldBestJobs(
           : `Could not send held Best job: ${lastError}`
         : summary;
       setStatus(message, failed > 0);
-      return { flushed, dropped, failed, skipped: false, error: lastError, message };
+      return { flushed, dropped, failed, heldAgain, skipped: false, error: lastError, message };
     });
   } finally {
     inFlight = false;

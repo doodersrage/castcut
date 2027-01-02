@@ -1,28 +1,68 @@
 /**
- * #1130: flushHeldBestJobs uses navigator.locks (with remove-before-send + restore-on-failure
- * fallback without locks), keeps failed jobs in the held list, preserves failure reasons, and
- * never swallows errors behind "Flushed 0".
+ * #1130: flushHeldBestJobs re-reads the stored list inside the lock and before each job, backs off
+ * for 5 minutes on automatic retries after a failure, toasts once per job and reason, treats
+ * result.held as "try later" (not an error), and handles Clear held mid-flush.
  */
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 
+let stored: Array<{
+  id: string;
+  kind: 'generate' | 'upscale' | 'refine' | 'moire';
+  label: string;
+  entryId?: string;
+  prompt?: string;
+  negativePrompt?: string;
+  model?: string;
+  tool?: 'image';
+  qualityProfile: 'max';
+  params?: Record<string, unknown>;
+  createdAt: number;
+}> = [];
 const removed: string[] = [];
 const restored: unknown[][] = [];
-let postResult: { ok: boolean; promptId?: string; error?: string; clientId?: string; comfyUrl?: string; releaseLiveSocket: () => void } = {
+const toasts: Array<{ tone?: string; text: string }> = [];
+let postCalls: string[] = [];
+let postResult: {
+  ok: boolean;
+  promptId?: string;
+  error?: string;
+  clientId?: string;
+  comfyUrl?: string;
+  releaseLiveSocket: () => void;
+} = {
   ok: true,
   promptId: 'p1',
   clientId: 'c1',
   comfyUrl: 'http://127.0.0.1:8188',
   releaseLiveSocket: () => undefined,
 };
-let postCalls = 0;
+let onBeforePost: (() => void) | null = null;
+let upscaleResult: { ok: boolean; held?: boolean; error?: string } = { ok: true, held: false };
+
+mock.module('@/lib/app/toast', {
+  namedExports: {
+    pushAppToast: (input: { tone?: string; text: string }) => {
+      toasts.push(input);
+    },
+  },
+});
 
 mock.module('@/lib/comfyui/queue-request', {
   namedExports: {
-    postComfyUiPrompt: async () => {
-      postCalls += 1;
+    postComfyUiPrompt: async (input: { prompt?: string }) => {
+      onBeforePost?.();
+      postCalls.push(input.prompt ?? '');
       return postResult;
     },
+  },
+});
+
+mock.module('@/lib/comfyui/requeue', {
+  namedExports: {
+    requeueUpscaleFromGalleryEntry: async () => upscaleResult,
+    requeueRefineFromGalleryEntry: async () => ({ ok: true, held: false }),
+    requeueMoireCleanFromGalleryEntry: async () => ({ ok: true, held: false }),
   },
 });
 
@@ -34,7 +74,7 @@ mock.module('@/lib/queue/vram-queue-guard', {
 
 mock.module('@/lib/gallery/comfyui-gallery', {
   namedExports: {
-    loadComfyGallery: () => [],
+    loadComfyGallery: () => [{ id: 'e1' }, { id: 'e2' }],
   },
 });
 
@@ -52,37 +92,58 @@ mock.module('@/lib/gallery/comfyui-gallery-poller', {
 
 mock.module('@/lib/queue/held-max-queue', {
   namedExports: {
+    listHeldMaxJobs: () => [...stored],
     heldJobRegistration: () => ({ prompt: 'a portrait', tool: 'image' }),
     heldMaxFlushStatus: (flushed: number, dropped: number) =>
       `Flushed ${flushed}${dropped ? `, dropped ${dropped}` : ''}.`,
     notifyHeldMaxDropped: () => undefined,
     removeHeldMaxJob: (id: string) => {
       removed.push(id);
+      stored = stored.filter(item => item.id !== id);
     },
-    restoreClearedHeldMaxJobs: (jobs: unknown[]) => {
+    restoreClearedHeldMaxJobs: (jobs: typeof stored) => {
       restored.push(jobs);
+      for (const job of jobs) {
+        if (!stored.some(item => item.id === job.id)) stored.push(job);
+      }
       return 'ok';
     },
   },
 });
 
-const job = {
-  id: 'h1',
+const genJob = (id: string, prompt = id) => ({
+  id,
   kind: 'generate' as const,
-  label: 'Portrait',
-  prompt: 'a portrait',
+  label: id,
+  prompt,
   negativePrompt: '',
   model: 'flux',
   tool: 'image' as const,
   qualityProfile: 'max' as const,
   params: {},
   createdAt: 1,
-};
+});
 
-beforeEach(() => {
+function setLock(available: boolean) {
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      locks: {
+        request: async (_name: string, _opts: unknown, cb: (lock: object | null) => Promise<unknown>) =>
+          cb(available ? { name: 'castcut-held-best-flush' } : null),
+      },
+    },
+  });
+}
+
+beforeEach(async () => {
+  stored = [];
   removed.length = 0;
   restored.length = 0;
-  postCalls = 0;
+  toasts.length = 0;
+  postCalls = [];
+  onBeforePost = null;
+  upscaleResult = { ok: true, held: false };
   postResult = {
     ok: true,
     promptId: 'p1',
@@ -90,68 +151,95 @@ beforeEach(() => {
     comfyUrl: 'http://127.0.0.1:8188',
     releaseLiveSocket: () => undefined,
   };
+  setLock(true);
+  const mod = await import('./flush-held-best');
+  mod.resetHeldBestFlushState();
 });
 
 describe('flushHeldBestJobs (#1130)', () => {
-  it('two tabs with navigator.locks: skips when another tab holds the lock', async () => {
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: {
-        locks: {
-          request: async (_name: string, _opts: unknown, cb: (lock: object | null) => Promise<unknown>) =>
-            cb(null),
-        },
-      },
-    });
+  it('two tabs with one stored list, B has old list: sends once only', async () => {
     const { flushHeldBestJobs } = await import('./flush-held-best');
-    const res = await flushHeldBestJobs([job]);
-    assert.equal(res.skipped, true);
-    assert.equal(postCalls, 0);
-    assert.equal(removed.length, 0);
+    const oldList = [genJob('h1', 'first')];
+    stored = [...oldList];
+
+    // Tab A sends h1 (removing it from stored).
+    const a = await flushHeldBestJobs(oldList as never, { auto: true });
+    assert.equal(a.flushed, 1);
+    assert.equal(stored.length, 0);
+
+    // Tab B gets lock later with stale oldList — re-reads stored and sends nothing.
+    const b = await flushHeldBestJobs(oldList as never, { auto: true });
+    assert.equal(b.skipped, true);
+    assert.deepEqual(postCalls, ['first']);
   });
 
-  it('failure with lock keeps job in list and reports error flag + reason', async () => {
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: {
-        locks: {
-          request: async (_name: string, _opts: unknown, cb: (lock: object | null) => Promise<unknown>) =>
-            cb({ name: 'castcut-held-best-flush' }),
-        },
-      },
-    });
-    postResult = {
-      ok: false,
-      error: 'ComfyUI returned 500',
-      releaseLiveSocket: () => undefined,
-    };
-    const seen: Array<[string | null, boolean]> = [];
-    const { flushHeldBestJobs } = await import('./flush-held-best');
-    const res = await flushHeldBestJobs([job], {
-      onStatus: (msg, isError) => seen.push([msg, Boolean(isError)]),
-    });
-    assert.equal(res.failed, 1);
-    assert.equal(res.error, 'ComfyUI returned 500');
-    assert.match(res.message, /ComfyUI returned 500/);
-    assert.equal(removed.length, 0, 'failed job must stay in held list');
-    assert.equal(seen.at(-1)?.[1], true, 'final status must be marked as error');
+  it('failing job over 10 auto health reads: sent once, toasted once; retries after 5 min; manual at once', async () => {
+    const { flushHeldBestJobs, AUTO_FLUSH_RETRY_COOLDOWN_MS } = await import('./flush-held-best');
+    stored = [genJob('h1', 'fail-me')];
+    postResult = { ok: false, error: 'boom 500', releaseLiveSocket: () => undefined };
+    let now = 1_000_000;
+
+    for (let i = 0; i < 10; i += 1) {
+      await flushHeldBestJobs(undefined, { auto: true, now: () => now + i * 1000 });
+    }
+    assert.equal(postCalls.length, 1);
+    assert.equal(toasts.length, 1);
+    assert.equal(toasts[0]?.tone, 'danger');
+    assert.match(toasts[0]?.text ?? '', /boom 500/);
+
+    // Manual Flush held Best retries immediately even inside cooldown.
+    await flushHeldBestJobs(undefined, { auto: false, now: () => now + 20_000 });
+    assert.equal(postCalls.length, 2);
+
+    // After 5 minutes (from the manual retry at now + 20_000), automatic sending retries.
+    now += 20_000 + AUTO_FLUSH_RETRY_COOLDOWN_MS + 1000;
+    await flushHeldBestJobs(undefined, { auto: true, now: () => now });
+    assert.equal(postCalls.length, 3);
   });
 
-  it('without navigator.locks: removes before send and restores on failure', async () => {
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: {},
-    });
-    postResult = {
-      ok: false,
-      error: 'offline',
-      releaseLiveSocket: () => undefined,
-    };
+  it('without navigator.locks: removes before send, restores on failure, no auto loop', async () => {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
     const { flushHeldBestJobs } = await import('./flush-held-best');
-    const res = await flushHeldBestJobs([job]);
-    assert.equal(res.failed, 1);
+    stored = [genJob('h1', 'offline-job')];
+    postResult = { ok: false, error: 'offline', releaseLiveSocket: () => undefined };
+
+    await flushHeldBestJobs(undefined, { auto: true, now: () => 5000 });
+    assert.equal(postCalls.length, 1);
     assert.deepEqual(removed, ['h1']);
     assert.equal(restored.length, 1);
-    assert.equal((restored[0]?.[0] as { id: string }).id, 'h1');
+    assert.equal(stored.length, 1);
+
+    // Second auto call right after does NOT loop.
+    await flushHeldBestJobs(undefined, { auto: true, now: () => 5100 });
+    assert.equal(postCalls.length, 1);
+  });
+
+  it('result.held halfway: keeps remaining jobs, no error, no toast', async () => {
+    const { flushHeldBestJobs } = await import('./flush-held-best');
+    stored = [
+      { id: 'u1', kind: 'upscale', label: 'U1', entryId: 'e1', qualityProfile: 'max', createdAt: 1 },
+      { id: 'u2', kind: 'upscale', label: 'U2', entryId: 'e2', qualityProfile: 'max', createdAt: 2 },
+    ];
+    upscaleResult = { ok: true, held: true };
+
+    const res = await flushHeldBestJobs(undefined, { auto: true });
+    assert.equal(res.heldAgain, true);
+    assert.equal(res.failed, 0);
+    assert.equal(res.error, null);
+    assert.equal(toasts.length, 0);
+    assert.equal(stored.length, 2);
+  });
+
+  it('Clear held halfway: cleared job is not sent', async () => {
+    const { flushHeldBestJobs } = await import('./flush-held-best');
+    stored = [genJob('h1', 'first'), genJob('h2', 'second')];
+    onBeforePost = () => {
+      // Simulate user pressing Clear held while the first job is being sent.
+      stored = stored.filter(item => item.id !== 'h2');
+    };
+
+    const res = await flushHeldBestJobs(undefined, { auto: true });
+    assert.equal(res.flushed, 1);
+    assert.deepEqual(postCalls, ['first']);
   });
 });

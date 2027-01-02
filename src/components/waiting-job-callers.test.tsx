@@ -332,7 +332,15 @@ describe('held for the adult check, sent at once and after waiting', () => {
       assert.equal(held.listHeldMaxJobs().length, 1);
       busy = false;
       const { default: Panel } = await import('./QueueOrchestrationPanel');
-      await show(() => Panel({}));
+      const { default: AutoFlush } = await import('./queue/HeldBestAutoFlush');
+      await show(() => [
+        Panel({}),
+        AutoFlush({
+          comfyOk: !busy,
+          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          heldJobs: held.listHeldMaxJobs(),
+        }),
+      ]);
       await wait(() => made().length > 0 && held.listHeldMaxJobs().length === 0);
       assert.equal(held.listHeldMaxJobs().length, 0);
       assert.equal(made().length, 1);
@@ -364,7 +372,15 @@ describe('the rating a job is sent with', () => {
       await run();
       busy = false;
       const { default: Panel } = await import('./QueueOrchestrationPanel');
-      await show(() => Panel({}));
+      const { default: AutoFlush } = await import('./queue/HeldBestAutoFlush');
+      await show(() => [
+        Panel({}),
+        AutoFlush({
+          comfyOk: !busy,
+          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          heldJobs: held.listHeldMaxJobs(),
+        }),
+      ]);
       await wait(() => made().length > 0 && held.listHeldMaxJobs().length === 0);
       assert.deepEqual(ratings, [later]);
     });
@@ -388,7 +404,15 @@ describe('an Adult generator batch, sent at once and after waiting', () => {
   const later = async () => {
     busy = false;
     const { default: Panel } = await import('./QueueOrchestrationPanel');
-    await show(() => Panel({}));
+    const { default: AutoFlush } = await import('./queue/HeldBestAutoFlush');
+    await show(() => [
+      Panel({}),
+      AutoFlush({
+        comfyOk: !busy,
+        queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+        heldJobs: held.listHeldMaxJobs(),
+      }),
+    ]);
     await wait(() => made().length > 0 && held.listHeldMaxJobs().length === 0);
   };
   it('leaves the same record and the same rating', async () => {
@@ -559,7 +583,15 @@ describe('a repeat names the job it repeats', () => {
       assert.equal(held.listHeldMaxJobs().length, 1);
       busy = false;
       const { default: Panel } = await import('./QueueOrchestrationPanel');
-      await show(() => Panel({}));
+      const { default: AutoFlush } = await import('./queue/HeldBestAutoFlush');
+      await show(() => [
+        Panel({}),
+        AutoFlush({
+          comfyOk: !busy,
+          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          heldJobs: held.listHeldMaxJobs(),
+        }),
+      ]);
       await wait(() => repeats.length > 0);
       assert.deepEqual(repeats, ['job-src']);
     });
@@ -643,7 +675,15 @@ describe('an experiment on an adult take', () => {
       assert.equal(held.listHeldMaxJobs().length, count);
       busy = false;
       const { default: Panel } = await import('./QueueOrchestrationPanel');
-      await show(() => Panel({}));
+      const { default: AutoFlush } = await import('./queue/HeldBestAutoFlush');
+      await show(() => [
+        Panel({}),
+        AutoFlush({
+          comfyOk: !busy,
+          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          heldJobs: held.listHeldMaxJobs(),
+        }),
+      ]);
       await wait(() => held.listHeldMaxJobs().length === 0 && made().length === count);
       checked(count);
     });

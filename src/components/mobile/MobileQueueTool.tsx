@@ -23,6 +23,7 @@ import { subscribeSharedHealth, type RawHealthResponse } from '@/lib/storage/sha
 import { ServerJobsPageSection } from '@/components/system-tray/ServerJobsSection';
 import HeldBestJobsControls from '@/components/queue/HeldBestJobsControls';
 import { useHeldBestJobsActions } from '@/hooks/useHeldBestJobsActions';
+import { getLastHeldBestFlushError } from '@/lib/queue/flush-held-best';
 import { useHeldMaxJobs } from '@/hooks/useHeldMaxJobs';
 
 type ComfyHealth = {
@@ -191,7 +192,8 @@ export default function MobileQueueTool() {
         flushing={flushing}
         onToggleHold={toggleHoldMax}
         onFlush={jobs => void flushHeldJobs(jobs)}
-        onStatus={setHeldStatus}
+        onStatus={reportHeldStatus}
+        lastError={getLastHeldBestFlushError()}
         showCount
         onlyToggleWhenIdle
       />
