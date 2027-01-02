@@ -1,0 +1,1 @@
+- Cast: "Make a still" is on each Cast's Film & media tab and at the bottom of the Cast list, where you can also choose None. The Character stills page still works.
