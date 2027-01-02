@@ -14,6 +14,7 @@ import { kvScopeForUser } from './kv';
 import {
   isAdultRegisterUnreadable,
   markFilesListedLate,
+  readGalleryRowsStateAhead,
   noteGalleryRowsChanged,
   noteHoldsOwed,
   oweInMemory,
@@ -118,6 +119,7 @@ function storeNewRowsOnly(
   /** Tried again: the first failure was said. */
   again = false
 ): boolean {
+  readGalleryRowsStateAhead();
   try {
     withStudioTransaction(db => {
       const tombstoned = db.prepare('SELECT 1 FROM gallery_deleted_ids WHERE owner = ? AND id = ?');
@@ -269,6 +271,7 @@ export function upsertGalleryEntries(
     record(recorded, filesBefore);
     record(askedAbout);
   };
+  readGalleryRowsStateAhead();
   try {
     withAdultHeldPush(owner, write);
   } catch (error) {
