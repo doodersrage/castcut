@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { TryOnReviewLine } from '@/components/fitting/TryOnReviewLine';
 import { StageFrame } from '@/components/fitting/FittingStagePending';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import FittingCompareCard from '@/components/fitting/FittingCompareCard';
 import BeforeAfterSlider from '@/components/ui/BeforeAfterSlider';
 import type { ImageLightboxState, ImageLightboxSlideChrome } from '@/components/ui/ImageLightbox';
@@ -328,16 +329,21 @@ export default function FittingCompareSection({
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button
+                <StepButton
                   size="sm"
                   // Secondary: Outfit's one solid button is Try it on (outfit-main-action.ts).
-                  variant="secondary"
-                  disabled={busy || !done}
-                  data-testid="fitting-keep"
+                  disabledReason={
+                    busy
+                      ? 'Wait for the current step to finish.'
+                      : !done
+                        ? 'Wait for the try-on to finish.'
+                        : null
+                  }
+                  testId="fitting-keep"
                   onClick={() => picked && keep(picked)}
                 >
                   Keep
-                </Button>
+                </StepButton>
                 <Button
                   size="sm"
                   variant="secondary"
