@@ -44,6 +44,8 @@ export type FlushHeldBestResult = {
 
 let inFlight = false;
 const failedAtByJob = new Map<string, { at: number; reason: string }>();
+const cooldownAtByJob = new Map<string, number>();
+const LOCK_STEP_TIMEOUT_MS = 15_000;
 const toastedByJob = new Map<string, string>();
 let lastAutoError: string | null = null;
 
@@ -56,6 +58,7 @@ export function getLastHeldBestFlushError(): string | null {
 export function resetHeldBestFlushState(): void {
   inFlight = false;
   failedAtByJob.clear();
+  cooldownAtByJob.clear();
   toastedByJob.clear();
   lastAutoError = null;
 }
@@ -90,6 +93,41 @@ async function withFlushLock(
       return work(true);
     }
   )) as FlushHeldBestResult;
+}
+
+function isJobCoolingDown(jobId: string, now: number): boolean {
+  const fail = failedAtByJob.get(jobId);
+  if (fail && now - fail.at < AUTO_FLUSH_RETRY_COOLDOWN_MS) return true;
+  const cool = cooldownAtByJob.get(jobId);
+  return cool !== undefined && now - cool < AUTO_FLUSH_RETRY_COOLDOWN_MS;
+}
+
+function withStepTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise(resolve => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(null);
+    }, ms);
+    if (typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+    promise.then(
+      value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(null);
+      }
+    );
+  });
 }
 
 async function putBackHeldMaxJob(job: HeldMaxJob): Promise<void> {
@@ -154,6 +192,21 @@ export async function flushHeldBestJobs(
       message: '',
     };
   }
+  if (auto) {
+    const nowBefore = nowFn();
+    const candidateList = requestedJobs ?? listHeldMaxJobs();
+    if (candidateList.every(job => isJobCoolingDown(job.id, nowBefore))) {
+      return {
+        flushed: 0,
+        dropped: 0,
+        failed: 0,
+        heldAgain: false,
+        skipped: true,
+        error: null,
+        message: '',
+      };
+    }
+  }
   inFlight = true;
   const setStatus = (msg: string | null, isError = false) => options?.onStatus?.(msg, isError);
   try {
@@ -161,7 +214,10 @@ export async function flushHeldBestJobs(
       // Automatic flush: re-read ComfyUI health inside the lock so a stale idle reading from
       // up to 20s ago never sends onto a busy queue (#1130).
       if (auto) {
-        const freshHealth = await refreshSharedHealth({ force: true });
+        const freshHealth = await withStepTimeout(
+          refreshSharedHealth({ force: true }),
+          LOCK_STEP_TIMEOUT_MS
+        );
         if (!isRawHealthIdle(freshHealth)) {
           return {
             flushed: 0,
@@ -190,12 +246,7 @@ export async function flushHeldBestJobs(
       // re-sends jobs another tab already flushed (#1130).
       const storedNow = listHeldMaxJobs();
       const now = nowFn();
-      const jobs = auto
-        ? storedNow.filter(job => {
-            const fail = failedAtByJob.get(job.id);
-            return !fail || now - fail.at >= AUTO_FLUSH_RETRY_COOLDOWN_MS;
-          })
-        : storedNow;
+      const jobs = auto ? storedNow.filter(job => !isJobCoolingDown(job.id, now)) : storedNow;
       if (jobs.length === 0) {
         return {
           flushed: 0,
@@ -210,11 +261,13 @@ export async function flushHeldBestJobs(
 
       setStatus(`Flushing ${jobs.length} held Best job(s)…`, false);
       const needsGallery = jobs.some(job => job.kind !== 'generate');
-      if (needsGallery) await awaitFullGalleryHydration();
+      if (needsGallery) await withStepTimeout(awaitFullGalleryHydration(), LOCK_STEP_TIMEOUT_MS);
       const gallery = loadComfyGallery();
       let flushed = 0;
       let dropped = 0;
       let failed = 0;
+      let keptNotInGallery = 0;
+      let keptUnreadGallery = 0;
       let heldAgain = false;
       let lastError: string | null = null;
 
@@ -288,6 +341,7 @@ export async function flushHeldBestJobs(
             queued.releaseLiveSocket();
             if (hasLock) await removeAndFlushHeldMaxJob(job.id);
             failedAtByJob.delete(job.id);
+            cooldownAtByJob.delete(job.id);
             toastedByJob.delete(job.id);
             flushed += 1;
             continue;
@@ -297,8 +351,10 @@ export async function flushHeldBestJobs(
           const entry = gallery.find(item => item.id === job.entryId);
           if (!entry) {
             if (fullEntry) {
-              // Entry exists, just not in this person's own visible list: keep and skip (#1130).
+              // Entry exists, just not in the visible Gallery list: keep and wait 5 min on auto (#1130).
               if (!hasLock) await putBackHeldMaxJob(job);
+              if (auto) cooldownAtByJob.set(job.id, nowFn());
+              keptNotInGallery += 1;
               continue;
             }
             if (galleryReadState() === 'all') {
@@ -308,7 +364,8 @@ export async function flushHeldBestJobs(
             }
             // Gallery is not fully read yet: never drop a held enhancement job (#1130).
             if (!hasLock) await putBackHeldMaxJob(job);
-            setStatus('Gallery is still loading — keeping held enhancement job.', false);
+            if (auto) cooldownAtByJob.set(job.id, nowFn());
+            keptUnreadGallery += 1;
             continue;
           }
           const result =
@@ -335,12 +392,14 @@ export async function flushHeldBestJobs(
               await putBackHeldMaxJob(job);
               await flushBrowserStorageNow();
             }
+            if (auto) cooldownAtByJob.set(job.id, nowFn());
             heldAgain = true;
             break;
           }
           if (result.ok) {
             if (hasLock) await removeAndFlushHeldMaxJob(job.id);
             failedAtByJob.delete(job.id);
+            cooldownAtByJob.delete(job.id);
             toastedByJob.delete(job.id);
             flushed += 1;
           } else {
@@ -369,16 +428,31 @@ export async function flushHeldBestJobs(
         }
       }
 
-      if (flushed > 0 && failed === 0) {
+      const keptParts: string[] = [];
+      if (keptNotInGallery > 0) {
+        keptParts.push(`${keptNotInGallery} kept: its picture isn't in your Gallery.`);
+      }
+      if (keptUnreadGallery > 0) {
+        keptParts.push(`${keptUnreadGallery} kept: the Gallery couldn't be fully read.`);
+      }
+      const keptNote = keptParts.join(' ');
+      if (keptNote && !lastError) {
+        lastAutoError = keptNote;
+      } else if (flushed > 0 && failed === 0 && !keptNote) {
         lastAutoError = null;
       }
       if (dropped > 0) notifyHeldMaxDropped(dropped);
       const summary = heldMaxFlushStatus(flushed, dropped);
-      const message = lastError
+      const baseMessage = lastError
         ? flushed > 0 || dropped > 0
           ? `${summary} (${failed} failed: ${lastError})`
           : `Could not send held Best job: ${lastError}`
         : summary;
+      const message = keptNote
+        ? flushed > 0 || dropped > 0 || lastError
+          ? `${baseMessage} ${keptNote}`
+          : keptNote
+        : baseMessage;
       await flushBrowserStorageNow();
       setStatus(message, failed > 0);
       return { flushed, dropped, failed, heldAgain, skipped: false, error: lastError, message };

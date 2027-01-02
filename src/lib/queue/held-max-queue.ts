@@ -310,7 +310,6 @@ export function restoreClearedHeldMaxJobs(cleared: readonly HeldMaxJob[]): 'rest
   return 'restored';
 }
 
-/** Idle only when both counts were read as zero: missing counts are a queue not checked (#294). */
 /**
  * Idle only when the raw /api/health counts are strictly 0 (missing counts = not idle, #294/#1130).
  * Never pass useSystemTrayState.queueHealth here, which defaults missing counts to 0.
@@ -343,6 +342,7 @@ export function isRawHealthIdle(data: Record<string, unknown> | null | undefined
   return true;
 }
 
+/** Idle only when both counts were read as zero: missing counts are a queue not checked (#294). */
 export function isComfyQueueIdle(health: {
   queuePending?: number;
   queueRunning?: number;
