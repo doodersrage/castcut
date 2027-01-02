@@ -72,6 +72,8 @@ type UseRoleplaySceneFlowOptions = {
    * longer the one playing are not shown — picking one put her scene into the new lead's story.
    */
   sessionRef?: MutableRefObject<string | undefined>;
+  /** A first scene can't be written yet (useStoryFirstScene). */
+  firstSceneWaits?: () => boolean;
 };
 
 export function useRoleplaySceneFlow({
@@ -90,6 +92,7 @@ export function useRoleplaySceneFlow({
   handNoteState,
   referenceMissingMessage = 'Upload a photo or pick a gallery still first.',
   sessionRef,
+  firstSceneWaits,
 }: UseRoleplaySceneFlowOptions) {
   const ownScenes = useState<RoleplayScene[]>([]);
   const [scenes, setScenes] = scenesState ?? ownScenes;
@@ -122,6 +125,7 @@ export function useRoleplaySceneFlow({
   );
 
   const rollScenes = useCallback(async () => {
+    if (firstSceneWaits?.()) return;
     if (!bio) {
       setError('Write a bio first — the scenes need someone to happen to.');
       return;
@@ -159,6 +163,7 @@ export function useRoleplaySceneFlow({
     }
   }, [
     bio,
+    firstSceneWaits,
     rememberRejectedScenes,
     requestBody,
     scenes,
@@ -190,6 +195,7 @@ export function useRoleplaySceneFlow({
 
   const playScene = useCallback(
     async (scene: RoleplayScene) => {
+      if (firstSceneWaits?.()) return;
       if (!bio) {
         setError('Write a bio first.');
         return;
@@ -290,6 +296,7 @@ export function useRoleplaySceneFlow({
       autoQueue,
       bio,
       commitStill,
+      firstSceneWaits,
       hasReferenceImage,
       playAsResolved,
       referenceMissingMessage,

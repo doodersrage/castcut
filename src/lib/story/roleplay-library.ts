@@ -54,6 +54,7 @@ import { scheduleAfterCommit } from '../batch/schedule-after-commit';
 import { normalizeStillPromptCheck } from '../still/prompt-audit';
 import { castIdForStorySession, guardStoryForSession } from './session-guard';
 import { storyHolds } from '../storage/record-list-sync';
+import { isStoryListComplete, noteStoryListPartial } from '../storage/story-list-complete';
 import { storyWithoutUnwrittenBeat } from './roleplay-story-write';
 export const ROLEPLAY_LIBRARY_KEY = 'comfy-prompt-roleplay-library-v1';
 export const ROLEPLAY_LIBRARY_UPDATED_EVENT = 'roleplay-library-updated';
@@ -416,6 +417,7 @@ export function loadRoleplayLibrary(): RoleplayLibrarySession[] {
 }
 
 export function saveRoleplayLibrary(sessions: RoleplayLibrarySession[]): void {
+  if (sessions.length >= MAX_ROLEPLAY_LIBRARY_SESSIONS) noteStoryListPartial();
   writeBrowserValue(
     ROLEPLAY_LIBRARY_KEY,
     sessions
@@ -448,7 +450,7 @@ export function snapshotRoleplaySession(
   const bio = snapshot.bio ?? castOfStorySession(sessionId)?.bio;
   return normalizeRoleplayLibrarySession({
     id: sessionId,
-    createdAt: existing?.createdAt ?? now,
+    createdAt: existing?.createdAt ?? serverStories.get(sessionId)?.session.createdAt ?? now,
     updatedAt: now,
     title: roleplaySessionTitle({ ...snapshot, bio }),
     snapshot: { ...snapshot, bio, activeSessionId: sessionId },
@@ -510,9 +512,18 @@ export function listedStoryToShow(
   return seen ? null : listed;
 }
 
+/** Another kit than the one Story opened with or filled in (noteStoryKitFilled). */
+function hasPickedKit({ id, snapshot }: Pick<RoleplayLibrarySession, 'id' | 'snapshot'>): boolean {
+  return Boolean(
+    snapshot.wardrobeId &&
+    openedStory?.sessionId === id &&
+    snapshot.wardrobeId !== openedStory.snapshot?.wardrobeId
+  );
+}
+
 /**
  * Clothes a person picked for the story: a photo or its words, which Story never puts in by itself,
- * or another kit than the one it opened with or filled in (noteStoryKitFilled).
+ * or another kit.
  */
 function hasPickedClothes({
   id,
@@ -522,9 +533,7 @@ function hasPickedClothes({
     snapshot.customGarmentImageUrl ||
     snapshot.customGarmentImageFilename ||
     snapshot.customGarmentDescription ||
-    (snapshot.wardrobeId &&
-      openedStory?.sessionId === id &&
-      snapshot.wardrobeId !== openedStory.snapshot?.wardrobeId)
+    hasPickedKit({ id, snapshot })
   );
 }
 
@@ -570,13 +579,119 @@ export function persistRoleplayLibraryFromCache(
 ): { session: RoleplayLibrarySession; cache: RoleplayToolCache } | null {
   const session = snapshotRoleplaySession(cache);
   if (!session || isOnlyOpened(session)) return null;
-  if (listedStoryToShow(session.snapshot)) return null;
+  if (listedStoryToShow(session.snapshot) || isShownUnchanged(session)) return null;
   const saved = upsertRoleplayLibrarySession(session);
   upsertCharacterFromRoleplaySession(saved);
   return {
     session: saved,
     cache: { ...cache, ...saved.snapshot, activeSessionId: saved.id },
   };
+}
+
+/** A short mark of a story's scenes, bible and clothing photo: the same ones give the same mark. */
+function writtenMark({ snapshot }: RoleplayLibrarySession): string {
+  const text = JSON.stringify([
+    snapshot.story,
+    snapshot.bio,
+    snapshot.customGarmentImageUrl,
+    snapshot.customGarmentImageFilename,
+    snapshot.customGarmentDescription,
+  ]);
+  let mark = 0;
+  for (let at = 0; at < text.length; at += 1) mark = (mark * 31 + text.charCodeAt(at)) | 0;
+  return `${text.length}-${mark}`;
+}
+
+/**
+ * What the server has for the stories this browser's list lacks, as it answered this page (null:
+ * nothing): the list keeps 24, the server all. The mark is of its scenes and bible. In memory only:
+ * after a reload Story asks again.
+ */
+const serverStories = new Map<string, { session: RoleplayLibrarySession; mark: string } | null>();
+
+/** Stories whose autosave has waited for the server and not run since. In memory only. */
+const waitedStories = new Set<string>();
+
+/** The server's answer. Returns the story for Story to show: none once its scenes were cleared here. */
+export function noteServerStory(
+  sessionId: string,
+  found: RoleplayLibrarySession | null
+): RoleplayLibrarySession | null {
+  serverStories.set(sessionId, found && { session: found, mark: markOfDraft(found) });
+  const listed = getRoleplayLibrarySession(sessionId);
+  if (!found || !listed || hasScenes(listed.snapshot.story)) return found;
+  // Cleared while this answer was on its way: one story, and the listed copy is the newer.
+  if (listed.createdAt === found.createdAt && listed.updatedAt > found.updatedAt) return null;
+  // Clothes picked before the answer are listed, without a scene (#1126): the real story goes there.
+  return upsertRoleplayLibrarySession(found);
+}
+
+/** As a new page starts. */
+export function resetServerStoriesForTests(): void {
+  serverStories.clear();
+  waitedStories.clear();
+}
+
+function markOfDraft(session: RoleplayLibrarySession): string {
+  return writtenMark(snapshotRoleplaySession(storyDraftFromServer(session)) ?? session);
+}
+
+/**
+ * The draft has scenes, and neither the list nor the server's answer says when its story was begun:
+ * saved now it would look begun just now, and scenes cleared from it would come back (newerStory).
+ */
+export function storyWaitsForServer(
+  draft: Pick<RoleplayToolCache, 'activeSessionId' | 'story'>
+): boolean {
+  const id = draft.activeSessionId?.trim();
+  if (!id || storyHolds(draft.story) !== 2 || isStoryListComplete()) return false;
+  const waits = !serverStories.has(id) && !hasScenes(getRoleplayLibrarySession(id)?.snapshot.story);
+  if (waits) waitedStories.add(id);
+  return waits;
+}
+
+function autosaveWaits(draft: RoleplayToolCache): boolean {
+  if (storyWaitsForServer(draft)) return true;
+  // A load has put newer scenes in the list and Story hasn't shown them yet.
+  const id = draft.activeSessionId?.trim() ?? '';
+  if (waitedStories.has(id) && newerSavedScenes(draft)) return true;
+  // Caught up: from here on, fewer scenes than the list has are scenes taken out here.
+  waitedStories.delete(id);
+  return false;
+}
+
+/** As the server has it and not in the list: saving it would push another off the list. */
+function isShownUnchanged(session: RoleplayLibrarySession): boolean {
+  return (
+    serverStories.get(session.id)?.mark === writtenMark(session) &&
+    !hasPickedKit(session) &&
+    !getRoleplayLibrarySession(session.id)
+  );
+}
+
+/** For Story to open: a story the server has and this browser's list doesn't. */
+export function storyDraftFromServer(session: RoleplayLibrarySession): RoleplayToolCache {
+  const cast = castOfStorySession(session.id);
+  return cast ? storyDraftForCast(session, cast) : applyRoleplayLibrarySession(session);
+}
+
+/** The saved story's scenes when it has all of the draft's, unchanged, and more; else null. */
+export function newerSavedScenes(draft: RoleplayToolCache): RoleplayStoryBeat[] | null {
+  const id = draft.activeSessionId ?? '';
+  const server = getRoleplayLibrarySession(id) ?? serverStories.get(id)?.session;
+  const theirs = server && snapshotRoleplaySession(storyDraftFromServer(server))?.snapshot;
+  const ours = snapshotRoleplaySession(draft)?.snapshot;
+  if (!theirs?.story || !ours?.story?.length || theirs.story.length <= ours.story.length)
+    return null;
+  if (JSON.stringify(theirs.bio) !== JSON.stringify(ours.bio)) return null;
+  const has = new Set(theirs.story.map(scene => JSON.stringify(scene)));
+  return ours.story.every(scene => has.has(JSON.stringify(scene))) ? theirs.story : null;
+}
+
+/** The open story if only the server has it: into the list, to take scenes out of it. */
+function listServerStory(sessionId: string): RoleplayLibrarySession | null {
+  const found = serverStories.get(sessionId);
+  return found ? upsertRoleplayLibrarySession(found.session) : null;
 }
 
 function saveListedScenes(listed: RoleplayLibrarySession, story: RoleplayStoryBeat[]): void {
@@ -725,7 +840,8 @@ export function clearListedScenes(
   sessionId: string | undefined,
   seen: readonly SceneRef[]
 ): boolean {
-  const listed = getRoleplayLibrarySession(sessionId ?? '');
+  const id = sessionId ?? '';
+  const listed = getRoleplayLibrarySession(id) ?? listServerStory(id);
   if (!listed) return false;
   const kept = (listed.snapshot.story ?? []).filter(
     entry => !seen.some(scene => isSameScene(entry, scene))
@@ -821,9 +937,13 @@ export function noteStoryKitFilled(sessionId: string | undefined, wardrobeId: st
  * pack's setting, or an older bible than the Cast's (#643). The one gap it fills is a missing bible
  * (storyBibleFills). A story with no Cast yet is saved with one, as before; a Cast that was removed
  * meanwhile stays removed (#734).
+ *
+ * The autosave lists nothing while the server's answer is waited for (autosaveWaits): the draft is
+ * stored all the same. A draft that is left for another Cast's is listed, so it can't be lost.
  */
 export function saveOpenStory(
-  draft: RoleplayToolCache
+  draft: RoleplayToolCache,
+  { autosave = false }: { autosave?: boolean } = {}
 ): { session: RoleplayLibrarySession; cast: CharacterRecord | undefined } | null {
   const story = snapshotRoleplaySession(draft);
   if (!story || listedStoryToShow(story.snapshot)) {
@@ -835,12 +955,13 @@ export function saveOpenStory(
   if (removed && !getRoleplayLibrarySession(story.id)) {
     return null;
   }
-  // A setting changed before the first scene still goes to the Cast.
-  const onlyOpened = isOnlyOpened(story);
-  if (onlyOpened && openedStory?.sessionId !== story.id) {
+  // What was changed in the bible or a setting still goes to the Cast.
+  const notListed =
+    (autosave && autosaveWaits(draft)) || isOnlyOpened(story) || isShownUnchanged(story);
+  if (notListed && (!cast || openedStory?.sessionId !== story.id)) {
     return null;
   }
-  const session = onlyOpened ? story : upsertRoleplayLibrarySession(story);
+  const session = notListed ? story : upsertRoleplayLibrarySession(story);
   // Another session than the one opened: the person picked it in the story library.
   if (!cast || (openedStory && openedStory.sessionId !== session.id)) {
     const saved = removed ? undefined : upsertCharacterFromRoleplaySession(session);
@@ -863,7 +984,7 @@ export function saveOpenStory(
     field => !(field === 'playAs' && session.snapshot.playAs === 'photo' && castHasPicture(cast))
   );
   if (castEdits.length === 0) {
-    return onlyOpened ? null : { session, cast };
+    return notListed ? null : { session, cast };
   }
   const kept = Object.fromEntries(
     STORY_CAST_FIELDS.filter(field => !castEdits.includes(field)).map(field => [field, cast[field]])

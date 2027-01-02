@@ -5,12 +5,14 @@
  */
 import type { AdultGateReply } from '@/lib/adult/adult-appearance-gate';
 import assert from 'node:assert/strict';
+import { noteStoryListPartial } from '../storage/story-list-complete';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement, useEffect, useState, type ReactElement } from 'react';
 import type { Root } from 'react-dom/client';
+import { normalizeDaySlots } from '../day/planner';
 import {
   applyCharacterRecord,
   applyCharacterRecordFresh,
@@ -33,12 +35,17 @@ import {
   type SystemTrayMessage,
 } from '../app/system-tray-messages';
 import { loadComfyGallery, saveComfyGallery } from '../gallery/comfyui-gallery';
-import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '../play/settings';
+import {
+  DEFAULT_DAY_TOOL_CACHE,
+  DEFAULT_ROLEPLAY_TOOL_CACHE,
+  type RoleplayToolCache,
+} from '../play/settings';
 import {
   forgetStillsWrittenHereForTest,
   storyBeatAwaitsRewrite,
   storyBeatTextLocked,
 } from '../../hooks/roleplay/story-beat-edit';
+import type { StoryFirstScene } from '../../hooks/roleplay/useStoryFirstScene';
 import { savePromptHistoryStore } from '../prompt/history';
 import {
   invalidateSettingsCache,
@@ -46,6 +53,7 @@ import {
   loadToolSettings,
   saveSharedSettings,
   saveToolSettings,
+  SETTINGS_CACHE_UPDATED_EVENT,
 } from '../settings/cache';
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
@@ -63,12 +71,20 @@ import {
   type RoleplayStoryBeat,
 } from './roleplay';
 import {
+  endStoryClearWait,
+  mayClearStory,
+  storyClearLine,
+  storyClearWaits,
+} from './may-clear-story';
+import { keepUnsentSceneText, unsentSceneText } from './own-scene-text';
+import {
   clearRoleplayLibraryBioFromCharacter,
   clearStorySessionBioForCast,
   getRoleplayLibrarySession,
   loadRoleplayLibrary,
   saveRoleplayLibrary,
   isBibleAskedAbout,
+  resetServerStoriesForTests,
   snapshotStoryBioForCast,
   syncRoleplayLibraryBioFromCharacter,
   undoClearBible,
@@ -135,11 +151,16 @@ type Story = {
   startOver: ReturnType<StartOver>;
   /** "Retry N flagged". */
   retryFlagged: (() => void) | undefined;
+  rollScenes: () => Promise<void>;
+  /** "Start from today's short". */
+  fromShort?: () => void;
+  firstScene?: StoryFirstScene;
 };
 let useStartOver: StartOver;
 let RetryFlagged: typeof import('../../components/roleplay/StoryRetryFlagged').default;
 let BibleSection: typeof import('../../components/character/CharacterBibleSection').default;
 let useDesk: Desk, usePhone: Phone, useClears: Clears, useCastHome: CastHome;
+let useShort: typeof import('../../hooks/useDayStoryOpening').useDayStoryOpening;
 let createRoot: typeof import('react-dom/client').createRoot;
 let route: typeof import('../../app/api/storage/route');
 let sync: typeof import('../storage/auto-storage-sync');
@@ -152,6 +173,13 @@ let answerQuestion: (options: { signal?: AbortSignal }) => Promise<boolean> = as
 let serverAway = false;
 /** Answers of the row's own, by path. */
 const answers = new Map<string, () => Response | Promise<Response>>();
+/** Another browser hasn't sent this Cast's story yet; the next load brings it. */
+let notSentYet = false;
+let storageOff = false;
+/** What happens to each read of the saved stories; it fails when this throws. */
+let onRead: (() => Promise<void>) | null = null;
+/** Each request takes this long once the list has this Cast's story: a load makes more then. */
+let slowOnceListed = 0;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
 /** The scene writer's answer. */
@@ -189,7 +217,7 @@ let dataDir = '';
 const previousDataDir = process.env.PROMPT_DATA_DIR;
 
 function DeskStory() {
-  const vm = useDesk();
+  const vm = useDesk() as ReturnType<Desk> & { firstScene?: StoryFirstScene };
   const startOver = useStartOver({
     clearStory: vm.session.restartStory,
     clearScenes: () => vm.sceneFlow.setScenes([]),
@@ -208,6 +236,12 @@ function DeskStory() {
       storyBeatAwaitsRewrite(beat)
         ? vm.beatEdit.rewriteBeat(beat)
         : vm.beatQueue.queueBeat(beat, { retry: true }),
+  });
+  const short = useShort({
+    story: vm.story,
+    castId: CAST,
+    updateToolSettings: vm.updateToolSettings,
+    firstSceneWaits: vm.firstScene?.waits,
   });
   useEffect(() => {
     story = {
@@ -231,6 +265,9 @@ function DeskStory() {
       change: next => vm.updateToolSettings({ story: next(vm.storyRef.current) }),
       bio: vm.toolSettings.bio,
       startOver,
+      rollScenes: vm.sceneFlow.rollScenes,
+      fromShort: short?.use,
+      firstScene: vm.firstScene,
     };
   });
   return null;
@@ -238,7 +275,15 @@ function DeskStory() {
 
 /** The phone page's hooks, joined as MobilePlayToolSections joins them. */
 function PhoneStory() {
-  const { story: reel, storyRef, sessionRef, toolSettings, ...vm } = usePhone();
+  const { story: reel, storyRef, sessionRef, toolSettings, ...vm } = usePhone() as ReturnType<Phone> & {
+    firstScene?: StoryFirstScene;
+  };
+  const short = useShort({
+    story: reel,
+    castId: CAST,
+    updateToolSettings: vm.updateToolSettings,
+    firstSceneWaits: vm.firstScene?.waits,
+  });
   const clears = useClears({
     storyRef,
     sessionRef,
@@ -283,6 +328,9 @@ function PhoneStory() {
       change: next => vm.updateToolSettings({ story: next(storyRef.current) }),
       bio: toolSettings.bio,
       startOver,
+      rollScenes: vm.rollScenes,
+      fromShort: short?.use,
+      firstScene: vm.firstScene,
       ...clears,
     };
   });
@@ -303,6 +351,8 @@ const wait = (ms: number) =>
   });
 /** The page's timers still to fire, with their time, and its requests to storage under way. */
 const timers = new Map<unknown, number>();
+/** Story's save, while it is waiting. */
+let dueSave: (() => void) | null = null;
 let requests = 0;
 /** Until `done`, however slow this computer is. */
 async function until(done: () => boolean, what: string) {
@@ -380,6 +430,7 @@ function openBrowser(data: Browser = new Map()) {
         timers.delete(timer);
         run();
       }, ms / (ms === 900 ? saveFast : fast)).unref();
+      if (ms === 900) dueSave = run;
       timers.set(timer, ms);
       return timer;
     },
@@ -406,9 +457,11 @@ function openBrowser(data: Browser = new Map()) {
   sync.cancelScheduledAutoPush();
   sync.resetStartupPullRetryForTests();
   markSettingsNotSyncedWithServer();
+  noteStoryListPartial();
   resetServerStorageFingerprints();
   resetBrowserStorageCache();
   invalidateSettingsCache();
+  resetServerStoriesForTests();
 }
 
 /** Leaves the page; what this browser holds then. */
@@ -419,6 +472,7 @@ async function closed(): Promise<Browser> {
   return new Map(kept);
 }
 const load = async () => {
+  notSentYet = false;
   await act(async () => void (await sync.autoPullStorageIfEmpty()));
   await settled();
 };
@@ -494,6 +548,16 @@ async function begin(count = 4, cast: Partial<CharacterRecord> = {}): Promise<Br
   await load();
   await push();
   assert.deepEqual(wordsOf(await onServer()), TOLD);
+  return closed();
+}
+
+/** A browser with 24 stories: this Cast's, the oldest, is only on the server. */
+async function begin25(): Promise<Browser> {
+  openBrowser(await begin(24));
+  await load();
+  saveRoleplayLibrary([savedStory(24), ...loadRoleplayLibrary()]);
+  await push();
+  assert.equal(listed(), null);
   return closed();
 }
 
@@ -603,18 +667,32 @@ before(async () => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
     if (serverAway) throw new TypeError('Failed to fetch');
+    if (slowOnceListed && listed()) await new Promise(done => setTimeout(done, slowOnceListed));
     if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
     if (url.pathname === '/api/health') {
-      return Response.json({ storage: { enabled: true }, comfyui: { ok: true } });
+      return Response.json({ storage: { enabled: !storageOff }, comfyui: { ok: true } });
+    }
+    if (storageOff && url.pathname === '/api/storage') {
+      if (method === 'GET') return Response.json({ enabled: false });
+      return Response.json({ error: 'Storage is off.' }, { status: 503 });
+    }
+    if (onRead && method === 'PUT' && url.searchParams.get('namespace') === 'studio-extras') {
+      await onRead();
     }
     if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
       const { body, headers } = init!;
       requests += 1;
+      let answer: Response;
       try {
-        return await route[method](new Request(url, { method, body, headers }));
+        answer = await route[method](new Request(url, { method, body, headers }));
       } finally {
         requests -= 1;
       }
+      if (!notSentYet || method === 'POST') return answer;
+      const pulled = await answer.json();
+      const stories = pulled.data?.roleplayLibrary as { id: string }[] | undefined;
+      if (stories) pulled.data.roleplayLibrary = stories.filter(({ id }) => id !== SESSION);
+      return Response.json(pulled, { status: answer.status });
     }
     if (url.pathname === '/api/roleplay') return writer();
     if (url.pathname === '/api/video-prompt') return clipWriter();
@@ -632,6 +710,7 @@ before(async () => {
   useClears = (await import('../../hooks/roleplay/useStoryClears')).useStoryClears;
   useStartOver = (await import('../../hooks/roleplay/useStoryStartOver')).useStoryStartOver;
   RetryFlagged = (await import('../../components/roleplay/StoryRetryFlagged')).default;
+  useShort = (await import('../../hooks/useDayStoryOpening')).useDayStoryOpening;
   useCastHome = (await import('../../hooks/useCharacterHomeOrchestration')).useCharacterHomeOrchestration;
 });
 
@@ -648,6 +727,10 @@ beforeEach(() => {
   process.env.PROMPT_DATA_DIR = mkdtempSync(join(dataDir, 'server-'));
   serverAway = false;
   answers.clear();
+  notSentYet = false;
+  storageOff = false;
+  onRead = null;
+  slowOnceListed = 0;
   writer = async () => Response.json({ ok: true });
   sender = null;
   pictures = null;
@@ -1704,6 +1787,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
         }is written, then ${then}`, async () => {
           const full = await begin();
           openBrowser(await without(full));
+          notSentYet = true;
           await openLink(element);
           const answer = await playUnwritten('own-words');
           if (listedFirst) await autosave();
@@ -1731,9 +1815,11 @@ describe('what a person clears stays cleared, what they write is saved', () => {
           it(`${page}: the real story in the list, not shown yet, then ${then}`, async () => {
             const full = await begin();
             openBrowser(await without(full));
+            notSentYet = true;
             await openLink(element);
             await playUnwritten('own-words');
             // In the same step: the list has the story, Story hasn't shown it.
+            notSentYet = false;
             await act(async () => {
               saveRoleplayLibrary([savedStory(0), ...loadRoleplayLibrary()]);
               if (act_ === 'undo') await story!.undoLastScene();
@@ -1753,6 +1839,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
     it(`${page}: Start over, the saved story arrives, then Undo`, async () => {
       const full = await begin();
       openBrowser(await without(full));
+      notSentYet = true;
       await openLink(element);
       await act(async () => story!.updateToolSettings({ story: [scene('written here', 40)] }));
       await autosave();
@@ -1783,6 +1870,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       it(`${page}: typed words stay in the message, Activity notifications ${notices_}`, async () => {
         const full = await begin();
         openBrowser(await without(full));
+        notSentYet = true;
         rememberToastPreference(notices_ === 'on');
         await openLink(element);
         await playUnwritten('own-words');
@@ -1823,6 +1911,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       it(`${page}: a card's scene goes with the short message, Activity notifications ${notices_}`, async () => {
         const full = await begin();
         openBrowser(await without(full));
+        notSentYet = true;
         rememberToastPreference(notices_ === 'on');
         await openLink(element);
         await playUnwritten('door');
@@ -1834,6 +1923,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
     it(`${page}: every typed scene is in the message, and none takes another's place`, async () => {
       const full = await begin();
       openBrowser(await without(full));
+      notSentYet = true;
       await openLink(element);
       const unwritten = (id: string, words: string, at: number, textEdited?: boolean) => ({
         ...scene(words, at),
@@ -1893,6 +1983,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
       it(`${page}: a first scene never written, the real story there: ${when}`, async () => {
         const full = await begin();
         openBrowser(await without(full));
+        notSentYet = true;
         await openLink(element);
         await playUnwritten('own-words');
         await autosave();
@@ -2261,6 +2352,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
     async function oneStuck() {
       const full = await begin();
       openBrowser(await without(full));
+      notSentYet = true;
       await openLink(element);
       await act(async () => story!.updateToolSettings({ story: [stuck('She opens it.')] }));
       await ready();
@@ -2299,6 +2391,7 @@ describe('what a person clears stays cleared, what they write is saved', () => {
         const full = await oneStuck();
         bibleWriter();
         await act(async () => story!.startOver.ask());
+        notSentYet = false;
         await act(async () => {
           saveRoleplayLibrary([savedStory(0), ...loadRoleplayLibrary()]);
           story!.startOver.resolve(choice);
@@ -4965,4 +5058,804 @@ describe('a photo cut out while another story is opened (#741)', () => {
     assert.equal(draft().activeSessionId, 'cast-lead-2');
     assert.deepEqual(said(), []);
   });
+});
+
+it('a late answer for one story does not end the wait for another', async () => {
+  openBrowser();
+  const reads: (() => void)[] = [];
+  onRead = () => new Promise(done => void reads.push(done));
+  const story_ = [scene('here', 1)];
+  const first = mayClearStory(() => ({ sessionId: 'cast-one', story: story_ }));
+  await until(() => reads.length === 1, 'the first question');
+  endStoryClearWait('cast-two');
+  assert.equal(storyClearWaits(), false);
+  const second = mayClearStory(() => ({ sessionId: 'cast-two', story: story_ }));
+  await until(() => reads.length === 2, 'the second question');
+  reads[0]!();
+  assert.equal(await first, false);
+  await settled();
+  assert.equal(storyClearWaits(), true);
+  reads[1]!();
+  assert.equal(await second, true);
+  assert.equal(storyClearWaits(), false);
+});
+
+describe("a Cast's first scene waits until the server has said whether there is a story", () => {
+  const LOOKING = "Looking for Lead 0's saved story…";
+  const NO_ANSWER =
+    "Couldn't check the server for Lead 0's saved story. You can't write a first scene yet, so that a saved story isn't replaced.";
+  const CARD: RoleplayScene = { id: 'door', title: 'A door', blurb: 'She opens it.' };
+  /** As long as Story's own clock, which runs faster here. */
+  const storySeconds = (seconds: number) => wait((seconds * 1000) / FAST);
+  const line = () => story!.firstScene?.line ?? null;
+  const waiting = () => Boolean(story!.firstScene?.waiting);
+
+  /** Reads that each wait until the test answers or fails them, in the order they came. */
+  function heldReads() {
+    const reads: { answer: () => void; fail: () => void }[] = [];
+    onRead = () =>
+      new Promise<void>((answer, no) => {
+        reads.push({ answer: () => answer(), fail: () => no(new TypeError('Failed to fetch')) });
+      });
+    return reads;
+  }
+
+  /** Ready to write, as after a photo: only the wait may stop a scene. */
+  async function ready() {
+    await act(async () =>
+      story!.updateToolSettings({
+        referenceImageFilename: 'plate.png',
+        referenceImageUrl: '/view/plate.png',
+      })
+    );
+  }
+  function finishedShort() {
+    saveToolSettings('day', {
+      ...DEFAULT_DAY_TOOL_CACHE,
+      stillsCharacterId: CAST,
+      slots: normalizeDaySlots(undefined).map(slot => ({ ...slot, sceneHints: 'feeds the cat' })),
+      stills: normalizeDaySlots(undefined).map(slot => ({
+        slotId: slot.id,
+        status: 'completed',
+        imageUrl: '/view/cat.png',
+        promptId: slot.id,
+      })),
+    } as never);
+  }
+
+  /** Every way to a first scene. */
+  const FIRST: Record<string, () => Promise<unknown> | unknown> = {
+    'Roll scenes': () => story!.rollScenes(),
+    'a scene card': () => story!.playScene(CARD),
+    'an own scene': () => story!.playScene({ ...CARD, id: 'own-1' }),
+    "today's short": () => {
+      assert.ok(story!.fromShort, 'the short is offered');
+      story!.fromShort();
+    },
+    'a new bible': () => story!.writeBio(),
+  };
+
+  for (const [page, element] of [
+    ['desk', DeskStory],
+    ['phone', PhoneStory],
+  ] as const) {
+    for (const [way, first] of Object.entries(FIRST)) {
+      for (const [when, away] of [
+        ['the server is slow', false],
+        ['the server is away', true],
+      ] as const) {
+        it(`${page}: ${way} while ${when}, then it answers`, async () => {
+          const full = await begin();
+          openBrowser(await without(full));
+          finishedShort();
+          let written = 0;
+          writer = async () => {
+            written += 1;
+            return Response.json({
+              prompt: 'a pier',
+              scenes: [CARD],
+              bio: { name: 'Lead 0', look: 'new', personality: 'new' },
+            });
+          };
+          const reads = heldReads();
+          if (away) serverAway = true;
+          await openLink(element);
+          await ready();
+          await act(async () => void (await first()));
+          await autosave();
+          assert.equal(written, 0, 'nothing is asked of the writer');
+          assert.deepEqual(shown(), [], 'no first scene');
+          assert.equal(listed(), null);
+          assert.ok(waiting(), 'the ways to one are off');
+          serverAway = false;
+          onRead = null;
+          await act(async () => reads.forEach(read => read.answer()));
+          if (away) await load();
+          await settled();
+          assert.deepEqual(shown(), TOLD, 'the saved story, once the server answers');
+          assert.ok(!waiting());
+          assert.equal(line(), null);
+          await assertKept(full);
+        });
+      }
+    }
+
+    it(`${page}: an answer after 15 seconds still counts`, async () => {
+      openBrowser(await without(await begin()));
+      const reads = heldReads();
+      await openLink(element);
+      assert.equal(line(), null, 'nothing is said at once');
+      await until(() => line() === LOOKING, LOOKING);
+      await until(() => line() === NO_ANSWER, NO_ANSWER);
+      assert.ok(story!.firstScene!.tryAgain, 'with Try again');
+      assert.equal(reads.length, 1, 'the first request runs on');
+      await storySeconds(5);
+      await act(async () => reads[0]!.answer());
+      await settled();
+      assert.deepEqual(shown(), TOLD);
+      assert.equal(line(), null);
+    });
+
+    it(`${page}: an answer after another Cast was opened changes nothing there`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      const reads = heldReads();
+      await openLink(element);
+      assert.equal(reads.length, 1);
+      await openLink(element, 'lead-5');
+      await act(async () => reads[0]!.answer());
+      await autosave();
+      assert.deepEqual(shown(), []);
+      assert.equal(
+        loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).activeSessionId,
+        'cast-lead-5'
+      );
+      assert.equal(listed(), null);
+      assert.equal(getRoleplayLibrarySession('cast-lead-5'), null);
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await assertKept(full);
+    });
+
+    it(`${page}: another Cast picked on the open page while the server is slow`, async () => {
+      const full = await begin();
+      openBrowser(await without(full));
+      const reads = heldReads();
+      activate(CAST);
+      await visit(createElement(element));
+      activate('lead-5');
+      // As another tab tells it; the page takes it once its own last change is a moment old.
+      await until(() => {
+        window.dispatchEvent(new Event(SETTINGS_CACHE_UPDATED_EVENT));
+        const { activeSessionId } = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+        return activeSessionId === 'cast-lead-5';
+      }, 'Story on the other Cast');
+      await act(async () => reads[0]!.answer());
+      await autosave();
+      assert.deepEqual(shown(), []);
+      assert.equal(getRoleplayLibrarySession('cast-lead-5'), null);
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await settled();
+      assert.ok(!waiting(), "the other Cast's own answer counts");
+    });
+
+    it(`${page}: Try again, the first request fails while the second runs, which counts`, async () => {
+      openBrowser(await without(await begin()));
+      const reads = heldReads();
+      await openLink(element);
+      await until(() => line() === NO_ANSWER, NO_ANSWER);
+      await act(async () => story!.firstScene!.tryAgain!());
+      assert.equal(reads.length, 2);
+      assert.equal(line(), null);
+      await act(async () => reads[0]!.fail());
+      await settled();
+      assert.notEqual(line(), NO_ANSWER, 'the second is still running');
+      assert.ok(waiting());
+      await act(async () => reads[1]!.answer());
+      await settled();
+      assert.deepEqual(shown(), TOLD);
+    });
+
+    it(`${page}: Try again, both requests fail: said once`, async () => {
+      openBrowser(await without(await begin()));
+      const reads = heldReads();
+      await openLink(element);
+      await until(() => line() === NO_ANSWER, NO_ANSWER);
+      await act(async () => story!.firstScene!.tryAgain!());
+      const lines: (string | null)[] = [];
+      const read = () => lines.at(-1) !== line() && lines.push(line());
+      read();
+      await act(async () => reads[0]!.fail());
+      await settled();
+      read();
+      await act(async () => reads[1]!.fail());
+      await settled();
+      read();
+      await storySeconds(12);
+      read();
+      assert.deepEqual(lines, [null, NO_ANSWER]);
+      assert.deepEqual(shown(), []);
+      assert.ok(waiting());
+    });
+
+    it(`${page}: an error, then a load that works`, async () => {
+      openBrowser(await without(await begin()));
+      serverAway = true;
+      await openLink(element);
+      await settled();
+      assert.equal(line(), NO_ANSWER);
+      serverAway = false;
+      await load();
+      assert.deepEqual(shown(), TOLD);
+      assert.equal(line(), null);
+    });
+
+    it(`${page}: no story on the server, then a first scene`, async () => {
+      openBrowser(await begin());
+      await openLink(element, 'lead-5');
+      await settled();
+      assert.ok(!waiting());
+      assert.equal(line(), null);
+      await act(async () => story!.updateToolSettings({ story: [scene('the first scene', 1)] }));
+      await autosave();
+      assert.deepEqual(wordsOf(getRoleplayLibrarySession('cast-lead-5')), ['the first scene']);
+    });
+
+    it(`${page}: storage off: nobody waits, nothing is said`, async () => {
+      openBrowser(await without(await begin()));
+      storageOff = true;
+      await openLink(element);
+      await settled();
+      assert.ok(!waiting());
+      assert.equal(line(), null);
+      await openLink(element, 'lead-5');
+      assert.ok(!waiting(), 'nor for the next Cast');
+    });
+
+    it(`${page}: a listed story with scenes, the server away: nobody waits`, async () => {
+      openBrowser(await begin());
+      serverAway = true;
+      await openLink(element);
+      await storySeconds(11);
+      assert.deepEqual(shown(), TOLD);
+      assert.ok(!waiting());
+      assert.equal(line(), null);
+    });
+
+    it(`${page}: a new Cast after a finished load, the server away: nobody waits`, async () => {
+      openBrowser(await begin());
+      await load();
+      serverAway = true;
+      await openLink(element, 'lead-5');
+      await storySeconds(11);
+      assert.ok(!waiting());
+      assert.equal(line(), null);
+    });
+
+    it(`${page}: the load not finished: Story asks`, async () => {
+      openBrowser(await begin());
+      const reads = heldReads();
+      const loading = sync.autoPullStorageIfEmpty();
+      await openLink(element, 'lead-5');
+      await settled();
+      assert.ok(waiting());
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await act(async () => void (await loading));
+      await settled();
+      assert.ok(!waiting());
+    });
+
+    it(`${page}: 24 stories here: Story asks`, async () => {
+      openBrowser(await begin25());
+      await load();
+      assert.equal(loadRoleplayLibrary().length, 24);
+      const reads = heldReads();
+      await openLink(element);
+      assert.ok(waiting());
+      assert.equal(reads.length, 1);
+      await act(async () => reads[0]!.answer());
+    });
+
+    it(`${page}: the list filled up since the load, which dropped the story: Story asks`, async () => {
+      openBrowser(await begin(23));
+      await load();
+      await visit(createElement(element));
+      for (const index of [23, 24]) {
+        saveRoleplayLibrary([savedStory(index), ...loadRoleplayLibrary()]);
+      }
+      assert.equal(listed(), null, 'dropped');
+      const reads = heldReads();
+      await openLink(element);
+      await settled();
+      assert.ok(waiting());
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await settled();
+      assert.deepEqual(shown(), TOLD);
+    });
+
+    it(`${page}: a backup restored since the load: Story asks`, async () => {
+      const full = await begin();
+      openBrowser(full);
+      await load();
+      await visit(createElement(element));
+      const { applyStudioExtras } = await import('../app/studio-extras');
+      await act(async () =>
+        applyStudioExtras({ roleplayLibrary: [savedStory(1), savedStory(2)] } as never)
+      );
+      await openLink(element);
+      await autosave();
+      assert.deepEqual(shown(), TOLD, 'the story the backup lacks');
+      await assertKept(full);
+    });
+
+    it(`${page}: the oldest of 25 is shown, not saved, and goes on after a reload`, async () => {
+      openBrowser(await begin25());
+      await load();
+      const before = loadRoleplayLibrary().map(entry => entry.id);
+      assert.equal(listed(), null);
+      await openLink(element);
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+      await reload();
+      await openLink(element);
+      await autosave();
+      assert.deepEqual(shown(), TOLD, 'after a reload');
+      assert.deepEqual(loadRoleplayLibrary().map(entry => entry.id).sort(), before.sort());
+      await act(async () =>
+        story!.updateToolSettings({ story: [...story!.story, scene('the harbour', 9)] })
+      );
+      await autosave();
+      assert.equal(listed()?.createdAt, 5000, 'still begun when it was');
+      await push();
+      await reload();
+      await openLink(element);
+      assert.deepEqual(shown(), [...TOLD, 'the harbour']);
+      assert.deepEqual(wordsOf(await onServer()), [...TOLD, 'the harbour']);
+    });
+
+    for (const [then, words] of [
+      ['Start over', []],
+      ['Start over, then Undo', TOLD],
+      ['the last scene taken back', TOLD.slice(0, 2)],
+    ] as const) {
+      it(`${page}: the oldest of 25 is shown, then ${then}`, async () => {
+        openBrowser(await begin25());
+        await load();
+        await openLink(element);
+        await autosave();
+        assert.deepEqual(shown(), TOLD);
+        if (then.startsWith('Start')) await act(async () => story!.restartStory());
+        else await act(async () => story!.undoLastScene());
+        if (then.endsWith('Undo')) await act(async () => undo!());
+        await autosave();
+        assert.deepEqual(shown(), words);
+        await push();
+        await reload();
+        await openLink(element);
+        await autosave();
+        assert.deepEqual(shown(), words, 'after a reload');
+        assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+      });
+    }
+
+    /** The oldest of 25 open in Story, then the page reloaded there; the load runs meanwhile. */
+    async function reloaded(meanwhile: () => Promise<void> = async () => {}) {
+      openBrowser(await begin25());
+      await load();
+      await openLink(element);
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+      const mine = await closed();
+      await meanwhile();
+      openBrowser(mine);
+    }
+    /** Another browser with this story adds a scene. */
+    async function addedElsewhere() {
+      openBrowser();
+      await load();
+      await openLink(element);
+      await autosave();
+      const story_ = [...story!.story, scene('from the other browser', 50)];
+      await act(async () => story!.updateToolSettings({ story: story_ }));
+      await autosave();
+      await push();
+      await closed();
+    }
+    const visitWhileLoading = async () => {
+      const reads = heldReads();
+      const loading = sync.autoPullStorageIfEmpty();
+      await visit(createElement(element));
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await act(async () => void (await loading));
+      await settled();
+    };
+    const NOT_CHECKED =
+      "Couldn't check the server for Lead 0's saved story. Nothing was cleared.";
+
+    for (const [then, words] of [
+      ['Start over', []],
+      ['Start over, then Undo', TOLD],
+      ['the last scene taken back', TOLD.slice(0, 2)],
+    ] as const) {
+      for (const when of ['before', 'after']) {
+        it(`${page}: the oldest of 25, a reload, then ${then} ${when} Story's own save`, async () => {
+          await reloaded();
+          await visit(createElement(element));
+          if (when === 'after') await autosave();
+          if (then.startsWith('Start')) await act(async () => story!.restartStory());
+          else await act(async () => story!.undoLastScene());
+          await until(() => shown().length < 3, 'the scenes gone');
+          if (then.endsWith('Undo')) await act(async () => undo!());
+          await autosave();
+          await load();
+          await push();
+          assert.deepEqual(wordsOf(listed()), words, 'in the list');
+          assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+          await reload();
+          await openLink(element);
+          await autosave();
+          assert.deepEqual(shown(), words, 'after a reload');
+        });
+      }
+    }
+
+    it(`${page}: the oldest of 25, a reload, nothing touched: nothing is saved`, async () => {
+      await reloaded();
+      const before = loadRoleplayLibrary().map(entry => entry.id);
+      const saved = JSON.stringify(await onServer());
+      await visitWhileLoading();
+      await autosave();
+      await push();
+      assert.deepEqual(shown(), TOLD);
+      assert.deepEqual(loadRoleplayLibrary().map(entry => entry.id).sort(), before.sort());
+      assert.equal(JSON.stringify(await onServer()), saved);
+      const draft = loadSettingsCache().tools.roleplay as Record<string, unknown>;
+      assert.ok(!('shownFromServer' in draft), 'nothing about it in the stored draft');
+    });
+
+    for (const how of ['the load at the same time', 'the load after it']) {
+      it(`${page}: the oldest of 25, a scene added elsewhere, a reload, ${how}`, async () => {
+        await reloaded(addedElsewhere);
+        if (how.endsWith('time')) await visitWhileLoading();
+        else {
+          await visit(createElement(element));
+          await autosave();
+          await load();
+        }
+        await autosave();
+        await push();
+        const words = [...TOLD, 'from the other browser'];
+        assert.deepEqual(shown(), words);
+        assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+        await reload();
+        await openLink(element);
+        await autosave();
+        assert.deepEqual(shown(), words, 'after a reload');
+      });
+    }
+
+    it(`${page}: the oldest of 25, a scene added elsewhere, a save due as the load writes the list`, async () => {
+      await reloaded(async () => {
+        // Its Cast is as here: only the story tells.
+        openBrowser();
+        await load();
+        const { snapshot, ...entry } = savedStory(0);
+        const story_ = [...snapshot.story!, scene('from the other browser', 50)];
+        saveRoleplayLibrary([
+          { ...entry, updatedAt: Date.now(), snapshot: { ...snapshot, story: story_ } },
+          ...loadRoleplayLibrary(),
+        ]);
+        await push();
+        await closed();
+      });
+      // Story's own question stays unanswered; the load reads for itself.
+      const asked = heldReads();
+      await visit(createElement(element));
+      assert.equal(asked.length, 1);
+      onRead = async () => {
+        void (async () => {
+          // The first moment a timer could run once the list is written.
+          while (!listed()) await new Promise(done => setImmediate(done));
+          dueSave!();
+          saved = wordsOf(listed()).length;
+        })();
+      };
+      let saved = 0;
+      slowOnceListed = 40;
+      const loading = sync.autoPullStorageIfEmpty();
+      await act(async () => void (await loading));
+      onRead = null;
+      slowOnceListed = 0;
+      await act(async () => asked.forEach(read => read.answer()));
+      await autosave();
+      await push();
+      const words = [...TOLD, 'from the other browser'];
+      assert.equal(saved, 4, 'in the list as the save was due');
+      assert.deepEqual(shown(), words);
+      assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+    });
+
+    it(`${page}: the oldest of 25, a scene added elsewhere is shown, then one goes here: saved`, async () => {
+      await reloaded(addedElsewhere);
+      await visitWhileLoading();
+      await autosave();
+      assert.equal(shown().length, 4);
+      const [, ...rest] = story!.story;
+      await act(async () => story!.updateToolSettings({ story: rest }));
+      await autosave();
+      await push();
+      const words = [...TOLD.slice(1), 'from the other browser'];
+      assert.deepEqual(wordsOf(listed()), words, 'in the list');
+      assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+    });
+
+    it(`${page}: the oldest of 25, a reload, a scene edited: it keeps when it was begun`, async () => {
+      await reloaded();
+      const [first, ...rest] = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).story!;
+      const reads = heldReads();
+      await visit(createElement(element));
+      await act(async () =>
+        story!.updateToolSettings({ story: [{ ...first!, blurb: 'edited' }, ...rest] })
+      );
+      await storySeconds(2);
+      assert.equal(listed(), null, 'the autosave waits');
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await autosave();
+      const words = ['edited', ...TOLD.slice(1)];
+      assert.deepEqual(wordsOf(listed()), words);
+      assert.equal(listed()?.createdAt, 5000);
+    });
+
+    it(`${page}: the oldest of 25, a reload, the server away: an edit stays, nothing is cleared`, async () => {
+      await reloaded();
+      serverAway = true;
+      await visit(createElement(element));
+      const [first, ...rest] = story!.story;
+      await act(async () =>
+        story!.updateToolSettings({ story: [{ ...first!, blurb: 'edited' }, ...rest] })
+      );
+      await autosave();
+      openBrowser(await closed());
+      await visit(createElement(element));
+      const words = ['edited', ...TOLD.slice(1)];
+      assert.deepEqual(shown(), words);
+      await ready();
+      for (const clear of [
+        () => story!.restartStory(),
+        () => story!.undoLastScene(),
+        () => story!.writeBio(),
+      ]) {
+        notices.clear();
+        await act(async () => void clear());
+        await until(() => [...notices.values()].includes(NOT_CHECKED), 'the message');
+        assert.deepEqual(shown(), words);
+      }
+      serverAway = false;
+      await load();
+      await autosave();
+      await act(async () => story!.restartStory());
+      await autosave();
+      await push();
+      assert.deepEqual(wordsOf(await onServer()), [], 'cleared once the server is back');
+    });
+
+    /** After a reload, with Story's questions to the server unanswered; Start over pressed. */
+    async function startOverWaits(meanwhile?: () => Promise<void>) {
+      await reloaded(meanwhile);
+      const reads = heldReads();
+      await visit(createElement(element));
+      notices.clear();
+      await act(async () => story!.restartStory());
+      assert.equal(storyClearWaits(), true);
+      return reads;
+    }
+    const CHANGED = 'The story has changed since, so nothing was cleared.';
+    const answerAll = async (reads: ReturnType<typeof heldReads>) => {
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+    };
+
+    it(`${page}: while Start over waits, a line says so and no second press counts`, async () => {
+      const reads = await startOverWaits();
+      assert.equal(storyClearLine(), null);
+      await storySeconds(0.6);
+      assert.equal(storyClearLine(), LOOKING);
+      const asked = reads.length;
+      await act(async () => {
+        story!.restartStory();
+        void story!.undoLastScene();
+        void story!.writeBio();
+        story!.startOver.ask();
+      });
+      assert.equal(story!.startOver.open, false);
+      await storySeconds(7);
+      assert.equal(storyClearLine(), LOOKING, 'until the answer');
+      assert.equal(reads.length, asked);
+      assert.deepEqual([...notices.values()], []);
+      assert.deepEqual(shown(), TOLD);
+      await answerAll(reads);
+      await autosave();
+      assert.deepEqual(shown(), []);
+      assert.ok(![...notices.values()].includes(CHANGED));
+    });
+
+    const ENDINGS: [string, (reads: ReturnType<typeof heldReads>) => Promise<unknown>, string | null][] = [
+      ['the answer', answerAll, null],
+      ['no answer', () => storySeconds(10.5), NOT_CHECKED],
+      [
+        'a failed request',
+        async reads => {
+          serverAway = true;
+          await act(async () => reads.forEach(read => read.fail()));
+          await settled();
+          serverAway = false;
+        },
+        NOT_CHECKED,
+      ],
+      [
+        'one more scene',
+        async reads => {
+          const more = [...story!.story, scene('one more', 60)];
+          await act(async () => story!.updateToolSettings({ story: more }));
+          await answerAll(reads);
+        },
+        CHANGED,
+      ],
+      ['another Cast opened', () => openLink(element, 'lead-3'), CHANGED],
+      ['the page left', () => visit(createElement(element)), CHANGED],
+    ];
+    for (const [ending, end, says] of ENDINGS) {
+      it(`${page}: Start over waits, then ${ending}: the buttons are back`, async () => {
+        const reads = await startOverWaits();
+        await storySeconds(0.6);
+        await end(reads);
+        await settled();
+        assert.equal(storyClearWaits(), false);
+        assert.equal(storyClearLine(), null);
+        if (says) {
+          assert.ok([...notices.values()].includes(says), says);
+          assert.ok(shown().length >= 3, 'nothing cleared');
+        } else assert.deepEqual(shown(), []);
+        // What was still out may answer now; it clears nothing.
+        const before = shown();
+        await answerAll(reads);
+        await settled();
+        assert.deepEqual(shown(), before);
+        await act(async () => story!.startOver.ask());
+        assert.equal(story!.startOver.open, true, 'a new press counts');
+      });
+    }
+
+    it(`${page}: Undo last scene waits, without an answer: the button is back`, async () => {
+      await reloaded();
+      heldReads();
+      await visit(createElement(element));
+      await act(async () => void story!.undoLastScene());
+      await until(storyClearWaits, 'the wait');
+      await storySeconds(10.5);
+      assert.equal(storyClearWaits(), false);
+      assert.ok([...notices.values()].includes(NOT_CHECKED));
+      assert.deepEqual(shown(), TOLD);
+    });
+
+    it(`${page}: Start over before the answer keeps a scene another browser added`, async () => {
+      const reads = await startOverWaits(addedElsewhere);
+      await answerAll(reads);
+      await autosave();
+      await load();
+      await push();
+      assert.deepEqual(shown(), ['from the other browser']);
+      assert.deepEqual(wordsOf(await onServer()), ['from the other browser'], 'on the server');
+    });
+
+    it(`${page}: a new bible asked for before the answer is written, the old scenes stay gone`, async () => {
+      await reloaded();
+      const reads = heldReads();
+      await visit(createElement(element));
+      await ready();
+      writer = async () =>
+        Response.json({ bio: { name: 'Lead 0', look: 'a red coat', personality: 'new' } });
+      await act(async () => void story!.writeBio());
+      assert.equal(storyClearWaits(), true);
+      await answerAll(reads);
+      await autosave();
+      const { bio } = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+      assert.equal(bio?.personality, 'new');
+      assert.ok(!shown().some(words => TOLD.includes(words)));
+      await load();
+      await push();
+      await reload();
+      await openLink(element);
+      await autosave();
+      assert.ok(!shown().some(words => TOLD.includes(words)), 'after a reload');
+      assert.ok(!wordsOf(await onServer()).some(words => TOLD.includes(words)), 'on the server');
+    });
+
+    it(`${page}: words typed before the story has its id stay with it`, async () => {
+      openBrowser();
+      await visit(createElement(element));
+      const id = () => loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE).activeSessionId;
+      assert.ok(!id());
+      keepUnsentSceneText('', 'She misses the ferry');
+      await act(async () =>
+        story!.updateToolSettings({ bio: lead(0).bio, story: [scene('the first', 1)] })
+      );
+      await autosave();
+      assert.ok(id());
+      assert.equal(unsentSceneText(id()!), 'She misses the ferry');
+      assert.equal(unsentSceneText(''), '');
+    });
+
+    it(`${page}: the oldest of 25, a reload, another Cast opened before the answer`, async () => {
+      await reloaded();
+      const reads = heldReads();
+      activate(CAST);
+      await visit(createElement(element));
+      await storySeconds(1);
+      await openLink(element, 'lead-3');
+      const there = shown();
+      assert.deepEqual(wordsOf(listed()), TOLD, 'the draft that was left is saved');
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await autosave();
+      assert.deepEqual(shown(), there);
+      assert.deepEqual(there, TOLD.map(words => `${words} 3`));
+    });
+
+    /** The oldest of 25: a reload, another Cast opened before the server's answer, and back. */
+    async function leftAndBack() {
+      await reloaded();
+      const reads = heldReads();
+      await visit(createElement(element));
+      await storySeconds(0.3);
+      await openLink(element, 'lead-3');
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await openLink(element);
+      assert.deepEqual(shown(), TOLD);
+    }
+    // Left before the answer, the draft is saved as begun just now; once that has reached the
+    // server a clear holds (#883).
+    it(`${page}: the oldest of 25, left before the answer, back, then Start over`, { todo: '#883' }, async () => {
+      await leftAndBack();
+      await act(async () => story!.restartStory());
+      await autosave();
+      assert.deepEqual(shown(), []);
+    });
+    it(`${page}: the oldest of 25, left before the answer, back, then Start over again once it is sent`, async () => {
+      await leftAndBack();
+      await act(async () => story!.restartStory());
+      await autosave();
+      await load();
+      await push();
+      await act(async () => story!.restartStory());
+      await autosave();
+      assert.deepEqual(shown(), []);
+      await reload();
+      await openLink(element);
+      await autosave();
+      assert.deepEqual(shown(), [], 'after a reload');
+      assert.deepEqual(wordsOf(await onServer()), [], 'on the server');
+    });
+
+    it(`${page}: Start over while the server is away: the old scenes stay gone`, async () => {
+      openBrowser(await begin());
+      serverAway = true;
+      await openLink(element);
+      await act(async () => story!.restartStory());
+      await autosave();
+      assert.ok(waiting(), 'no first scene until the server answers');
+      openBrowser(await closed());
+      serverAway = false;
+      await openLink(element);
+      await settled();
+      assert.deepEqual(shown(), []);
+      assert.ok(!waiting());
+    });
+  }
 });
