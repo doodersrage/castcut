@@ -1,0 +1,1 @@
+- History seed: the tip no longer offers links to pages this app doesn't have.
