@@ -36,6 +36,7 @@ async function load() {
     media: await import('./media-store'),
     gallery: await import('../sqlite/gallery'),
     held: await import('../sqlite/adult-held'),
+    sources: await import('../adult/full-check-sources-server'),
     db: await import('../sqlite/studio-db'),
     tokens: await import('../auth/mcp-tokens-server'),
     search: await import('../../app/api/mcp/gallery/route'),
@@ -181,6 +182,36 @@ for (const mode of MODES) {
         assert.doesNotMatch(await answer.text(), /a portrait in a garden|a-take/);
       });
     }
+
+    for (const [what, more, parent] of [
+      ['made from an adult picture', {}, 'two lovers having sex'],
+      ['whose own words are adult', { prompt: 'two lovers having sex' }, 'a garden'],
+    ] as const) {
+      it(`one that only waits for its picture read, ${what}, still asks for the full check`, () => {
+        const who = userOf(mode);
+        push(who, full(undefined, { id: 'its-still', promptId: 'job-still', prompt: parent, images: [], parentGalleryEntryId: undefined }));
+        push(who, full(undefined, more));
+        const nothingElse = { file: () => false, job: () => false };
+        const asked = () => m.sources.needsOfTakes([ID], nothingElse).get(ID)?.full;
+        const before = asked();
+        push(who, full({ state: 'pending', classify: true, at: 5 }, more));
+        m.held.resetAdultHeldRegisterCache();
+        assert.equal(row(who)?.adultCheck?.classify, true);
+        assert.equal(before, true);
+        assert.equal(asked(), true);
+        // What is stored isn't changed by it, and it speaks for no file.
+        assert.equal(row(who)?.adultTarget, undefined);
+        assert.deepEqual(m.held.galleryRowsListing(m.check.adultFileKey(FILE)!), []);
+      });
+    }
+
+    it('the job the stub names is the one the row keeps', () => {
+      const who = userOf(mode);
+      push(who, full());
+      push(who, full({ state: 'pending', at: 5 }, { promptId: 'job-2' }));
+      assert.equal(row(who)?.promptId, 'job-2');
+      assert.deepEqual(detailsOf(row(who)), DETAILS);
+    });
 
     it('a pass shows it whole again, and a delete takes the details with it', () => {
       const who = userOf(mode);

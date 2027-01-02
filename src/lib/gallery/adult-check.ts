@@ -292,7 +292,7 @@ function hasDetails(entry: ComfyGalleryEntry): boolean {
 
 /**
  * The row the server writes for a hidden entry: its stub, or, over a row that has its details, those
- * details with the stub's mark, status and times, and the files both name. That copy may be the only
+ * details with the stub's mark, job, status and times, and the files both name. That copy may be the only
  * one left once the browser that sent the stub is cleared. Nothing reads it while it is hidden.
  */
 export function hiddenOverStoredRow(
@@ -304,6 +304,7 @@ export function hiddenOverStoredRow(
   const keys = [...new Set([...adultMediaKeys(stored), ...adultMediaKeys(stub)])];
   return {
     ...stored,
+    ...(stub.promptId?.trim() ? { promptId: stub.promptId } : {}),
     status: stub.status,
     queuedAt: stub.queuedAt ?? stored.queuedAt,
     ...(stub.completedAt ? { completedAt: stub.completedAt } : {}),
@@ -312,14 +313,30 @@ export function hiddenOverStoredRow(
   };
 }
 
+/** What a row says of what it was made with. */
+type RowWords = { prompt?: string; workflowJson?: string; tool?: string; adultTarget?: boolean };
+
 /**
  * A stored row as the server's own rules read it: a hidden one as its stub, whatever details are
- * kept in it, so that it speaks for no file and no other picture.
+ * kept in it, so that it speaks for no file. Two facts stay, which can only make a check ask more:
+ * the picture it was made from, and that its words, graph or tool read as adult (said as
+ * `adultTarget`, on this copy alone).
  */
 export function galleryRowAsRead<T extends WithAdultCheck>(row: T): T {
-  return isGalleryEntryHidden(row)
-    ? (galleryEntriesForSync([row as unknown as ComfyGalleryEntry])[0] as unknown as T)
-    : row;
+  if (!isGalleryEntryHidden(row)) return row;
+  const entry = row as unknown as ComfyGalleryEntry;
+  const words = row as RowWords;
+  const adult = adultCheckSignals({
+    prompt: words.prompt,
+    graph: words.workflowJson,
+    tool: words.tool,
+    adultTarget: words.adultTarget,
+  });
+  return {
+    ...galleryEntriesForSync([entry])[0]!,
+    ...(entry.parentGalleryEntryId ? { parentGalleryEntryId: entry.parentGalleryEntryId } : {}),
+    ...(adult.length > 0 ? { adultTarget: true } : {}),
+  } as unknown as T;
 }
 
 /** A take in a job list outside the Gallery (the tray, the Queue), as that list may show it. */
