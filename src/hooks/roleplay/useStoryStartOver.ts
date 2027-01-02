@@ -2,6 +2,7 @@
 
 import { useCallback, useState, type MutableRefObject } from 'react';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { storyClearWaits } from '@/lib/story/may-clear-story';
 import { sayNothingCleared } from '@/lib/story/story-notices';
 import {
   askedStory,
@@ -44,6 +45,7 @@ export function useStoryStartOver({
   const [asked, setAsked] = useState<AskedStory | null>(null);
   if (asked && !isAskedStory(asked, { sessionId, story })) setAsked(null);
   const ask = useCallback(() => {
+    if (storyClearWaits()) return;
     setAsked(askedStory({ sessionId: sessionRef.current, story: storyRef.current }));
   }, [sessionRef, storyRef]);
   const resolve = useCallback(

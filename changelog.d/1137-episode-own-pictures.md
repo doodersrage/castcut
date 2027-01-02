@@ -1,0 +1,1 @@
+- Short: a film finished after you opened another Cast is kept in its season with its own pictures, clips and words (#1137). If its Cast was removed meanwhile, Short and Cut say so.

@@ -1,0 +1,1 @@
+- Pages open much faster with sign-in on when the administrator's password is set in the environment: the server checked that password again several times for every request, and everything else waited for it (#1166).

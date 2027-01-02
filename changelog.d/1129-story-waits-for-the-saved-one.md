@@ -1,0 +1,2 @@
+- Story: a first scene no longer replaces a saved story that hasn't loaded yet. Story asks the server first and shows the saved story if there is one. Until the answer you can't play or roll a first scene, and after a moment a line says what it is waiting for. What you type meanwhile stays in the box. If the server doesn't answer, there is a Try again button (#1129).
+- Story: after a reload, Start over, Undo last scene and a new bible wait the same way for a story this browser no longer lists. Cleared scenes stay gone, and a scene added in another browser isn't lost (#1129).

@@ -2,6 +2,7 @@
 
 import { TryOnReviewLine } from '@/components/fitting/TryOnReviewLine';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import ShotCardMenu, { SHOT_CARD_MENU_ITEM_CLASS } from '@/components/ui/ShotCardMenu';
 import type { FittingCompareTryOn } from '@/lib/fitting/room';
 import type { TryOnReview } from '@/lib/fitting/tryon-review';
@@ -113,17 +114,16 @@ export default function FittingCompareCard({
       </ShotCardMenu>
       <figcaption className="type-caption truncate text-[var(--text-muted)]">{name}</figcaption>
       <TryOnReviewLine review={review} reviewing={reviewing} suggested={suggested} />
-      <Button
+      <StepButton
         size="sm"
         // Secondary: Outfit's one solid button is Try it on (outfit-main-action.ts).
-        variant="secondary"
-        disabled={busy}
-        className="mt-2 w-full justify-center"
-        data-testid="fitting-keep"
+        disabledReason={busy ? 'Wait for the current step to finish.' : null}
+        className="mt-2 w-full"
+        testId="fitting-keep"
         onClick={onKeep}
       >
         Keep
-      </Button>
+      </StepButton>
     </figure>
   );
 }

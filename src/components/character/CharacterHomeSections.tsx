@@ -32,6 +32,7 @@ import CharacterLookPacksSection from '@/components/character/CharacterLookPacks
 import CharacterLookPlateSection from '@/components/character/CharacterLookPlateSection';
 import { activeLook, looksOf } from '@/lib/character/os';
 import CastSeasonsSection from '@/components/character/CastSeasonsSection';
+import CastStillSection from '@/components/character/CastStillSection';
 import CharacterMediaSection from '@/components/character/CharacterMediaSection';
 import type { useCharacterHomeOrchestration } from '@/hooks/useCharacterHomeOrchestration';
 
@@ -294,6 +295,15 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
             entries={props.entries}
           />
           <CastSeasonsSection characterId={character.id} />
+        </>
+      ) : null}
+      <CastStillSection
+        castId={character.id}
+        castName={character.name}
+        active={props.homeTab === 'film'}
+      />
+      {props.homeTab === 'film' ? (
+        <>
           <CharacterMediaSection
             character={character}
             mediaTab={props.mediaTab}

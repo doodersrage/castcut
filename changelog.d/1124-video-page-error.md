@@ -1,0 +1,1 @@
+- Video: opening the page no longer logs an error at start (#1124).

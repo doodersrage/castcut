@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { Button } from '@/components/ui/Button';
-import { StepButton } from '@/components/ui/clickables';
+import { CardAction, MainButton, StepButton, StepOrMain } from '@/components/ui/clickables';
 import TaskRequirementsCard from '@/components/TaskRequirementsCard';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { formatBytes } from '@/lib/model/files';
@@ -356,25 +356,22 @@ export default function SettingsComfySetupPanel({
               <div className="flex flex-wrap gap-2">
                 {report.downloads.suggestedRoot &&
                 report.downloads.root !== report.downloads.suggestedRoot ? (
-                  <Button
+                  <StepOrMain
+                    main={!downloadsOk}
                     size="sm"
-                    variant={downloadsOk ? 'secondary' : 'primary'}
-                    disabled={busy}
+                    disabledReason={busy ? 'Wait for the current step to finish.' : null}
                     onClick={() => void chooseRoot(report.downloads.suggestedRoot!)}
-                    data-testid="comfy-setup-use-root"
+                    testId="comfy-setup-use-root"
                   >
                     Download into {report.downloads.suggestedRoot}
-                  </Button>
+                  </StepOrMain>
                 ) : null}
                 {report.downloads.source === 'saved' && report.downloads.envRoot ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
+                  <CardAction
+                    label={`Back to COMFYUI_ROOT (${report.downloads.envRoot})`}
+                    disabledReason={busy ? 'Wait for the current step to finish.' : null}
                     onClick={() => void chooseRoot(null)}
-                  >
-                    Back to COMFYUI_ROOT ({report.downloads.envRoot})
-                  </Button>
+                  />
                 ) : null}
               </div>
             </Step>
@@ -423,15 +420,14 @@ export default function SettingsComfySetupPanel({
                         </div>
                       ) : null}
                       {pack.state === 'missing' || pack.state === 'unknown' ? (
-                        <Button
+                        <StepButton
                           size="sm"
-                          variant="secondary"
-                          disabled={busy}
+                          disabledReason={busy ? 'Wait for the current step to finish.' : null}
                           onClick={() => void installPack(nodeTypes)}
-                          data-testid={`comfy-setup-install-${pack.id}`}
+                          testId={`comfy-setup-install-${pack.id}`}
                         >
                           Install with ComfyUI Manager
-                        </Button>
+                        </StepButton>
                       ) : null}
                     </li>
                   );
@@ -467,35 +463,38 @@ export default function SettingsComfySetupPanel({
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button
+          <StepButton
             size="sm"
-            variant="secondary"
-            disabled={loading || busy}
+            loading={loading}
+            loadingLabel="Checking…"
+            disabledReason={
+              loading
+                ? 'Wait while checking finishes.'
+                : busy
+                  ? 'Wait for the current step to finish.'
+                  : null
+            }
             onClick={() => void load()}
           >
-            {loading ? 'Checking…' : 'Check again'}
-          </Button>
+            Check again
+          </StepButton>
           {report?.reachable ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
+            <CardAction
+              label="Restart ComfyUI"
+              disabledReason={busy ? 'Wait for the current step to finish.' : null}
               onClick={() => void restart()}
-              data-testid="comfy-setup-restart"
-            >
-              Restart ComfyUI
-            </Button>
+              testId="comfy-setup-restart"
+            />
           ) : null}
           {report?.reachable && report.isNew ? (
-            <Button
+            <MainButton
               size="sm"
-              variant="primary"
-              disabled={busy}
+              disabledReason={busy ? 'Wait for the current step to finish.' : null}
               onClick={() => void markDone()}
-              data-testid="comfy-setup-done"
+              testId="comfy-setup-done"
             >
               This install is set up
-            </Button>
+            </MainButton>
           ) : null}
         </div>
       </div>

@@ -63,6 +63,20 @@ describe("default admin env sync", () => {
     assert.equal(verifyUserCredentials("admin", "first-password"), null);
   });
 
+  it("an account saved by another copy of this module is there at once, and gone at once", async () => {
+    const { findUserById, listUsers } = await import("./store");
+    const { loadUsers, saveUsers } = await import("../sqlite/tables");
+    assert.equal(listUsers().length, 1);
+
+    // As the accounts route saves it: this copy, the proxy's, isn't told.
+    const [admin] = loadUsers();
+    saveUsers([admin!, { ...admin!, id: "new-one", username: "new-one", role: "user" }]);
+    assert.equal(findUserById("new-one")?.username, "new-one");
+
+    saveUsers([admin!]);
+    assert.equal(findUserById("new-one"), null);
+  });
+
   it("keeps stored hash when env password still matches", async () => {
     const authDir = path.join(tempDir, "auth");
     fs.mkdirSync(authDir, { recursive: true });

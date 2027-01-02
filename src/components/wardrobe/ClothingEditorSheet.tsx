@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { FieldError, FieldLabel, SelectInput, TextArea, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
-import { Choice } from '@/components/ui/clickables';
+import { CardAction, Choice, MainButton, StepButton } from '@/components/ui/clickables';
 import {
   SAVED_GARMENT_CONTEXTS,
   editSavedFittingGarment,
@@ -199,15 +199,14 @@ function ClothingEditorBody({
       }
       footer={
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          <MainButton
             type="button"
-            variant="primary"
-            disabled={busy}
+            disabledReason={busy ? 'Wait for the current step to finish.' : null}
             onClick={() => void save()}
-            data-testid={`${testId}-save`}
+            testId={`${testId}-save`}
           >
             {target.kind === 'saved' ? 'Save' : 'Save as my copy'}
-          </Button>
+          </MainButton>
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
@@ -243,30 +242,26 @@ function ClothingEditorBody({
               }}
               data-testid={`${testId}-photo-input`}
             />
-            <Button
+            <StepButton
               type="button"
               size="sm"
-              variant="secondary"
-              disabled={busy}
+              disabledReason={busy ? 'Wait for the current step to finish.' : null}
               onClick={() => fileInput.current?.click()}
-              data-testid={`${testId}-replace-photo`}
+              testId={`${testId}-replace-photo`}
             >
               Replace photo
-            </Button>
+            </StepButton>
             {previous ? (
-              <Button
+              <CardAction
                 type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy}
+                label="Back to the last picture"
+                disabledReason={busy ? 'Wait for the current step to finish.' : null}
                 onClick={() => {
                   setPicture(previous);
                   setPrevious(null);
                 }}
-                data-testid={`${testId}-undo-picture`}
-              >
-                Back to the last picture
-              </Button>
+                testId={`${testId}-undo-picture`}
+              />
             ) : null}
           </div>
         </div>
@@ -282,18 +277,25 @@ function ClothingEditorBody({
               onChange={event => setInstruction(event.target.value)}
               data-testid={`${testId}-instruction`}
             />
-            <Button
+            <StepButton
               type="button"
               size="sm"
-              variant="secondary"
-              disabled={busy || !instruction.trim() || !shownUrl}
+              disabledReason={
+                busy
+                  ? 'Wait for the current step to finish.'
+                  : !shownUrl
+                    ? 'Add a picture first.'
+                    : !instruction.trim()
+                      ? 'Write what to change first.'
+                      : null
+              }
               loading={status?.startsWith('Changing') ?? false}
               loadingLabel="Changing"
               onClick={() => void changeWithAi()}
-              data-testid={`${testId}-change`}
+              testId={`${testId}-change`}
             >
               Change it
-            </Button>
+            </StepButton>
           </div>
         </label>
         {status ? (

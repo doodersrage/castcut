@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction, MainButton } from '@/components/ui/clickables';
 import { FieldError, FieldLabel, TextInput } from '@/components/ui/Field';
 import SideSheet from '@/components/ui/SideSheet';
 import {
@@ -172,28 +173,22 @@ function FootwearEditorBody({
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy !== null}
-              data-testid="footwear-editor-photo"
+            <CardAction
+              label="Replace with a photo"
+              disabledReason={busy !== null ? 'Wait for the current step to finish.' : null}
+              testId="footwear-editor-photo"
               onClick={() => fileRef.current?.click()}
-            >
-              Replace with a photo
-            </Button>
+            />
             {history.length ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy !== null}
-                data-testid="footwear-editor-back"
+              <CardAction
+                label="Back to the previous picture"
+                disabledReason={busy !== null ? 'Wait for the current step to finish.' : null}
+                testId="footwear-editor-back"
                 onClick={() => {
                   setPicture(history[history.length - 1] ?? null);
                   setHistory(list => list.slice(0, -1));
                 }}
-              >
-                Back to the previous picture
-              </Button>
+              />
             ) : null}
             {busy ? (
               <span className="type-caption text-[var(--text-muted)]" role="status">
@@ -230,17 +225,18 @@ function FootwearEditorBody({
         </div>
         {error ? <FieldError>{error}</FieldError> : null}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={busy !== null} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={busy !== null}
-            data-testid="footwear-editor-save"
+          <CardAction
+            label="Cancel"
+            disabledReason={busy !== null ? 'Wait for the current step to finish.' : null}
+            onClick={onClose}
+          />
+          <MainButton
+            disabledReason={busy !== null ? 'Wait for the current step to finish.' : null}
+            testId="footwear-editor-save"
             onClick={() => void save()}
           >
             Save and wear
-          </Button>
+          </MainButton>
         </div>
       </div>
     </SideSheet>

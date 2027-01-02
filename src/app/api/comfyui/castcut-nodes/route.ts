@@ -5,6 +5,7 @@ import {
   installCastcutNodesWithManager,
   readCastcutNodesReport,
 } from '@/lib/castcut/nodes-setup-server';
+import { castcutFallbackCounts } from '@/lib/castcut/routes-server';
 import { getComfyUiBaseUrl } from '@/lib/comfyui/client';
 import { stripEmptyComfyUiRuntime } from '@/lib/comfyui/config';
 
@@ -20,6 +21,9 @@ function resolveBaseUrl(comfyUrl: unknown): string {
 /** Is the Castcut node pack on this ComfyUI, which version, and what can install it. */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+  if (searchParams.get('counts') === '1') {
+    return apiJson({ appFallbacks: castcutFallbackCounts() });
+  }
   let baseUrl: string;
   try {
     baseUrl = resolveBaseUrl(searchParams.get('comfyUrl') ?? undefined);

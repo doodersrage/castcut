@@ -6,6 +6,7 @@ import { countGalleryCustomGroupEntries } from '@/lib/gallery/custom-groups';
 import type { ParamExperimentAxis } from '@/lib/experiment/param-experiment-queue';
 import { ActionMenu, MenuItem } from '@/components/gallery/GallerySelectionBarMenus';
 import { confirmLoss } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 
 type QueueCapabilities = {
   canUpscale: boolean;
@@ -307,16 +308,23 @@ export default function GallerySelectionBarBulkMenus(props: GallerySelectionBarB
             <MenuItem
               label="Delete group…"
               onClick={async () => {
-                const name =
-                  selectedEntries.find(entry => entry.customGroup?.trim())?.customGroup ??
-                  customGroups?.[0];
-                if (!name) {
-                  return;
-                }
-                // The same match the delete uses (case and spaces), so the count is what goes.
-                const itemCount = countGalleryCustomGroupEntries(loadComfyGallery(), name);
-                if (await confirmLoss(galleryDeleteGroupQuestion(name, itemCount))) {
-                  props.onDeleteCustomGroup?.(name);
+                try {
+                  const name =
+                    selectedEntries.find(entry => entry.customGroup?.trim())?.customGroup ??
+                    customGroups?.[0];
+                  if (!name) {
+                    return;
+                  }
+                  // The same match the delete uses (case and spaces), so the count is what goes.
+                  const itemCount = countGalleryCustomGroupEntries(loadComfyGallery(), name);
+                  if (await confirmLoss(galleryDeleteGroupQuestion(name, itemCount))) {
+                    props.onDeleteCustomGroup?.(name);
+                  }
+                } catch (err) {
+                  pushAppToast({
+                    tone: 'danger',
+                    text: err instanceof Error ? err.message : 'Could not delete that group.',
+                  });
                 }
               }}
             />

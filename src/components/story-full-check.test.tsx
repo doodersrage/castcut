@@ -336,8 +336,12 @@ async function afterWaiting(page: 'desk' | 'phone', content: string, playAs: str
   assert.equal(made().length, 0);
   assert.equal(held.listHeldMaxJobs().length, 1);
   busy = false;
-  const { default: Panel } = await import('./QueueOrchestrationPanel');
-  await show(() => Panel({}));
+  // The sender is in the status line of every page; it starts at an answer that says idle.
+  const { default: HeldBestAutoFlush } = await import('./queue/HeldBestAutoFlush');
+  const { refreshSharedHealth } = await import('../lib/storage/shared-health-poll');
+  const rawHealth = await refreshSharedHealth({ force: true });
+  const heldJobs = held.listHeldMaxJobs();
+  await show(() => HeldBestAutoFlush({ rawHealth, heldJobs }));
   await wait(() => made().length > 0 && held.listHeldMaxJobs().length === 0);
 }
 const WAYS = { 'sent at once': sentAtOnce, 'a Retry': retried, 'after waiting': afterWaiting };

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import type { ContinuityFinding } from '@/lib/checks/findings';
 import type { FindingDecision, FindingDecisionKind } from '@/lib/checks/finding-decisions';
 
@@ -79,15 +80,12 @@ export default function CutContinuity({
         </div>
         <div className="flex shrink-0 flex-wrap gap-1">
           {decision ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={disabled}
-              data-testid={`cut-finding-undo-${finding.id}`}
+            <CardAction
+              label="Undo"
+              disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+              testId={`cut-finding-undo-${finding.id}`}
               onClick={() => onDecide(finding.id, null)}
-            >
-              Undo
-            </Button>
+            />
           ) : (
             <>
               <Button

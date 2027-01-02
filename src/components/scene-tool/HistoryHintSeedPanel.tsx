@@ -263,25 +263,28 @@ export function HistoryHintSeedPanel({
                 : 'No saved prompts match — try Related tools or generate a few scenes first.'}
             </span>
           </div>
-          {hintSource === 'history' && candidateCount === 0 && emptyGuidance ? (
+          {hintSource === 'history' &&
+          candidateCount === 0 &&
+          emptyGuidance &&
+          (appHasRoute(emptyGuidance.href) || appHasRoute('/studio')) ? (
             <p className="type-caption">
               {emptyGuidance.message}{' '}
-              <AppRouteLink
-                href={emptyGuidance.href}
-                className="text-[var(--accent-text)] hover:text-[var(--accent-text)]"
-              >
-                {emptyGuidance.linkLabel}
-              </AppRouteLink>
+              {appHasRoute(emptyGuidance.href) ? (
+                <AppRouteLink
+                  href={emptyGuidance.href}
+                  className="text-[var(--accent-text)] hover:text-[var(--accent-text)]"
+                >
+                  {emptyGuidance.linkLabel}
+                </AppRouteLink>
+              ) : null}
+              {appHasRoute(emptyGuidance.href) && appHasRoute('/studio') ? ' · ' : null}
               {appHasRoute('/studio') ? (
-                <>
-                  {' · '}
-                  <Link
-                    href="/studio"
-                    className="text-[var(--accent-text)] hover:text-[var(--accent-text)]"
-                  >
-                    Open Studio history
-                  </Link>
-                </>
+                <Link
+                  href="/studio"
+                  className="text-[var(--accent-text)] hover:text-[var(--accent-text)]"
+                >
+                  Open Studio history
+                </Link>
               ) : null}
             </p>
           ) : null}

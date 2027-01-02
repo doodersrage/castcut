@@ -59,13 +59,13 @@ function wrenAndHerImport(): void {
     { kind: 'castcut-cast', version: 1, exportedAt: 1, character: wren, stories: [] } as never,
     {
       idTaken: () => true,
-      nameTaken: () => true,
+      nameTaken: name => name === 'Wren',
       newId: () => 'copy',
       sessionIdFor: id => `cast-${id}`,
     }
   );
   upsertCharacter(character);
-  assert.deepEqual(names(), ['copy: Wren (imported)', 'wren: Wren']);
+  assert.deepEqual(names(), ['copy: Wren-2', 'wren: Wren']);
 }
 
 const storyOf = (castId: string) => ({
@@ -80,7 +80,7 @@ describe('a save never removes another Cast to take its name', () => {
     withMockLocalStorage(() => {
       wrenAndHerImport();
       const saved = saveCharacterBio('copy', { ...bio, look: 'grey coat' });
-      assert.deepEqual(names(), ['copy: Wren (imported)', 'wren: Wren']);
+      assert.deepEqual(names(), ['copy: Wren-2', 'wren: Wren']);
       assert.deepEqual(saved?.bio, { ...bio, look: 'grey coat' });
       assert.deepEqual(getCharacter('wren')?.bio, bio);
     });
@@ -90,12 +90,12 @@ describe('a save never removes another Cast to take its name', () => {
     withMockLocalStorage(() => {
       wrenAndHerImport();
       assert.equal(persistRoleplayLibraryFromCache(storyOf('copy')), null, 'opening saves nothing');
-      assert.deepEqual(names(), ['copy: Wren (imported)', 'wren: Wren']);
+      assert.deepEqual(names(), ['copy: Wren-2', 'wren: Wren']);
       const story = [{ id: 'one', title: 'One', blurb: 'She opens the door.', at: 1 }];
       const persisted = persistRoleplayLibraryFromCache({ ...storyOf('copy'), story });
       assert.ok(persisted, 'Story saved the session');
       upsertCharacterFromRoleplaySession(persisted.session);
-      assert.deepEqual(names(), ['copy: Wren (imported)', 'wren: Wren']);
+      assert.deepEqual(names(), ['copy: Wren-2', 'wren: Wren']);
     });
   });
 
@@ -168,7 +168,7 @@ describe('castNameKeptNote', () => {
       saveCharacterBio('copy', bio);
       assert.equal(
         castNameKeptNote('copy'),
-        ' “Wren” is another Cast’s name, so this Cast is still called “Wren (imported)”.'
+        ' “Wren” is another Cast’s name, so this Cast is still called “Wren-2”.'
       );
     });
   });

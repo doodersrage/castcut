@@ -23,6 +23,7 @@ import { PanelSkeleton } from '@/components/ui/ViewState';
 
 export type EnhancedPromptResultActionsProps = {
   compactActions: boolean;
+  queueVariant?: 'primary' | 'secondary';
   showComfyActions: boolean;
   showWorkflowSelector: boolean;
   workflowSelection: UseComfyWorkflowSelectionResult;
@@ -67,6 +68,7 @@ export type EnhancedPromptResultActionsProps = {
 
 export default function EnhancedPromptResultActions({
   compactActions,
+  queueVariant = 'primary',
   showComfyActions,
   showWorkflowSelector,
   workflowSelection,
@@ -118,7 +120,7 @@ export default function EnhancedPromptResultActions({
         {onSendComfyUi ? (
           <ToolActionRow className="gap-3">
             <Button
-              variant="primary"
+              variant={queueVariant}
               onClick={onSendComfyUi}
               data-action="send-comfyui"
               className={!queueReadinessAllowed ? 'border-[var(--tint-warning-border)]' : undefined}

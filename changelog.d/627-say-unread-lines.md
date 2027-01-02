@@ -1,0 +1,1 @@
+- Cut: when it reads lines on stills, it says afterwards which ones have no voice because it can't read the name, and whose voice was used when two people in Cast share a name (#627).

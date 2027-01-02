@@ -20,7 +20,7 @@ import {
 } from '../play/settings';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '../settings/cache';
 import { dayShortFingerprint } from './day-as-short';
-import { parkedMoments, withParkedEditsWaiting } from './parked-moments';
+import { momentsWithShotChanges, parkedMoments, withParkedEditsWaiting } from './parked-moments';
 import { normalizeSavedScenes, settleWorking } from './scenes';
 import { saveDayAsShort, type DayShortLink } from './scene-links';
 import { loadSceneScriptStore } from './scene-script-store-client';
@@ -313,12 +313,16 @@ export function writeBoardIntoShort(only?: LinkedShort): BoardWriteThrough {
     return { wrote: false, why: 'another cast' };
   const leadName = loadCharacters().find(member => member.id === castId)?.name ?? '';
   try {
-    const result = saveDayAsShort({ day, castId, leadName, link });
+    // The open Shot as its page has it: an edit not on the Shot yet counts too.
+    const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+    const scenes = normalizeSavedScenes(settleWorking(cache).scenes ?? cache.scenes);
+    const slots = momentsWithShotChanges(day, scenes, link);
+    const result = saveDayAsShort({ day: { ...day, slots }, castId, leadName, link });
     if ('error' in result) {
       shortTryFailed(castId, result.error);
       return { wrote: false, why: 'error', error: result.error };
     }
-    saveToolSettings('day', { ...result.stills, shortLink: result.link });
+    saveToolSettings('day', { ...result.stills, slots, shortLink: result.link });
     forgetSavedShorts();
     return { wrote: true, scriptId: result.scriptId };
   } catch (error) {

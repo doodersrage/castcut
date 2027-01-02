@@ -325,9 +325,13 @@ export default function MobileCaptureTool() {
             className="w-full justify-center"
             data-testid="mobile-capture-starter-film"
             onClick={() => {
-              void startStarterFilmAsking().then(result => {
-                if (result) router.push(toMobileStudioHref(result.href));
-              });
+              void startStarterFilmAsking()
+                .then(result => {
+                  if (result) router.push(toMobileStudioHref(result.href));
+                })
+                .catch(err =>
+                  setError(err instanceof Error ? err.message : 'Could not start the starter film.')
+                );
             }}
           >
             Make a starter film
@@ -363,9 +367,13 @@ export default function MobileCaptureTool() {
             className="w-full justify-center"
             data-testid="mobile-capture-starter-film"
             onClick={() => {
-              void startStarterFilmAsking().then(result => {
-                if (result) router.push(toMobileStudioHref(result.href));
-              });
+              void startStarterFilmAsking()
+                .then(result => {
+                  if (result) router.push(toMobileStudioHref(result.href));
+                })
+                .catch(err =>
+                  setError(err instanceof Error ? err.message : 'Could not start the starter film.')
+                );
             }}
           >
             Make a starter film

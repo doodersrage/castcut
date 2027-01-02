@@ -1,0 +1,1 @@
+- The same-room check compares a shot only with a shot of its own Short. Before, the first shot of a scene could be held against a picture from an earlier Short of the same script and be flagged for its room. With nothing to compare yet, What it did says so.

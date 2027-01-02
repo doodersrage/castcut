@@ -94,6 +94,7 @@ import {
   activeLook,
   applyCharacterRecord,
   characterFromPartnerStandIn,
+  uniqueCastName,
   looksOf,
   getCharacter,
   loadCharacters,
@@ -2270,7 +2271,7 @@ export function useDayPlannerToolOrchestrationCore(variant: DayEngineVariant = '
         look: standIn.look,
         filename: standIn.filename,
         imageUrl: standIn.imageUrl,
-        name,
+        name: uniqueCastName(name?.trim() || 'Day partner'),
       });
       upsertCharacter(record);
       partnerStandInRef.current = null;

@@ -50,7 +50,7 @@ import {
   stagePlayCampaignHandoff,
   type PlayCampaignStepId,
 } from '@/lib/play/campaign';
-import { CHARACTERS_UPDATED_EVENT } from '@/lib/character/os';
+import { CHARACTERS_UPDATED_EVENT, uniqueCastName } from '@/lib/character/os';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
 import { loadSettingsCache, saveSharedSettings, saveToolSettings } from '@/lib/settings/cache';
 import { DEFAULT_MOODBOARD_TOOL_CACHE, DEFAULT_ROLEPLAY_TOOL_CACHE } from '@/lib/play/settings';
@@ -281,10 +281,10 @@ export function usePlayCampaignWizardOrchestration({
     if (!portable) {
       return;
     }
-    clearLookPackShareHash();
     scheduleAfterCommit(() => {
       if (!character) {
         const made = newCastForLookPack(portable);
+        clearLookPackShareHash();
         if (!made) {
           saveLookPack(portable.pack);
           setStatus('Look pack staged — could not create a Cast character.');
@@ -314,6 +314,7 @@ export function usePlayCampaignWizardOrchestration({
         setStatus(err instanceof Error ? err.message : 'Could not import shared look pack.');
         return;
       }
+      clearLookPackShareHash();
       const entry = saved ? lookPacksOf(saved)[0] : undefined;
       saveLookPack({ ...portable.pack, characterId: character.id, source: 'saved' });
       if (entry) {
@@ -423,7 +424,7 @@ export function usePlayCampaignWizardOrchestration({
       /** Marks picked on the create form — saved before the first plate, so it shows them. */
       marks?: CastMark[];
     }) => {
-      const name = input.name.trim() || 'Untitled character';
+      const name = uniqueCastName(input.name);
       const playAs = input.referenceFile ? ('photo' as const) : undefined;
       const record = createBlankCharacter(name, input.appearance, {
         personaId: input.personaId,

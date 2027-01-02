@@ -1,6 +1,9 @@
 'use client';
 
+import StoryClearButton, { StoryClearNote } from '@/components/roleplay/StoryClearButton';
+import StoryFirstSceneNote from '@/components/roleplay/StoryFirstSceneNote';
 import StoryOwnScene from '@/components/roleplay/StoryOwnScene';
+import type { StoryFirstScene } from '@/hooks/roleplay/useStoryFirstScene';
 import type { StoryMainAction } from '@/lib/play/story-main-action';
 import StoryProgressBar from '@/components/roleplay/StoryProgressBar';
 import StoryScenePoseFigure from '@/components/roleplay/StoryScenePoseFigure';
@@ -58,6 +61,8 @@ export type RoleplayBeatOutputSectionProps = {
   filmError: string | null | undefined;
   filmGuideHref?: string | null;
   queueBlockReason?: string | null;
+  /** Whether a first scene can be written yet, and what to say when not. */
+  firstScene?: StoryFirstScene;
   content?: RoleplayContentId;
   intimateMix?: DayIntimateMix;
   onIntimateMixChange?: (next: DayIntimateMix) => void;
@@ -105,6 +110,7 @@ export default function RoleplayBeatOutputSection({
   filmError,
   filmGuideHref,
   queueBlockReason = null,
+  firstScene,
   content,
   intimateMix = 'mixed',
   onIntimateMixChange,
@@ -125,6 +131,8 @@ export default function RoleplayBeatOutputSection({
   mainAction = null,
 }: RoleplayBeatOutputSectionProps) {
   const rollBlocked = Boolean(queueBlockReason) || !bioPresent;
+  /** Also while the server is asked for a saved story. */
+  const busyScenes = busy || Boolean(firstScene?.waiting);
   const showIntimateMix =
     Boolean(onIntimateMixChange) && content != null && isRoleplayAdultContent(content);
   const mix = normalizeDayIntimateMix(intimateMix);
@@ -200,8 +208,10 @@ export default function RoleplayBeatOutputSection({
     bioPresent && !rollBlocked ? (
       <StoryOwnScene
         disabled={busy}
+        storyId={firstScene?.storyId}
+        waiting={firstScene?.waiting}
         ending={storyProgress.phase === 'finale'}
-        onPlay={onPlayScene}
+        onPlay={scene => (firstScene?.waits() ? false : onPlayScene(scene))}
       />
     ) : null;
   // The slim panel (owner's UI brief, 2026-12-11): progress, the roll, the write-in box and Undo
@@ -270,7 +280,7 @@ export default function RoleplayBeatOutputSection({
       ) : null}
       {option.has('start-over') ? (
         <div className="border-t border-[var(--border-subtle)] pt-3">
-          <Button
+          <StoryClearButton
             variant="danger-text"
             size="sm"
             disabled={busy}
@@ -282,7 +292,7 @@ export default function RoleplayBeatOutputSection({
             }}
           >
             Start the story over…
-          </Button>
+          </StoryClearButton>
           <span className="type-caption ml-2 text-[var(--text-muted)]">
             Asks first. Clears the {storyBeatCount} scene{storyBeatCount === 1 ? '' : 's'} from the
             reel.
@@ -324,7 +334,7 @@ export default function RoleplayBeatOutputSection({
             variant={mainAction === 'roll-scenes' ? 'primary' : 'secondary'}
             loading={scenesLoading}
             loadingLabel="Rolling scenes"
-            disabled={rollBlocked || busy}
+            disabled={rollBlocked || busyScenes}
             data-testid="story-roll-scenes"
             title="R"
             onClick={onRollScenes}
@@ -340,7 +350,7 @@ export default function RoleplayBeatOutputSection({
         {/* Mid-story there was no way back to the first scene: rerolling only replaced the
             next four cards. Start over is in Story options, away from Undo (item 2). */}
         {pinned.has('undo') && onUndoLastScene ? (
-          <Button
+          <StoryClearButton
             variant="ghost"
             size="sm"
             disabled={busy}
@@ -349,7 +359,7 @@ export default function RoleplayBeatOutputSection({
             onClick={onUndoLastScene}
           >
             Undo last scene
-          </Button>
+          </StoryClearButton>
         ) : null}
         {panel.options.length > 0 ? (
           <StoryOptionsToggle
@@ -360,6 +370,8 @@ export default function RoleplayBeatOutputSection({
         ) : null}
         {composer ? optionsPanel : null}
       </div>
+      {firstScene ? <StoryFirstSceneNote firstScene={firstScene} /> : null}
+      <StoryClearNote />
       {queueBlockReason ? (
         <p className="type-caption text-[var(--text-muted)]" data-testid="story-queue-block-reason">
           {queueBlockReason}
@@ -378,7 +390,7 @@ export default function RoleplayBeatOutputSection({
               selected={playingId === scene.id}
               key={scene.id}
               type="button"
-              disabled={busy}
+              disabled={busyScenes}
               onClick={() => onPlayScene(scene)}
               title={composer ? `${scene.title} (${sceneIndex + 1})` : undefined}
               data-testid="story-scene-card"

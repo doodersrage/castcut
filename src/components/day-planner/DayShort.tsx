@@ -35,6 +35,7 @@ import type { DayToolCache } from '@/lib/play/settings';
 import { DAY_LENGTH_MAX, type DaySlot, type DaySlotStill } from '@/lib/day/planner';
 import {
   ensureLinkedShortScript,
+  linkAfterAsking,
   normalizeDayShortLink,
   saveDayAsShort,
   scenePagePath,
@@ -181,8 +182,7 @@ export function useDayShort(input: {
           day: checked.asked ? latestDay : { ...toolSettings, slots, stills },
           castId,
           leadName: character?.name ?? '',
-          ...(link ? { link } : {}),
-          ...(checked.linkGone ? { linkGone: true } : {}),
+          ...linkAfterAsking(link, checked, latestDay.shortLink, castId),
           // Make the short: an episode run over the moments with no still kept — the best take by
           // its checks, a redo when it misses one, then the cut (episode-autopilot.ts).
           ...(render
