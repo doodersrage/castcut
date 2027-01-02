@@ -514,7 +514,10 @@ export function listedStoryToShow(
  * Clothes a person picked for the story: a photo or its words, which Story never puts in by itself,
  * or another kit than the one it opened with or filled in (noteStoryKitFilled).
  */
-function hasPickedClothes({ id, snapshot }: RoleplayLibrarySession): boolean {
+function hasPickedClothes({
+  id,
+  snapshot,
+}: Pick<RoleplayLibrarySession, 'id' | 'snapshot'>): boolean {
   return Boolean(
     snapshot.customGarmentImageUrl ||
     snapshot.customGarmentImageFilename ||
@@ -522,6 +525,23 @@ function hasPickedClothes({ id, snapshot }: RoleplayLibrarySession): boolean {
     (snapshot.wardrobeId &&
       openedStory?.sessionId === id &&
       snapshot.wardrobeId !== openedStory.snapshot?.wardrobeId)
+  );
+}
+
+/** Clothes picked in this draft that go as its listed story is shown instead (listedStoryToShow). */
+export function losesPickedClothes(draft: RoleplayToolCache): boolean {
+  const id = draft.activeSessionId?.trim() ?? '';
+  const listed = getRoleplayLibrarySession(id)?.snapshot;
+  return (
+    hasPickedClothes({ id, snapshot: draft }) &&
+    (
+      [
+        'customGarmentImageUrl',
+        'customGarmentImageFilename',
+        'customGarmentDescription',
+        'wardrobeId',
+      ] as const
+    ).some(field => (draft[field]?.trim() || '') !== (listed?.[field] ?? ''))
   );
 }
 

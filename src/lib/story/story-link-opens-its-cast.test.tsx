@@ -865,15 +865,37 @@ for (const [name, page] of [
       }
     });
 
-    it('a photo picked before the Cast’s real story came: its scenes stay', async () => {
-      openBrowser(await used({ told: [0, 2], lost: 2 }));
+    for (const pictures of [true, false])
+    it(`a photo picked before the Cast’s real story came to ${pictures ? 'a used' : 'a new'} browser: its scenes stay, and it is said`, async () => {
+      openBrowser(await used({ pictures, told: [0, 2], lost: 2 }));
       await linkFirst(page, async () => {
         await act(async () => story!.edit(photo('red')));
+        await until(() => getRoleplayLibrarySession('cast-lead-2') !== null, 'it is saved');
+        assert.deepEqual(getRoleplayLibrarySession('cast-lead-2')!.snapshot.story, []);
       });
       await autosave();
       await push();
       assert.deepEqual((await stories())['cast-lead-2']?.words, TOLD);
+      assert.deepEqual(
+        getRoleplayLibrarySession('cast-lead-2')!.snapshot.story?.map(beat => beat.blurb),
+        TOLD
+      );
       assert.deepEqual(shown(), TOLD);
+      assert.deepEqual(clothesOf(story!.draft), clothesOf({}));
+      assert.deepEqual(
+        [...notices.values()].filter(text => text.includes('clothes')),
+        ["Lead 2's saved story is open again. The clothes you picked meanwhile were not kept."]
+      );
+    });
+
+    it('clothes picked in Outfit for the Cast are kept with the story too', async () => {
+      await unsaved();
+      await leave();
+      await handOffOutfitPicks(photo('red'), { characterId: 'lead-2' });
+      await openLink(2);
+      await openLink(1);
+      await openLink(2);
+      assert.deepEqual(clothesOf(story!.draft), clothesOf(photo('red')));
     });
   });
 

@@ -592,6 +592,11 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       keptLocalEdits =
         withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply)) +
         (ownRecords ? 1 : 0);
+      // A story saved here meanwhile kept the whole list as it was: the server's are joined to it,
+      // one by one, as on a browser with data. Else its Cast's real one stayed out of sight (#1126).
+      mergeServerRecordListsIntoLocal({
+        roleplayLibrary: serverExtras.roleplayLibrary,
+      } as StudioExtrasPayload);
       if (heldBefore) {
         noteReplacedOnLoad(
           replacedOnLoad(localBefore, serverExtras, collectStudioExtras(), heldEdits)
