@@ -152,6 +152,7 @@ import {
   toggledCutSources,
   cutCopyKey,
   cutExtraShots,
+  cutPieceExtra,
   cutEditStamp,
   CUT_VERSIONS_LIMIT,
   deleteCutVersionPatch,
@@ -1342,18 +1343,28 @@ export function useCutRoom() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [commitEdit, shots]
   );
+  /** A key for a copy that no shot has, nor one that isn't shown. */
+  const freeCopyKey = (
+    key: string,
+    keys: readonly string[],
+    extras: readonly CutExtra[] = stateRef.current.extras
+  ) => cutCopyKey(key, new Set([...keys, ...extras.map(extra => extra.key)]));
+  const pieceOf = (key: string, copy: string) =>
+    cutPieceExtra(
+      key,
+      copy,
+      stateRef.current.extras,
+      shots.find(shot => shot.key === key)
+    );
   /** The same shot again, right after it (its own hold / trim / caption from here on). */
   const duplicate = useCallback(
     (key: string) => {
       const keys = orderNow();
-      const copy = cutCopyKey(key, new Set(keys));
-      const original = stateRef.current.extras.find(extra => extra.key === key);
-      // A copy of a copy copies the original.
-      const of = original?.kind === 'copy' ? original.of : key;
+      const copy = freeCopyKey(key, keys);
       const edits = stateRef.current.options.shotEdits;
       commitEdit(
         {
-          extras: [...stateRef.current.extras, { key: copy, kind: 'copy', of }],
+          extras: [...stateRef.current.extras, pieceOf(key, copy)],
           options: {
             ...stateRef.current.options,
             shotEdits: {
@@ -1378,15 +1389,13 @@ export function useCutRoom() {
      */
     (key: string, atSec: number, after?: Partial<CutShotEdit>) => {
       const keys = orderNow();
-      const copy = cutCopyKey(key, new Set(keys));
-      const original = stateRef.current.extras.find(extra => extra.key === key);
-      const of = original?.kind === 'copy' ? original.of : key;
+      const copy = freeCopyKey(key, keys);
       const edits = stateRef.current.options.shotEdits;
       const own = edits?.shots?.[key] ?? {};
       const at = Math.round(atSec * 10) / 10;
       commitEdit(
         {
-          extras: [...stateRef.current.extras, { key: copy, kind: 'copy', of }],
+          extras: [...stateRef.current.extras, pieceOf(key, copy)],
           options: {
             ...stateRef.current.options,
             shotEdits: {
@@ -1426,8 +1435,6 @@ export function useCutRoom() {
         return;
       }
       let keys = orderNow();
-      const original = stateRef.current.extras.find(extra => extra.key === key);
-      const of = original?.kind === 'copy' ? original.of : key;
       const edits = stateRef.current.options.shotEdits;
       const own = edits?.shots?.[key] ?? {};
       const ownSpeed = clipSpeed(own.speed);
@@ -1443,8 +1450,8 @@ export function useCutRoom() {
       };
       let after = key;
       for (const piece of pieces) {
-        const copy = cutCopyKey(key, new Set(keys));
-        extras.push({ key: copy, kind: 'copy', of });
+        const copy = freeCopyKey(key, keys, extras);
+        extras.push(pieceOf(key, copy));
         keys = orderWith(keys, copy, after);
         shotEdits[copy] = {
           ...own,

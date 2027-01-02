@@ -281,6 +281,35 @@ export function cutCopyKey(key: string, taken: ReadonlySet<string>): string {
 }
 
 /**
+ * Another piece of shot `key` (Duplicate, Split, a speed ramp), stored as `copy`. Of a shot added
+ * or made on Cut (`shown`) it is an added shot of its own: a `copy` of one never plays, and cuts
+ * saved with such a copy must stay the films they were (#1136).
+ */
+export function cutPieceExtra(
+  key: string,
+  copy: string,
+  extras: ReadonlyArray<CutExtra>,
+  shown: KeyedShot | undefined
+): CutExtra {
+  const original = extras.find(extra => extra.key === key);
+  // A copy of a copy copies the original.
+  if (!original || !shown) return { key: copy, kind: 'copy', of: key };
+  if (original.kind === 'copy') return { ...original, key: copy };
+  if (original.kind === 'media') {
+    return { ...original, key: copy, title: `${original.title} (copy)` };
+  }
+  if (original.kind !== 'bridge') return { ...original, key: copy };
+  // A bridge's piece joins no two shots.
+  return {
+    key: copy,
+    kind: 'media',
+    title: `${shown.title} (copy)`,
+    url: shown.url,
+    shotKind: 'clip',
+  };
+}
+
+/**
  * The added shots as shots: media as they are, text cards drawn by `textUrl` (a picture of the
  * card in the cut's shape), copies cloned from their original (dropped when it is gone).
  */

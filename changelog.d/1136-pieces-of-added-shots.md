@@ -1,0 +1,1 @@
+- Cut: Split, Duplicate and “Slow from here” work on shots you added or made on Cut, longer copies and new takes too; before, the new piece never showed (#1136). Cuts saved before play as they did: a piece that never showed stays hidden. To get it back, lengthen the first half and split again.
