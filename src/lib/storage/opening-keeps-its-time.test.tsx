@@ -517,6 +517,18 @@ describe('an older browser is only opened: the newer work of another one stays',
     await send();
     await holds(NEW);
   });
+  for (const page of ['Short', 'Shot', 'Shot on a phone', 'Story']) {
+    it(`${page}, clicked on before the start is over`, async () => {
+      const [older] = await twoBrowsers({ pages: [page] });
+      time += HOUR;
+      await loadIn(older);
+      touched(true);
+      await draw(page);
+      await begin();
+      await send();
+      await holds(NEW);
+    });
+  }
   it('a browser that only ever looks, opened twice with work elsewhere between', async () => {
     const [older, newer] = await twoBrowsers();
     time += HOUR;

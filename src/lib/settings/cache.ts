@@ -1917,15 +1917,6 @@ export function scrubToolCachesOnCastChange(
   );
 }
 
-/** As a load reads them: it fills in what an older version or a first save left out. */
-function asRead(shared: SharedToolSettings): SharedToolSettings {
-  const read = structuredClone(shared);
-  // The first round can add a part that the second fills in.
-  normalizeSharedSettingsInPlace(read);
-  normalizeSharedSettingsInPlace(read);
-  return read;
-}
-
 /**
  * Whether this save is no one's edit, so the settings keep their time (#716): with the current
  * time an old browser looked newer than the server only because a page was opened in it, and
@@ -1944,8 +1935,7 @@ function isNoEdit(next: SettingsCache, stored: SettingsCache): boolean {
   return (
     sameStored(next.tools, stored.tools) &&
     sameStored(next.installedPlugins ?? [], stored.installedPlugins ?? []) &&
-    (sameStored(next.shared, stored.shared) ||
-      sameStored(asRead(next.shared), asRead(stored.shared)))
+    sameStored(next.shared, stored.shared)
   );
 }
 
