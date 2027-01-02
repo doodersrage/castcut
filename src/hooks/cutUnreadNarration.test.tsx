@@ -474,4 +474,64 @@ describe('Cut reports unread narration lines (#858)', () => {
     assert.equal(notices.length, 1);
     assert.match(notices[0]!.text, /Porch/);
   });
+
+  for (const queued of [false, true]) {
+    it(`a name Cut can't read, and one two people have, are said once (${queued ? 'queued' : 'downloaded'}) (#627)`, async () => {
+      saveCharacters(
+        ['Alice', 'Matéo', 'Wren', 'Wren'].map((name, index) => ({
+          ...createBlankCharacter(`cast-${index}`),
+          id: index ? `cast-${index}` : 'cast-a',
+          name,
+        }))
+      );
+      saveToolSettings('day', { ...DEFAULT_DAY_TOOL_CACHE, stillsCharacterId: 'cast-a', slots: [], stills: [] } as never);
+      saveToolSettings('roleplay', { ...DEFAULT_ROLEPLAY_TOOL_CACHE, story: [] } as never);
+      saveToolSettings('scene', {
+        ...DEFAULT_SCENE_TOOL_CACHE,
+        characterId: 'cast-a',
+        scenes: ['Matéo says: “Hola.”', 'Wren says: “Hi.”'].map((sceneHints, index) => ({
+          id: `sc${index}`,
+          castId: 'cast-a',
+          name: `Shot ${index}`,
+          slot: { id: index ? 'afternoon' : 'morning', label: `Shot ${index}`, sceneHints },
+          takes: [{ id: `t${index}`, at: 1, status: 'completed', imageUrl: `/s${index}.png`, promptId: `p${index}` }],
+          keptTakeId: `t${index}`,
+          createdAt: index + 1,
+          updatedAt: 1,
+        })),
+      } as never);
+      saveToolSettings('cut', {
+        ...DEFAULT_CUT_TOOL_CACHE,
+        sources: ['scenes'],
+        readLines: true,
+        narrate: false,
+        widenStills: false,
+        previouslyOn: false,
+      } as never);
+      await openCut();
+      await act(async () => {
+        page.setOptions({ ...page.options, readLines: true, narrate: false, previouslyOn: false });
+      });
+      await pause(20);
+      await act(async () => {
+          if (queued) page.enqueueRender({ label: 'My film' });
+          else await page.cutMaster();
+        });
+        await pause(50);
+      assert.equal(queued ? queuedLabels.length : assembledCount, 1, `status=${page.status} error=${page.error}`);
+      assert.deepEqual(
+        readAttempts.filter(line => /^(Hi|Hola)\./.test(line)),
+        ['Hi.'],
+        JSON.stringify({ readAttempts, said: getSystemTrayMessages().map(entry => entry.text) })
+      );
+      const notices = getSystemTrayMessages();
+      assert.equal(notices.length, 1);
+      assert.equal(notices[0]!.sticky, true);
+      assert.equal(
+        notices[0]!.text,
+        '1 line of Matéo has no voice in this film: Cut can’t read the name. ' +
+          '2 of your Cast are called Wren: the lines are in the voice of the one saved last.'
+      );
+    });
+  }
 });
