@@ -47,9 +47,14 @@ export async function askForSavedStory(
     ? await pullAgain()
     : await pullNamespaceFromServerResult<StudioExtrasPayload>('studio-extras');
   if (!pulled.ok) {
-    // Storage that is off answers with an error too; then there is nothing to wait for.
+    // Storage that is off answers with an error too; then there is nothing to wait for. Nor is there
+    // for an account that may not use it (403): the server keeps no story of theirs, now or later.
     const state = await fetch('/api/storage')
-      .then(response => response.json() as Promise<{ enabled?: boolean }>)
+      .then(async response =>
+        response.status === 403
+          ? { enabled: false }
+          : ((await response.json()) as { enabled?: boolean })
+      )
       .catch(() => null);
     if (state?.enabled !== false) return 'no-answer';
     noteStoryListLoaded(0);

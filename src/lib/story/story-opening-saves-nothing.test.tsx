@@ -176,6 +176,8 @@ const answers = new Map<string, () => Response | Promise<Response>>();
 /** Another browser hasn't sent this Cast's story yet; the next load brings it. */
 let notSentYet = false;
 let storageOff = false;
+/** Each request to storage is refused with this status. */
+let refusedWith = 0;
 /** What happens to each read of the saved stories; it fails when this throws. */
 let onRead: (() => Promise<void>) | null = null;
 /** Each request takes this long once the list has this Cast's story: a load makes more then. */
@@ -343,6 +345,13 @@ function PhoneStory() {
 
 function CastPage() {
   const vm = useCastHome(CAST);
+  useEffect(() => {
+    castHome = vm;
+  });
+  return null;
+}
+function OtherCastPage() {
+  const vm = useCastHome('lead-3');
   useEffect(() => {
     castHome = vm;
   });
@@ -681,6 +690,9 @@ before(async () => {
     if (url.pathname === '/api/health') {
       return Response.json({ storage: { enabled: !storageOff }, comfyui: { ok: true } });
     }
+    if (refusedWith && url.pathname === '/api/storage') {
+      return Response.json({ error: 'Refused.' }, { status: refusedWith });
+    }
     if (storageOff && url.pathname === '/api/storage') {
       if (method === 'GET') return Response.json({ enabled: false });
       return Response.json({ error: 'Storage is off.' }, { status: 503 });
@@ -738,6 +750,7 @@ beforeEach(() => {
   answers.clear();
   notSentYet = false;
   storageOff = false;
+  refusedWith = 0;
   onRead = null;
   slowOnceListed = 0;
   lateBy = 0;
@@ -6018,5 +6031,133 @@ describe("a Cast's first scene waits until the server has said whether there is 
       assert.deepEqual(shown(), []);
       assert.ok(!waiting());
     });
+
+    const EDITED = ['edited', ...TOLD.slice(1)];
+    const editFirst = () => {
+      const [first, ...rest] = story!.story;
+      return act(async () =>
+        story!.updateToolSettings({ story: [{ ...first!, blurb: 'edited' }, ...rest] })
+      );
+    };
+    /** "Continue" on a Cast page; Story opens on that Cast. */
+    async function continueOn(castPage: () => null) {
+      await visit(createElement(castPage));
+      await act(async () => castHome!.continueRoleplay());
+    }
+
+    for (const [whose, castPage, id] of [
+      ["another Cast's", OtherCastPage, 'lead-3'],
+      ["the same Cast's", CastPage, CAST],
+    ] as const) {
+      for (const when of ['slow', 'away', 'away, and the page reloaded'] as const)
+        it(`${page}: a scene edited while the server is ${when}, then Continue on ${whose} page: the edit stays`, async () => {
+          await reloaded();
+          const reads = when === 'slow' ? heldReads() : [];
+          serverAway = when !== 'slow';
+          await visit(createElement(element));
+          await editFirst();
+          if (when === 'slow') await storySeconds(1.5);
+          else await autosave();
+          assert.equal(listed(), null, 'the save waits');
+          if (when.endsWith('reloaded')) openBrowser(await closed());
+          await continueOn(castPage);
+          onRead = null;
+          await act(async () => reads.forEach(read => read.answer()));
+          await openLink(element, id);
+          await autosave();
+          serverAway = false;
+          await load();
+          await autosave();
+          await openLink(element);
+          await autosave();
+          assert.deepEqual(shown(), EDITED, 'in Story');
+          await push();
+          assert.deepEqual(wordsOf(await onServer()), EDITED, 'on the server');
+        });
+
+      it(`${page}: an old draft, a newer scene in the list, then Continue on ${whose} page: the scene stays`, async () => {
+        openBrowser(await begin());
+        await load();
+        await openLink(element);
+        await autosave();
+        await leave();
+        const { snapshot, ...entry } = listed()!;
+        const newer = [...snapshot.story!, scene('from the other browser', 50)];
+        saveRoleplayLibrary([
+          { ...entry, updatedAt: Date.now(), snapshot: { ...snapshot, story: newer } },
+          ...loadRoleplayLibrary().filter(({ id: other }) => other !== SESSION),
+        ]);
+        await continueOn(castPage);
+        assert.deepEqual(wordsOf(listed()), [...TOLD, 'from the other browser']);
+      });
+    }
+
+    it(`${page}: a scene edited with the server away, a reload, the start lists the story, then Continue on its Cast's page`, { todo: '#921' }, async () => {
+      openBrowser(await without(await begin()));
+      // In the draft only, as left while the save waited.
+      saveToolSettings('roleplay', {
+        ...savedStory(0).snapshot,
+        story: savedStory(0).snapshot.story!.map((entry, at) => (at ? entry : { ...entry, blurb: 'edited' })),
+      });
+      await load();
+      assert.deepEqual(wordsOf(listed()), TOLD);
+      await continueOn(CastPage);
+      await openLink(element);
+      assert.deepEqual(shown(), EDITED);
+    });
+
+    it(`${page}: a scene edited with the server away, the tab closed, another browser opens another story: the edit stays`, async () => {
+      await reloaded();
+      serverAway = true;
+      await visit(createElement(element));
+      await editFirst();
+      await autosave();
+      const mine = await closed();
+      serverAway = false;
+      openBrowser();
+      await load();
+      await openLink(element, 'lead-3');
+      await act(async () => story!.updateToolSettings({ setting: 'a lighthouse' }));
+      await autosave();
+      await push();
+      await closed();
+      openBrowser(mine);
+      await load();
+      await openLink(element);
+      await autosave();
+      assert.deepEqual(shown(), EDITED);
+    });
+
+    async function playFirst() {
+      await ready();
+      writer = async () => Response.json({ prompt: 'a pier', scenes: [] });
+      await act(async () => void (await story!.playScene(CARD)));
+      await autosave();
+    }
+    it(`${page}: an account that may not use storage (403): a first scene, and Start over, without waiting`, async () => {
+      openBrowser(await without(await begin()));
+      refusedWith = 403;
+      await load();
+      await openLink(element);
+      assert.ok(!waiting());
+      assert.equal(line(), null);
+      await playFirst();
+      assert.deepEqual(shown(), [CARD.blurb]);
+      assert.deepEqual(wordsOf(listed()), [CARD.blurb], 'saved in this browser');
+      await act(async () => story!.restartStory());
+      await settled();
+      assert.deepEqual(shown(), []);
+    });
+    for (const status of [401, 500])
+      it(`${page}: storage answers ${status}: that is no answer, a first scene waits`, async () => {
+        openBrowser(await without(await begin()));
+        refusedWith = status;
+        await load();
+        await openLink(element);
+        await playFirst();
+        assert.deepEqual(shown(), []);
+        assert.ok(waiting());
+        assert.equal(line(), NO_ANSWER);
+      });
   }
 });

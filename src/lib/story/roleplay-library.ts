@@ -1001,6 +1001,18 @@ export function saveOpenStory(
   return { session, cast: saved };
 }
 
+/**
+ * Before another draft is written over the open one outside Story ("Continue" on a Cast page): what
+ * its autosave held back is listed now. One that is listed already has its edits; the draft may
+ * even be the older, so it isn't written over it.
+ */
+export function saveDraftHeldBack(draft: RoleplayToolCache): void {
+  const id = draft.activeSessionId?.trim();
+  if (!id || !hasScenes(draft.story) || newerSavedScenes(draft)) return;
+  if (hasScenes(getRoleplayLibrarySession(id)?.snapshot.story) && !waitedStories.has(id)) return;
+  saveOpenStory(draft);
+}
+
 export function deleteRoleplayLibrarySession(id: string): void {
   const key = id.trim();
   if (!key) {
