@@ -53,6 +53,15 @@ export default function ScriptTool() {
           </div>
         }
       >
+        {page.note ? (
+          <p
+            className="type-caption mb-3 text-[var(--tint-warning-text,var(--accent-text))]"
+            data-testid="script-page-note"
+            role="status"
+          >
+            {page.note}
+          </p>
+        ) : null}
         {/* A shot changed in two places: both versions, to choose (it blocks nothing here). */}
         <SceneVersionChoice
           className="mb-3"

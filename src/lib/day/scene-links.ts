@@ -18,6 +18,7 @@ import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '../play/settings';
 import {
   addScenePatch,
   nextSceneName,
+  savedShotsOf,
   normalizeSavedScenes,
   sceneFromDaySlot,
   sceneSlotOf,
@@ -109,7 +110,7 @@ export function shortMomentSceneOf(
  * "Open as Scene": the Day slot's shot (and its finished still, as the first take) as a new scene
  * of the Cast, saved and made the open scene. Null when the slot or the Cast is missing. A board
  * with a short opens the moment's own Scene instead (useDayOpenAsScene): this copy is only for a
- * board with none.
+ * board with none. Throws when the saved Shots can't be read (savedShotsOf): none is made.
  */
 export function openDaySlotAsScene(input: {
   day: DayToolCache;
@@ -119,6 +120,7 @@ export function openDaySlotAsScene(input: {
   const castId = input.castId.trim();
   if (!castId) return null;
   const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+  savedShotsOf(cache.scenes);
   const scenes = normalizeSavedScenes(cache.scenes);
   const scene = sceneFromDaySlot({
     day: input.day,
