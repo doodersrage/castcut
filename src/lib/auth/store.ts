@@ -63,6 +63,19 @@ function defaultGroupsDocument(): GroupsDocument {
   return { version: 1, groups: [] };
 }
 
+/**
+ * The last env password that matched, and the stored hash it matched. Every read of the accounts
+ * asks, several times a request, and each check holds the whole server up for its time.
+ */
+let envPasswordMatched: { password: string; hash: string } | null = null;
+
+function envPasswordApplied(password: string, hash: string): boolean {
+  if (envPasswordMatched?.password === password && envPasswordMatched.hash === hash) return true;
+  if (!verifyPassword(password, hash)) return false;
+  envPasswordMatched = { password, hash };
+  return true;
+}
+
 function syncDefaultAdminFromEnv(users: UsersDocument): UsersDocument {
   if (!isAuthExplicitlyEnabled()) {
     return users;
@@ -118,7 +131,7 @@ function syncDefaultAdminFromEnv(users: UsersDocument): UsersDocument {
   // the env password over one changed in the app (2026-10-14). envPasswordHash is the env value
   // last applied; an account from before it existed gets it once (the old behaviour, once).
   const envApplied = current.envPasswordHash
-    ? verifyPassword(password, current.envPasswordHash)
+    ? envPasswordApplied(password, current.envPasswordHash)
     : false;
   if (!envApplied) {
     const passwordHash = verifyPassword(password, current.passwordHash)

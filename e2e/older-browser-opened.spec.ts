@@ -171,11 +171,7 @@ test('an older browser that only opens Short and Shot leaves the newer work on t
       await settingsRead;
       // Past the start, and the push that follows a change.
       await admin.waitForTimeout(12_000);
-      const now = await onServer(admin);
-      // Opening Short still brings back the mood of a Short with a script: to do, in
-      // opening-keeps-its-time.test.tsx.
-      const stays = path === '/day' ? { ...NEW, mood: expect.any(String) } : NEW;
-      expect.soft(now, `after ${path} was opened`).toEqual(stays);
+      expect.soft(await onServer(admin), `after ${path} was opened`).toEqual(NEW);
       await page.close();
     }
   } finally {

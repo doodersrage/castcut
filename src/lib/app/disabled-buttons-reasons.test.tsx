@@ -34,7 +34,8 @@ const EXPECTED: Array<{ file: string; reasons: string[] }> = [
   },
   {
     file: 'QueueOrchestrationPanel.tsx',
-    reasons: ['No held Best jobs.', 'No pending jobs to poll.'],
+    // (The held jobs' own buttons are in HeldBestJobsControls; the panel's row below shows them.)
+    reasons: ['No pending jobs to poll.'],
   },
 ];
 

@@ -5,7 +5,8 @@ import { normalizeQueueQualityProfile } from './quality-profile';
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
 import { pushSystemTrayMessage } from '../app/system-tray-messages';
 
-const STORAGE_KEY = 'prompt-studio.held-max-jobs.v1';
+export const HELD_MAX_JOBS_STORAGE_KEY = 'prompt-studio.held-max-jobs.v1';
+const STORAGE_KEY = HELD_MAX_JOBS_STORAGE_KEY;
 
 export const HELD_MAX_UPDATED_EVENT = 'prompt-studio-held-max-updated';
 
@@ -307,6 +308,38 @@ export function restoreClearedHeldMaxJobs(cleared: readonly HeldMaxJob[]): 'rest
   if (merged.length > HELD_MAX_JOBS_LIMIT) return 'full';
   writeJobs(merged);
   return 'restored';
+}
+
+/**
+ * Idle only when the raw /api/health counts are strictly 0 (missing counts = not idle, #294/#1130).
+ * Never pass useSystemTrayState.queueHealth here, which defaults missing counts to 0.
+ * When a ComfyUI pool is enabled, every endpoint must also be idle (ok with 0 running, 0 pending).
+ */
+export function isRawHealthIdle(data: Record<string, unknown> | null | undefined): boolean {
+  const typed = data as
+    | {
+        comfyui?: { ok?: boolean; queuePending?: number; queueRunning?: number };
+        comfyuiPool?: {
+          enabled?: boolean;
+          endpoints?: Array<{ ok?: boolean; queuePending?: number; queueRunning?: number }>;
+        };
+      }
+    | null
+    | undefined;
+  const comfy = typed?.comfyui;
+  if (!comfy || comfy.ok !== true) return false;
+  if (comfy.queuePending !== 0 || comfy.queueRunning !== 0) return false;
+  const pool = typed?.comfyuiPool;
+  if (pool?.enabled && pool.endpoints?.length) {
+    let anyOk = false;
+    for (const ep of pool.endpoints) {
+      if (ep.ok !== true) continue;
+      anyOk = true;
+      if (ep.queuePending !== 0 || ep.queueRunning !== 0) return false;
+    }
+    if (!anyOk) return false;
+  }
+  return true;
 }
 
 /** Idle only when both counts were read as zero: missing counts are a queue not checked (#294). */

@@ -21,6 +21,10 @@ import {
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { subscribeSharedHealth, type RawHealthResponse } from '@/lib/storage/shared-health-poll';
 import { ServerJobsPageSection } from '@/components/system-tray/ServerJobsSection';
+import HeldBestJobsControls from '@/components/queue/HeldBestJobsControls';
+import { useHeldBestJobsActions } from '@/hooks/useHeldBestJobsActions';
+import { getLastHeldBestFlushError } from '@/lib/queue/flush-held-best';
+import { useHeldMaxJobs } from '@/hooks/useHeldMaxJobs';
 
 type ComfyHealth = {
   ok: boolean;
@@ -47,10 +51,21 @@ export default function MobileQueueTool() {
   const [entries, setEntries] = useState<ComfyGalleryEntry[]>([]);
   const [previews, setPreviews] = useState(0);
   const [polling, setPolling] = useState(false);
+  const [heldStatus, setHeldStatus] = useState<string | null>(null);
+  const [heldStatusError, setHeldStatusError] = useState(false);
+  const heldJobs = useHeldMaxJobs();
 
   const refresh = useCallback(() => {
     setEntries(loadComfyGallery());
   }, []);
+  const reportHeldStatus = useCallback((message: string | null, isError = false) => {
+    setHeldStatus(message);
+    setHeldStatusError(isError);
+  }, []);
+  const { holdMaxUntilIdle, flushing, toggleHoldMax, flushHeldJobs } = useHeldBestJobsActions({
+    onStatus: reportHeldStatus,
+    onFlushed: refresh,
+  });
 
   useEffect(() => {
     void initGalleryStore().then(refresh);
@@ -170,6 +185,23 @@ export default function MobileQueueTool() {
           })}
         </ul>
       )}
+
+      <HeldBestJobsControls
+        heldJobs={heldJobs}
+        holdMaxUntilIdle={holdMaxUntilIdle}
+        flushing={flushing}
+        onToggleHold={toggleHoldMax}
+        onFlush={jobs => void flushHeldJobs(jobs)}
+        onStatus={reportHeldStatus}
+        lastError={getLastHeldBestFlushError()}
+        showCount
+        onlyToggleWhenIdle
+      />
+      {heldStatus ? (
+        <p className={`text-xs ${heldStatusError ? 'ui-status-danger' : 'ui-status-success'}`}>
+          {heldStatus}
+        </p>
+      ) : null}
 
       <ServerJobsPageSection />
 
