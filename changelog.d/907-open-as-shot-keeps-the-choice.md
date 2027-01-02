@@ -1,1 +1,2 @@
 - Short: a pose, camera or clothes set on a Shot opened right after typing on its card is no longer lost (#907).
+- Short: "Render the short" and "Open as Shot" no longer make a second script when the page makes a new one while they ask the server about one that is gone (#1161).

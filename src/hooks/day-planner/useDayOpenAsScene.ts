@@ -10,6 +10,7 @@ import { loadDayBoard } from '@/lib/day/day-board-client';
 import { normalizeSavedScenes, SAVED_SHOTS_UNREADABLE } from '@/lib/day/scenes';
 import {
   ensureLinkedShortScript,
+  linkAfterAsking,
   openDaySlotAsScene,
   saveDayAsShort,
   scenePagePath,
@@ -62,8 +63,7 @@ export function useDayOpenAsScene(input: {
             day,
             castId,
             leadName,
-            link,
-            ...(checked.linkGone ? { linkGone: true } : {}),
+            ...linkAfterAsking(link, checked, day.shortLink, castId),
           });
         } catch (err) {
           setError(
