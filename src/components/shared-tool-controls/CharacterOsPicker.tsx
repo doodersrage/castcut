@@ -264,43 +264,50 @@ export default function CharacterOsPicker({
               confirm={null}
               title="Remove this Cast record (asks first)"
               onClick={async () => {
-                const name = active?.name?.trim() || 'this character';
-                const question = active
-                  ? castRemoveQuestionFor(active)
-                  : castRemoveQuestion({
-                      name,
-                      lookCount: 0,
-                      hasBible: false,
-                      hasVoice: false,
-                      hasStorySession: false,
+                try {
+                  const name = active?.name?.trim() || 'this character';
+                  const question = active
+                    ? castRemoveQuestionFor(active)
+                    : castRemoveQuestion({
+                        name,
+                        lookCount: 0,
+                        hasBible: false,
+                        hasVoice: false,
+                        hasStorySession: false,
+                      });
+                  if (!(await confirmLoss(question))) {
+                    return;
+                  }
+                  const snapshot = forgetCastWithStorySession(activeId);
+                  notePersonPickedCast();
+                  onApply({
+                    activeCharacterId: undefined,
+                    activeLookId: undefined,
+                    activeCharacterDescriptor: undefined,
+                    ipAdapterImageFilename: undefined,
+                    ipAdapterImageFilenames: undefined,
+                    ipAdapterImageUrl: undefined,
+                    ipAdapterComfyUrl: undefined,
+                    ipAdapterStrength: undefined,
+                    ipAdapterModelFilename: undefined,
+                    identityKind: undefined,
+                  });
+                  if (snapshot) {
+                    undoNotice({
+                      text: castRemoveUndoText(name),
+                      undo: () => {
+                        const restored = restoreCastWithStorySession(snapshot);
+                        if (restored && snapshot.wasActive) {
+                          notePersonPickedCast();
+                          onApply(applyCharacterRecordFresh(restored));
+                        }
+                      },
                     });
-                if (!(await confirmLoss(question))) {
-                  return;
-                }
-                const snapshot = forgetCastWithStorySession(activeId);
-                notePersonPickedCast();
-                onApply({
-                  activeCharacterId: undefined,
-                  activeLookId: undefined,
-                  activeCharacterDescriptor: undefined,
-                  ipAdapterImageFilename: undefined,
-                  ipAdapterImageFilenames: undefined,
-                  ipAdapterImageUrl: undefined,
-                  ipAdapterComfyUrl: undefined,
-                  ipAdapterStrength: undefined,
-                  ipAdapterModelFilename: undefined,
-                  identityKind: undefined,
-                });
-                if (snapshot) {
-                  undoNotice({
-                    text: castRemoveUndoText(name),
-                    undo: () => {
-                      const restored = restoreCastWithStorySession(snapshot);
-                      if (restored && snapshot.wasActive) {
-                        notePersonPickedCast();
-                        onApply(applyCharacterRecordFresh(restored));
-                      }
-                    },
+                  }
+                } catch (err) {
+                  pushAppToast({
+                    tone: 'danger',
+                    text: err instanceof Error ? err.message : 'Could not remove this Cast record.',
                   });
                 }
               }}
