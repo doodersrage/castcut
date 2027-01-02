@@ -51,6 +51,7 @@ import {
   ADULT_HELD_REGISTER_MAX,
   isStricterAdultCheck,
   adultParentLookup,
+  galleryRowAsRead,
 } from '@/lib/gallery/adult-check';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { deleteKv, kvKeyExists, kvScopeForUser, writeKv } from './kv';
@@ -446,7 +447,7 @@ function galleryRowsForHolds(owner: string): RowsForHolds {
 }
 function decodedRow(json: unknown): AdultLegacyFilmRow | null {
   try {
-    return typeof json === 'string' ? decodeJson<AdultLegacyFilmRow>(json) : null;
+    return typeof json === 'string' ? galleryRowAsRead(decodeJson<AdultLegacyFilmRow>(json)) : null;
   } catch {
     return null;
   }
@@ -2792,7 +2793,9 @@ function galleryRowById(
     .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
     .get(owner, id) as { json?: string } | undefined;
   try {
-    return typeof row?.json === 'string' ? decodeJson(row.json) : null;
+    return typeof row?.json === 'string'
+      ? galleryRowAsRead(decodeJson<AdultLegacyFilmRow & { engineId?: string }>(row.json))
+      : null;
   } catch {
     return null;
   }

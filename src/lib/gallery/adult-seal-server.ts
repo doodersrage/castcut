@@ -465,7 +465,7 @@ export type AdultHashRolloutDeps = {
 /**
  * Seal the marks on the server's Gallery rows that have no hash: once per data folder, resumable
  * (each entry's result is kept as it goes; a restart skips those). Only rows that carry their
- * file names — the server keeps held entries as text-free stubs, so those are sealed by the page
+ * file names — held entries are never read back, so those are sealed by the page
  * (the seal round, same rule). Returns null when it already ran, or when ComfyUI can't be reached
  * (tried again on the next start).
  */

@@ -1,0 +1,1 @@
+- An older picture no longer loses its saved details on the server when another browser sees it for the first time: its words, model, settings and Cast stay.

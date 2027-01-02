@@ -3,12 +3,12 @@ import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, encodeJson, getStudioDb, withStudioTransaction } from './studio-db';
 import {
   adultEntryHoldId,
-  galleryEntriesForSync,
   isGalleryEntryHidden,
   isServerRecordName,
   isStricterAdultCheck,
   pushedOverStoredRow,
   type AdultHeldMark,
+  hiddenOverStoredRow,
 } from '@/lib/gallery/adult-check';
 import { kvScopeForUser } from './kv';
 import {
@@ -61,7 +61,7 @@ export type GalleryUpsertResult = {
 export type GalleryUpsertOptions = {
   /**
    * Write rows even when their id is tombstoned. Only the adult-check hold
-   * (holdGalleryEntryOnServer) uses it: its text-free pending stub is never read back, and it
+   * (holdGalleryEntryOnServer) uses it: its pending stub is never read back, and it
    * must be there before the kept copy is written.
    */
   allowDeleted?: boolean;
@@ -86,11 +86,11 @@ function rowWriter(owner: string, now: number, existing: 'REPLACE' | 'IGNORE') {
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   );
   /** Was it written? */
-  return (entry: ComfyGalleryEntry): boolean => {
-    // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): the
-    // server keeps none of its text — only a bare stub, so its kept copies are not served
-    // (/api/gallery/media/[id]) while it is hidden. Reads never return it.
-    const kept = isGalleryEntryHidden(entry) ? galleryEntriesForSync([entry])[0] : entry;
+  return (entry: ComfyGalleryEntry, stored: ComfyGalleryEntry | null = null): boolean => {
+    // Held or withheld by the adult-appearance gate (a legacy 'unchecked' mark too): nothing of
+    // it is taken but a bare stub, and its kept copies are not served (/api/gallery/media/[id])
+    // while it is hidden. What `stored`, the row here, says of it stays. Reads never return it.
+    const kept = isGalleryEntryHidden(entry) ? hiddenOverStoredRow(entry, stored) : entry;
     const { changes } = stmt.run(
       owner,
       entry.id,
@@ -262,7 +262,7 @@ export function upsertGalleryEntries(
         continue;
       }
       recorded.push(entry);
-      store(entry);
+      store(entry, stored);
     }
     // What may not leave the app (pending, withheld, unchecked, or made from such a take): the
     // routes that send media out refuse it (adult-held.ts).
@@ -332,7 +332,7 @@ export function readGalleryEntries(owner: string): ComfyGalleryEntry[] {
  * The entry is held or withheld by the adult check (or a legacy 'unchecked' mark), in this
  * owner's rows or the shared ones: its kept copies must not be served.
  */
-/** One entry by id (null: none, or held — held rows are text-free stubs and never read back). */
+/** One entry by id (null: none, or held — held rows are never read back). */
 export function readGalleryEntryById(owner: string, id: string): ComfyGalleryEntry | null {
   const row = getStudioDb()
     .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
@@ -348,8 +348,8 @@ export function readGalleryEntryById(owner: string, id: string): ComfyGalleryEnt
 
 /**
  * The entry a kept copy is of, for its check before it leaves: the owner's row, else the shared
- * one. Null: no row of that id. 'unreadable': a row that won't decode, or a held one (a text-free
- * stub) — what it is can't be told from it.
+ * one. Null: no row of that id. 'unreadable': a row that won't decode, or a held one (never
+ * read back) — what it is can't be told from it.
  */
 export function readGalleryEntryForCheck(
   owner: string,
@@ -386,7 +386,7 @@ export type GalleryPromptRead =
   | { prompt: string }
   /** No entry for it here (not pushed from the page yet), or one without words. */
   | { why: 'missing' }
-  /** An entry for it is held or withheld by the adult check: a text-free stub. */
+  /** An entry for it is held or withheld by the adult check: never read back. */
   | { why: 'held' }
   /** A row for it can't be read (its JSON doesn't decode, or has no id): none is read past it. */
   | { why: 'unreadable' };
@@ -475,7 +475,7 @@ export function galleryEntryIdAdultMarks(owner: string, id: string): AdultHeldMa
 
 /**
  * Hold a picture on the server before its kept copy is written (an upload that needs the adult
- * check — adult-check-needed.ts): a text-free stub marked pending, so /api/gallery/media/[id]
+ * check — adult-check-needed.ts): a bare stub marked pending, so /api/gallery/media/[id]
  * refuses its copies until the browser's re-check passes it. Never replaces a row already there:
  * one that is there gets the hold alone.
  */

@@ -98,7 +98,7 @@ export type GalleryAdultCheck = {
   at: number;
 };
 
-type WithAdultCheck = { adultCheck?: GalleryAdultCheck | null; status?: string };
+export type WithAdultCheck = { adultCheck?: GalleryAdultCheck | null; status?: string };
 
 /**
  * Pending, withheld or a legacy 'unchecked' mark (withheld until re-checked — 2026-12-06): never
@@ -262,8 +262,8 @@ export function withoutHiddenGalleryEntries<T extends AdultMarked>(
 }
 
 /**
- * What a sync push sends: hidden entries go as a bare stub (id, prompt id, the mark) so the
- * server deletes any copy it holds — never their prompt, images or URLs.
+ * What a sync push sends: hidden entries go as a bare stub (id, prompt id, the mark), never with
+ * their prompt, images or URLs. The server keeps the details its own row has (hiddenOverStoredRow).
  */
 export function galleryEntriesForSync(entries: readonly ComfyGalleryEntry[]): ComfyGalleryEntry[] {
   return entries.map(entry =>
@@ -283,6 +283,43 @@ export function galleryEntriesForSync(entries: readonly ComfyGalleryEntry[]): Co
         }
       : entry
   );
+}
+
+/** Does a row say more than a stub does? */
+function hasDetails(entry: ComfyGalleryEntry): boolean {
+  return Boolean(entry.prompt?.trim() || entry.images?.length || entry.comfyUrl?.trim());
+}
+
+/**
+ * The row the server writes for a hidden entry: its stub, or, over a row that has its details, those
+ * details with the stub's mark, status and times, and the files both name. That copy may be the only
+ * one left once the browser that sent the stub is cleared. Nothing reads it while it is hidden.
+ */
+export function hiddenOverStoredRow(
+  entry: ComfyGalleryEntry,
+  stored: ComfyGalleryEntry | null
+): ComfyGalleryEntry {
+  const stub = galleryEntriesForSync([entry])[0]!;
+  if (!stored || !hasDetails(stored)) return stub;
+  const keys = [...new Set([...adultMediaKeys(stored), ...adultMediaKeys(stub)])];
+  return {
+    ...stored,
+    status: stub.status,
+    queuedAt: stub.queuedAt ?? stored.queuedAt,
+    ...(stub.completedAt ? { completedAt: stub.completedAt } : {}),
+    adultCheck: stub.adultCheck,
+    ...(keys.length ? { adultMediaKeys: keys } : {}),
+  };
+}
+
+/**
+ * A stored row as the server's own rules read it: a hidden one as its stub, whatever details are
+ * kept in it, so that it speaks for no file and no other picture.
+ */
+export function galleryRowAsRead<T extends WithAdultCheck>(row: T): T {
+  return isGalleryEntryHidden(row)
+    ? (galleryEntriesForSync([row as unknown as ComfyGalleryEntry])[0] as unknown as T)
+    : row;
 }
 
 /** A take in a job list outside the Gallery (the tray, the Queue), as that list may show it. */

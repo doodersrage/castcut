@@ -25,7 +25,7 @@
 
 import 'server-only';
 
-import { adultFileKey } from '@/lib/gallery/adult-check';
+import { adultFileKey, galleryRowAsRead, type WithAdultCheck } from '@/lib/gallery/adult-check';
 import type { ComfyFileRef } from '@/lib/sqlite/comfy-file-owners';
 import { PICTURE_CHECK_OFF_WHY, nudityReadReason, type NudityRead } from './nudity-classifier';
 import { checkedSinceUpdateText } from './nudity-model-status';
@@ -348,7 +348,7 @@ export async function listPictureCheckWaiting(
         adultCheck?: { state?: string; inherited?: boolean } | null;
       };
       try {
-        entry = JSON.parse(stored.json) as typeof entry;
+        entry = galleryRowAsRead(JSON.parse(stored.json) as WithAdultCheck & typeof entry);
       } catch {
         continue;
       }

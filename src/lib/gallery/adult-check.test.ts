@@ -199,16 +199,17 @@ describe('gallery adult check (withheld / pending entries)', () => {
       fs.rmSync(tempDir, { recursive: true, force: true });
     });
 
-    it('drops its copy when a hidden stub arrives: only a text-free stub stays, never read', () => {
+    it('keeps the details it has when a hidden stub arrives, and never reads them back', () => {
       upsertGalleryEntries('', [visible, { ...withheld, adultCheck: undefined }, unchecked]);
       assert.deepEqual(readGalleryEntries('').map(e => e.id).sort(), ['gone', 'ok']);
       upsertGalleryEntries('', galleryEntriesForSync([withheld, pending]));
       assert.deepEqual(readGalleryEntries('').map(e => e.id), ['ok']);
-      // Nothing of its text stays on the server.
+      // What it never had isn't there; what it had is (gallery-keeps-details.test.ts).
       const rows = getStudioDb().prepare('SELECT json FROM gallery_entries').all() as {
         json: string;
       }[];
-      assert.ok(rows.every(row => !/Explicit sex photo (?:gone|wait|free)|gone\.png/.test(row.json)));
+      assert.ok(rows.every(row => !/Explicit sex photo (?:wait|free)/.test(row.json)));
+      assert.ok(rows.some(row => /Explicit sex photo gone/.test(row.json)));
     });
 
     it("refuses a hidden entry's kept copies (withheld, pending, legacy unchecked), for its owner and shared rows", () => {
