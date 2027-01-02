@@ -10,8 +10,10 @@ import {
   whenBrowserStorageReady,
   writeBrowserValue,
 } from '../storage/browser-storage';
-import { broadcastScripts, registerScriptsTaker } from '../storage/tab-sync';
-import type { SettingsCache } from '../settings/cache';
+import { broadcastScripts, registerScriptsTaker, TAB_WAIT_MS } from '../storage/tab-sync';
+import type { DayToolCache } from '../play/settings';
+import { loadSettingsCache, type SettingsCache } from '../settings/cache';
+import { readSettingsAgain } from '../settings/read-again';
 import { normalizeSavedScript, type SavedScript, type ScriptsCache } from './scene-scripts';
 import {
   EMPTY_SCENE_SCRIPT_STORE,
@@ -451,6 +453,97 @@ export async function bringSceneScript(id: string): Promise<boolean | null> {
     return loadSceneScriptStore().scripts.some(entry => entry.id === id);
   } catch {
     return null;
+  }
+}
+
+/** How long the server has to answer before a Short is written. */
+const SCRIPT_ANSWER_MS = 10_000;
+
+/**
+ * `ready`: this browser has the newest copy now, or none: gone or archived there (or the server
+ * keeps none). `not read`: no answer to go by. `tab not read`: what another tab of this browser
+ * saved isn't. `changed in both`: a newer one there, and a change here that never got there.
+ * `older than its cards`: all was read, and the cards went into a newer one than there is.
+ */
+export type ServerScriptAnswer =
+  'ready' | 'not read' | 'tab not read' | 'changed in both' | 'older than its cards';
+
+/** The time of the script that a Short's cards, as stored, last went into. */
+export function shortWrittenAt(id: string): number {
+  const day = loadSettingsCache().tools?.day as unknown as DayToolCache | undefined;
+  const boards = [day, ...Object.values(day?.parkedDays ?? {})];
+  const links = boards.flatMap(board => (board?.shortLink?.scriptId === id ? board.shortLink : []));
+  return Math.max(0, ...links.map(link => link.syncedAt ?? 0));
+}
+
+/**
+ * The server's copy of one script asked for, and merged in when it is newer than this one's.
+ * `waitedFor`: cards that went into a script of this time have waited long enough for it.
+ */
+export async function askServerForScript(id: string, waitedFor = 0): Promise<ServerScriptAnswer> {
+  const find = (store: SceneScriptStore) => store.scripts.find(script => script.id === id);
+  // Deleted in this browser: nothing to ask.
+  if (loadSceneScriptStore().removedAt[id] !== undefined) return 'ready';
+  const before = find(loadSceneScriptStore());
+  const stop = new AbortController();
+  const timer = window.setTimeout(() => stop.abort(), SCRIPT_ANSWER_MS);
+  const get = (url: string) => fetch(url, { cache: 'no-store', signal: stop.signal });
+  try {
+    const response = await get(`/api/scene-scripts?id=${encodeURIComponent(id)}`);
+    let answer: { script?: unknown; removedAt?: unknown } = {};
+    let off = false;
+    if (response.status === 503) {
+      // Server storage is off, or the server is only starting: its words say which. (Its health
+      // asks other programs first, and can take longer than there is.)
+      const { error } = (await response.json()) as { error?: string };
+      off = Boolean(error?.startsWith('Server storage disabled'));
+      if (!off) return 'not read';
+    } else if (response.status === 404) {
+      // Deleted there, or never sent: the whole list knows.
+      const all = await get('/api/scene-scripts');
+      const list = (all.ok ? await all.json() : null) as SceneScriptStore | null;
+      if (!Array.isArray(list?.scripts) || find(list)) return 'not read';
+      answer = { removedAt: list.removedAt?.[id] };
+    } else {
+      if (response.ok) answer = (await response.json()) as typeof answer;
+      if (normalizeSavedScript(answer.script)?.id !== id) return 'not read';
+    }
+    // Another tab may have written that copy: its Shots are stored, its message isn't here yet.
+    // With the script alone, a scene made there for a card was made once more.
+    const tooLong = new Promise<'unread'>(done =>
+      window.setTimeout(() => done('unread'), TAB_WAIT_MS)
+    );
+    const read = await Promise.race([readSettingsAgain(), tooLong]);
+    // (`not saved`: with its settings refused here, the script and the server are the only places
+    // left for these words. They aren't held back.)
+    if (read === 'unread') return 'tab not read';
+    const store = loadSceneScriptStore();
+    // Changed here while it was asked: asked again.
+    if (find(store)?.updatedAt !== before?.updatedAt) return 'not read';
+    const merged = withServerAnswer(store, id, answer);
+    const newest = find(merged);
+    const failed = unsent.get(id);
+    const notSent = !off && Boolean(failed || onTheWay.has(id));
+    const writtenAt = shortWrittenAt(id);
+    if (newest && writtenAt > newest.updatedAt) {
+      // A change here not stored, or not sent yet: that comes first. (One the server refused is
+      // never sent by itself, so it isn't waited for.)
+      const sends = !off && (onTheWay.has(id) || (failed && !failed.refused));
+      if (read === 'kept here' || sends) return 'tab not read';
+      // Another tab's script may still be on its way here. It isn't waited for without end.
+      if (writtenAt > waitedFor) return 'older than its cards';
+    }
+    // (Archived there, it is gone from the list; `changed` doesn't tell that.)
+    if (newest?.updatedAt === before?.updatedAt) return 'ready';
+    // Newer, and a change here not stored yet kept the Shots from being read.
+    if (read === 'kept here') return 'tab not read';
+    if (notSent) return 'changed in both';
+    saveSceneScriptStore(merged);
+    return 'ready';
+  } catch {
+    return 'not read';
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

@@ -511,11 +511,48 @@ export function listedStoryToShow(
 }
 
 /**
- * A draft with no scene and just the bible Story made from its Cast: opened, nothing written. Also
- * the one made up while the Cast had none: the page still has it for a moment after Undo.
+ * Clothes a person picked for the story: a photo or its words, which Story never puts in by itself,
+ * or another kit than the one it opened with or filled in (noteStoryKitFilled).
+ */
+function hasPickedClothes({
+  id,
+  snapshot,
+}: Pick<RoleplayLibrarySession, 'id' | 'snapshot'>): boolean {
+  return Boolean(
+    snapshot.customGarmentImageUrl ||
+    snapshot.customGarmentImageFilename ||
+    snapshot.customGarmentDescription ||
+    (snapshot.wardrobeId &&
+      openedStory?.sessionId === id &&
+      snapshot.wardrobeId !== openedStory.snapshot?.wardrobeId)
+  );
+}
+
+/** Clothes picked in this draft that go as its listed story is shown instead (listedStoryToShow). */
+export function losesPickedClothes(draft: RoleplayToolCache): boolean {
+  const id = draft.activeSessionId?.trim() ?? '';
+  const listed = getRoleplayLibrarySession(id)?.snapshot;
+  return (
+    hasPickedClothes({ id, snapshot: draft }) &&
+    (
+      [
+        'customGarmentImageUrl',
+        'customGarmentImageFilename',
+        'customGarmentDescription',
+        'wardrobeId',
+      ] as const
+    ).some(field => (draft[field]?.trim() || '') !== (listed?.[field] ?? ''))
+  );
+}
+
+/**
+ * A draft with no scene, no clothes picked (#1126) and just the bible Story made from its Cast:
+ * opened, nothing written. Also the one made up while the Cast had none: the page still has it for
+ * a moment after Undo.
  */
 function isOnlyOpened(session: RoleplayLibrarySession): boolean {
   if (hasScenes(session.snapshot.story) || getRoleplayLibrarySession(session.id)) return false;
+  if (hasPickedClothes(session)) return false;
   const cast = castOfStorySession(session.id);
   const made = cast && storyMadeFromCast(cast);
   if (!made) return false;
@@ -767,6 +804,13 @@ export function noteStoryOpened(draft: RoleplayToolCache | null): void {
     sessionId: draft.activeSessionId?.trim() || undefined,
     snapshot: normalizeRoleplayLibrarySnapshot(draft),
   };
+}
+
+/** Story filled in the kit of the Cast's outfit by itself: not an edit either. */
+export function noteStoryKitFilled(sessionId: string | undefined, wardrobeId: string): void {
+  if (openedStory?.snapshot && openedStory.sessionId === sessionId) {
+    openedStory = { ...openedStory, snapshot: { ...openedStory.snapshot, wardrobeId } };
+  }
 }
 
 /**

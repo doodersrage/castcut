@@ -2,6 +2,7 @@
 
 import { isCancelledJob } from '@/lib/comfyui/queue-cancel';
 import { GALLERY_JOB_OUTCOME_LABELS, galleryJobOutcome } from '@/lib/gallery/stalled-recovery';
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { requeueComfyJobFromEntry } from '@/lib/comfyui/requeue';
 import FailedJobFixButtons from '@/components/FailedJobFixButtons';
@@ -24,12 +25,17 @@ import QueueJobTitle from '@/components/queue/QueueJobTitle';
 import { formatEta } from '@/lib/queue/eta';
 import QueueCompletedRow from '@/components/queue/QueueCompletedRow';
 import type { useQueueToolOrchestration } from '@/hooks/useQueueToolOrchestration';
-import { APP_HAS_PLAY } from '@/lib/app/profile';
+import { APP_HAS_PLAY, appHasRoute } from '@/lib/app/profile';
 import { galleryFailureSummary } from '@/lib/gallery/failure-summary';
 import { engineFamilyLabel } from '@/lib/model/files';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
 import { pushAppToast } from '@/lib/app/toast';
 import { ServerJobsPageSection } from '@/components/system-tray/ServerJobsSection';
+
+// Prompt Studio has these on its Dashboard. Held Best jobs start only where this panel is.
+const QueueOrchestrationPanel = appHasRoute('/dashboard')
+  ? null
+  : dynamic(() => import('@/components/QueueOrchestrationPanel'));
 
 const ACCENT = 'brand' as const;
 
@@ -290,6 +296,19 @@ export default function QueueToolSections({
             ))}
           </ul>
         </ToolSection>
+      ) : null}
+
+      {QueueOrchestrationPanel ? (
+        <CollapsibleSection
+          title="Queue controls"
+          summary="Hold Best jobs until ComfyUI is idle, then run or clear them."
+          defaultOpen={false}
+          // The Dashboard's own section: it stays as the person left it there.
+          persistKey="dashboard-queue-controls"
+          testId="queue-controls"
+        >
+          <QueueOrchestrationPanel compact />
+        </CollapsibleSection>
       ) : null}
 
       {isSimple ? (

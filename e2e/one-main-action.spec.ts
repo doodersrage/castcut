@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { NORA, SETTINGS, sample } from './helpers/demo-install';
+import { openFilmNumbers } from './helpers/film-numbers';
 import { seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { routeFetchRead } from './helpers/read-retry';
@@ -469,6 +470,18 @@ const noActiveCast = () => {
 };
 
 const FILM: State[] = [
+  {
+    name: 'mid-film, the numbers open: still only Continue',
+    settings: () => demo(),
+    act: async page => {
+      await openFilmNumbers(page);
+    },
+    shows: 'play-film-metrics',
+    solid: {
+      desk: { testId: 'play-campaign-continue' },
+      phone: { testId: 'play-campaign-continue' },
+    },
+  },
   {
     name: "mid-film: the Continue card's next step (Watch outlined)",
     settings: () => demo(),

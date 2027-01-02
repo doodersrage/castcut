@@ -8,6 +8,7 @@ import {
   openDaySlotSheet,
   openShortSetup,
 } from './helpers/day';
+import { openFilmNumbers } from './helpers/film-numbers';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
 import { closeOutfitSheets, openOutfitAdvanced, openOutfitClothing } from './helpers/outfit';
 import { closeStorySheets, openStoryBeatSheet, openStoryOptions } from './helpers/story';
@@ -2415,7 +2416,7 @@ test('day pose pack poses every slot, fills only empty beats, saves and clears',
   await expect(page.getByTestId('day-slot-pose-preview')).toContainText('From the beat');
 });
 
-test('dashboard shows pose match by layout and the words-first ladder', async ({ page }) => {
+test('the film numbers show pose match by layout and the words-first ladder', async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'comfy-play-metrics-v1',
@@ -2427,9 +2428,9 @@ test('dashboard shows pose match by layout and the words-first ladder', async ({
       })
     );
   });
-  await gotoStable(page, '/dashboard');
+  await gotoStable(page, '/play');
   await dismissBlockingOverlays(page);
-  const card = page.getByRole('main').getByTestId('play-film-metrics');
+  const card = await openFilmNumbers(page);
   await expect(card).toContainText('Pose match by layout', { timeout: 30_000 });
   await expect(card).toContainText('prompt now spells the pose out');
 });
@@ -2788,7 +2789,7 @@ test('queue: jobs say where they came from, batch together, and show time left',
   await expect(batch.getByTestId('queue-cancel-batch')).toBeVisible();
 });
 
-test('play metrics card appears on dashboard when metrics exist', async ({ page }) => {
+test('the film numbers are on Film, in its closed section', async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'comfy-play-metrics-v1',
@@ -2799,11 +2800,12 @@ test('play metrics card appears on dashboard when metrics exist', async ({ page 
       })
     );
   });
-  await gotoStable(page, '/dashboard');
+  await gotoStable(page, '/play');
   await dismissBlockingOverlays(page);
-  await expect(page.getByRole('main').getByTestId('play-film-metrics')).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId('play-film-numbers')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('play-film-metrics')).toHaveCount(0);
+  const numbers = await openFilmNumbers(page);
+  await expect(numbers).toContainText('First film cut');
 });
 
 test('copy share link button copies portable hash url', async ({ page, context }) => {
@@ -4607,13 +4609,14 @@ test('Create stays on Film: the first plate starts and Day, Outfit and Cast home
   );
 });
 
-test('dashboard elevates Start a film as primary studio path', async ({ page }) => {
+test('the old Dashboard address opens Film, with its one solid start', async ({ page }) => {
   await gotoStable(page, '/dashboard');
   await dismissBlockingOverlays(page);
-  await expect(page.getByRole('heading', { name: /^Dashboard$/i })).toBeVisible({
+  await expect(page).toHaveURL(/\/play/);
+  await expect(page.getByRole('heading', { name: /^Your film$/i })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByRole('link', { name: /Start a film/i }).first()).toBeVisible();
+  await expect(page.getByTestId('play-campaign-starter')).toBeVisible();
 });
 
 test('mobile studio first-class film loop tabs and desk bridge', async ({ page }) => {

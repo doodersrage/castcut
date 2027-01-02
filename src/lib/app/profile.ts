@@ -32,12 +32,15 @@ const PLAY_ROUTE_PREFIXES = [
 /**
  * Prompt Studio's pages (its repo's src/studio-app): Castcut does not serve them. "/" there is
  * Generate; in Castcut "/" is a redirect to Film. Keep in step when Prompt Studio adds a page.
+ * /dashboard is in the shared code: in Castcut its parts are on Film and Queue, and its address
+ * leads there (moved-routes.ts, src/proxy.ts).
  */
 export const STUDIO_ONLY_ROUTES = [
   '/',
   '/audio',
   '/background',
   '/controlnet',
+  '/dashboard',
   '/fantasy',
   '/format',
   '/image-prompt',

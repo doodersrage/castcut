@@ -27,7 +27,7 @@ describe('the More menu’s tools', () => {
     };
     const { tools, pinned } = moreMenuTools(openablePages([], may), ['/compose', '/video', '/settings']);
     assert.deepEqual(hrefs(pinned), ['/video']);
-    for (const href of ['/compose', '/inpaint', '/refine', '/dashboard', '/character']) {
+    for (const href of ['/compose', '/inpaint', '/refine', '/character']) {
       assert.ok(catalog.includes(href), href);
       assert.equal(hrefs(tools).includes(href), false, href);
     }

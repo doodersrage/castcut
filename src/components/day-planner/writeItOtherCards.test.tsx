@@ -29,6 +29,7 @@ import { flushBrowserStorageNow, resetBrowserStorageCache } from '@/lib/storage/
 import ShortScriptWatcher from '@/components/play/ShortScriptWatcher';
 import { useDayShortSync } from './useDayShortSync';
 import { useShortDialogue } from './useShortDialogue';
+import { scriptsNotOnServer } from '@/lib/day/__tests__/scripts-not-on-server';
 
 const router = { push() {}, replace() {}, prefetch() {} };
 mock.module('next/navigation', {
@@ -235,7 +236,8 @@ describe('"Write it" while the cards are typed on', () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const { pathname } = new URL(String(input), 'http://localhost');
-      if (pathname !== '/api/script-episode') return Response.json({ ok: true });
+      if (pathname !== '/api/script-episode')
+        return scriptsNotOnServer(input, init) ?? Response.json({ ok: true });
       const body = JSON.parse(String(init?.body)) as { step?: string; index?: number };
       if (body.step !== 'scene') return Response.json({ error: 'not now' }, { status: 500 });
       written.push(body.index!);

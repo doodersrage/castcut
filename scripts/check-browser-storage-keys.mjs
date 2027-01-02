@@ -82,6 +82,10 @@ export const BASELINE = [
     file: 'src/lib/comfyui/comfy-input-references-client.ts',
     reason: 'scans every localStorage and sessionStorage value for ComfyUI input names',
   },
+  {
+    file: 'src/lib/settings/read-again.ts',
+    reason: 'looks at the save times of its KEYS, the listed settings rows, in one go',
+  },
 ];
 
 /**

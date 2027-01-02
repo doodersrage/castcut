@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { e2eCredentials, ensureAuthenticated } from './helpers/auth';
 import { apiPost } from './helpers/read-retry';
+import { openFilmNumbers } from './helpers/film-numbers';
 import { seedGalleryFixture } from './helpers/gallery';
 import { putAppKv, seedSettingsCacheOnNextLoad } from './helpers/idb';
 import { gotoStable, waitForHydrated } from './helpers/navigation';
@@ -173,7 +174,7 @@ test.describe('Play dogfood glue', () => {
     await ensureAuthenticated(page);
   });
 
-  test('dashboard metrics empty state points at Play and Heal', async ({ page }) => {
+  test('a new person: no numbers yet, Film has the start and the setup', async ({ page }) => {
     await page.addInitScript(() => {
       try {
         localStorage.removeItem('comfy-play-metrics-v1');
@@ -183,7 +184,7 @@ test.describe('Play dogfood glue', () => {
         // ignore
       }
     });
-    await gotoStable(page, '/dashboard');
+    await gotoStable(page, '/play');
     await dismissBlockingOverlays(page);
     await page.evaluate(() => {
       try {
@@ -196,17 +197,14 @@ test.describe('Play dogfood glue', () => {
     });
     await page.reload();
     await dismissBlockingOverlays(page);
-    const metrics = page.getByRole('main').getByTestId('play-film-metrics');
-    await expect(metrics).toBeVisible({ timeout: 30_000 });
+    const metrics = await openFilmNumbers(page);
     await expect(metrics.getByTestId('play-metrics-empty')).toBeVisible();
-    const emptyPlayCta = metrics
-      .getByTestId('play-empty-start')
-      .or(metrics.getByTestId('play-next-cta'));
-    await expect(emptyPlayCta.first()).toBeVisible();
-    await expect(emptyPlayCta.first()).toHaveAttribute('href', '/play');
-    // Funnel chips only render once a campaign/funnel event exists.
-    await expect(metrics.getByTestId('play-funnel-steps')).toHaveCount(0);
-    await expect(metrics.getByTestId('play-metrics-heal')).toBeVisible();
+    // The start and the setup are the page's own; the numbers only count.
+    await expect(metrics.getByTestId('play-next-cta')).toHaveCount(0);
+    await expect(metrics.getByTestId('play-funnel-stall')).toHaveCount(0);
+    await expect(page.getByTestId('play-campaign-starter')).toBeVisible();
+    await expect(page.getByTestId('film-setup-heal')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('film-setup-models')).toBeVisible();
   });
 
   test('seeded still + campaign metrics CTA resumes Day cut path', async ({ page }) => {
@@ -240,7 +238,7 @@ test.describe('Play dogfood glue', () => {
         // ignore
       }
     });
-    await gotoStable(page, '/dashboard');
+    await gotoStable(page, '/play');
     await dismissBlockingOverlays(page);
     await page.evaluate(() => {
       try {
@@ -274,10 +272,9 @@ test.describe('Play dogfood glue', () => {
     });
     await page.reload();
     await dismissBlockingOverlays(page);
-    const metrics = page.getByRole('main').getByTestId('play-film-metrics');
-    await expect(metrics).toBeVisible({ timeout: 30_000 });
-    await expect(metrics.getByTestId('play-next-cta')).toBeVisible({ timeout: 15_000 });
-    await expect(metrics.getByTestId('play-funnel-step-day')).toHaveAttribute('data-active', 'true');
+    const metrics = await openFilmNumbers(page);
+    // The next step and the steps are Film's own.
+    await expect(page.getByTestId('play-steps-row-day').or(page.getByTestId('play-campaign-step-day')).first()).toHaveAttribute('data-state', 'current');
     await expect(metrics.getByTestId('play-funnel-stall')).toBeVisible();
     await expect(metrics.getByTestId('play-funnel-stall')).toHaveAttribute('data-stall-step', 'cut');
     await expect(metrics.getByTestId('play-stall-cta')).toBeVisible();
@@ -436,10 +433,9 @@ test.describe('Play dogfood glue', () => {
       void download.cancel().catch(() => undefined);
     });
 
-    await gotoStable(page, '/dashboard');
+    await gotoStable(page, '/play');
     await dismissBlockingOverlays(page);
-    const metrics = page.getByRole('main').getByTestId('play-film-metrics');
-    await expect(metrics).toBeVisible({ timeout: 30_000 });
+    const metrics = await openFilmNumbers(page);
     await expect(metrics.getByTestId('play-funnel-stall')).toBeVisible();
     await expect(metrics.getByTestId('play-funnel-stall')).toHaveAttribute('data-stall-step', 'cut');
     await expect(metrics.getByTestId('play-stall-cta')).toBeVisible();
@@ -512,7 +508,7 @@ test.describe('Play dogfood glue', () => {
         ? route.fulfill({ json: { ok: true } })
         : route.fulfill({ json: { data: null } })
     );
-    await gotoStable(page, '/dashboard');
+    await gotoStable(page, '/play');
     await page.goto('/manifest.json');
     const notSaved = {
       version: 1,
@@ -544,10 +540,11 @@ test.describe('Play dogfood glue', () => {
       },
     });
 
-    await gotoStable(page, '/dashboard');
+    await gotoStable(page, '/play');
     await dismissBlockingOverlays(page);
     // The reset held after the reload, in both stores, before the CTA is read.
     await expect.poll(() => storedSaveToCast(page), { timeout: 15_000 }).toEqual({ idb: 0, ls: 0 });
+    await openFilmNumbers(page);
     await expect(page.getByTestId('play-next-cta')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('play-next-cta')).toContainText(/Save film to Cast/i);
     // Look pack deep-links enrich Day with from=look + wardrobe when a pack is staged.
