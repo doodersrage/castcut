@@ -241,6 +241,8 @@ before(async () => {
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
   globalThis.fetch = serve as typeof fetch;
+  // Play's own clean-up when the Cast changes (cast-change.ts), as the app registers it.
+  await import('@/lib/play/features');
   const episode = await import('@/lib/day/episode-run');
   mock.module('@/lib/day/episode-run', {
     namedExports: {
