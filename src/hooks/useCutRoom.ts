@@ -226,8 +226,10 @@ import {
   queueLabelWithUnread,
   renderNarrationLine,
   renderSpokenLine,
+  sayCutLineReport,
   sayUnreadNarration,
 } from '@/lib/film/narration-client';
+import { reportCutLines, type CutLineReport } from '@/lib/film/cut-line-report';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
 import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
@@ -3629,6 +3631,8 @@ export function useCutRoom() {
         const gaveVoices: string[] = [];
         // Lines that came back too short for their words (a voice cut off): named to listen to.
         const cutShortLines: string[] = [];
+        // Lines of a name Cut can't read, or read in another voice: said once the film is made.
+        let lineReport: CutLineReport | undefined;
         // Read the lines on stills (Part 19): a still's line in its speaker's voice — the lead's
         // own, the other person's by name from the Cast — and the still held for it.
         if (cutOptions.readLines === true) {
@@ -3639,6 +3643,7 @@ export function useCutRoom() {
             people,
           };
           const speakerOf = (said: StillLine) => cutSpeakerOf(said, speakers);
+          lineReport = reportCutLines(picked, people);
           // A Cast member with no voice gets a base voice first — one introduction line on their
           // own seed, kept as their voice like an audition — or every line is someone new.
           const unvoiced = new Map<string, NonNullable<ReturnType<typeof speakerOf>>>();
@@ -4013,6 +4018,7 @@ export function useCutRoom() {
             label: queueLabelWithUnread(queueAs, unreadNarration),
           });
           sayUnreadNarration(unreadNarration, true);
+          sayCutLineReport(lineReport);
           sayNarrationNotKept(shared.activeCharacterId, notKept, true);
           setStatus(
             `${queueAs} is in the render queue — it renders on the server, so this page can be closed; it waits there to download.`
@@ -4022,6 +4028,7 @@ export function useCutRoom() {
         }
         const result = await assembleAndStampFilm(assembleInput);
         sayUnreadNarration(unreadNarration, true);
+        sayCutLineReport(lineReport);
         sayNarrationNotKept(shared.activeCharacterId, notKept, true);
         downloadFilmBlob(result.blob, result.filename);
         if (result.stemsZip) {

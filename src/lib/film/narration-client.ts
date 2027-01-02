@@ -1,5 +1,6 @@
 'use client';
 
+import { cutLineReportText, type CutLineReport } from './cut-line-report';
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 
 type NarrationLineInput = {
@@ -83,6 +84,19 @@ export function sayUnreadNarration(unread: string[], inFilm: boolean): void {
     tone: 'warning',
     always: true,
     ttlMs: 0,
+  });
+}
+
+/** Says which lines on stills have no voice, or someone else's, once the film is made (#627). */
+export function sayCutLineReport(report: CutLineReport | undefined): void {
+  const text = report && cutLineReportText(report);
+  if (!text) return;
+  const wrong = report.silent.length > 0 || report.otherVoice.length > 0;
+  pushSystemTrayMessage({
+    text,
+    // Two people of one name is only good to know: it goes by itself.
+    ...(wrong ? { tone: 'warning' as const, ttlMs: 0 } : { tone: 'info' as const }),
+    always: true,
   });
 }
 
