@@ -51,10 +51,8 @@ describe('what an encode left out', { skip: !ffmpeg && 'no ffmpeg' }, () => {
     const shots = Array.from({ length: 34 }, (_, at) =>
       shot(at === 2 || at === 33 ? GONE : at === 3 || at === 32 ? url : undefined)
     );
-    const film = await encodeFilmLongFormServer(shots, { logo: { url } });
+    const film = await encodeFilmLongFormServer(shots, { logo: { url }, resolution: '720p' });
     assert.deepEqual(film.leftOut, { overlays: [2, 33] });
-    const gone = await encodeFilmLongFormServer(shots, { logo: { url: GONE } });
-    assert.deepEqual(gone.leftOut, { overlays: [2, 33], logo: 'unread' });
   });
 
   it('a long film has its logo from the first piece to the last (#772)', async () => {
@@ -66,7 +64,7 @@ describe('what an encode left out', { skip: !ffmpeg && 'no ffmpeg' }, () => {
         .toBuffer()
     ).toString('base64')}`;
     const shots = Array.from({ length: 34 }, () => shot());
-    const film = await encodeFilmLongFormServer(shots, { logo: { url: red, corner: 'tl' } });
+    const film = await encodeFilmLongFormServer(shots, { logo: { url: red, corner: 'tl' }, resolution: '720p' });
     assert.equal(film.leftOut, undefined);
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'castcut-long-logo-'));
     try {
@@ -101,8 +99,8 @@ describe('what an encode left out', { skip: !ffmpeg && 'no ffmpeg' }, () => {
     await assert.rejects(encodeFilmPlaylistServer([shot()], options), /music couldn’t be read/);
     labels.length = 0;
     const long = Array.from({ length: 34 }, () => shot());
-    await assert.rejects(encodeFilmLongFormServer(long, options), /music couldn’t be read/);
-    assert.equal(labels.some(label => /Encoding/.test(label)), false, 'before any piece is made');
+    await assert.rejects(encodeFilmLongFormServer(long, { ...options, matchShots: true }), /music couldn’t be read/);
+    assert.deepEqual(labels, ['Fetching audio bed…'], 'before any shot is read or piece made');
   });
 
   it('sounds and narration that can’t be read are counted, short and long (#773)', async () => {
@@ -117,8 +115,12 @@ describe('what an encode left out', { skip: !ffmpeg && 'no ffmpeg' }, () => {
       Array.from({ length }, (_, i) => ({ ...shot(), ...(i === at ? { narrationUrl: bad } : {}) }));
     const short = await encodeFilmPlaylistServer(film(2, 1), { sound });
     assert.deepEqual(short.leftOut, { overlays: [], sounds: 2, lines: 1 });
-    const long = await encodeFilmLongFormServer(film(34, 33), { sound });
-    assert.deepEqual(long.leftOut, { overlays: [], sounds: 2, lines: 1 });
+    const long = await encodeFilmLongFormServer(film(34, 33), {
+      sound,
+      logo: { url: GONE },
+      resolution: '720p',
+    });
+    assert.deepEqual(long.leftOut, { overlays: [], logo: 'unread', sounds: 2, lines: 1 });
   });
 
   it('is said in words', () => {

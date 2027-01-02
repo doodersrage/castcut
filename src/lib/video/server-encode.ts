@@ -2734,6 +2734,15 @@ export async function encodeFilmLongFormServer(
   const progress = (from: number, to: number) => (ratio: number, label: string) =>
     options.onProgress?.(from + (to - from) * ratio, label);
   try {
+    // Read before anything else: a film whose music is gone stops here, not after its pieces are made.
+    const musicUrl = options.audioBedUrl?.trim();
+    let bed: string | null = null;
+    if (musicUrl) {
+      options.onProgress?.(0, 'Fetching audio bed…');
+      bed = path.join(/* turbopackIgnore: true */ workDir, 'bed.audio');
+      const fetched = await fetchMusic(musicUrl, requestOrigin, options.userId);
+      await fs.writeFile(/* turbopackIgnore: true */ bed, fetched.buffer);
+    }
     // Match shots: every shot's colour read first, so each piece is matched to the whole film
     // (one reference, as the monitor has it), not to its own 30 shots.
     let filmStats: Array<ShotColourStats | null> | null = null;
@@ -2771,15 +2780,6 @@ export async function encodeFilmLongFormServer(
     let leadOffsetSec = 0;
     let smoothKept = 0;
     const leftOut: FilmLeftOut = { overlays: [] };
-    // Read before the pieces: a film whose music is gone stops here, not after they're all made.
-    const musicUrl = options.audioBedUrl?.trim();
-    let bed: string | null = null;
-    if (musicUrl) {
-      options.onProgress?.(0.02, 'Fetching audio bed…');
-      bed = path.join(/* turbopackIgnore: true */ workDir, 'bed.audio');
-      const fetched = await fetchMusic(musicUrl, requestOrigin, options.userId);
-      await fs.writeFile(/* turbopackIgnore: true */ bed, fetched.buffer);
-    }
     // Each piece draws the logo. Read once, so that every piece has it or none has.
     const logo = options.logo?.url?.trim()
       ? await logoForPieces(options.logo.url.trim(), requestOrigin, options.userId)
