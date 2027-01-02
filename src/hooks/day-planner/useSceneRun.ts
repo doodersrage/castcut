@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  describePageRunFallbacks,
+  readCastcutFallbackSnapshot,
+  withinFallbackTimeout,
+} from '@/lib/castcut/page-run-fallbacks';
 import { isOversizedRunBundleMessage } from '@/lib/day/run-bundle-size';
 import {
   claimRunLock,
@@ -79,7 +84,7 @@ import {
 import { withRunHeldTakes, type TakesHeld } from '@/lib/day/keep-held';
 import { checkNotRun, type CheckNotRun } from '@/lib/gallery/play-checks';
 import type { LlmFallbackReason } from '@/lib/llm/fallback-tally';
-import { SCENE_TAKE_NOTE_MAX, takeClipRejected } from '@/lib/day/scenes';
+import { SAVED_SHOTS_UNREADABLE, SCENE_TAKE_NOTE_MAX, takeClipRejected } from '@/lib/day/scenes';
 import { normalizeSpokenLine } from '@/lib/video/ltx25-renderer';
 import { sharedLlmRequestBody } from '@/lib/llm/request-options';
 import {
@@ -580,7 +585,12 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
         );
         return true;
       }
-      pageRef.current.keepTake(pick.take.id, 'run');
+      // Not saved: not said to be kept — the loop pauses the run with why.
+      if (!pageRef.current.keepTake(pick.take.id, 'run')) {
+        throw new Error(
+          pageRef.current.active ? SAVED_SHOTS_UNREADABLE : 'the shot was not open to keep its take'
+        );
+      }
       await until(() => pageRef.current.active?.keptTakeId === pick.take.id, OPEN_TIMEOUT_MS);
       run = { ...(runRef.current ?? run), attempts: { ...(run.attempts ?? {}), [sceneId]: tries } };
       // No check recorded on the kept take: said, not counted as passed. A 2026-11-11 run kept
@@ -648,6 +658,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       return;
     }
     setLooping(true);
+    // Start reading fallback counts without holding up the run (#606).
+    const fallbacksBeforePromise = readCastcutFallbackSnapshot();
     // Renewed while it renders; a tab that dies lets it go stale (RUN_LOCK_FRESH_MS, and the
     // server's lease RUN_LEASE_FRESH_MS). A lease taken over meanwhile (this one stalled past it)
     // stops this loop: the other renderer has the run.
@@ -715,7 +727,25 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
                 : run.animatePreviews
                   ? 'every preview in it has been animated'
                   : 'every shot in it has had its take';
-          save(withRunLog({ ...run, state: 'done' }, { at: Date.now(), event: 'done', detail }));
+          const [fallbacksBefore, fallbacksAfter] = await Promise.all([
+            withinFallbackTimeout(fallbacksBeforePromise),
+            readCastcutFallbackSnapshot(),
+          ]);
+          const latest = runRef.current;
+          if (!latest || latest.id !== run.id || latest.state !== 'running') {
+            return;
+          }
+          const fallbackLine = describePageRunFallbacks(fallbacksBefore, fallbacksAfter);
+          save(
+            withRunLog(
+              { ...latest, state: 'done' },
+              {
+                at: Date.now(),
+                event: 'done',
+                detail: fallbackLine ? `${detail} — ${fallbackLine}` : detail,
+              }
+            )
+          );
           return;
         }
         const sceneId = step.sceneId;

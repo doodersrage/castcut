@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import {
   cutRenderDownloadUrl,
   cutRenderKeptUntil,
@@ -101,15 +102,12 @@ export default function CutRenderQueue({
             + {profile.label}
           </Button>
         ))}
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          data-testid="cut-queue-prores"
+        <CardAction
+          label="+ ProRes master"
+          disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+          testId="cut-queue-prores"
           onClick={() => onQueue({ label: 'ProRes master', master: true })}
-        >
-          + ProRes master
-        </Button>
+        />
         <Button
           size="sm"
           variant="ghost"

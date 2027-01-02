@@ -318,7 +318,9 @@ export function withBridgeJoins(ordered: KeyedShot[]): KeyedShot[] {
     const join = bridge.bridgeJoin;
     if (!join) return;
     const before = out[index - 1];
-    if (before?.key === join.from && asMade(before)) {
+    // A later piece of a split bridge doesn't start on `from`'s frame.
+    const laterPiece = /~\d+$/.test(bridge.key) && (bridge.trimStartSec ?? 0) > 0;
+    if (before?.key === join.from && asMade(before) && !laterPiece) {
       before.trimEndSec = joinFrameEndSec(join);
       before.chainOut = true;
       bridge.chainIn = true;

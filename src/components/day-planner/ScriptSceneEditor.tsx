@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, MainButton, StepButton } from '@/components/ui/clickables';
 import { chooseAction } from '@/components/ui/ConfirmDialog';
 import { FieldError, FieldLabel, TextInput } from '@/components/ui/Field';
 import { confirmLoss } from '@/components/ui/confirm-loss';
@@ -211,15 +211,22 @@ export default function ScriptSceneEditor({
                 if (event.key === 'Enter') void rewrite();
               }}
             />
-            <Button
+            <StepButton
               size="sm"
-              variant="secondary"
-              disabled={busy || !instruction.trim()}
-              data-testid="script-scene-rewrite"
+              loading={busy}
+              loadingLabel="Rewriting…"
+              disabledReason={
+                busy
+                  ? 'Wait for the rewrite to finish.'
+                  : !instruction.trim()
+                    ? 'Write what to change first.'
+                    : null
+              }
+              testId="script-scene-rewrite"
               onClick={() => void rewrite()}
             >
-              {busy ? 'Rewriting…' : 'Rewrite this scene'}
-            </Button>
+              Rewrite this scene
+            </StepButton>
           </div>
         </div>
       ) : null}
@@ -272,15 +279,22 @@ export default function ScriptSceneEditor({
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <MainButton
           size="sm"
-          variant="primary"
-          disabled={busy || !changed || !draft.trim()}
-          data-testid="script-scene-save"
+          disabledReason={
+            busy
+              ? 'Wait for the rewrite to finish.'
+              : !draft.trim()
+                ? 'Write the scene first.'
+                : !changed
+                  ? 'Edit the scene first.'
+                  : null
+          }
+          testId="script-scene-save"
           onClick={() => save(base)}
         >
           Save the scene
-        </Button>
+        </MainButton>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
           Cancel
         </Button>

@@ -87,7 +87,7 @@ import { parseScript, type ParsedScript, type ScriptScene } from '@/lib/script/p
 import { resolveSpeakers, speakerKey, type ScriptCastMember } from '@/lib/day/script-cast';
 import { castVoiceOf } from '@/lib/cast/voice';
 import { membersToVoice, voiceGivenNoteFor, voicesWaitBeforeRun } from '@/lib/cast/voice-given';
-import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { normalizeSavedScenes, SAVED_SHOTS_UNREADABLE, savedShotsOf } from '@/lib/day/scenes';
 import { giveBaseVoices } from '@/lib/film/base-voices-client';
 import { useLocations } from '@/components/location/useLocations';
 import type { SavedScript } from '@/lib/day/scene-scripts';
@@ -102,6 +102,7 @@ import {
   getCharacter,
   loadCharacters,
   upsertCharacter,
+  uniqueCastName,
 } from '@/lib/character/os';
 import { syncSharedIdentityToCast } from '@/lib/character/identity';
 import type { CharacterAppearanceFormDraft } from '@/lib/character/appearance';
@@ -722,7 +723,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         // A supporting part, with the script it came from (Cast brief item 5): the Cast grid
         // keeps it off the leads, and pickers list it with this script's film.
         const record = {
-          ...createBlankCharacter(name, data.draft),
+          ...createBlankCharacter(uniqueCastName(name), data.draft),
           ...supportingPartFields(now),
         };
         upsertCharacter(record);
@@ -917,10 +918,13 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
           ]
             .filter(Boolean)
             .join(' · ')
-        : null
+        : notPreparedWhy(script)
     );
     return result;
   };
+  /** Why prepareRun made nothing of this Cast's script: the saved Shots can't be read. */
+  const notPreparedWhy = (script: SavedScript) =>
+    script.castId === castId ? SAVED_SHOTS_UNREADABLE : null;
 
   /** The Cast as it is now (members made since the page drew included), as Who's who reads it. */
   const castNow = (): ScriptCastMember[] =>
@@ -954,6 +958,8 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       if (!stored) throw new Error(`“${script.name}” was deleted or archived`);
       return stored;
     };
+    // Nothing could be made of them at the end: said before anyone is cast.
+    savedShotsOf(loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes);
     let parsed = parseScript(now().source);
     const speakers = () =>
       resolveSpeakers(
@@ -1097,7 +1103,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
     ];
     setAutopilotNote('Making the shots…');
     const result = prepareFor(now(), parsed);
-    if (!result?.run) throw new Error('the run could not be prepared');
+    if (!result?.run) throw new Error(notPreparedWhy(script) ?? 'the run could not be prepared');
     const started = autopilotRun(result.run, pilot, notes);
     onStartRun?.(started, { wideStills: pilot.wideStills !== false });
     return { started, notes };
@@ -1114,7 +1120,9 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
       ...notes,
     ].join(' ');
   const stoppedNote = (error: unknown) =>
-    `The autopilot stopped: ${error instanceof Error ? error.message : 'something went wrong'} — go on by hand from here.`;
+    error instanceof Error && error.message === SAVED_SHOTS_UNREADABLE
+      ? `The autopilot stopped: ${SAVED_SHOTS_UNREADABLE}`
+      : `The autopilot stopped: ${error instanceof Error ? error.message : 'something went wrong'} — go on by hand from here.`;
   /** How long the steps before the run take, as the page says it while they go. */
   const keepOpenRef = useRef('');
 

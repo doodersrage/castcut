@@ -34,15 +34,19 @@ export type SyncStatus = {
 
 const STORAGE_KEY = 'comfy-prompt-sync-status-v1';
 let status: SyncStatus | null = null;
+/** The status as the last page left it: this page's own start writes over it. */
+let atOpening: SyncStatus = {};
 const listeners = new Set<() => void>();
 
 function load(): SyncStatus {
   if (status) return status;
   status = {};
+  atOpening = {};
   try {
     const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as SyncStatus) : null;
     if (parsed && typeof parsed === 'object') {
+      atOpening = parsed;
       // A push scheduled by a page that has since closed is not waiting any more, and that
       // page's failed pull is not this page's.
       status = { ...parsed, pending: false, startOver: undefined };
@@ -118,6 +122,19 @@ export function startPhase(): 'waiting' | 'done' | 'failed' {
   return load().pullFailedAt === undefined ? 'done' : 'failed';
 }
 
+/**
+ * Whether settings saved at `updatedAt` may hold changes the server never got: saved after this
+ * browser last sent or read anything, or their last send failed. Also when it can't tell.
+ */
+export function mayHoldUnsentSettings(updatedAt: number): boolean {
+  load();
+  const { lastPushAt = 0, lastPullAt = 0, failed } = atOpening;
+  return (
+    updatedAt > Math.max(lastPushAt, lastPullAt) ||
+    Boolean(failed?.namespaces.includes('settings-cache'))
+  );
+}
+
 /** What this page's start replaced (#411); null: nothing. */
 export function noteReplacedOnLoad(replaced: SyncStatus['replacedOnLoad'] | null): void {
   if (!replaced && load().replacedOnLoad === undefined) return;
@@ -144,8 +161,9 @@ export function subscribeSyncStatus(listener: () => void): () => void {
 }
 
 /** Test hook. */
-export function resetSyncStatus(): void {
-  status = {};
+export function resetSyncStatus({ asNewPage = false } = {}): void {
+  status = asNewPage ? null : {};
+  atOpening = {};
 }
 
 const NAMESPACE_LABELS: Partial<Record<StorageNamespace, string>> = {

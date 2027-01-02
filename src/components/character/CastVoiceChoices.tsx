@@ -255,15 +255,14 @@ export function CastVoiceAuditions({ choices }: { choices: CastVoiceChoicesState
                 src={`${item.url}#t=0.1`}
                 className="aspect-[3/4] max-h-72 w-full rounded-[var(--radius-md)] bg-black object-contain"
               />
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={choices.busy}
-                data-testid={`cast-voice-keep-${item.index}`}
+                disabledReason={choices.busy ? 'Wait for the voice step to finish.' : null}
+                testId={`cast-voice-keep-${item.index}`}
                 onClick={() => void choices.keep(item.url!)}
               >
                 Use this voice
-              </Button>
+              </StepButton>
             </>
           ) : item.error ? (
             <p className="type-caption text-[var(--tint-danger-text)]" role="alert">

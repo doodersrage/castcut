@@ -186,11 +186,16 @@ export default function SetupReadinessBanner({
               setMessage(null);
               void runHealAndReady({
                 onProgress: progress => setMessage(progress.message),
-              }).then(result => {
-                setBusy(false);
-                setMessage(result.message);
-                setComfyOk(result.comfyOk);
-              });
+              })
+                .then(result => {
+                  setBusy(false);
+                  setMessage(result.message);
+                  setComfyOk(result.comfyOk);
+                })
+                .catch(error => {
+                  setBusy(false);
+                  setMessage(error instanceof Error ? error.message : 'Heal & ready failed.');
+                });
             }}
           >
             {HEAL_READY_LABEL}

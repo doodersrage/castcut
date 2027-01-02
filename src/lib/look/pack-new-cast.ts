@@ -1,6 +1,7 @@
 import {
   characterFromShared,
   getCharacter,
+  uniqueCastName,
   upsertCharacter,
   type CharacterRecord,
 } from '../character/os';
@@ -22,7 +23,7 @@ export function newCastForLookPack(
   portable: PortableLookPack,
   name = lookPackCastName(portable)
 ): { character: CharacterRecord; lookPackId?: string } | null {
-  const made = characterFromShared(loadSettingsCache().shared, { name });
+  const made = characterFromShared(loadSettingsCache().shared, { name: uniqueCastName(name) });
   upsertCharacter(made);
   if (!getCharacter(made.id)) return null;
   const character = addCharacterLookPack(made.id, portable.name || 'Imported look', {

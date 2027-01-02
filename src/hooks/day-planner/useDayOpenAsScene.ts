@@ -7,7 +7,7 @@ import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings
 import type { DaySlot, DaySlotId, DaySlotStill } from '@/lib/day/planner';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
-import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { normalizeSavedScenes, SAVED_SHOTS_UNREADABLE } from '@/lib/day/scenes';
 import {
   ensureLinkedShortScript,
   openDaySlotAsScene,
@@ -56,13 +56,23 @@ export function useDayOpenAsScene(input: {
         if (checked.asked) day = loadDayBoard();
         // The board's latest edit into its short first, so the Scene opens as the card reads now.
         // (A missing or unloaded script was already handled above, #962.)
-        const saved = saveDayAsShort({
-          day,
-          castId,
-          leadName,
-          link,
-          ...(checked.linkGone ? { linkGone: true } : {}),
-        });
+        let saved: ReturnType<typeof saveDayAsShort>;
+        try {
+          saved = saveDayAsShort({
+            day,
+            castId,
+            leadName,
+            link,
+            ...(checked.linkGone ? { linkGone: true } : {}),
+          });
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'The saved Shots can’t be read, so nothing was saved over them.'
+          );
+          return;
+        }
         // An empty board or a run in flight: the moment still opens. Any other error: its Shot would
         // open without the card's last words.
         if ('error' in saved && !/^(Nothing to make|A run is) /.test(saved.error)) {
@@ -88,7 +98,13 @@ export function useDayOpenAsScene(input: {
           return;
         }
       }
-      const scene = openDaySlotAsScene({ day, slotId, castId });
+      let scene: ReturnType<typeof openDaySlotAsScene>;
+      try {
+        scene = openDaySlotAsScene({ day, slotId, castId });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : SAVED_SHOTS_UNREADABLE);
+        return;
+      }
       if (!scene) {
         setError('Could not open that moment as a shot.');
         return;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import {
   keeperStandInDayLine,
   keeperStandInLine,
@@ -59,18 +59,25 @@ export default function FittingKeeperStandInNote({
       ) : null}
       <p className="type-caption min-w-0 flex-1 text-[var(--text-muted)]">{line}</p>
       {action ? (
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
-          disabled={busy || sending}
-          data-testid={`${testId}-make`}
+          loading={sending}
+          loadingLabel="Queuing…"
+          disabledReason={
+            sending
+              ? 'Wait until it is queued.'
+              : busy
+                ? 'Wait for the current step to finish.'
+                : null
+          }
+          testId={`${testId}-make`}
           onClick={() => {
             setSending(true);
             void Promise.resolve(onMake()).finally(() => setSending(false));
           }}
         >
-          {sending ? 'Queuing…' : action}
-        </Button>
+          {action}
+        </StepButton>
       ) : null}
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { ToolActionRow } from '@/components/ui/ToolPageShell';
 import type { OutfitMainAction } from '@/lib/fitting/outfit-main-action';
 import type { CharacterRecord } from '@/lib/character/os';
@@ -144,19 +145,18 @@ export default function FittingActionRow({
         <details className="w-full">
           <summary className="type-caption cursor-pointer text-[var(--text-muted)]">More</summary>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button size="sm" variant="ghost" disabled={busy} onClick={onSaveKitToCast}>
-              Save kit to Cast
-            </Button>
+            <CardAction
+              label="Save kit to Cast"
+              disabledReason={busy ? 'Wait for the current step to finish.' : null}
+              onClick={onSaveKitToCast}
+            />
             {!storyLocked ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
+              <CardAction
+                label="Continue in Story"
+                disabledReason={busy ? 'Wait for the current step to finish.' : null}
                 onClick={onGoRoleplay}
-                data-testid="fitting-continue-story"
-              >
-                Continue in Story
-              </Button>
+                testId="fitting-continue-story"
+              />
             ) : (
               <Button
                 size="sm"

@@ -204,6 +204,7 @@ import {
 import { dayMoodMustStayClothed } from '../wardrobe/clothed-coverage';
 import { anatomyCastFromPrompt, type AnatomyAsk } from '../adult/anatomy-check';
 import { dayPlayedMood } from './still-prompt';
+import { ROOM_NOT_COMPARED } from './room-reference';
 
 /** A take's gallery entry as the page registers it, and its checks. */
 export type RunPatchTake = {
@@ -401,6 +402,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     marksDone?: boolean;
   }) => Promise<GalleryPlayChecks | undefined>;
   /**
+   * What a take's room is compared with (roomReferenceOf): `'none'` is said in What it did, once a
+   * shot. Unset: nothing said.
+   */
+  roomToCompare?: (state: ServerRunState, sceneId: string) => { url: string } | 'none' | null;
+  /**
    * Auto-review of a landed take, when the run's settings have it on (run-review-server.ts).
    * Unset: not reviewed (as on a page with it off).
    */
@@ -542,6 +548,11 @@ export type ServerRunDeps = ServerTakeDeps & {
     promptId?: string;
     url?: string;
   }) => string | { state: string; unreadable?: true } | null;
+  /**
+   * A still the run waits for is put to the server's own check (run-clip-adult-server.ts
+   * askServerStillCheck): `stillHeld` only reads. Lets nothing go itself. Unset: not asked.
+   */
+  askStillCheck?: (still: { promptId?: string; url?: string }) => void;
   /**
    * Did the page or a run pass this take (its Gallery row on the server)? Asked for one the held
    * list has waiting, before it is kept (keep-held.ts). Unset or throwing: no.
@@ -1150,6 +1161,10 @@ export async function runSceneRunOnServer(
       setRun({ ...runOf()!, planNotes: lines });
     }
   };
+  /** A still the run waits for, put to the server's own check (asking lets nothing go). */
+  const askCheck = (refs: readonly { promptId?: string; url?: string }[]) => {
+    for (const ref of refs) deps.askStillCheck?.(ref);
+  };
   const clipOfCard = async (
     sceneId: string,
     name: string,
@@ -1191,7 +1206,10 @@ export async function runSceneRunOnServer(
         held = { state: 'pending', unreadable: true };
       }
       if (held && typeof held === 'object' && held.unreadable) return failed('adult-unreadable');
-      if (held) return failed('adult-held');
+      if (held) {
+        if ((typeof held === 'object' ? held.state : held) !== 'withheld') askCheck([stillRef]);
+        return failed('adult-held');
+      }
     }
     // A clip ComfyUI ran out of memory on: the LLM unloaded, tried once more (run-oom.ts).
     const oomKey = clipOomKey(sceneId);
@@ -1422,26 +1440,33 @@ export async function runSceneRunOnServer(
   /**
    * Clips not made (or not made again) only because their still was waiting for its adult check
    * just then, by Scene: the run goes on with its other shots and makes each once the check lets
-   * its still go. Each once. `flagged`: what To check said of the Scene before.
+   * its still go. Each once. `clipUrl`: the clip it has meanwhile (one that was to be made again).
+   * `flagged`: what To check said of the Scene before. `approved`: you had approved the take then.
    */
-  const clipWaits = new Map<string, { takeId: string; flagged?: string }>();
+  const clipWaits = new Map<
+    string,
+    { takeId: string; clipUrl?: string; flagged?: string; approved?: boolean }
+  >();
   const clipWaited = new Set<string>();
   let clipWaitPolls = 0;
   /** The first clip whose still was let go; 'waits' while one may still be. */
   const clipWaitDone = (): { sceneId: string; flagged?: string } | 'waits' | null => {
     let waits = false;
-    for (const [sceneId, { takeId, flagged }] of clipWaits) {
+    for (const [sceneId, { takeId, clipUrl, flagged }] of clipWaits) {
       const scene = sceneOf(sceneId);
       const take = scene?.takes.find(entry => entry.id === takeId);
       // Gone, another take kept, or a clip made since: nothing owed any more.
-      if (!take || scene?.keptTakeId !== takeId || take.clipUrl) {
+      if (!take || scene?.keptTakeId !== takeId || (take.clipUrl && take.clipUrl !== clipUrl)) {
         clipWaits.delete(sceneId);
         continue;
       }
       const held = heldNow(take);
       if (held === 'clear') return { sceneId, flagged };
-      if (held === 'waits' || held === 'passed-waits') waits = true;
-      else clipWaits.delete(sceneId);
+      if (held === 'waits' || held === 'passed-waits') {
+        waits = true;
+        const promptId = take.promptId ?? take.id;
+        askCheck([{ promptId }, ...takeAddresses(take).map(url => ({ url }))]);
+      } else clipWaits.delete(sceneId);
     }
     return waits ? 'waits' : null;
   };
@@ -1539,8 +1564,11 @@ export async function runSceneRunOnServer(
       )
     );
     if (stillWaited && animating && !clipWaited.has(`${sceneId}\u0000${animating}`)) {
+      const waiting = sceneOf(sceneId)?.takes.find(take => take.id === animating);
       clipWaits.set(sceneId, {
         takeId: animating,
+        ...(waiting?.clipUrl ? { clipUrl: waiting.clipUrl } : {}),
+        ...(waiting?.review === 'approved' ? { approved: true } : {}),
         ...(flaggedBefore ? { flagged: flaggedBefore } : {}),
       });
     }
@@ -2083,14 +2111,30 @@ export async function runSceneRunOnServer(
       const wait = clipWaits.get(sceneId)!;
       clipWaits.delete(sceneId);
       const take = scene?.takes.find(entry => entry.id === wait.takeId);
-      if (read === 'deleted' || !scene || scene.keptTakeId !== wait.takeId || take?.clipUrl) {
+      const madeSince = take?.clipUrl && take.clipUrl !== wait.clipUrl;
+      if (read === 'deleted' || !scene || scene.keptTakeId !== wait.takeId || madeSince) {
+        continue;
+      }
+      // Approved by you since the wait began: the clip it has is the one you saw, and it stays.
+      if (take?.clipUrl && take.review === 'approved' && !wait.approved) {
+        setRun(
+          withRunLog(runOf()!, {
+            at: now(),
+            sceneId,
+            event: 'animated',
+            detail: `${scene.name}: you approved it meanwhile — its clip stays, not made again`,
+          })
+        );
+        emit({ scene });
         continue;
       }
       // No clip wanted any more (place only now, its line gone): what was said of it stays. Asked
-      // without a clip set aside on it: that one talked once, its second try never ran.
+      // without the clip it has, set aside or not: that one was to be made again.
       const asked: SavedScene = {
         ...scene,
-        takes: scene.takes.map(({ rejectedClip: _aside, ...entry }) => entry),
+        takes: scene.takes.map(({ rejectedClip: _aside, clipUrl, ...entry }) =>
+          clipUrl && entry.id !== wait.takeId ? { ...entry, clipUrl } : entry
+        ),
       };
       if (
         !keptTakeNeedsClip(runOf()!, asked, state.sceneTool.scenes ?? [asked], {
@@ -2111,7 +2155,7 @@ export async function runSceneRunOnServer(
             at: now(),
             sceneId,
             event: 'redo',
-            detail: `${scene.name}: its still’s check is done — its clip is made now`,
+            detail: `${scene.name}: its still’s check is done — its clip is made ${wait.clipUrl ? 'again ' : ''}now`,
           }
         )
       );
@@ -2803,6 +2847,18 @@ export async function runSceneRunOnServer(
       const tier = runOf()?.tier;
       // A preview (run-tier.ts): marked on its Scene, and not checked — the animatic's draft.
       if (tier === 'preview') state.sceneTool = markPreviewTake(state.sceneTool, sceneId, promptId);
+      // Nothing of its scene in this Short to hold its room against: said once a shot.
+      if (
+        tier !== 'preview' &&
+        report &&
+        !report.slot.placeOnly &&
+        deps.roomToCompare?.(state, sceneId) === 'none'
+      ) {
+        const detail = `${scene.name}: ${ROOM_NOT_COMPARED}`;
+        if (!runOf()!.log.some(line => line.sceneId === sceneId && line.detail === detail)) {
+          setRun(withRunLog(runOf()!, { at: now(), sceneId, event: 'finished', detail }));
+        }
+      }
       const checks =
         tier === 'preview'
           ? undefined

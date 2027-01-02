@@ -8,6 +8,7 @@
  */
 
 import { useState } from 'react';
+import { StepButton } from '@/components/ui/clickables';
 import { Button } from '@/components/ui/Button';
 import { ToolActionRow } from '@/components/ui/ToolPageShell';
 import { cutGeneratedTitle } from '@/lib/video/cut-generate';
@@ -110,17 +111,24 @@ export default function CutGeneratePanel({
               <option value="clip">Moving clip (~5 s, a few minutes)</option>
               <option value="still">Picture (under a minute)</option>
             </select>
-            <Button
+            <StepButton
               type="submit"
               size="sm"
-              variant="secondary"
-              disabled={disabled || busy || !prompt.trim()}
+              disabledReason={
+                busy
+                  ? 'Wait until it is queued.'
+                  : !prompt.trim()
+                    ? 'Write what to make first.'
+                    : disabled
+                      ? 'Wait until this cut is ready.'
+                      : null
+              }
               loading={busy}
               loadingLabel="Queueing"
-              data-testid="cut-generate-go"
+              testId="cut-generate-go"
             >
               Generate
-            </Button>
+            </StepButton>
             <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>

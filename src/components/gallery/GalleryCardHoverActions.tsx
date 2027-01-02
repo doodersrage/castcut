@@ -18,6 +18,7 @@ import {
 import { applyGalleryFaceToSession, galleryEntryCanLockFace } from '@/lib/gallery/identity-lock';
 import { galleryToolHrefForEntry } from '@/lib/gallery/tool-href';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
+import { pushAppToast } from '@/lib/app/toast';
 
 type Props = {
   entry: ComfyGalleryEntry;
@@ -134,11 +135,18 @@ export function GalleryCardHoverActions({
               <Button
                 data-testid="gallery-lock-face"
                 onClick={() => {
-                  void applyGalleryFaceToSession(entry).then(result => {
-                    if (result.ok) {
-                      router.push(galleryToolHrefForEntry(entry));
-                    }
-                  });
+                  void applyGalleryFaceToSession(entry)
+                    .then(result => {
+                      if (result.ok) {
+                        router.push(galleryToolHrefForEntry(entry));
+                      }
+                    })
+                    .catch(error =>
+                      pushAppToast({
+                        tone: 'danger',
+                        text: error instanceof Error ? error.message : 'Could not lock face.',
+                      })
+                    );
                 }}
                 variant="overlay"
                 className="max-md:min-h-7"

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
@@ -157,9 +158,15 @@ export default function UserScheduledCampaignSection(props: {
         </label>
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button type="button" disabled={loading} onClick={() => void saveCampaign()}>
+        <StepButton
+          type="button"
+          loading={loading}
+          loadingLabel="Saving…"
+          disabledReason={loading ? 'Wait while the campaign saves.' : null}
+          onClick={() => void saveCampaign()}
+        >
           Save campaign
-        </Button>
+        </StepButton>
       </div>
     </ToolSection>
   );

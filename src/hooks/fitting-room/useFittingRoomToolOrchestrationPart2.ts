@@ -14,6 +14,7 @@ import {
   getCharacter,
   subscribeCharacters,
   upsertCharacter,
+  uniqueCastName,
 } from '@/lib/character/os';
 import {
   isOldAddressNavigation,
@@ -872,7 +873,7 @@ export function useFittingRoomToolOrchestrationPart2(ctx: FittingRoomToolOrchest
     const base =
       existing ??
       characterFromShared(shared, {
-        name: character?.name || 'Untitled character',
+        name: uniqueCastName(character?.name || 'Untitled character'),
         hints: character?.hints,
         notes: character?.notes,
       });

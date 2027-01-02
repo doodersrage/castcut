@@ -4,6 +4,10 @@
  * All names are made up.
  */
 import assert from 'node:assert/strict';
+import type { StoryFirstScene } from '../../hooks/roleplay/useStoryFirstScene';
+import StoryOwnScene from '../../components/roleplay/StoryOwnScene';
+import { noteStoryListPartial } from '../storage/story-list-complete';
+import { resetServerStoriesForTests, storyWaitsForServer } from './roleplay-library';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,6 +77,9 @@ type Story = {
   /** Another Cast becomes the active one: picked on the desk page, elsewhere for the phone's. */
   pick: (id: string) => void | Promise<void>;
   wardrobe: ReturnType<Desk>['wardrobe'];
+  /** "Or write what happens next": its text, and its button. */
+  box: { value: string; onChange: (event: { target: { value: string } }) => void };
+  playBox: { disabled: boolean; onClick: () => void };
 };
 let useDesk: Desk, usePhone: Phone;
 let createRoot: typeof import('react-dom/client').createRoot;
@@ -82,6 +89,8 @@ let root: Root | null = null;
 let story: Story | null = null;
 /** The server can't be reached. */
 let serverDown = false;
+/** Every request takes this long, in real ms. */
+let lateBy = 0;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
 /** Every message about a scene not kept, by its id: they go again after a while. */
@@ -95,14 +104,31 @@ const said = () => [...notices.values()].filter(text => text.includes("wasn't wr
 let dataDir = '';
 const previousDataDir = process.env.PROMPT_DATA_DIR;
 
+/** What is given to the part of a drawn component with this test id. */
+function part(node: unknown, testId: string): Record<string, unknown> | undefined {
+  if (Array.isArray(node)) return node.map(entry => part(entry, testId)).find(Boolean);
+  const props = (node as ReactElement<Record<string, unknown>> | null)?.props;
+  if (!props) return undefined;
+  return props['data-testid'] === testId ? props : part(props.children, testId);
+}
+
 function DeskStory() {
   const vm = useDesk();
+  // As the page joins them.
+  const first = (vm as { firstScene?: StoryFirstScene }).firstScene;
+  const box = StoryOwnScene({
+    storyId: first?.storyId,
+    waiting: first?.waiting,
+    onPlay: scene => (first?.waits() ? false : void vm.sceneFlow.playScene(scene)),
+  });
   useEffect(() => {
     story = {
       active: vm.shared.activeCharacterId,
       draft: vm.toolSettings,
       edit: vm.updateToolSettings,
       wardrobe: vm.wardrobe,
+      box: part(box, 'story-own-scene-text') as Story['box'],
+      playBox: part(box, 'story-own-scene-play') as Story['playBox'],
       pick: id => vm.updateShared(applyCharacterRecord(getCharacter(id)!)),
     };
   });
@@ -110,12 +136,21 @@ function DeskStory() {
 }
 function PhoneStory() {
   const vm = usePhone();
+  // As the page joins them.
+  const first = (vm as { firstScene?: StoryFirstScene }).firstScene;
+  const box = StoryOwnScene({
+    storyId: first?.storyId,
+    waiting: first?.waiting,
+    onPlay: scene => (first?.waits() ? false : void vm.playScene(scene)),
+  });
   useEffect(() => {
     story = {
       active: vm.shared.activeCharacterId,
       draft: vm.toolSettings,
       edit: vm.updateToolSettings,
       wardrobe: vm.wardrobe,
+      box: part(box, 'story-own-scene-text') as Story['box'],
+      playBox: part(box, 'story-own-scene-play') as Story['playBox'],
       pick: async id => {
         // The phone's Story has no Cast picker. A page that has just opened takes in what changed
         // elsewhere once 2 s are over (useCachedSettings).
@@ -234,6 +269,8 @@ function openBrowser(data: Browser = new Map()) {
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   sync.cancelScheduledAutoPush();
   sync.resetStartupPullRetryForTests();
+  noteStoryListPartial();
+  resetServerStoriesForTests();
   markSettingsNotSyncedWithServer();
   resetServerStorageFingerprints();
   resetBrowserStorageCache();
@@ -414,6 +451,7 @@ before(async () => {
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
+    if (lateBy) await new Promise(done => setTimeout(done, lateBy));
     if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
     if (serverDown && url.pathname.startsWith('/api/storage'))
       return Response.json({ error: 'down' }, { status: 503 });
@@ -455,6 +493,7 @@ beforeEach(() => {
 afterEach(async () => {
   serverDown = false;
   serverSlow = null;
+  lateBy = 0;
   await closed();
 });
 
@@ -1215,3 +1254,144 @@ it('phone: "Open Story" in a Gallery showing Lead 2 opens Lead 2’s story, not 
   await autosave();
   assert.deepEqual(open(), on(2));
 });
+
+for (const [name, page] of [
+  ['desk', DeskStory],
+  ['phone', PhoneStory],
+] as const) {
+  describe(`${name}: a first scene before the saved story is here (#1129)`, () => {
+    const WORDS = 'the last ferry leaves without them';
+    const LOST =
+      "Lead 2's saved story is open again. The clothes you picked meanwhile were not kept. Your words: “a red coat”";
+    const saidOfClothes = () => [...notices.values()].filter(text => text.includes('clothes'));
+    function writerAnswers() {
+      answers.set('/api/roleplay', () => Response.json({ prompt: 'a pier', scenes: [] }));
+      answers.set('/api/lint', () => Response.json({ issues: [] }));
+    }
+    /** A browser that lacks Lead 2's story; the server's copy is an hour old. */
+    async function lacking(pictures: boolean) {
+      const browser = await used({ pictures, told: [0, 2], lost: 2 });
+      await anHourOld();
+      writerAnswers();
+      openBrowser(browser);
+    }
+    const typeWords = () => act(async () => story!.box.onChange({ target: { value: WORDS } }));
+    /** "Play this scene", also where the button is off: as the click that came just before. */
+    async function play() {
+      await act(async () => story!.playBox.onClick());
+      await autosave();
+    }
+    /** From photo, as the phone starts: a scene needs one. */
+    const withPlate = () =>
+      act(async () =>
+        story!.edit({
+          referenceImageFilename: 'plate.png',
+          referenceImageUrl: '/view/plate.png',
+          autoQueue: false,
+        })
+      );
+    async function writeTooSoon() {
+      await withPlate();
+      await typeWords();
+      await play();
+    }
+    /** The words are in the box still; played now they follow the saved scenes, here and there. */
+    async function playedAfter() {
+      if (!shown().includes(WORDS)) {
+        await withPlate();
+        await play();
+      }
+      await push();
+      assert.deepEqual((await stories())['cast-lead-2']?.words, [...TOLD, WORDS], 'the server');
+      assert.deepEqual(shown(), [...TOLD, WORDS]);
+      assert.equal(story!.box.value, '', 'the box is empty again');
+    }
+
+    for (const pictures of [true, false])
+      it(`${pictures ? 'a used' : 'an empty'} browser, a scene written while the start loads: the saved scenes stay, the new one follows`, async () => {
+        await lacking(pictures);
+        await linkFirst(page, writeTooSoon);
+        await playedAfter();
+      });
+
+    it('the same after a start that failed first and is tried again', async () => {
+      await lacking(true);
+      serverDown = true;
+      await linkFirst(page, writeTooSoon);
+      serverDown = false;
+      await load();
+      await autosave();
+      await playedAfter();
+    });
+
+    it('clothes picked, then a scene, both before the answer: the scenes stay, the clothes are said once', async () => {
+      await lacking(true);
+      await linkFirst(page, async () => {
+        await act(async () => story!.edit(photo('red')));
+        await until(() => getRoleplayLibrarySession('cast-lead-2') !== null, 'it is saved');
+        await writeTooSoon();
+      });
+      await autosave();
+      assert.deepEqual(saidOfClothes(), [LOST]);
+      await playedAfter();
+      assert.deepEqual(saidOfClothes(), [LOST]);
+      assert.deepEqual(clothesOf(story!.draft), clothesOf({}));
+    });
+
+    it('a story listed with clothes alone is not the saved one: a draft with scenes still waits', async () => {
+      openBrowser();
+      const { snapshot, ...entry } = savedStory(2);
+      const draft = { activeSessionId: entry.id, story: snapshot.story };
+      saveRoleplayLibrary([{ ...entry, snapshot: { ...snapshot, ...photo('red'), story: [] } }]);
+      assert.equal(storyWaitsForServer(draft), true);
+      saveRoleplayLibrary([savedStory(2)]);
+      assert.equal(storyWaitsForServer(draft), false);
+    });
+
+    it('words typed in the box meanwhile, and "Play this scene": they are still in it once the saved story is shown', async () => {
+      await lacking(true);
+      await linkFirst(page, async () => {
+        await writeTooSoon();
+        assert.equal(story!.box.value, WORDS);
+        assert.equal(story!.playBox.disabled, true);
+      });
+      await autosave();
+      assert.deepEqual(shown(), TOLD);
+      assert.equal(story!.box.value, WORDS);
+      assert.equal(story!.playBox.disabled, false);
+    });
+
+    it('every request 40 ms late: the saved scenes stay, the new one follows', async () => {
+      await lacking(true);
+      lateBy = 40;
+      const started = sync.autoPullStorageIfEmpty();
+      await visit(createElement(page), LINK, true);
+      await writeTooSoon();
+      await act(async () => void (await started));
+      await until(() => shown().length > 0, 'the saved story, or the new scene');
+      await autosave();
+      await playedAfter();
+    });
+
+    it('two browsers, both with a first scene the server has never seen: both stay', { todo: '#883' }, async () => {
+      const browser = await used({ pictures: true, told: [0] });
+      writerAnswers();
+      const other = { ...savedStory(2), createdAt: 6000, updatedAt: Date.now() };
+      openBrowser(browser);
+      await load();
+      await linkTo(page, 2);
+      // The other browser's story arrives after this one has asked.
+      const extras = (await pullNamespaceFromServer<{ roleplayLibrary?: RoleplayLibrarySession[] }>(
+        'studio-extras'
+      ))!;
+      await syncNamespaceToServer('studio-extras', {
+        ...extras,
+        roleplayLibrary: [...(extras.roleplayLibrary ?? []), other],
+        updatedAt: Date.now(),
+      });
+      await writeTooSoon();
+      await push();
+      assert.deepEqual((await stories())['cast-lead-2']?.words, [...TOLD, WORDS]);
+    });
+  });
+}

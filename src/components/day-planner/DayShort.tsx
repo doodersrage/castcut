@@ -175,29 +175,39 @@ export function useDayShort(input: {
       const activeNow = loadSettingsCache().shared.activeCharacterId?.trim() ?? '';
       if (activeNow && activeNow !== castId) return;
       const latestDay = loadDayBoard();
-      const result = saveDayAsShort({
-        day: checked.asked ? latestDay : { ...toolSettings, slots, stills },
-        castId,
-        leadName: character?.name ?? '',
-        ...(link ? { link } : {}),
-        ...(checked.linkGone ? { linkGone: true } : {}),
-        // Make the short: an episode run over the moments with no still kept — the best take by
-        // its checks, a redo when it misses one, then the cut (episode-autopilot.ts).
-        ...(render
-          ? {
-              render: {
-                makeCast: false,
-                redo: 1,
-                animate,
-                cutWhenDone: true,
-                ...(oneRoom ? { oneRoom: true } : {}),
-                // The server renders it — stills, their checks and their clips — so Short can be
-                // closed; a server without its storage hands it back to this page.
-                onServer: true,
-              },
-            }
-          : {}),
-      });
+      let result: ReturnType<typeof saveDayAsShort>;
+      try {
+        result = saveDayAsShort({
+          day: checked.asked ? latestDay : { ...toolSettings, slots, stills },
+          castId,
+          leadName: character?.name ?? '',
+          ...(link ? { link } : {}),
+          ...(checked.linkGone ? { linkGone: true } : {}),
+          // Make the short: an episode run over the moments with no still kept — the best take by
+          // its checks, a redo when it misses one, then the cut (episode-autopilot.ts).
+          ...(render
+            ? {
+                render: {
+                  makeCast: false,
+                  redo: 1,
+                  animate,
+                  cutWhenDone: true,
+                  ...(oneRoom ? { oneRoom: true } : {}),
+                  // The server renders it — stills, their checks and their clips — so Short can be
+                  // closed; a server without its storage hands it back to this page.
+                  onServer: true,
+                },
+              }
+            : {}),
+        });
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'The saved Shots can’t be read, so nothing was saved over them.'
+        );
+        return;
+      }
       if ('error' in result) {
         setError(result.error);
         return;

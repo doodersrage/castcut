@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import type { ImageLightboxState } from '@/components/ui/ImageLightbox';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { usePromptResultActions } from '@/hooks/usePromptResultActions';
@@ -140,19 +141,20 @@ export default function CastReferenceSheetSection({
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          <StepButton
             size="sm"
-            variant="secondary"
-            disabled={Boolean(busy)}
-            data-testid="cast-reference-sheet-make"
+            disabledReason={busy ? 'Wait for the reference sheet to finish.' : null}
+            testId="cast-reference-sheet-make"
             onClick={() => void make()}
           >
             {busy ?? (sheet.length ? 'Make it again' : 'Make reference sheet')}
-          </Button>
+          </StepButton>
           {sheet.length ? (
-            <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={printCard}>
-              Print card
-            </Button>
+            <CardAction
+              label="Print card"
+              disabledReason={busy ? 'Wait for the reference sheet to finish.' : null}
+              onClick={printCard}
+            />
           ) : null}
         </div>
         {error ? <p className="ui-alert-danger type-caption">{error}</p> : null}

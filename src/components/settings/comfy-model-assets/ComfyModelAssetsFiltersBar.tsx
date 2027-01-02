@@ -72,15 +72,16 @@ export function ComfyModelAssetsFiltersBar({
           placeholder="Search InstantX, ControlNet…"
           className="min-w-[12rem] flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] shadow-inner transition focus-visible:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
         />
-        <Button
+        <StepButton
           type="button"
-          variant="secondary"
           size="sm"
-          disabled={loading}
+          loading={loading}
+          loadingLabel="Refreshing…"
+          disabledReason={loading ? 'Wait for the model list to refresh.' : null}
           onClick={() => void load(true)}
         >
           Refresh
-        </Button>
+        </StepButton>
         <StepButton
           size="sm"
           loading={loading}
