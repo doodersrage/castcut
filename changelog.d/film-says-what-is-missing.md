@@ -1,0 +1,3 @@
+- Film: a film of more than 40 shots has its logo (#772). It was left out before. Films you already made stay as they are.
+- Film: when the music can't be read, a long film now stops at once and says so, as a short one does. It used to be made without the music (#775).
+- Film: placed sounds, narration lines and titles that couldn't go in are named when the film is done (#773).
