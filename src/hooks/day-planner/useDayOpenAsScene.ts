@@ -79,7 +79,12 @@ export function useDayOpenAsScene(input: {
           setError(saved.error);
           return;
         }
-        if (!('error' in saved) && saved.link.scriptId !== link.scriptId) {
+        // The link as the board went in just now, kept: still ahead of its script, the board was
+        // written again a moment later, over what was set on the Shot since (#907).
+        if (
+          !('error' in saved) &&
+          (saved.link.scriptId !== link.scriptId || saved.link.fingerprint !== link.fingerprint)
+        ) {
           saveToolSettings('day', { shortLink: saved.link });
           day = { ...day, shortLink: saved.link };
         }

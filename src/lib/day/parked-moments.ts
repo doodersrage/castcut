@@ -181,6 +181,30 @@ export function parkedMoments(input: {
   return { slots, waiting, keepTakes };
 }
 
+/**
+ * The open board's moments to write into its short once Short is left (#907): what was changed on
+ * a card's Shot since both last matched, and not on the card, is the Shot's. Changed on both: the
+ * card's, as Short writes it. A card without words, or not known as it last matched, as it is.
+ */
+export function momentsWithShotChanges(
+  board: DayToolCache,
+  scenes: readonly SavedScene[],
+  link: DayShortLink
+): DayToolCache['slots'] {
+  const held = dayMomentsFromShort(board, scenes, link);
+  const { whole } = lastMatched(link, board.dayLength);
+  if (!held || !whole.length) return board.slots;
+  return normalizeDaySlots(board.slots, board.dayLength).map(card => {
+    const was = whole.find(slot => slot.id === card.id);
+    const shot = held.find(slot => slot.id === card.id);
+    if (!was || !shot || !hasWords(card)) return card;
+    const merged = { ...card } as Record<string, unknown>;
+    for (const group of momentGroupsChanged(shot, was))
+      if (!differ(card, was, group).length) for (const field of group) merged[field] = shot[field];
+    return merged as DaySlot;
+  });
+}
+
 /** A moment's first Shot, as the board reads it. */
 const momentShot = (scenes: readonly SavedScene[], link: DayShortLink, id: string) =>
   scenes.find(

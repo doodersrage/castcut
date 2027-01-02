@@ -1,0 +1,1 @@
+- Short: a pose, camera or clothes set on a Shot opened right after typing on its card is no longer lost (#907).
