@@ -1,0 +1,1 @@
+- Story: a saved story keeps its own clothing photo, the words for it and its kit when you pick another Cast on Short, Outfit or Film, choose clothes for another Cast in Outfit, or open the story by its link. Before, it could lose them or get the other Cast's. A story that already lost its photo isn't changed: choose the photo again in Story (#1123).

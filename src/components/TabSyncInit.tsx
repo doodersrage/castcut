@@ -5,16 +5,8 @@ import { subscribeTabSync, takeScripts, TAB_WAIT_MS } from '@/lib/storage/tab-sy
 import { pageIsHeld } from '@/lib/app/page-hold';
 import { dismissSystemTrayMessage, pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
-import {
-  SETTINGS_CACHE_KEY,
-  SETTINGS_TOOLS_SIDECAR_KEY,
-  SETTINGS_PLUGINS_SIDECAR_KEY,
-  SETTINGS_MAPS_SIDECAR_KEY,
-  SYSTEM_WORKFLOWS_PREF_KEY,
-  SESSION_LORA_PREFS_KEY,
-  invalidateSettingsCache,
-  notifySettingsCacheUpdated,
-} from '@/lib/settings/cache';
+import { notifySettingsCacheUpdated } from '@/lib/settings/cache';
+import { readSettingsAgain, tellSettingsRead } from '@/lib/settings/read-again';
 import {
   AVOIDED_TOKENS_KEY,
   AVOIDED_TOKENS_SNAPSHOT_KEY,
@@ -32,21 +24,6 @@ const UNREAD_HELD_TEXT =
 const scriptsToTake = new Set<{ changes: unknown }>();
 let scriptsTold = 0;
 
-/** The settings as the other tab saved them, read again; nobody here is told yet. */
-async function readSettingsAgain(): Promise<void> {
-  const { reloadBrowserStorageKeys } = await import('@/lib/storage/browser-storage');
-  const read = await reloadBrowserStorageKeys([
-    SETTINGS_CACHE_KEY,
-    SETTINGS_TOOLS_SIDECAR_KEY,
-    SETTINGS_PLUGINS_SIDECAR_KEY,
-    SETTINGS_MAPS_SIDECAR_KEY,
-    SYSTEM_WORKFLOWS_PREF_KEY,
-    SESSION_LORA_PREFS_KEY,
-  ]);
-  invalidateSettingsCache();
-  if (!read) throw new Error('The settings could not be read.');
-}
-
 /**
  * A Short's script and its Shots (in the settings) together, whichever was told: with one of them
  * alone, Short made a card and a Shot of its own for a new scene, or emptied its card. Scripts
@@ -56,13 +33,16 @@ async function takeIn(): Promise<void> {
   let told: number;
   do {
     told = scriptsTold;
-    await readSettingsAgain();
+    const read = await readSettingsAgain();
+    if (read === 'unread' || read === 'not saved')
+      throw new Error('The settings could not be read.');
     // One that came meanwhile may have Shots this read missed.
   } while (told !== scriptsTold);
   for (const script of [...scriptsToTake]) {
     await takeScripts(script.changes);
     scriptsToTake.delete(script);
   }
+  tellSettingsRead(true);
   notifySettingsCacheUpdated();
 }
 

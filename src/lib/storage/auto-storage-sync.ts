@@ -502,6 +502,17 @@ function joinServerToolRecords(server: SettingsCache | null): void {
   withSuppressedDurableSyncPush(() => saveSettingsCache({ ...local, tools }, { keepTime: true }));
 }
 
+/**
+ * A story saved here while the start loads makes withLocalWritesPreserved keep this browser's whole
+ * list. The server's stories are joined to it one by one, outside that: else a Cast's saved story
+ * stayed out of sight, and a scene added then replaced it on the server as well (#1126).
+ */
+function joinServerStories(server: StudioExtrasPayload): void {
+  mergeServerRecordListsIntoLocal({
+    roleplayLibrary: server.roleplayLibrary,
+  } as StudioExtrasPayload);
+}
+
 async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
   // Edits made while the pull is in flight beat the server copy it brings back — on a retry,
   // every edit since the first failed try (#411).
@@ -592,6 +603,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       keptLocalEdits =
         withLocalWritesPreserved(pullStartedAt, () => applyStudioExtras(apply)) +
         (ownRecords ? 1 : 0);
+      joinServerStories(serverExtras);
       if (heldBefore) {
         noteReplacedOnLoad(
           replacedOnLoad(localBefore, serverExtras, collectStudioExtras(), heldEdits)
@@ -690,6 +702,7 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       mergeServerRecordListsIntoLocal(serverExtras);
     });
   }
+  if (serverExtras) joinServerStories(serverExtras);
 
   // The settings or studio-extras pull failed: this page has not pulled, so it pushes nothing —
   // the merge below sent this browser's copies wherever the server's could not be read (#402).

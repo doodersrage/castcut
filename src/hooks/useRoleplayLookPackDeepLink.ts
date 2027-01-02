@@ -17,6 +17,7 @@ import { applyLookPackToRoleplaySettings, loadLookPack, saveLookPack } from '@/l
 import {
   ROLEPLAY_LIBRARY_UPDATED_EVENT,
   listedStoryToShow,
+  losesPickedClothes,
   noteStoryOpened,
   resolveRoleplayContinueFromCharacter,
   startNewRoleplaySession,
@@ -31,7 +32,7 @@ import { loadSettingsCache, loadToolSettings, type SharedToolSettings } from '@/
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/settings';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import { sayScenesNotKept } from '@/lib/story/story-notices';
+import { sayNotKept, sayScenesNotKept } from '@/lib/story/story-notices';
 import { isOldAddressNavigation, noteCastFromLink } from '@/lib/storage/linked-cast';
 import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 
@@ -44,17 +45,24 @@ type UseRoleplayLookPackDeepLinkOptions = {
 };
 
 /**
- * The draft gives way to the Cast's saved story: say so when an unwritten scene goes with it. What
- * a person typed is nowhere else, so the message keeps those words until it is dismissed. Shown
- * with Activity notifications off too.
+ * The draft gives way to the Cast's saved story: say so when clothes picked for it (#1126) or an
+ * unwritten scene go with it. What a person typed is nowhere else, so the message keeps those words
+ * until it is dismissed. Shown with Activity notifications off too.
  */
-function sayUnwrittenSceneGone(
+function sayDraftGone(
   draft: RoleplayToolCache,
   cast: ReturnType<typeof getCharacter>,
   leaving = false
 ): void {
-  if (!draft.story?.length) return;
   const whose = `${cast?.characterName?.trim() || cast?.name || 'This Cast'}'s`;
+  if (losesPickedClothes(draft)) {
+    // Nothing tells typed words from ones read off the photo: any are shown.
+    sayNotKept(
+      `${whose} saved story ${leaving ? 'was kept' : 'is open again'}. The clothes you picked meanwhile were not kept.`,
+      [draft.customGarmentDescription]
+    );
+  }
+  if (!draft.story?.length) return;
   const text = leaving
     ? `${whose} saved story was kept. The scene that wasn't written yet was not.`
     : `${whose} saved story is open again. The scene that wasn't written yet was not kept.`;
@@ -124,7 +132,7 @@ function bindStoryToCast(
     const saved = listedStoryToShow(liveStory)
       ? resolveRoleplayContinueFromCharacter(characterId)
       : null;
-    if (saved?.ok) sayUnwrittenSceneGone(liveStory, record);
+    if (saved?.ok) sayDraftGone(liveStory, record);
     openDraft(saved?.ok ? saved.cache : withRoleplayCacheFromCastCharacter(liveStory, record));
     return;
   }
@@ -147,7 +155,7 @@ function bindStoryToCast(
       !castNames.includes(liveName));
   if (liveIsAnotherLead) {
     if (listedStoryToShow(liveStory)) {
-      sayUnwrittenSceneGone(liveStory, getCharacter(liveCastId ?? ''), true);
+      sayDraftGone(liveStory, getCharacter(liveCastId ?? ''), true);
     }
     saveOpenStory(liveStory);
   }
@@ -327,7 +335,7 @@ export function useRoleplayLookPackDeepLink({
     if (!listedStoryToShow(draft)) return;
     const saved = resolveRoleplayContinueFromCharacter(id);
     if (!saved.ok) return;
-    sayUnwrittenSceneGone(draft, getCharacter(id));
+    sayDraftGone(draft, getCharacter(id));
     updateDraft(saved.cache);
     // It is what Story opened now, not an edit.
     noteStoryOpened({ ...draft, ...saved.cache });

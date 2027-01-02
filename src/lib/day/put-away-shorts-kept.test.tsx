@@ -33,6 +33,7 @@ import {
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
 import { useCachedSettings } from '../../hooks/useCachedSettings';
 import { useRoleplayLookPackDeepLink } from '../../hooks/useRoleplayLookPackDeepLink';
+import { scriptsNotOnServer } from './__tests__/scripts-not-on-server';
 
 const router = { push() {}, replace() {}, prefetch() {} };
 mock.module('next/navigation', {
@@ -170,7 +171,7 @@ before(async () => {
     }
     // Jobs go out and stay out: no picture comes, and none is refused.
     if (jobsWait && !/premise|llm/.test(url.pathname)) return new Promise(() => undefined);
-    return Response.json({ ok: true });
+    return scriptsNotOnServer(url, init) ?? Response.json({ ok: true });
   }) as typeof fetch;
   await import('../play/features');
   ({ createRoot } = await import('react-dom/client'));

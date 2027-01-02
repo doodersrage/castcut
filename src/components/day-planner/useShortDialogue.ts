@@ -143,9 +143,9 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
         return;
       }
       let link = synced.link;
-      landPlan(started, () => ({ shortLink: link }), { moments: [] });
+      landPlan(started, () => ({ ...synced.stills, shortLink: link }), { moments: [] });
       const target = { ...started, scriptId: link.scriptId };
-      day = { ...day, shortLink: link };
+      day = { ...day, ...synced.stills, shortLink: link };
       /** Each moment's line and beat, on its card and on its Scene; its scene's text. */
       const momentNow = (slotId: DaySlotId) => {
         const card = normalizeDaySlots(day.slots, day.dayLength).find(slot => slot.id === slotId);
