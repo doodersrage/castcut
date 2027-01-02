@@ -1,6 +1,6 @@
 'use client';
 
-import { browserRecordedFilmLeftOutNote, longFilmLogoWarning } from '@/lib/video/cut-overlay';
+import { browserRecordedFilmLeftOutNote } from '@/lib/video/cut-overlay';
 
 /**
  * Cut — the film's own step (useCutRoom). Pick what goes in (this Day, the current Story, or
@@ -1341,10 +1341,6 @@ export default function CutRoom() {
                             preflight={preflight}
                             output={vm.outputChecks}
                             leftOutBefore={[
-                              longFilmLogoWarning(
-                                vm.previewShots.length,
-                                Boolean(vm.options.logoUrl?.trim())
-                              ),
                               vm.encodeServer && !vm.encodeServer.available
                                 ? browserRecordedFilmLeftOutNote({
                                     hasOverlays: vm.previewShots.some(shot =>

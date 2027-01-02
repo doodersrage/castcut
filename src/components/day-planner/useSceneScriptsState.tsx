@@ -102,6 +102,7 @@ import {
   getCharacter,
   loadCharacters,
   upsertCharacter,
+  uniqueCastName,
 } from '@/lib/character/os';
 import { syncSharedIdentityToCast } from '@/lib/character/identity';
 import type { CharacterAppearanceFormDraft } from '@/lib/character/appearance';
@@ -722,7 +723,7 @@ export function useSceneScriptsState(props: SceneScriptsProps) {
         // A supporting part, with the script it came from (Cast brief item 5): the Cast grid
         // keeps it off the leads, and pickers list it with this script's film.
         const record = {
-          ...createBlankCharacter(name, data.draft),
+          ...createBlankCharacter(uniqueCastName(name), data.draft),
           ...supportingPartFields(now),
         };
         upsertCharacter(record);

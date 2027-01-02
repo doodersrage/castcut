@@ -8,6 +8,7 @@ import {
   createBlankCharacter,
   getCharacter,
   upsertCharacter,
+  uniqueCastName,
 } from '../character/os';
 import { pickCharacterSubject } from '../variation/seed';
 import {
@@ -301,7 +302,7 @@ export function startStarterPlayFilm(input?: {
     return { characterId: record.id, characterName: record.name, href };
   }
   if (!record) {
-    const name = input?.name?.trim() || 'Nova';
+    const name = uniqueCastName(input?.name?.trim() || 'Nova');
     const blank = createBlankCharacter(name);
     upsertCharacter(blank);
     record = getCharacter(blank.id) ?? blank;

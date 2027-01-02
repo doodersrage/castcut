@@ -65,6 +65,7 @@ import {
   normalizeCutaway,
   normalizeOverlayCorner,
   overlayFfmpegXY,
+  filmLeftOutNote,
   type FilmLeftOut,
   type OverlayCorner,
 } from './cut-overlay';
@@ -615,6 +616,32 @@ async function fetchShotBytes(
 ): Promise<FilmShotFetchResult & { readFrom: ReadFrom | null }> {
   const { fetchFilmShotBytes } = await import('./shot-fetch');
   return fetchFilmShotBytes({ url, requestOrigin, entryId, userId });
+}
+
+/** The film's music. Without it no film is made, short or long: the message names it. */
+async function fetchMusic(url: string, requestOrigin?: string, userId?: string | null) {
+  try {
+    return await fetchShotBytes(url, requestOrigin, undefined, userId);
+  } catch (error) {
+    // A refusal keeps its own kind and words (shot-fetch.ts).
+    const { isComfyFileRefused } = await import('../comfyui/file-read-server');
+    if (isComfyFileRefused(error)) throw error;
+    const why = error instanceof Error && error.message ? ` (${error.message})` : '';
+    throw new Error(
+      `The film’s music couldn’t be read, so the film wasn’t made. Pick it again or take it out.${why}`
+    );
+  }
+}
+
+/** A long film's logo as an inline picture, for its pieces; null when it can't be read. */
+async function logoForPieces(url: string, requestOrigin?: string, userId?: string | null) {
+  try {
+    const fetched = await fetchShotBytes(url, requestOrigin, undefined, userId);
+    const png = await sharp(fetched.buffer, { page: 0 }).png().toBuffer();
+    return `data:image/png;base64,${png.toString('base64')}`;
+  } catch {
+    return null;
+  }
 }
 
 export function extForShot(kind: FilmShotKind, contentTypeHint?: string, url?: string): string {
@@ -1604,7 +1631,7 @@ export async function encodeFilmPlaylistServer(
     const audioBed = options.audioBedUrl?.trim();
     if (audioBed) {
       options.onProgress?.(0.42, 'Fetching audio bed…');
-      const audioFetched = await fetchShotBytes(audioBed, requestOrigin, undefined, options.userId);
+      const audioFetched = await fetchMusic(audioBed, requestOrigin, options.userId);
       audioPath = path.join(/* turbopackIgnore: true */ workDir, 'audio-bed.audio');
       await fs.writeFile(/* turbopackIgnore: true */ audioPath, audioFetched.buffer);
     }
@@ -1676,6 +1703,8 @@ export async function encodeFilmPlaylistServer(
       ),
       ...(options.logo?.url?.trim() && !logoFile ? { logo: 'unread' as const } : {}),
     };
+    let unreadSounds = 0;
+    let unreadLines = 0;
 
     // Ambience: a room tone looped under the whole film (cut-sound.ts).
     let ambiencePath: string | null = null;
@@ -1687,6 +1716,7 @@ export async function encodeFilmPlaylistServer(
         ambiencePath = path.join(/* turbopackIgnore: true */ workDir, 'ambience.audio');
         await fs.writeFile(/* turbopackIgnore: true */ ambiencePath, fetched.buffer);
       } catch {
+        unreadSounds += 1;
         options.onProgress?.(0.43, 'Ambience could not be fetched — left out');
       }
     }
@@ -1714,6 +1744,7 @@ export async function encodeFilmPlaylistServer(
           ...(effect.loop && effect.lengthSec ? { loop: true } : {}),
         });
       } catch {
+        unreadSounds += 1;
         options.onProgress?.(
           0.43,
           `${effect.name || 'A sound effect'} could not be fetched — left out`
@@ -1732,6 +1763,7 @@ export async function encodeFilmPlaylistServer(
         await fs.writeFile(/* turbopackIgnore: true */ filePath, fetched.buffer);
         narrationFiles.push({ shot: index, path: filePath });
       } catch {
+        unreadLines += 1;
         options.onProgress?.(0.43, `Narration for ${shot.title} could not be fetched — left out`);
       }
     }
@@ -1750,7 +1782,10 @@ export async function encodeFilmPlaylistServer(
     const usableFont = fontFile && usableFilterPath(fontFile) ? fontFile : null;
     if (wantsText && !usableFont) {
       options.onProgress?.(0.45, 'No drawtext font on this server — skipping titles…');
+      leftOut.titles = true;
     }
+    if (unreadSounds > 0) leftOut.sounds = unreadSounds;
+    if (unreadLines > 0) leftOut.lines = unreadLines;
     const writeText = async (name: string, value: string): Promise<string | null> => {
       const clean = sanitizeFilmCaption(value);
       if (!clean || !usableFont) return null;
@@ -2447,7 +2482,7 @@ export async function encodeFilmPlaylistServer(
       ...(finished.chapters.length ? { chapters: finished.chapters } : {}),
       ...(offsetSec > 0 ? { leadOffsetSec: offsetSec } : {}),
       ...(stemsZip ? { stemsZip } : {}),
-      ...(leftOut.overlays.length > 0 || leftOut.logo ? { leftOut } : {}),
+      ...(filmLeftOutNote(leftOut) ? { leftOut } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
       ...filmNotes(soundLine.note, smoothKept),
       ...(smoothKept > 0 ? { smoothKept } : {}),
@@ -2699,6 +2734,15 @@ export async function encodeFilmLongFormServer(
   const progress = (from: number, to: number) => (ratio: number, label: string) =>
     options.onProgress?.(from + (to - from) * ratio, label);
   try {
+    // Read before anything else: a film whose music is gone stops here, not after its pieces are made.
+    const musicUrl = options.audioBedUrl?.trim();
+    let bed: string | null = null;
+    if (musicUrl) {
+      options.onProgress?.(0, 'Fetching audio bed…');
+      bed = path.join(/* turbopackIgnore: true */ workDir, 'bed.audio');
+      const fetched = await fetchMusic(musicUrl, requestOrigin, options.userId);
+      await fs.writeFile(/* turbopackIgnore: true */ bed, fetched.buffer);
+    }
     // Match shots: every shot's colour read first, so each piece is matched to the whole film
     // (one reference, as the monitor has it), not to its own 30 shots.
     let filmStats: Array<ShotColourStats | null> | null = null;
@@ -2735,11 +2779,12 @@ export async function encodeFilmLongFormServer(
     const pieces: Array<{ file: string; seconds: number; srt?: string }> = [];
     let leadOffsetSec = 0;
     let smoothKept = 0;
-    // The pieces are made without the logo, and the last pass draws none.
-    const leftOut: FilmLeftOut = {
-      overlays: [],
-      ...(options.logo?.url?.trim() ? { logo: 'long film' as const } : {}),
-    };
+    const leftOut: FilmLeftOut = { overlays: [] };
+    // Each piece draws the logo. Read once, so that every piece has it or none has.
+    const logo = options.logo?.url?.trim()
+      ? await logoForPieces(options.logo.url.trim(), requestOrigin, options.userId)
+      : null;
+    if (options.logo?.url?.trim() && !logo) leftOut.logo = 'unread';
     for (const [index, [start, end]] of chunks.entries()) {
       const first = index === 0;
       const last = index === chunks.length - 1;
@@ -2772,7 +2817,7 @@ export async function encodeFilmLongFormServer(
             : { musicFadeOutSec: 0 },
           titleCard: first ? options.titleCard : null,
           credits: last ? options.credits : [],
-          logo: null,
+          logo: logo && options.logo ? { ...options.logo, url: logo } : null,
           leadShots: first ? options.leadShots : 0,
           range: null,
           chapters: [],
@@ -2793,6 +2838,8 @@ export async function encodeFilmLongFormServer(
       if (first) leadOffsetSec = piece.leadOffsetSec ?? 0;
       smoothKept += piece.smoothKept ?? 0;
       leftOut.overlays.push(...(piece.leftOut?.overlays ?? []).map(shot => start + shot));
+      if (piece.leftOut?.titles) leftOut.titles = true;
+      if (piece.leftOut?.lines) leftOut.lines = (leftOut.lines ?? 0) + piece.leftOut.lines;
       const file = path.join(
         /* turbopackIgnore: true */ workDir,
         `piece-${index}.${codec.extension}`
@@ -2869,15 +2916,19 @@ export async function encodeFilmLongFormServer(
 
     // The whole-film sound: music ducked under what the pieces say, ambience, effects, the fade.
     options.onProgress?.(0.86, 'Mixing the music and sound…');
-    const fetchTo = async (url: string | undefined, name: string) => {
+    const fetchSound = async (url: string | undefined, name: string) => {
       if (!url?.trim()) return null;
-      const fetched = await fetchShotBytes(url.trim(), requestOrigin, undefined, options.userId);
-      const file = path.join(/* turbopackIgnore: true */ workDir, name);
-      await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
-      return file;
+      try {
+        const fetched = await fetchShotBytes(url.trim(), requestOrigin, undefined, options.userId);
+        const file = path.join(/* turbopackIgnore: true */ workDir, name);
+        await fs.writeFile(/* turbopackIgnore: true */ file, fetched.buffer);
+        return file;
+      } catch {
+        leftOut.sounds = (leftOut.sounds ?? 0) + 1;
+        return null;
+      }
     };
-    const bed = await fetchTo(options.audioBedUrl, 'bed.audio').catch(() => null);
-    const ambience = await fetchTo(options.sound?.ambienceUrl, 'ambience.audio').catch(() => null);
+    const ambience = await fetchSound(options.sound?.ambienceUrl, 'ambience.audio');
     const effects: Array<{
       path: string;
       atSec: number;
@@ -2887,7 +2938,7 @@ export async function encodeFilmLongFormServer(
       loop?: boolean;
     }> = [];
     for (const [k, effect] of heardEffects(options.sound).entries()) {
-      const file = await fetchTo(effect.url, `effect-${k}.audio`).catch(() => null);
+      const file = await fetchSound(effect.url, `effect-${k}.audio`);
       if (file) {
         effects.push({
           path: file,
@@ -2979,6 +3030,7 @@ export async function encodeFilmLongFormServer(
     parts.push(`[${label}]${fadeOut}[aout]`);
     // The review timecode runs over the whole film, so it is drawn here (the picture re-encoded).
     const font = options.reviewBurnIn ? await resolveFilmFontFile() : null;
+    if (options.reviewBurnIn && !(font && usableFilterPath(font))) leftOut.titles = true;
     let videoMap = '0:v';
     if (font && usableFilterPath(font)) {
       const size = 25;
@@ -3081,7 +3133,7 @@ export async function encodeFilmLongFormServer(
       width: even(width),
       height: even(height),
       ...(srtForFile ? { subtitlesSrt: srtForFile } : {}),
-      ...(leftOut.overlays.length > 0 || leftOut.logo ? { leftOut } : {}),
+      ...(filmLeftOutNote(leftOut) ? { leftOut } : {}),
       ...(finished.chapters.length ? { chapters: finished.chapters } : {}),
       ...(credentials.result ? { contentCredentials: credentials.result } : {}),
       ...filmNotes(soundLine.note, smoothKept),
