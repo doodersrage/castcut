@@ -9,7 +9,12 @@ import {
   isAuthExplicitlyEnabled,
 } from './config';
 import { hashPassword, verifyPassword } from './password';
-import { getStudioDb, studioDbFileExists, studioDbPath } from '@/lib/sqlite/studio-db';
+import {
+  getStudioDb,
+  studioDbFileExists,
+  studioDbPath,
+  studioDbStamp,
+} from '@/lib/sqlite/studio-db';
 import {
   countUsers,
   loadGroups,
@@ -25,6 +30,8 @@ let authStoreCache: {
   groups: GroupsDocument;
   loadedAt: number;
   dbPath: string;
+  /** studioDbStamp() from before it was read. */
+  stamp: string | null;
 } | null = null;
 
 export function invalidateAuthStoreCache(): void {
@@ -153,6 +160,15 @@ function syncDefaultAdminFromEnv(users: UsersDocument): UsersDocument {
   return { version: 1, users: nextUsers };
 }
 
+/** Null: the database didn't say, so what was read before doesn't count. */
+function accountsStamp(): string | null {
+  try {
+    return studioDbStamp();
+  } catch {
+    return null;
+  }
+}
+
 function loadUsersDocument(): UsersDocument {
   getStudioDb();
   const users = loadUsers();
@@ -175,7 +191,15 @@ export function ensureAuthStore(): { users: UsersDocument; groups: GroupsDocumen
     authStoreCache = null;
   }
 
-  if (authStoreCache && now - authStoreCache.loadedAt < AUTH_STORE_CACHE_MS) {
+  // Next.js loads this module more than once (the proxy, the routes): each has its own copy of the
+  // accounts, and only the database says that another one saved.
+  const stamp = accountsStamp();
+  if (
+    authStoreCache &&
+    stamp !== null &&
+    authStoreCache.stamp === stamp &&
+    now - authStoreCache.loadedAt < AUTH_STORE_CACHE_MS
+  ) {
     const { groups, loadedAt } = authStoreCache;
     const users = isAuthExplicitlyEnabled()
       ? syncDefaultAdminFromEnv(authStoreCache.users)
@@ -183,7 +207,7 @@ export function ensureAuthStore(): { users: UsersDocument; groups: GroupsDocumen
     // Keep the load time: refreshing it on every hit never let a busy process (the proxy, which
     // the app polls every few seconds) re-read, so it missed accounts made elsewhere — the first
     // admin made on the sign-in page couldn't open a page (2026-10-14).
-    authStoreCache = { users, groups, loadedAt, dbPath: currentDbPath };
+    authStoreCache = { users, groups, loadedAt, dbPath: currentDbPath, stamp };
     return { users, groups };
   }
 
@@ -197,7 +221,7 @@ export function ensureAuthStore(): { users: UsersDocument; groups: GroupsDocumen
     saveGroupsTable(groups.groups);
   }
 
-  authStoreCache = { users, groups, loadedAt: now, dbPath: currentDbPath };
+  authStoreCache = { users, groups, loadedAt: now, dbPath: currentDbPath, stamp };
   return { users, groups };
 }
 
