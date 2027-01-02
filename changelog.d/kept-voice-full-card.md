@@ -1,3 +1,0 @@
-- Voice engine: installing it again over an older install works. Before, it stopped at the first step where `uv` is used, and the engine stayed off until the folder was removed.
-- Runs on the server: when the graphics card is too full to read a line in the kept voice, the run waits up to 2 minutes for ComfyUI's jobs, frees its models and reads the line again.
-- What it did says why a kept voice wasn't used: the graphics card was full, the engine isn't installed, its install didn't finish, it took too long. Before, it only said "the voice engine failed".

@@ -1,1 +1,0 @@
-- Cut: a trim you just typed no longer goes away when you move, drop or change a shot right after it.
