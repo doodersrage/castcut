@@ -10,7 +10,9 @@ import * as realAssemble from '../../lib/film/character-film-assemble-lazy';
 import * as realNarration from '../../lib/film/narration-client';
 import {
   createBlankCharacter,
+  getCharacter,
   removeCharacter,
+  restoreCharacterRecord,
   saveCharacters,
 } from '../../lib/character/os';
 import { clearSystemTrayMessages } from '../../lib/app/system-tray-messages';
@@ -190,10 +192,13 @@ const openCast = async (page: Page, id: string) => {
   await settle();
 };
 /** Presses Cut film and waits until it is being encoded; `end` lets the encoder finish. */
-async function cutFilm(page: Page) {
+async function cutFilm(page: Page, pressed: () => void = () => undefined) {
   const index = films.length;
   let done!: Promise<unknown>;
-  await act(async () => void (done = page === 'Cut' ? cut.cutFilm() : short.cutDayFilm()));
+  await act(async () => {
+    done = page === 'Cut' ? cut.cutFilm() : short.cutDayFilm();
+    pressed();
+  });
   for (let tries = 0; tries < 60 && films.length === index; tries += 1) await settle();
   assert.equal(films.length, index + 1, 'being encoded');
   return async () => {
@@ -305,12 +310,36 @@ for (const page of ['Short', 'Cut'] as const)
       await end();
       same('film-1');
     });
-    it('its Cast is removed: in no season', async () => {
+    it('a new still is made while the film is prepared: film and episode both have the old one', async () => {
       await open(page);
-      const end = await cutFilm(page);
-      await openCast(page, 'nora');
-      await act(async () => void removeCharacter('mia'));
+      const end = await cutFilm(page, () => {
+        const stills = day().stills!.map((still, index) =>
+          index
+            ? still
+            : { ...still, promptId: 'newer', imageUrl: '/newer.png', clipUrl: '/newer.mp4' }
+        );
+        saveToolSettings('day', { stills } as never);
+      });
       await end();
-      assert.equal(episodes().length, 0);
+      assert.deepEqual(films[0]!.shots, clipsOf('mia'));
+      same('film-1');
     });
+    for (const other of [false, true])
+      it(`its Cast is removed meanwhile${other ? ', another one open' : ''}: kept in their season, and said`, async () => {
+        await open(page);
+        const end = await cutFilm(page);
+        if (other) await openCast(page, 'nora');
+        const mia = getCharacter('mia')!;
+        await act(async () => void removeCharacter('mia'));
+        await end();
+        same('film-1');
+        assert.match(
+          (page === 'Cut' ? cut.status : short.filmStatus) ?? '',
+          /^Saved film-1\.mp4\. mia was removed while it was made; the film is in the Gallery\./
+        );
+        if (page === 'Short') assert.equal(short.filmNeedsCast, false);
+        await act(async () => void restoreCharacterRecord(mia));
+        assert.equal(getCharacter('mia')?.name, 'mia');
+        same('film-1');
+      });
   });

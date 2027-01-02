@@ -1,5 +1,6 @@
 'use client';
 
+import { filmOfRemovedCastNote } from '@/lib/film/film-of-removed-cast';
 import { type ClipCameraMove } from '@/lib/video/camera-move';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import {
@@ -1005,7 +1006,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
       // The shot list (order, leave-outs, captions, holds), plus any shots left out at the
       // pre-cut check.
       // Capture everything belonging to this episode before the first await so opening another
-      // Cast or removing this one while rendering never mixes pictures into the episode (#1137).
+      // Cast while it renders never mixes pictures into the episode (#1137).
       const startStills = stillsRef.current;
       const startSlots = slots;
       const startToolSettings = toolSettings;
@@ -1120,7 +1121,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           cutRecipe: result.cutRecipe,
         };
         lastFilmEntryRef.current = result.entryId;
-        if (startCharacter && result.persisted && getCharacter(startCharacter.id)) {
+        if (startCharacter && result.persisted) {
           recordDayFilmEpisode({
             characterId: startCharacter.id,
             characterName: startCharacter.name,
@@ -1136,7 +1137,7 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           });
           setFilmNeedsCast(false);
           setFilmStatus(
-            `Saved ${result.filename} to ${character.name} (${filmEncodeLabel(result.encodePath)}${
+            `Saved ${result.filename} to ${startCharacter.name} (${filmEncodeLabel(result.encodePath)}${
               result.cutNotes.length ? ` · ${result.cutNotes.join(' · ')}` : ''
             }) and started the download.`
           );
@@ -1180,6 +1181,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
               ? `First film cut — watch it on Cast, then cut another short.`
               : `First film cut — pick a Cast lead to save it, or download above.`
           );
+        }
+        // Last, so the first film says it too.
+        if (startCharacter && result.persisted && !getCharacter(startCharacter.id)) {
+          setFilmStatus(filmOfRemovedCastNote(result.filename, startCharacter.name));
         }
       } catch (err) {
         const playbook = resolveFilmFailurePlaybook(

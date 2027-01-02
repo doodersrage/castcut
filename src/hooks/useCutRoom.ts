@@ -228,6 +228,7 @@ import {
   renderSpokenLine,
   sayUnreadNarration,
 } from '@/lib/film/narration-client';
+import { filmOfRemovedCastNote } from '@/lib/film/film-of-removed-cast';
 import { stillIsWide, widenStillForFilm } from '@/lib/film/widen-client';
 import { loadWideStills, rememberWideStill } from '@/lib/film/wide-stills';
 import { loadReadLines, rememberReadLine } from '@/lib/film/read-lines';
@@ -3488,8 +3489,17 @@ export function useCutRoom() {
       }
       let notKept: NarrationNotKept[] = [];
       try {
-        // (Another Cast's Short can be on the page before the film is made.)
-        let filmStills = dayStillsRef.current;
+        // The stills `shots` was made from: a newer one, or another Cast's Short, can be on the
+        // page by now (#1137). The same picture and clip: as stored now, with narration read since.
+        let filmStills = dayStills.map(
+          still =>
+            dayStillsRef.current.find(
+              now =>
+                now.slotId === still.slotId &&
+                now.imageUrl === still.imageUrl &&
+                now.clipUrl === still.clipUrl
+            ) ?? still
+        );
         // Widescreen stills: Day's "widescreen film" setting or the Widen option.
         const widen =
           filmShapeOf(cutOptions) === 'wide' &&
@@ -4067,8 +4077,7 @@ export function useCutRoom() {
             : null
         );
         // A Day in the film is an episode of the Cast's season (the Cast page and recaps).
-        // (A Cast removed while it was made has no season.)
-        if (withDay && cast && getCharacter(cast.id) && result.persisted) {
+        if (withDay && cast && result.persisted) {
           recordDayFilmEpisode({
             characterId: cast.id,
             characterName: cast.name,
@@ -4129,13 +4138,15 @@ export function useCutRoom() {
           : notes;
         // Not kept with a Cast chosen says why, not "pick a Cast" (M6 D16).
         setStatus(
-          cast && result.persisted
-            ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${statusNotes}) and started the download.${missingTail} Made with ${madeWith}.`
-            : !cast
-              ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail} Made with ${madeWith}.`
-              : result.reason === 'too-large'
-                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail} Made with ${madeWith}.`
-                : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail} Made with ${madeWith}.`
+          cast && result.persisted && !getCharacter(cast.id)
+            ? `${filmOfRemovedCastNote(result.filename, cast.name)}${missingTail} Made with ${madeWith}.`
+            : cast && result.persisted
+              ? `Saved ${result.filename} to ${cast.name} (${filmEncodeLabel(result.encodePath)}${statusNotes}) and started the download.${missingTail} Made with ${madeWith}.`
+              : !cast
+                ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — pick a Cast lead on Short or Story to keep films on the Cast.${missingTail} Made with ${madeWith}.`
+                : result.reason === 'too-large'
+                  ? `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — too large to keep on ${cast.name}; keep the downloaded file.${missingTail} Made with ${madeWith}.`
+                  : `Downloaded ${result.filename} (${filmEncodeLabel(result.encodePath)}${statusNotes}) — it couldn’t be kept on ${cast.name} (server storage); keep the downloaded file.${missingTail} Made with ${madeWith}.`
         );
         markOnboardingFirstPlayCampaign();
         // The first-cut burst is the guide's ("Guide me through the steps", guide-me.ts).
@@ -4185,6 +4196,7 @@ export function useCutRoom() {
       commitEdit,
       day.toolSettings,
       dayCast,
+      dayStills,
       options,
       readEncodeServer,
       readDayNarration,
