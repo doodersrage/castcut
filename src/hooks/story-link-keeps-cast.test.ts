@@ -750,14 +750,10 @@ describe('nothing typed in Story is lost, though it only saves a change (#734)',
     }
 
     for (const id of ['a', 'char-rp-a'])
-      for (const how of [
-        'another page',
-        'the tab closed',
-        'another Cast',
-        'another Cast, the server not heard yet',
-        'stays open',
-      ] as const)
-        it(`${page}: ${id} removed meanwhile is not made again: ${how}`, async () => {
+      for (const [how, unanswered] of (
+        ['another page', 'the tab closed', 'another Cast', 'stays open'] as const
+      ).flatMap(end => [[end, false] as const, [end, true] as const]))
+        it(`${page}: ${id} removed meanwhile is not made again: ${how}${unanswered ? ', the server not heard yet' : ''}`, async () => {
           const { forgetCastWithStorySession } = await import('@/lib/character/cast-remove');
           const { getRoleplayLibrarySession } = await import('@/lib/story/roleplay-library');
           const others = cast('b', 'Briony', true);
@@ -772,12 +768,12 @@ describe('nothing typed in Story is lost, though it only saves a change (#734)',
               story: [{ id: 'one', title: 'A pier', blurb: 'a pier', prompt: 'a pier', at: 1 }],
             },
             search: '',
-            unanswered: how.endsWith('yet'),
+            unanswered,
             then: async (story, browser) => {
               const { loadCharacters } = await import('@/lib/character/os');
               forgetCastWithStorySession(id);
               story.edit({ bio, setting: 'a night train' });
-              if (how.startsWith('another Cast')) story.setActive('b');
+              if (how === 'another Cast') story.setActive('b');
               if (how === 'another page' || how === 'the tab closed') await browser.leave(how);
               else await browser.rest();
               assert.deepEqual(
@@ -786,7 +782,19 @@ describe('nothing typed in Story is lost, though it only saves a change (#734)',
               );
               // The story of a Cast made in Story goes with it; another's is kept, with the words.
               const kept = getRoleplayLibrarySession(sessionOf(id));
-              assert.equal(kept?.snapshot.setting, id === 'a' ? 'a night train' : undefined);
+              // Not in the list while the server isn't heard, unless another Cast is opened: the
+              // stored draft has it then.
+              const inDraft = unanswered && how !== 'another Cast';
+              assert.equal(
+                kept?.snapshot.setting,
+                id === 'a' && !inDraft ? 'a night train' : undefined
+              );
+              if (!inDraft) return;
+              const { loadToolSettings } = await import('@/lib/settings/cache');
+              const { DEFAULT_ROLEPLAY_TOOL_CACHE } = await import('@/lib/play/settings');
+              const draft = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+              assert.equal(draft.setting, 'a night train');
+              assert.equal(draft.story?.[0]?.blurb, 'a pier');
             },
           });
         });

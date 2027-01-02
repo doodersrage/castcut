@@ -958,8 +958,8 @@ export function saveOpenStory(
     return null;
   }
   // What was changed in the bible or a setting still goes to the Cast.
-  const onlyShown = isShownUnchanged(story);
-  const notListed = (autosave && autosaveWaits(draft)) || isOnlyOpened(story) || onlyShown;
+  const notListed =
+    (autosave && autosaveWaits(draft)) || isOnlyOpened(story) || isShownUnchanged(story);
   if (notListed && (!cast || openedStory?.sessionId !== story.id)) {
     return null;
   }
@@ -978,7 +978,7 @@ export function saveOpenStory(
     ? STORY_CAST_FIELDS.filter(
         field =>
           JSON.stringify(session.snapshot[field]) !== JSON.stringify(opened?.[field]) ||
-          (field === 'bio' && !onlyShown && storyBibleFills(cast, session.snapshot.bio))
+          (field === 'bio' && storyBibleFills(cast, session.snapshot.bio))
       )
     : [];
   // Story turns to From photo by itself for a Cast with a plate.

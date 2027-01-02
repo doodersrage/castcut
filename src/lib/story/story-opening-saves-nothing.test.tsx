@@ -873,6 +873,8 @@ describe('opening a Cast whose story this browser lacks', () => {
         const full = await begin(4, cast);
         openBrowser(await without(full));
         const before = JSON.stringify(getCharacter(CAST)!.bio);
+        // Once its story is here, a Cast without a bible takes the one in it.
+        notSentYet = true;
         await WAYS[way]!();
         await autosave();
         assert.equal(JSON.stringify(getCharacter(CAST)!.bio), before, 'its bible is as it was');
