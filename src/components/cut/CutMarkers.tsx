@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import type { CutMarker } from '@/lib/film/cut-markers';
 import { reviewTimeLabel } from '@/lib/film/review-notes';
 
@@ -36,15 +37,14 @@ export default function CutMarkers({
             ? `Your markers · ${markers.length}`
             : 'Your markers — press M at the playhead to drop one.'}
         </p>
-        <Button
+        <StepButton
           size="sm"
-          variant="secondary"
-          disabled={disabled}
-          data-testid="cut-marker-add"
+          disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+          testId="cut-marker-add"
           onClick={onAdd}
         >
           + Marker at {reviewTimeLabel(time)}
-        </Button>
+        </StepButton>
       </div>
       {markers.length ? (
         <ul className="space-y-1.5">
@@ -86,16 +86,14 @@ export default function CutMarkers({
                 />
                 Chapter
               </label>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={disabled}
-                aria-label={`Remove the marker at ${reviewTimeLabel(marker.timeSec)}`}
-                data-testid="cut-marker-remove"
+              <CardAction
+                label={`Remove the marker at ${reviewTimeLabel(marker.timeSec)}`}
+                disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+                testId="cut-marker-remove"
                 onClick={() => onRemove(marker.id)}
               >
                 Remove
-              </Button>
+              </CardAction>
             </li>
           ))}
         </ul>

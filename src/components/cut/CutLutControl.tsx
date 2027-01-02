@@ -4,6 +4,7 @@ import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { FilmCutOptionsValue } from '@/components/FilmCutOptionsControls';
 import { OptionRow } from '@/components/cut/CutOptionParts';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { parseCubeLut, storeLut } from '@/lib/video/cut-lut';
 
 /** The biggest .cube read (a 65-point cube is about 8 MB of text). */
@@ -38,27 +39,21 @@ export default function CutLutControl({
         >
           {value.lut ? value.lut.name : 'None'}
         </span>
-        <Button
+        <CardAction
           type="button"
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
+          label={value.lut ? 'Change' : 'Add .cube'}
+          disabledReason={disabled ? 'Wait until this cut is ready.' : null}
           onClick={() => fileRef.current?.click()}
-          data-testid={`${testIdPrefix}-lut-pick`}
-        >
-          {value.lut ? 'Change' : 'Add .cube'}
-        </Button>
+          testId={`${testIdPrefix}-lut-pick`}
+        />
         {value.lut ? (
-          <Button
+          <CardAction
             type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
+            label="Remove"
+            disabledReason={disabled ? 'Wait until this cut is ready.' : null}
             onClick={() => onChange({ ...value, lut: undefined })}
-            data-testid={`${testIdPrefix}-lut-clear`}
-          >
-            Remove
-          </Button>
+            testId={`${testIdPrefix}-lut-clear`}
+          />
         ) : null}
       </OptionRow>
       <input
@@ -76,15 +71,20 @@ export default function CutLutControl({
             return;
           }
           setError(null);
-          void file.text().then(text => {
-            const lut = parseCubeLut(text);
-            if ('error' in lut) {
-              setError(lut.error);
-              return;
-            }
-            const stored = storeLut(file.name, lut);
-            onChange(now => ({ ...now, lut: stored }));
-          });
+          void file
+            .text()
+            .then(text => {
+              const lut = parseCubeLut(text);
+              if ('error' in lut) {
+                setError(lut.error);
+                return;
+              }
+              const stored = storeLut(file.name, lut);
+              onChange(now => ({ ...now, lut: stored }));
+            })
+            .catch(err =>
+              setError(err instanceof Error ? err.message : 'Could not read that LUT.')
+            );
         }}
       />
       {error ? <p className="type-caption text-[var(--tint-danger-text)]">{error}</p> : null}

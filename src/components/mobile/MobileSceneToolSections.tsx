@@ -1,7 +1,7 @@
 'use client';
 
 import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepOrMain } from '@/components/ui/clickables';
 import { shotDeletePromptText } from '@/lib/day/shot-loss';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
 import { nextShotOf, shotNeighbours } from '@/lib/day/shot-neighbours';
@@ -310,15 +310,21 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
           ) : (
             <div className="flex-1" />
           )}
-          <Button
-            variant={solid('new-shot')}
-            className="!min-h-11 shrink-0"
-            disabled={!character || rendering}
-            data-testid="scene-new"
+          <StepOrMain
+            main={solid('new-shot') === 'primary'}
+            className="shrink-0"
+            disabledReason={
+              !character
+                ? 'Pick a Cast lead first.'
+                : rendering
+                  ? 'Wait for the current render to finish.'
+                  : null
+            }
+            testId="scene-new"
             onClick={newScene}
           >
             New
-          </Button>
+          </StepOrMain>
         </div>
         {!active ? (
           <p className="type-caption text-[var(--text-muted)]" data-testid="scene-empty">
@@ -545,9 +551,16 @@ export default function MobileSceneToolSections({ vm, page, runner }: Props) {
                 data-testid="scene-continue"
                 title="A new shot that starts where this clip ends: its last frame becomes the new shot's kept take, with the same people, outfit and place — write what happens next and Animate it."
                 onClick={() => {
-                  void page.continueScene().then(error => {
-                    if (error) page.setNote(error);
-                  });
+                  void page
+                    .continueScene()
+                    .then(error => {
+                      if (error) page.setNote(error);
+                    })
+                    .catch(error =>
+                      page.setNote(
+                        error instanceof Error ? error.message : 'Could not continue the shot.'
+                      )
+                    );
                 }}
               >
                 Continue shot

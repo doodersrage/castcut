@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import MyPosesStrip from '@/components/pose/MyPosesStrip';
 import PoseBodiesSvg from '@/components/pose/PoseBodiesSvg';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import type { PhotoPose } from '@/lib/day/pose-guide';
 import { poseStarterBody } from '@/lib/pose/starters';
 
@@ -175,15 +176,12 @@ export default function OutfitPoseSection({
               this pose{fromPhoto ? ' (read from your photo)' : ''}. A clear, simple pose follows
               best.
             </p>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              data-testid="outfit-pose-edit"
+            <CardAction
+              label="Edit pose"
+              disabledReason={busy ? 'Wait for the current step to finish.' : null}
+              testId="outfit-pose-edit"
               onClick={() => setEditing(true)}
-            >
-              Edit pose
-            </Button>
+            />
           </div>
         </div>
       ) : null}

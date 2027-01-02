@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Tabs } from '@/components/ui/clickables';
 import { EmptyState } from '@/components/ui/ViewState';
 import { CastImportButton } from '@/components/cast/CastTransferControls';
+import CastStillSection from '@/components/character/CastStillSection';
 import { ToolLayout } from '@/components/ui/ToolPageShell';
 import { whenBrowserStorageReady } from '@/lib/storage/browser-storage';
 import { notePersonPickedCast } from '@/lib/storage/linked-cast';
@@ -637,6 +638,9 @@ export default function CharacterCastRoster() {
           </p>
         </section>
       )}
+      <div className="mt-6">
+        <CastStillSection castPicker />
+      </div>
     </ToolLayout>
   );
 }

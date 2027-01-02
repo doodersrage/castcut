@@ -9,6 +9,7 @@
  * edit passes, each kept only when no worse; what is still wrong is recorded. Auto-review is
  * run-review-server.ts; Face finish runs in the run service.
  */
+import { readSceneScript } from '../sqlite/scene-scripts';
 import { runCheckLlmOptions } from './run-check-llm-server';
 import type { CharacterRecord } from '@/lib/character/os';
 import {
@@ -37,9 +38,22 @@ import type { SharedToolSettings } from '@/lib/settings/cache';
 import { outfitWearerFor } from '@/lib/still/outfit-check';
 import { checkOutfitInStill } from '@/lib/still/outfit-check-server';
 import { askSameRoom } from '@/lib/still/room-server';
-export { roomReferenceFor } from './room-reference';
+export { roomReferenceFor, roomReferenceOf } from './room-reference';
 import { isDayAdultMood, normalizeDayIntimateMix, normalizeDayMood } from './planner';
+import type { RoomScript } from './room-reference';
 import type { ServerTakeReport } from './run-take-server';
+
+/** The scripts of `scope` for {@link roomReferenceOf}; one that can't be read is none. */
+export const roomScriptsOf =
+  (scope: string) =>
+  (scriptId: string): RoomScript | null => {
+    try {
+      const shots = (readSceneScript(scope, scriptId) as RoomScript | null)?.shots;
+      return Array.isArray(shots) ? { shots } : null;
+    } catch {
+      return null;
+    }
+  };
 
 /** A still's words that put two people in it. */
 const TWO_IN_FRAME =

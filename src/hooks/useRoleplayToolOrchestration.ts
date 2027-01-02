@@ -17,6 +17,7 @@ import { useRoleplaySessionActions } from '@/hooks/useRoleplaySessionActions';
 import { useRoleplayRequestBody } from '@/hooks/useRoleplayRequestBody';
 import { useRoleplayWardrobe } from '@/hooks/useRoleplayWardrobe';
 import { useStoryBeatEdit } from '@/hooks/roleplay/useStoryBeatEdit';
+import { useStoryFirstScene } from '@/hooks/roleplay/useStoryFirstScene';
 import { useStorySessionGuard } from '@/hooks/roleplay/useStorySessionGuard';
 import { getComfyModelDefinition } from '@/lib/comfy-models/client';
 import { useDeskStoryCastPhoto } from '@/hooks/roleplay/useStoryCastPhoto';
@@ -91,6 +92,14 @@ export function useRoleplayToolOrchestration() {
     updateShared,
     updateToolSettings,
     onMessage: message => setError(message),
+  });
+  const firstScene = useStoryFirstScene({
+    mounted,
+    activeSessionId: toolSettings.activeSessionId,
+    story: toolSettings.story,
+    storyRef,
+    sessionRef,
+    updateToolSettings,
   });
 
   const reference = useRoleplayReferenceImage({
@@ -189,6 +198,7 @@ export function useRoleplayToolOrchestration() {
     setError,
     scenesState,
     sessionRef,
+    firstSceneWaits: firstScene.waits,
   });
 
   useEffect(() => {
@@ -209,6 +219,7 @@ export function useRoleplayToolOrchestration() {
     showHand: sceneFlow.showHand,
     setOwnBibleOpen,
     sessionRef,
+    firstSceneWaits: firstScene.waits,
   });
 
   const session = useRoleplaySessionActions({
@@ -294,6 +305,7 @@ export function useRoleplayToolOrchestration() {
     lastPrompt,
     busy,
     sessionRef,
+    firstScene,
     reference,
     film,
     beatQueue,

@@ -100,5 +100,7 @@ export type EnhancedPromptResultProps = {
   onOutputChange?: (value: string) => void;
   rawPrompt?: string;
   compactActions?: boolean;
+  /** Optional variant for the Queue button (default primary; Cast uses secondary). */
+  queueVariant?: 'primary' | 'secondary';
   onBatchPromptChange?: (index: number, value: string) => void;
 };

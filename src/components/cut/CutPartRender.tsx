@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import { formatCutTimecode } from '@/lib/film/cut-preview';
 import {
   chapterListText,
@@ -56,36 +57,27 @@ export default function CutPartRender({
             <span className="tabular-nums" data-testid="cut-part-range">
               {formatCutTimecode(from)} → {formatCutTimecode(to)}
             </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={disabled}
-              data-testid="cut-part-from"
+            <CardAction
+              label="From the playhead"
+              disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+              testId="cut-part-from"
               onClick={() => setRange({ fromSec: Math.min(time, to), toSec: to })}
-            >
-              From the playhead
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={disabled}
-              data-testid="cut-part-to"
+            />
+            <CardAction
+              label="To the playhead"
+              disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+              testId="cut-part-to"
               onClick={() =>
                 setRange({ fromSec: Math.min(from, time), toSec: Math.max(time, from) })
               }
-            >
-              To the playhead
-            </Button>
+            />
             {loop ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={disabled}
-                data-testid="cut-part-loop"
+              <CardAction
+                label="The loop"
+                disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+                testId="cut-part-loop"
                 onClick={() => setRange({ fromSec: loop.from, toSec: loop.to })}
-              >
-                The loop
-              </Button>
+              />
             ) : null}
             {range ? (
               <Button

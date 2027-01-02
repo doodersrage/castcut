@@ -74,6 +74,7 @@ type ViewProps = {
   workflowPreview?: EnhancedPromptResultProps['workflowPreview'];
   comfyUiJob?: EnhancedPromptResultProps['comfyUiJob'];
   comfyUiPreviewUrl?: string | null;
+  queueVariant?: 'primary' | 'secondary';
 };
 
 export default function EnhancedPromptResultView({
@@ -122,6 +123,7 @@ export default function EnhancedPromptResultView({
   workflowPreview,
   comfyUiJob,
   comfyUiPreviewUrl,
+  queueVariant,
 }: ViewProps) {
   return (
     <div className="space-y-6">
@@ -195,6 +197,7 @@ export default function EnhancedPromptResultView({
       {state.showSingleActions ? (
         <EnhancedPromptResultActions
           compactActions={state.compactActions}
+          queueVariant={queueVariant}
           showComfyActions={state.showComfyActions}
           showWorkflowSelector={state.showWorkflowSelector}
           workflowSelection={state.workflowSelection}

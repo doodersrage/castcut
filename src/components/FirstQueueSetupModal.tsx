@@ -296,24 +296,29 @@ export default function FirstQueueSetupModal() {
               setBusy(true);
               void runHealAndReady({
                 onProgress: progress => setMessage(progress.message),
-              }).then(result => {
-                setBusy(false);
-                setMessage(result.message);
-                setSteps(previous => ({
-                  ...previous,
-                  systemWorkflows: result.systemWorkflowsEnabled,
-                  comfyOk: result.comfyOk ? true : previous.comfyOk,
-                }));
-                if (result.systemWorkflowsEnabled) {
-                  noteFirstQueueSetupCompletedMetric();
-                  void import('@/lib/app/first-queue-setup').then(
-                    ({ dismissFirstQueueSetupModal }) => {
-                      dismissFirstQueueSetupModal();
-                    }
-                  );
-                  window.setTimeout(() => setOpen(false), 900);
-                }
-              });
+              })
+                .then(result => {
+                  setBusy(false);
+                  setMessage(result.message);
+                  setSteps(previous => ({
+                    ...previous,
+                    systemWorkflows: result.systemWorkflowsEnabled,
+                    comfyOk: result.comfyOk ? true : previous.comfyOk,
+                  }));
+                  if (result.systemWorkflowsEnabled) {
+                    noteFirstQueueSetupCompletedMetric();
+                    void import('@/lib/app/first-queue-setup').then(
+                      ({ dismissFirstQueueSetupModal }) => {
+                        dismissFirstQueueSetupModal();
+                      }
+                    );
+                    window.setTimeout(() => setOpen(false), 900);
+                  }
+                })
+                .catch(error => {
+                  setBusy(false);
+                  setMessage(error instanceof Error ? error.message : 'Heal & ready failed.');
+                });
             }}
           >
             {HEAL_READY_LABEL}

@@ -4,6 +4,7 @@
  */
 import { loadPoseLibrary, mergePoseLibraries, replacePoseLibrary } from '../pose/library';
 import { pruneDeadCollapsibleIds } from '../settings/dead-settings';
+import { noteStoryListPartial } from '../storage/story-list-complete';
 import {
   applyServerPoseOutcomeStats,
   loadPoseOutcomeStats,
@@ -484,6 +485,7 @@ export function applyStudioExtras(payload: StudioExtrasPayload | null | undefine
       }
     }
     if (payload.roleplayLibrary) {
+      noteStoryListPartial();
       writeBrowserValue(ROLEPLAY_LIBRARY_STORAGE_KEY, payload.roleplayLibrary);
     }
     if (payload.recordTombstones) {

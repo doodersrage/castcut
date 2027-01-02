@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { CardAction } from '@/components/ui/clickables';
 import {
   MISSING_REASON_LABELS,
   type MissingCutShot,
@@ -39,15 +40,20 @@ export default function CutMissingMedia({
             ? `${items.filter(item => item.blocks).length} shot${items.filter(item => item.blocks).length === 1 ? '' : 's'} can’t play as they are — relink them before cutting.`
             : 'Worth a look before cutting.'}
         </p>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={checking || disabled}
-          data-testid="cut-missing-recheck"
+        <CardAction
+          label="Check again"
+          loading={checking}
+          loadingLabel="Checking…"
+          disabledReason={
+            checking
+              ? 'Wait while checking finishes.'
+              : disabled
+                ? 'Wait until this cut is ready.'
+                : null
+          }
+          testId="cut-missing-recheck"
           onClick={onRecheck}
-        >
-          {checking ? 'Checking…' : 'Check again'}
-        </Button>
+        />
       </div>
       <ul className="space-y-1">
         {items.map(item => {
@@ -101,15 +107,12 @@ export default function CutMissingMedia({
                     )}
                   </Button>
                 ))}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={disabled}
-                  data-testid={`cut-missing-gallery-${item.key}`}
+                <CardAction
+                  label="Relink from Gallery…"
+                  disabledReason={disabled ? 'Wait until this cut is ready.' : null}
+                  testId={`cut-missing-gallery-${item.key}`}
                   onClick={() => onPickFromGallery(item.key)}
-                >
-                  Relink from Gallery…
-                </Button>
+                />
               </div>
             </li>
           );

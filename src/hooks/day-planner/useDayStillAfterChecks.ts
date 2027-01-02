@@ -38,7 +38,7 @@ import { outfitWearerFor } from '@/lib/still/outfit-check';
 import { checkStillOutfit } from '@/lib/still/outfit-check-client';
 import { checkStillRoom } from '@/lib/still/room-client';
 import { checkNotRun, uncheckedEntry, uncheckedFromMessage } from '@/lib/gallery/play-checks';
-import { roomReferenceFor } from '@/lib/day/room-reference';
+import { ROOM_NOT_COMPARED, roomReferenceOf } from '@/lib/day/room-reference';
 import type { SceneToolCache } from '@/lib/day/scenes';
 import { reviewOutfitLabel } from '@/lib/play/slot-quality';
 
@@ -161,14 +161,15 @@ export function useDayStillAfterChecks(
       }
     }
     // The same room as its scene's reference (still/room.ts; advisory): its room photo, else the
-    // kept take of the scene's first shot — whoever is in frame.
+    // kept take of the scene's first shot in this Short — whoever is in frame.
     const sceneTool = toolSettings as Partial<SceneToolCache>;
-    const roomReference = sceneTool.activeSceneId
-      ? roomReferenceFor(
-          { scenes: sceneTool.scenes, scriptRooms: sceneTool.scriptRooms },
-          sceneTool.activeSceneId
+    const roomFound = sceneTool.activeSceneId
+      ? roomReferenceOf(sceneTool, sceneTool.activeSceneId, id =>
+          loadSceneScriptStore().scripts.find(script => script.id === id)
         )
       : null;
+    if (roomFound === 'none') setStatus(`${target.label}: ${ROOM_NOT_COMPARED}.`);
+    const roomReference = roomFound && roomFound !== 'none' ? roomFound.url : null;
     if (roomReference && entry && still.promptId && entry.playChecks?.roomMiss === undefined) {
       setStatus(`Checking ${target.label}'s room…`);
       const room = await checkStillRoom({

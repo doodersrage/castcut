@@ -1,6 +1,7 @@
 'use client';
 
 import StillImage from '@/components/ui/StillImage';
+import { pushAppToast } from '@/lib/app/toast';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -598,11 +599,19 @@ function MobileGalleryStills() {
               void confirmGalleryRemove([entry], {
                 title: 'Remove this from the Gallery?',
                 confirmLabel: 'Remove',
-              }).then(ok => {
-                if (!ok) return;
-                removeEntry(entry.id);
-                setSelectedId(null);
-              });
+              })
+                .then(ok => {
+                  if (!ok) return;
+                  removeEntry(entry.id);
+                  setSelectedId(null);
+                })
+                .catch(err =>
+                  pushAppToast({
+                    tone: 'danger',
+                    text:
+                      err instanceof Error ? err.message : 'Could not remove it from the Gallery.',
+                  })
+                );
             }}
           >
             Remove from Gallery

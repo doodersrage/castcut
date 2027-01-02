@@ -283,3 +283,27 @@ describe("held-max-queue", () => {
     assert.ok(notices.some(n => /2 waiting jobs were removed/i.test(n.text)));
   });
 });
+
+describe("isRawHealthIdle (#1130)", () => {
+  it("requires raw 0/0 counts and rejects missing counts or ok pool member without counts", async () => {
+    const { isRawHealthIdle } = await import("./held-max-queue");
+    assert.equal(isRawHealthIdle({ comfyui: { ok: true, queuePending: 0, queueRunning: 0 } }), true);
+    assert.equal(isRawHealthIdle({ comfyui: { ok: true } }), false);
+    assert.equal(isRawHealthIdle({ comfyui: { ok: true, queuePending: 0 } }), false);
+    assert.equal(isRawHealthIdle({ comfyui: { ok: false, queuePending: 0, queueRunning: 0 } }), false);
+    assert.equal(
+      isRawHealthIdle({
+        comfyui: { ok: true, queuePending: 0, queueRunning: 0 },
+        comfyuiPool: { enabled: true, endpoints: [{ ok: true, queuePending: 0, queueRunning: 0 }, { ok: true }] },
+      }),
+      false
+    );
+    assert.equal(
+      isRawHealthIdle({
+        comfyui: { ok: true, queuePending: 0, queueRunning: 0 },
+        comfyuiPool: { enabled: true, endpoints: [{ ok: true, queuePending: 0, queueRunning: 0 }] },
+      }),
+      true
+    );
+  });
+});

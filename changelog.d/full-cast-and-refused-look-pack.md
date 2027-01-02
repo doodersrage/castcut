@@ -1,0 +1,2 @@
+- Story: when Cast is full, a notice says at once that the story is saved but its new lead is not.
+- Cast: a shared look pack that was refused because the Cast has 16 stays in the link, so you can make room and open it again.

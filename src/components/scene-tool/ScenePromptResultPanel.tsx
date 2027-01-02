@@ -42,6 +42,7 @@ export type ScenePromptResultPanelProps = {
   showQueueButton?: boolean;
   extraMeta?: string;
   compactActions?: boolean;
+  queueVariant?: 'primary' | 'secondary';
   preDiagnostics?: PromptResultActions['preDiagnostics'];
   onSendComfyUi?: () => void;
   onCopyPair?: () => void;
@@ -72,6 +73,7 @@ export default function ScenePromptResultPanel({
   showQueueButton = true,
   extraMeta,
   compactActions,
+  queueVariant,
   preDiagnostics,
   onSendComfyUi,
   onCopyPair,
@@ -99,6 +101,7 @@ export default function ScenePromptResultPanel({
         onCopy={onCopy}
         extraMeta={extraMeta}
         compactActions={compactActions}
+        queueVariant={queueVariant}
         preDiagnostics={preDiagnostics}
         diagnostics={actions.diagnostics ?? result?.diagnostics ?? null}
         onSaveHistory={() =>

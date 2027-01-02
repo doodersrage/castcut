@@ -24,6 +24,9 @@ export function phoneViewRedirect(input: {
   if (input.viewCookie === DESK_VIEW || !isPhoneUserAgent(input.userAgent)) return null;
   const { pathname, search } = input;
   if (isMobileStudioPath(pathname)) return null;
+  if (pathname === '/characters' && new URLSearchParams(search).get('make') === 'still') {
+    return null;
+  }
   if (pathname === '/') return `/m/film${search}`;
   const next = toMobileStudioHref(`${pathname}${search}`);
   return isMobileStudioPath(next) ? next : null;

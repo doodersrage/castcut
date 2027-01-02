@@ -8,6 +8,7 @@ import { canAutoInsertFaceDetailer } from '@/lib/workflow/facedetailer-workflow-
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 
 type FaceDetailerHealthChipProps = {
   refreshKey?: number;
@@ -96,21 +97,20 @@ export default function FaceDetailerHealthChip({
           {health.workflowName ? ` · ${health.workflowName}` : ''}
         </span>
         {needsSetup ? (
-          <Button
+          <StepButton
             type="button"
-            variant="secondary"
             size="sm"
-            disabled={busy}
+            loading={busy}
+            loadingLabel="Setting up…"
+            disabledReason={busy ? 'Wait for FaceDetailer setup to finish.' : null}
             onClick={() => void runSetup()}
           >
-            {busy
-              ? 'Setting up…'
-              : health.status === 'partial'
-                ? impactFound
-                  ? 'Upgrade workflow'
-                  : 'Retry Impact install'
-                : 'Set up'}
-          </Button>
+            {health.status === 'partial'
+              ? impactFound
+                ? 'Upgrade workflow'
+                : 'Retry Impact install'
+              : 'Set up'}
+          </StepButton>
         ) : null}
       </div>
       {health.status === 'missing' && !status ? (

@@ -1,10 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { applyCharacterRecord, type CharacterRecord } from '@/lib/character/os';
+import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
+import {
+  applyCharacterRecord,
+  loadCharacters,
+  MAX_CHARACTERS,
+  type CharacterRecord,
+} from '@/lib/character/os';
 import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
 import { type RoleplayToolCache } from '@/lib/play/settings';
-import { saveOpenStory } from '@/lib/story/roleplay-library';
+import { giveUnsentSceneTextItsStory } from '@/lib/story/own-scene-text';
+import { castOfStoryWasRemoved, saveOpenStory } from '@/lib/story/roleplay-library';
 
 type UseRoleplayLibraryPersistOptions = {
   mounted: boolean;
@@ -56,6 +63,27 @@ export function useStoryAutosave(
   }, []);
 }
 
+const notifiedFullCastSessions = new Set<string>();
+
+/** Notify once per story when Cast is full, until Cast has room again or the page reloads (#669). */
+export function notifyIfCastFull(persisted: {
+  session: { id: string };
+  cast: CharacterRecord | undefined;
+}): void {
+  const sessionId = persisted.session.id;
+  if (persisted.cast || loadCharacters().length < MAX_CHARACTERS) {
+    notifiedFullCastSessions.delete(sessionId);
+    return;
+  }
+  if (castOfStoryWasRemoved(sessionId)) return;
+  if (notifiedFullCastSessions.has(sessionId)) return;
+  notifiedFullCastSessions.add(sessionId);
+  pushSystemTrayMessage({
+    text: `Your story is saved, but Cast is full (${MAX_CHARACTERS} max) — remove a Cast member to save this lead onto Cast.`,
+    tone: 'warning',
+  });
+}
+
 export function useRoleplayLibraryPersist({
   mounted,
   toolSettings,
@@ -63,10 +91,11 @@ export function useRoleplayLibraryPersist({
 }: UseRoleplayLibraryPersistOptions) {
   const save = useCallback(
     (draft: RoleplayToolCache) => {
-      const persisted = saveOpenStory(draft);
+      const persisted = saveOpenStory(draft, { autosave: true });
       if (!persisted) {
         return;
       }
+      notifyIfCastFull(persisted);
       const character = persisted.cast;
       const shared = loadSettingsCache().shared;
       const activeCastId = shared.activeCharacterId?.trim();
@@ -78,6 +107,7 @@ export function useRoleplayLibraryPersist({
         saveCastSettings(character);
       }
       if (persisted.session.id !== draft.activeSessionId) {
+        if (!draft.activeSessionId) giveUnsentSceneTextItsStory(persisted.session.id);
         updateToolSettings({ activeSessionId: persisted.session.id });
       }
     },

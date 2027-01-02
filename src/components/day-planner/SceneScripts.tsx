@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { FieldError } from '@/components/ui/Field';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import UploadButton from '@/components/ui/UploadButton';
+import { pushAppToast } from '@/lib/app/toast';
 import { readScriptArchive } from '@/lib/day/scene-scripts';
 import { useSceneScripts } from '@/hooks/day-planner/useSceneScripts';
 import { getCharacter } from '@/lib/character/os';
@@ -250,16 +251,24 @@ export default function SceneScripts(props: SceneScriptsProps) {
               accept=".fountain,.spmd,.txt,.md,.json,text/plain,application/json"
               testId="script-import-file"
               onFile={file =>
-                void file.text().then(text => {
-                  // An archived script (Archive's file) comes back whole; anything else reads.
-                  const archived = readScriptArchive(text, castId);
-                  if (archived) void restore(archived);
-                  else {
-                    writtenRef.current = null;
-                    setDraft(text);
-                    setDraftSeries(null);
-                  }
-                })
+                void file
+                  .text()
+                  .then(text => {
+                    // An archived script (Archive's file) comes back whole; anything else reads.
+                    const archived = readScriptArchive(text, castId);
+                    if (archived) void restore(archived);
+                    else {
+                      writtenRef.current = null;
+                      setDraft(text);
+                      setDraftSeries(null);
+                    }
+                  })
+                  .catch(err =>
+                    pushAppToast({
+                      tone: 'danger',
+                      text: err instanceof Error ? err.message : 'Could not read that file.',
+                    })
+                  )
               }
             />
             <Button

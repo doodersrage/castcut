@@ -1,0 +1,1 @@
+- Short: "Write it" with dialogue makes one script. Before, a slow page could make a second one at the same moment, and the cards followed that one and showed no lines. If that happened to you, the lines are still in the Short's other script on Script (#1159).
