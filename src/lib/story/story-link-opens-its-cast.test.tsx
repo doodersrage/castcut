@@ -313,9 +313,13 @@ async function linkFirst(page: () => null, meanwhile = async () => {}) {
   serverSlow = new Promise(done => (answer = done));
   const started = sync.autoPullStorageIfEmpty();
   await visit(createElement(page), LINK, true);
-  await meanwhile();
-  answer();
-  serverSlow = null;
+  try {
+    await meanwhile();
+  } finally {
+    // Else a step that fails leaves the next test waiting for the server for good.
+    answer();
+    serverSlow = null;
+  }
   await act(async () => void (await started));
   await settled();
 }
@@ -820,6 +824,7 @@ for (const [name, page] of [
       await autosave();
     }
 
+    const saidOfClothes = () => [...notices.values()].filter(text => text.includes('clothes'));
     const PICKED: [string, Clothes, () => void][] = [
       [
         'a photo with its words',
@@ -843,6 +848,7 @@ for (const [name, page] of [
           assert.deepEqual(savedClothes(1), clothesOf({}), 'the other story');
           await openLink(2);
           assert.deepEqual(clothesOf(story!.draft), clothesOf({ ...clothes, wardrobeId: clothes.wardrobeId ?? (clothes.customGarmentImageUrl ? undefined : 'kit-own') }));
+          assert.deepEqual(saidOfClothes(), []);
         });
       }
       it(`${what}, another Cast picked and back: still there`, async () => {
@@ -853,8 +859,38 @@ for (const [name, page] of [
         await autosave();
         await openLink(2);
         assert.deepEqual(clothesOf(story!.draft), clothesOf(clothes));
+        assert.deepEqual(saidOfClothes(), []);
       });
     }
+
+    it('a photo added on the page, another story by its link and back: still there', async () => {
+      await unsaved('kit-own');
+      answers.set('/api/comfyui/upload', () => Response.json({ filename: 'new.png', name: 'new.png' }));
+      answers.set('/api/comfyui/view', () => new Response(new Blob(['x'], { type: 'image/png' })));
+      readPhoto = async () => 'a green coat';
+      await act(async () => {
+        await story!.wardrobe.applyCustomGarment({
+          file: new File(['mine'], 'my-coat.png', { type: 'image/png' }),
+          asPackshot: true,
+        });
+      });
+      const added = clothesOf(story!.draft);
+      assert.deepEqual([added.file, added.words, added.kit], ['new.png', 'a green coat', undefined]);
+      await openLink(1);
+      await openLink(2);
+      assert.deepEqual(clothesOf(story!.draft), added);
+      assert.deepEqual(saidOfClothes(), []);
+    });
+
+    it('clothes changed in a story with scenes, another by its link and back: nothing is said', async () => {
+      await unsaved();
+      await openLink(1);
+      await act(async () => story!.edit(photo('red')));
+      await openLink(2);
+      await openLink(1);
+      assert.deepEqual(clothesOf(story!.draft), clothesOf(photo('red')));
+      assert.deepEqual(saidOfClothes(), []);
+    });
 
     it('the kit Story fills in by itself is nothing to save', async () => {
       await unsaved('kit-own');
@@ -883,7 +919,7 @@ for (const [name, page] of [
       assert.deepEqual(shown(), TOLD);
       assert.deepEqual(clothesOf(story!.draft), clothesOf({}));
       assert.deepEqual(
-        [...notices.values()].filter(text => text.includes('clothes')),
+        saidOfClothes(),
         ["Lead 2's saved story is open again. The clothes you picked meanwhile were not kept."]
       );
     });
