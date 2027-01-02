@@ -85,7 +85,7 @@ export default function VoiceEngineInstall() {
           data-testid="voice-engine-interrupted"
         >
           The last install didn&rsquo;t finish (previous version {state.interruptedVersion}).
-          Install again to finish or restore it.
+          Install again to finish it.
         </p>
       ) : null}
       {/* An engine set by VOICE_ENGINE_URL runs elsewhere: nothing to install here. */}

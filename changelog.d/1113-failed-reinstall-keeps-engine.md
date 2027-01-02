@@ -1,1 +1,1 @@
-- Settings → Voice engine: if a reinstall or update fails (for example offline), the previous working version and its files are restored and stay active, and the error says the previous version is still in use (#1113).
+- Settings → Voice engine: when installing again fails (offline, for example), the engine that worked before is put back, checked and used again, and the page says so. If it no longer works, or the install was cut off, the page says to install again (#1113).

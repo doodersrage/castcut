@@ -15,7 +15,7 @@ import { resolvePromptDataDir } from '@/lib/prompt/data-paths';
 const VERSION_FILE = '.castcut-version';
 const PREVIOUS_VERSION_FILE = '.castcut-version.previous';
 const VOICE_ENGINE_PROBE_CODE = 'import torch, huggingface_hub; from qwen_tts import Qwen3TTSModel';
-const VOICE_ENGINE_PROBE_TIMEOUT_MS = 15_000;
+const VOICE_ENGINE_PROBE_TIMEOUT_MS = 90_000;
 const LOG_LINES = 40;
 
 export type VoiceInstallPhase = 'idle' | 'copying' | 'installing' | 'done' | 'failed';
@@ -182,13 +182,15 @@ export function startVoiceEngineInstall(): VoiceInstallJob {
     const venvPython = path.join(/* turbopackIgnore: true */ target, '.venv', 'bin', 'python');
     // Back up existing engine files so a failed reinstall can restore and prove the old engine (#1113).
     const previousFiles = new Map<string, Buffer>();
+    let restoreFailedFile: string | null = null;
     for (const file of ENGINE_FILES) {
       const fullPath = path.join(/* turbopackIgnore: true */ target, file);
       if (fs.existsSync(/* turbopackIgnore: true */ fullPath)) {
         try {
           previousFiles.set(file, fs.readFileSync(/* turbopackIgnore: true */ fullPath));
         } catch {
-          // Leave out files that cannot be read; failure reporting handles incomplete restores.
+          // Not kept, so it can't be put back: said after a failure.
+          restoreFailedFile = file;
         }
       }
     }
@@ -228,7 +230,6 @@ export function startVoiceEngineInstall(): VoiceInstallJob {
         };
         return;
       }
-      let restoreFailedFile: string | null = null;
       for (const [file, content] of previousFiles.entries()) {
         try {
           fs.writeFileSync(/* turbopackIgnore: true */ path.join(target, file), content);

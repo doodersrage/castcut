@@ -233,6 +233,25 @@ describe(
       assert.match(state.job.error ?? '', /Could not restore server\.py/i);
     });
 
+    it('a file that could not be kept before the install: no marker, and the error names it', async () => {
+      const engine = installedVoiceEngineDir();
+      seedInstalled(engine, 0);
+      fs.rmSync(path.join(engine, 'server.py'), { force: true });
+      fs.mkdirSync(path.join(engine, 'server.py'));
+      makeFakeSource(dir, true);
+      const bin = makeFakeBin(dir, 'exit 1');
+      process.chdir(dir);
+      process.env.PATH = `${bin}:${realPath}`;
+
+      startVoiceEngineInstall();
+      const state = await waitForDone();
+
+      assert.equal(state.job.phase, 'failed');
+      assert.equal(state.installed, false);
+      assert.equal(fs.existsSync(path.join(engine, '.castcut-version')), false);
+      assert.match(state.job.error ?? '', /Could not restore server\.py/i);
+    });
+
     it('no .venv/bin/python before install: does not restore marker on failure', async () => {
       const engine = installedVoiceEngineDir();
       seedInstalled(engine, 0, false);
