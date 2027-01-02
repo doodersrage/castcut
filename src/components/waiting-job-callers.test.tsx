@@ -336,8 +336,7 @@ describe('held for the adult check, sent at once and after waiting', () => {
       await show(() => [
         Panel({}),
         AutoFlush({
-          comfyOk: !busy,
-          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          rawHealth: { comfyui: { ok: true, queueRunning: busy ? 1 : 0, queuePending: 0 } },
           heldJobs: held.listHeldMaxJobs(),
         }),
       ]);
@@ -376,8 +375,7 @@ describe('the rating a job is sent with', () => {
       await show(() => [
         Panel({}),
         AutoFlush({
-          comfyOk: !busy,
-          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          rawHealth: { comfyui: { ok: true, queueRunning: busy ? 1 : 0, queuePending: 0 } },
           heldJobs: held.listHeldMaxJobs(),
         }),
       ]);
@@ -408,8 +406,7 @@ describe('an Adult generator batch, sent at once and after waiting', () => {
     await show(() => [
       Panel({}),
       AutoFlush({
-        comfyOk: !busy,
-        queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+        rawHealth: { comfyui: { ok: true, queueRunning: busy ? 1 : 0, queuePending: 0 } },
         heldJobs: held.listHeldMaxJobs(),
       }),
     ]);
@@ -587,8 +584,7 @@ describe('a repeat names the job it repeats', () => {
       await show(() => [
         Panel({}),
         AutoFlush({
-          comfyOk: !busy,
-          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          rawHealth: { comfyui: { ok: true, queueRunning: busy ? 1 : 0, queuePending: 0 } },
           heldJobs: held.listHeldMaxJobs(),
         }),
       ]);
@@ -679,8 +675,7 @@ describe('an experiment on an adult take', () => {
       await show(() => [
         Panel({}),
         AutoFlush({
-          comfyOk: !busy,
-          queueHealth: { ok: !busy, queueRunning: busy ? 1 : 0, queuePending: 0 },
+          rawHealth: { comfyui: { ok: true, queueRunning: busy ? 1 : 0, queuePending: 0 } },
           heldJobs: held.listHeldMaxJobs(),
         }),
       ]);

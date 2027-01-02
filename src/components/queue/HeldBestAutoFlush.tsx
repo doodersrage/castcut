@@ -2,26 +2,26 @@
 
 import { useEffect } from 'react';
 import { flushHeldBestJobs } from '@/lib/queue/flush-held-best';
-import { isComfyQueueIdle, type HeldMaxJob } from '@/lib/queue/held-max-queue';
+import { isRawHealthIdle, type HeldMaxJob } from '@/lib/queue/held-max-queue';
+import type { RawHealthResponse } from '@/lib/storage/shared-health-poll';
 
 /**
  * Invisible auto-flush driver for held Best jobs (#1130).
- * Rendered once inside AppStatusLine so it runs on every page using the shared health poll.
+ * Rendered once inside AppStatusLine (every variant, desk & phone) using the raw /api/health
+ * payload — never useSystemTrayState.queueHealth, which coerces missing counts to 0 (#294).
  */
 export default function HeldBestAutoFlush({
-  comfyOk,
-  queueHealth,
+  rawHealth,
   heldJobs,
 }: {
-  comfyOk: boolean;
-  queueHealth: { ok?: boolean; queueRunning?: number; queuePending?: number } | null;
+  rawHealth: RawHealthResponse;
   heldJobs: HeldMaxJob[];
 }) {
   useEffect(() => {
-    if (!comfyOk || !queueHealth?.ok || !isComfyQueueIdle(queueHealth) || heldJobs.length === 0) {
+    if (!isRawHealthIdle(rawHealth) || heldJobs.length === 0) {
       return;
     }
     void flushHeldBestJobs(heldJobs, { auto: true });
-  }, [comfyOk, queueHealth, heldJobs]);
+  }, [rawHealth, heldJobs]);
   return null;
 }

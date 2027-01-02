@@ -25,7 +25,11 @@ import { usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import { refreshSharedHealth, subscribeSharedHealth } from '@/lib/storage/shared-health-poll';
+import {
+  refreshSharedHealth,
+  subscribeSharedHealth,
+  type RawHealthResponse,
+} from '@/lib/storage/shared-health-poll';
 import { useSystemTrayState } from '@/hooks/useSystemTrayState';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
@@ -248,6 +252,7 @@ export default function AppStatusLine({
   onNavigate?: () => void;
 }) {
   const [health, setHealth] = useState<AppStatusHealth | null>(null);
+  const [rawHealth, setRawHealth] = useState<RawHealthResponse>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const {
     activeGalleryJobs,
@@ -267,7 +272,10 @@ export default function AppStatusLine({
 
   useEffect(() => {
     const unsubscribe = subscribeSharedHealth(data => {
-      scheduleAfterCommit(() => setHealth(appStatusHealth(data)));
+      scheduleAfterCommit(() => {
+        setRawHealth(data);
+        setHealth(appStatusHealth(data));
+      });
     }, HEALTH_POLL_MS);
     const onFocus = () => void refreshSharedHealth({ force: true });
     window.addEventListener('focus', onFocus);
@@ -279,13 +287,7 @@ export default function AppStatusLine({
 
   // One global auto-flush for held Best jobs across every page (desk and phone, #1130).
   // Reuses the shared health poll above; flushHeldBestJobs locks across open tabs.
-  const autoFlushNode = (
-    <HeldBestAutoFlush
-      comfyOk={Boolean(health?.comfyOk)}
-      queueHealth={queueHealth}
-      heldJobs={heldJobs}
-    />
-  );
+  const autoFlushNode = <HeldBestAutoFlush rawHealth={rawHealth} heldJobs={heldJobs} />;
 
   // A rough time left, only where the jobs data has one: this browser's renders, timed against
   // how long recent ones took (never a guess from no history), as the jobs chip showed it.

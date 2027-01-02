@@ -116,6 +116,22 @@ mock.module('@/lib/queue/vram-queue-guard', {
   },
 });
 
+mock.module('@/lib/storage/shared-health-poll', {
+  namedExports: {
+    refreshSharedHealth: async () => ({
+      comfyui: { ok: true, queuePending: 0, queueRunning: 0 },
+    }),
+  },
+});
+
+mock.module('@/lib/gallery/db-store', {
+  namedExports: {
+    awaitFullGalleryHydration: async () => undefined,
+    galleryReadState: () => 'all',
+    getGalleryEntryById: () => undefined,
+  },
+});
+
 mock.module('@/lib/gallery/comfyui-gallery', {
   namedExports: {
     loadComfyGallery: () => [],

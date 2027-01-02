@@ -90,6 +90,23 @@ mock.module('@/lib/gallery/comfyui-gallery-poller', {
   },
 });
 
+mock.module('@/lib/storage/shared-health-poll', {
+  namedExports: {
+    refreshSharedHealth: async () => ({
+      comfyui: { ok: true, queuePending: 0, queueRunning: 0 },
+    }),
+  },
+});
+
+mock.module('@/lib/gallery/db-store', {
+  namedExports: {
+    awaitFullGalleryHydration: async () => undefined,
+    galleryReadState: () => 'all',
+    getGalleryEntryById: (id: string) =>
+      id === 'e1' || id === 'e2' ? { id } : undefined,
+  },
+});
+
 mock.module('@/lib/storage/browser-storage', {
   namedExports: {
     reloadBrowserStorageKeys: async () => true,
@@ -108,6 +125,24 @@ mock.module('@/lib/queue/held-max-queue', {
     removeHeldMaxJob: (id: string) => {
       removed.push(id);
       stored = stored.filter(item => item.id !== id);
+    },
+    isRawHealthIdle: (data: Record<string, unknown> | null | undefined) => {
+      const c = (data as { comfyui?: { ok?: boolean; queuePending?: number; queueRunning?: number } } | null)?.comfyui;
+      return Boolean(c && c.ok === true && c.queuePending === 0 && c.queueRunning === 0);
+    },
+    mergeHeldMaxJobs: (a: typeof stored, b: typeof stored) => {
+      const seen = new Set<string>();
+      const out: typeof stored = [];
+      for (const j of [...a, ...b]) {
+        if (!j?.id || seen.has(j.id)) continue;
+        seen.add(j.id);
+        out.push(j);
+      }
+      return out;
+    },
+    replaceHeldMaxJobs: (jobs: typeof stored) => {
+      restored.push(jobs);
+      stored = [...jobs];
     },
     restoreClearedHeldMaxJobs: (jobs: typeof stored) => {
       restored.push(jobs);
