@@ -1,0 +1,5 @@
+- One top bar on every page, in place of the sidebar. The film's steps stay in view in Compose, Inpaint and every other tool, and pages have the sidebar's width back. The other tools are under More → Tools with their pins, and so are links you added. Nothing was removed, and every address works as before.
+- The alerts bell is in the top bar. On a phone, More is in the bar at the bottom.
+- Opening a tool no longer changes how many controls your pages show. That is now a setting: Profile → Appearance → Controls on the page (Fewer or More). What you had chosen stays.
+- On a phone, the Queue button of Compose, Refine and other tools stays at the bottom of the screen, above the tabs, instead of at the end of the page or behind the tabs.
+- The line under the name in the top bar ("Film · 3 of 3 · Cut") is gone: the highlighted step says it, and the Film page shows how far your film is.

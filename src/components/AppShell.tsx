@@ -6,8 +6,6 @@ import AppNav from '@/components/AppNav';
 import { useHydrated } from '@/hooks/useHydrated';
 import MobileStudioOfferBanner from '@/components/MobileStudioOfferBanner';
 import { isMobileStudioPath } from '@/lib/app/mobile-studio';
-import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
-import type { WorkspaceMode } from '@/lib/app/workspace-mode';
 import InventorySyncNotice from '@/components/InventorySyncNotice';
 import { StickyBottomBars } from '@/hooks/useStickyBottomBars';
 import ComfyPictureKeeper from '@/components/ComfyPictureKeeper';
@@ -83,21 +81,19 @@ function HydratedAppNav() {
 }
 
 /**
- * A full-screen mode an app plugs into the shell (Castcut: the Film kiosk in the Play workspace):
- * its own header in place of the sidebar, and padding around the page for that header and dock.
- * Given by the root layout, so the shared shell names no feature (docs/architecture-boundaries.md).
+ * An app's own bar in place of the sidebar, on every page (Castcut: PlayKioskShell), and padding
+ * around the page for that bar and its dock. Given by the root layout, so the shared shell names
+ * no feature (docs/architecture-boundaries.md). Prompt Studio gives none and keeps the sidebar.
  */
 export type ShellKiosk = {
-  workspace: WorkspaceMode;
   header: ReactNode;
   contentClassName: string;
 };
 
 export default function AppShell({ children, kiosk }: { children: ReactNode; kiosk?: ShellKiosk }) {
   const pathname = usePathname();
-  const workspaceMode = useWorkspaceMode();
   const mobileStudio = isMobileStudioPath(pathname);
-  const kioskOn = Boolean(kiosk) && workspaceMode === kiosk?.workspace && !mobileStudio;
+  const kioskOn = Boolean(kiosk) && !mobileStudio;
 
   // A film review link (/review/<token>) is for someone without an account: no app around it.
   if (pathname?.startsWith('/review/')) {

@@ -14,8 +14,14 @@ import {
 } from '@/lib/app/notification-center';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import NoteText from '@/components/ui/NoteText';
+import UiIcon from '@/components/ui/UiIcon';
 
-export default function NotificationBell() {
+/**
+ * 'above': the sidebar's foot (a worded button, the list opening upward). 'below': a top bar (a
+ * bell, the list opening under it; on a phone as wide as the screen).
+ */
+export default function NotificationBell({ opens = 'above' }: { opens?: 'above' | 'below' }) {
+  const inTopBar = opens === 'below';
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unread, setUnread] = useState(0);
@@ -50,6 +56,8 @@ export default function NotificationBell() {
 
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        // Focus inside the list would be lost with it.
+        if (panelRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
         setOpen(false);
       }
     }
@@ -69,12 +77,22 @@ export default function NotificationBell() {
         ref={buttonRef}
         type="button"
         onClick={() => setOpen(value => !value)}
-        className="relative rounded-full border-[var(--border-default)]/80 bg-[var(--bg-base)]/50 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:border-[var(--accent-border)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]"
+        aria-expanded={open}
+        aria-label={inTopBar ? (unread > 0 ? `Alerts, ${unread} unread` : 'Alerts') : undefined}
+        title={inTopBar ? 'Alerts' : undefined}
+        data-testid="notification-bell"
+        className={
+          inTopBar
+            ? 'ui-hit relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-lg)] border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0 text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]'
+            : 'relative rounded-full border-[var(--border-default)]/80 bg-[var(--bg-base)]/50 px-3 py-1.5 text-xs text-[var(--text-secondary)] transition hover:border-[var(--accent-border)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)]'
+        }
       >
-        Alerts
+        {inTopBar ? <UiIcon name="bell" size={18} /> : 'Alerts'}
         {unread > 0 ? (
-          <span className="ml-1.5 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-3xs text-[var(--on-accent)]">
-            {unread}
+          <span
+            className={`${inTopBar ? 'absolute -right-1 -top-1' : 'ml-1.5'} inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-3xs text-[var(--on-accent)]`}
+          >
+            {inTopBar && unread > 99 ? '99+' : unread}
           </span>
         ) : null}
       </Button>
@@ -82,7 +100,12 @@ export default function NotificationBell() {
         <div
           ref={panelRef}
           data-testid="notification-bell-panel"
-          className="ui-tray-card fixed bottom-16 left-3 right-3 z-50 mb-2 overflow-hidden sm:absolute sm:bottom-full sm:left-0 sm:right-auto sm:w-72"
+          className={`ui-tray-card fixed left-3 right-3 z-50 overflow-hidden sm:absolute sm:w-72 ${
+            inTopBar
+              ? // Over a page: opaque, or the page's words read through it.
+                '!bg-[var(--bg-base)] top-[calc(4.25rem+env(safe-area-inset-top))] sm:left-auto sm:right-0 sm:top-full sm:mt-2'
+              : 'bottom-16 mb-2 sm:bottom-full sm:left-0 sm:right-auto'
+          }`}
         >
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2.5">
             <div>

@@ -16,14 +16,16 @@ Jump to: [When to use Film](#when-to-use-play) · [Step-by-step](#step-by-step) 
 
 ## When to use Film {#when-to-use-play}
 
-| Workspace | Best for |
+The film's steps are in the top bar on every page; the other tools (Compose, Inpaint, Video and so on) are under **More**.
+
+| Controls on the page | Best for |
 | --- | --- |
-| **Film** (default) | One character, one look, one short film |
-| **Studio** | Prompts, references, model settings and every tool, with the film kept at the top of the sidebar |
+| **Fewer controls** (default) | One character, one look, one short film |
+| **More controls** | Prompts, references and model settings shown on each page |
 
-Switch modes from **Profile → Appearance**. Film's slimmed chrome hides draft-preview noise and optional Story until you cut your first film.
+Switch in **Profile → Appearance**; opening a tool never changes it. Fewer controls hides draft-preview noise and optional Story until you cut your first film.
 
-First launch asks **What do you want to make?** (Character / Scene·Film / Image / Surprise). Every goal opens in Film; **Studio** (Profile → Appearance) adds control, with your film kept at the top of its sidebar. The welcome says up front whether ComfyUI is ready. On a phone, use **Phone view** (`/m`) — Film · Short · Shot · Cut · Gallery along the bottom, with Outfit, Story, Cast, Queue and Film Director under More (on a tablet, the desk's Film · Short · Outfit · Story · Shot · Cut; the desk adds Script).
+First launch asks **What do you want to make?** (Character / Scene·Film / Image / Surprise). Every goal opens in Film; **More controls** (Profile → Appearance) shows more on each page. The welcome says up front whether ComfyUI is ready. On a phone, use **Phone view** (`/m`) — Film · Short · Shot · Cut · Gallery along the bottom, with Outfit, Story, Cast, Queue and Film Director under More (on a tablet, the desk's Film · Short · Outfit · Story · Shot · Cut; the desk adds Script).
 
 !!! tip "First film in minutes"
     **Make a starter film** seeds a Cast lead, skips Outfit, opens Short with **auto-queue**, and lands you on Cut. If Comfy is offline, tap **Use demo stills** to practice the cut. Welcome shows a sample morning→night reel so you know what you're making.
@@ -81,7 +83,7 @@ is always left out, so making a short doesn't switch the row. An older short's s
 told apart from a written one, though, so it can switch the row. When a film names its own script,
 this rule will go.
 
-With a script, the header counts its four steps (*Film · 3 of 4 · Run*). Cut is never marked done
+With a script, the Film page counts its four steps. Cut is never marked done
 on that row, because nothing records that a script was cut. The Outfit count comes from each
 person's kept outfit; a wardrobe plan comes with a later Outfit change. If the scripts can't be
 read, the row stays the Short's and says so.
@@ -288,7 +290,7 @@ off; **Keep it on** leaves it on. Either way the note doesn't come back, and the
 turned off without that click. The setting is saved with your other settings on the server, so it
 follows you to your other devices.
 
-The desk Film dock is **Film · Short · Outfit · Story · Script · Shot · Cut** (Story after the first cut); from `lg` up **Cast · Gallery** sit beside it. Queue, Settings, Profile, Phone view and All tools live under **More** (Cast and Gallery too, below `lg`).
+The desk Film dock is **Film · Short · Outfit · Story · Script · Shot · Cut** (Story after the first cut); from `xl` up **Cast · Gallery** sit beside it. Queue, every other tool, Settings and Profile live under **More** (Cast and Gallery too, below `xl`). The same bar is on every page, tools included.
 
 ---
 

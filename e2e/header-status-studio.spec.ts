@@ -45,51 +45,21 @@ async function eachState(
   }
 }
 
-for (const width of [1440, 1280, 1024] as const) {
-  test(`studio ${width}: the sidebar's status line says it in words, whole, inside the sidebar`, async ({
-    page,
-  }) => {
-    test.setTimeout(180_000);
-    await page.setViewportSize({ width, height: 800 });
-    await ensureStudioWorkspace(page);
-    const sidebar = page.locator('aside').first();
-    const line = sidebar.getByTestId('app-status-line');
-    await eachState(page, '/gallery', async state => {
-      const at = `studio ${width} ${state.mode}`;
-      await expect(line).toHaveAttribute('data-tone', state.tone, { timeout: 20_000 });
-      await expect(line).toHaveAttribute('data-full-text', state.text, { timeout: 20_000 });
-      // Rows enough for every piece: nothing drops in the sidebar.
-      await expect(sidebar.getByTestId('app-status-text')).toHaveText(state.text);
-      // The old dot and jobs chip are gone: one place says it.
-      await expect(page.getByTestId('connection-health-chip')).toHaveCount(0);
-      await page.waitForTimeout(300);
-      const [side, wrap, settings] = await Promise.all([
-        sidebar.boundingBox(),
-        sidebar.getByTestId('app-status').boundingBox(),
-        sidebar.getByTestId('nav-settings').boundingBox(),
-      ]);
-      expect(wrap!.x, `${at}: inside the sidebar`).toBeGreaterThanOrEqual(side!.x);
-      expect(wrap!.x + wrap!.width, `${at}: inside the sidebar`).toBeLessThanOrEqual(
-        side!.x + side!.width + 0.5
-      );
-      expect(wrap!.y + wrap!.height, `${at}: above Settings`).toBeLessThanOrEqual(settings!.y + 0.5);
-      await expectLineRules(line, sidebar.getByTestId('app-status-text'), state.never, at);
-    });
-  });
-}
-
-test('studio: the sidebar line opens the Queue; its ▾ opens the jobs panel', async ({ page }) => {
+// The desk's states are in header-status.spec.ts; here: the same bar with more controls chosen.
+test('more controls: the bar’s status line opens the Queue; its ▾ opens the jobs panel', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ensureStudioWorkspace(page);
   await standInLineState(page, () => 'rendering');
   await gotoStable(page, '/gallery');
-  const sidebar = page.locator('aside').first();
-  const line = sidebar.getByTestId('app-status-line');
+  const header = page.locator('header').first();
+  const line = header.getByTestId('app-status-line');
   await expect(line).toHaveAttribute('data-tone', 'busy', { timeout: 20_000 });
   await expect(line).toHaveAccessibleName(
     'ComfyUI ready, Writing the episode, 2 waiting. Open the Queue'
   );
-  const toggle = sidebar.getByTestId('active-jobs-chip');
+  const toggle = header.getByTestId('active-jobs-chip');
   await expect(toggle).toHaveAccessibleName('Show jobs here, 3 active');
   const section = page.getByTestId('server-jobs-section');
   await expect(async () => {

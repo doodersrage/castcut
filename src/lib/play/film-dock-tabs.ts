@@ -17,7 +17,7 @@ export type FilmDockTab = {
   primary?: boolean;
   /** On the bottom dock below 640 px (five tabs + More; owner's choice, 2026-12-11). */
   phone?: boolean;
-  /** Desktop: in the header's tab row beside the film steps (below `lg` it stays in More). */
+  /** Desktop: in the header's tab row beside the film steps from `xl` up (below it stays in More). */
   desk?: boolean;
   /** Its icon on the bottom dock (UiIcon); the same as the phone view's bar. */
   icon?: NavTabIcon;

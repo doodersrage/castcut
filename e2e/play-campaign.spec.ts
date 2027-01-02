@@ -4539,23 +4539,18 @@ test('cast film tab offers Cut episode: the Day, then the Story, as one film', a
   await expect(summary).toContainText('1 from the short, 2 from the Story');
 });
 
-test('Film mode opens at Play; All tools switches to Studio', async ({ page }) => {
+test('the app opens at Film; the phone view is under More', async ({ page }) => {
   await ensureFilmWorkspace(page);
   await gotoStable(page, '/');
   await expect(page).toHaveURL(/\/play(?:[?#].*)?$/, { timeout: 30_000 });
   await dismissBlockingOverlays(page);
-  // All tools is a link with an onClick (it saves Studio): clicked on the server HTML it only
-  // navigates, and Film stays on.
-  const allTools = page.getByTestId('film-all-tools');
-  await waitForHydrated(allTools);
-  await page.getByTestId('play-kiosk-more').click();
-  await allTools.click();
-  // Castcut's "/" is Film: All tools opens the sidebar layout on the Gallery.
-  await expect(page).toHaveURL(/\/gallery(?:[?#].*)?$/, { timeout: 30_000 });
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('comfy-workspace-mode-v1')))
-    .toMatch(/studio/);
-  await expect(page.locator('html')).toHaveAttribute('data-workspace', 'studio');
+  const more = page.getByTestId('play-kiosk-more');
+  await waitForHydrated(more);
+  await more.click();
+  await page.getByTestId('film-phone-view').click();
+  await expect(page).toHaveURL(/\/m\/film$/, { timeout: 30_000 });
+  // A view, not a setting: how many controls the pages show is as it was.
+  await expect(page.locator('html')).toHaveAttribute('data-workspace', 'play');
 });
 
 test('play campaign empty cast offers create character CTA', async ({ page }) => {
@@ -5887,13 +5882,20 @@ test('Film dock keeps every tab on one row once Story unlocks: 360 px, sm and lg
   const header = page.getByRole('navigation', { name: 'Film sections' });
   await expect(header).toBeVisible();
   const desk = await header.evaluate(el =>
-    [...el.querySelectorAll('li a')].map(a => {
-      const box = a.getBoundingClientRect();
-      return { label: a.textContent ?? '', top: Math.round(box.top), right: box.right };
-    })
+    [...el.querySelectorAll<HTMLElement>('li a')]
+      .filter(a => a.offsetParent !== null)
+      .map(a => {
+        const box = a.getBoundingClientRect();
+        return { label: a.textContent ?? '', top: Math.round(box.top), right: box.right };
+      })
   );
   console.log('[header 1024]', JSON.stringify(desk));
-  expect(desk.map(item => item.label)).toEqual([...tabs, 'Cast', 'Gallery']);
+  // Cast and Gallery are under More until xl: the bell and Continue need the room.
+  expect(desk.map(item => item.label)).toEqual(tabs);
+  await page.getByTestId('play-kiosk-more').click();
+  for (const name of ['Cast', 'Gallery']) {
+    await expect(moreMenu.getByRole('link', { name, exact: true })).toBeVisible();
+  }
   expect(new Set(desk.map(item => item.top)).size).toBe(1);
   for (const item of desk) {
     expect(item.right, `${item.label} on screen`).toBeLessThanOrEqual(1024);

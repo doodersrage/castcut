@@ -107,15 +107,15 @@ test('desk: the open panel lists the server’s live jobs, from the keyboard', a
   await expect(section).toHaveCount(0);
 });
 
-test('phone: the header’s ▾ opens the same list (the corner badge steps aside)', async ({
+test('phone: the header’s status opens the same list (the corner badge steps aside)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await standInJobs(page, () => ({ body: twoLive }));
   await gotoStable(page, '/gallery');
-  // The status line's ▾ says it in the header; the corner badge would say it twice (#286).
-  const toggle = page.locator('[data-testid="active-jobs-chip"]:visible').first();
-  await expect(toggle).toHaveAttribute('data-server-jobs', '2', { timeout: 20_000 });
+  // The header's compact status says it; the corner badge would say it twice (#286).
+  const toggle = page.locator('[data-testid="app-status-compact"]:visible').first();
+  await expect(toggle).toHaveAttribute('data-opens', 'jobs', { timeout: 20_000 });
   await expect(page.getByTestId('system-tray-count')).toBeHidden();
   await toggle.click();
   const section = page.getByTestId('server-jobs-section');
