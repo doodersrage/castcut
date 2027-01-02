@@ -1,1 +1,1 @@
-- Short: one damaged entry among the saved Shots no longer stops every save of a Short into its script (#782). If the saved Shots can't be read at all, nothing is saved over them.
+- Short: one damaged entry among the saved Shots no longer stops every save of a Short into its script (#782). If the saved Shots can't be read at all, saving a Short stops and leaves them as they are.
