@@ -69,6 +69,13 @@ test('Reset to server defaults keeps the LoRA library, saved stacks, custom toke
   await gotoStable(page, '/settings?tab=comfyui');
   await dismissBlockingOverlays(page);
 
+  // On a slow machine a click can land before the page listens, and the button then moves as the
+  // page fills. Save is greyed out until the settings have loaded.
+  await expect(page.getByRole('button', { name: 'Save ComfyUI settings' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+    { timeout: 30_000 }
+  );
   await page.getByRole('button', { name: 'Reset to server defaults' }).click({ timeout: 30_000 });
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toBeVisible();
