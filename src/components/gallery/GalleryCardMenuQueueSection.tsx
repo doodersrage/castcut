@@ -13,6 +13,7 @@ import { GalleryMenuButton, GalleryMenuGroup } from '@/components/gallery/Galler
 import type { GalleryCardMenuSectionProps } from '@/components/gallery/gallery-card-menu-types';
 import { hasLocalStoredWorkflow } from '@/lib/gallery/comfyui-gallery';
 import { useGalleryExperimentToolsHidden } from '@/components/gallery/GalleryExperimentToolsContext';
+import { pushAppToast } from '@/lib/app/toast';
 
 export function GalleryQueueSection({
   entry,
@@ -66,11 +67,18 @@ export function GalleryQueueSection({
           } ${galleryToolLabel(entry.tool)}`}
           data-testid="gallery-lock-face-menu"
           onClick={() => {
-            void applyGalleryFaceToSession(entry).then(result => {
-              if (result.ok) {
-                router.push(galleryToolHrefForEntry(entry));
-              }
-            });
+            void applyGalleryFaceToSession(entry)
+              .then(result => {
+                if (result.ok) {
+                  router.push(galleryToolHrefForEntry(entry));
+                }
+              })
+              .catch(error =>
+                pushAppToast({
+                  tone: 'danger',
+                  text: error instanceof Error ? error.message : 'Could not lock face.',
+                })
+              );
             setMenuOpen(false);
           }}
         />

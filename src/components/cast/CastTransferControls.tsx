@@ -74,9 +74,11 @@ function CastBundleExport({
         title="The Cast with all its pictures and films, to move it to another install"
         onClick={() => {
           setOpen(true);
-          void import('@/lib/cast/bundle-client').then(({ castBundleCounts }) =>
-            setCounts(castBundleCounts(characterId))
-          );
+          void import('@/lib/cast/bundle-client')
+            .then(({ castBundleCounts }) => setCounts(castBundleCounts(characterId)))
+            .catch(error =>
+              onNote(error instanceof Error ? error.message : 'Could not read bundle counts.')
+            );
         }}
       >
         Export bundle
