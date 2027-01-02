@@ -336,7 +336,7 @@ export default function FittingCompareSection({
                     busy
                       ? 'Wait for the current step to finish.'
                       : !done
-                        ? 'Wait for the try-on to finish.'
+                        ? 'There is no try-on picture yet.'
                         : null
                   }
                   testId="fitting-keep"
