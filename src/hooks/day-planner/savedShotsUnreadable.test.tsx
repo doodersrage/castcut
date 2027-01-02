@@ -500,7 +500,7 @@ describe('the Cast changed with an edit on the open card', () => {
     // The Cast did change, and doesn't get the last one's plate.
     assert.equal(loadSettingsCache().shared.activeCharacterId, 'zoe');
     assert.equal(loadSettingsCache().tools.scene?.plateImageUrl, undefined);
-    assert.equal(now.page.active, null);
+    assert.equal(now.page.active === null, true);
     // Back again: the card is open with the edit on it.
     await changeCast(CAST);
     assert.equal(now.page.active?.id, 'one');

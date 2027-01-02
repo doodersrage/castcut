@@ -2305,6 +2305,11 @@ export function savedShotsOf(scenes: unknown): readonly SavedScene[] {
   throw new Error(SAVED_SHOTS_UNREADABLE);
 }
 
+/** Whether Shots can be saved: a page's own copy and the stored one are both lists, or not there. */
+export function savedShotsReadable(page: unknown, stored: unknown): boolean {
+  return [page, stored].every(shots => shots == null || Array.isArray(shots));
+}
+
 /**
  * Put a removed take back (M10 T2, from the trash) under a new id — the old id's removal is a
  * synced tombstone — where it stood, and kept again when it was and nothing is kept now.
