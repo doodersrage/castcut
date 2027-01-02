@@ -1,42 +1,22 @@
 'use client';
 
-import { ADULT_GENERATOR_TOOL } from '@/lib/adult/adult-check-needed';
-import { queueRatingOf } from '@/lib/adult/queue-rating';
 import { isCancelledJob } from '@/lib/comfyui/queue-cancel';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/Button';
-import { DangerAction, StepButton } from '@/components/ui/clickables';
-import { loseWithUndo } from '@/components/ui/confirm-loss';
-import { countOf } from '@/lib/app/loss-question';
-import { pushAppToast } from '@/lib/app/toast';
-import { ChipButton } from '@/components/ui/Field';
+import { StepButton } from '@/components/ui/clickables';
 import { StatCard, ToolActionRow } from '@/components/ui/ToolPageShell';
+import HeldBestJobsControls from '@/components/queue/HeldBestJobsControls';
+import { useHeldBestJobsActions } from '@/hooks/useHeldBestJobsActions';
 import {
   loadComfyGallery,
   COMFYUI_GALLERY_UPDATED_EVENT,
   type ComfyGalleryEntry,
 } from '@/lib/gallery/comfyui-gallery';
 import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
-import { postComfyUiPrompt } from '@/lib/comfyui/queue-request';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import {
-  clearHeldMaxJobs,
-  heldJobRegistration,
-  heldMaxFlushStatus,
-  isComfyQueueIdle,
-  notifyHeldMaxDropped,
-  removeHeldMaxJob,
-  HELD_MAX_JOBS_LIMIT,
-  restoreClearedHeldMaxJobs,
-  type HeldMaxJob,
-} from '@/lib/queue/held-max-queue';
+import { isComfyQueueIdle } from '@/lib/queue/held-max-queue';
 import { useHeldMaxJobs } from '@/hooks/useHeldMaxJobs';
-import {
-  requeueMoireCleanFromGalleryEntry,
-  requeueRefineFromGalleryEntry,
-  requeueUpscaleFromGalleryEntry,
-} from '@/lib/comfyui/requeue';
-import { loadSettingsCache, saveSharedSettings } from '@/lib/settings/cache';
+import { loadSettingsCache } from '@/lib/settings/cache';
 import { formatPoolQueueStrip, summarizePoolQueueDepth } from '@/lib/comfyui/host-ready';
 import {
   refreshSharedHealth,
@@ -69,10 +49,12 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
   const [galleryRevision, setGalleryRevision] = useState(0);
   const heldJobs = useHeldMaxJobs();
   // Stable SSR/client first paint — hydrate hold flag + gallery after mount.
-  const [holdMaxUntilIdle, setHoldMaxUntilIdle] = useState(false);
+  const { holdMaxUntilIdle, setHoldMaxUntilIdle, flushing, toggleHoldMax, flushHeldJobs } =
+    useHeldBestJobsActions({
+      onStatus: setStatus,
+      onFlushed: () => setGalleryRevision(value => value + 1),
+    });
   const [localJobs, setLocalJobs] = useState<ComfyGalleryEntry[]>([]);
-  const [flushing, setFlushing] = useState(false);
-  const flushingRef = useRef(false);
 
   const applyHealthData = useCallback((data: RawHealthResponse) => {
     const typed = data as {
@@ -115,7 +97,7 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
       window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, onGalleryUpdate);
       unsubscribeHealth();
     };
-  }, [refreshHealth, applyHealthData]);
+  }, [refreshHealth, applyHealthData, setHoldMaxUntilIdle]);
 
   useEffect(() => {
     if (galleryRevision === 0) {
@@ -135,105 +117,6 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
     [localJobs]
   );
 
-  const flushHeldJobs = useCallback(async (jobs: HeldMaxJob[]) => {
-    if (jobs.length === 0 || flushingRef.current) {
-      return;
-    }
-    flushingRef.current = true;
-    setFlushing(true);
-    setStatus(`Flushing ${jobs.length} held Best job(s)…`);
-    const gallery = loadComfyGallery();
-    let flushed = 0;
-    let dropped = 0;
-    try {
-      for (const job of jobs) {
-        if (job.kind === 'generate') {
-          const { guardQueueQualityForVram } = await import('@/lib/queue/vram-queue-guard');
-          const vramGuard = await guardQueueQualityForVram({
-            profile: job.qualityProfile,
-            runtime: job.comfy,
-          });
-          const rating = queueRatingOf({
-            rating: job.rating,
-            tool: job.adultGenerator === true ? ADULT_GENERATOR_TOOL : job.tool,
-          });
-          const queued = await postComfyUiPrompt({
-            prompt: job.prompt,
-            negativePrompt: job.negativePrompt,
-            model: job.model,
-            params: job.params,
-            ...(rating ? { rating } : {}),
-            ...(job.repeatOf ? { repeatOf: job.repeatOf } : {}),
-            ...(vramGuard.runtime
-              ? { comfy: vramGuard.runtime }
-              : job.comfy
-                ? { comfy: job.comfy }
-                : {}),
-          });
-          if (!queued.ok || !queued.promptId) {
-            queued.releaseLiveSocket();
-            setStatus(queued.error ?? 'Held generate flush failed.');
-            continue;
-          }
-          const { registerComfyGalleryJob } = await import('@/lib/gallery/comfyui-gallery-client');
-          registerComfyGalleryJob({
-            promptId: queued.promptId,
-            ...heldJobRegistration(job, id => gallery.some(item => item.id === id)),
-            negativePrompt: job.negativePrompt,
-            model: job.model,
-            comfyUrl: queued.comfyUrl ?? 'http://127.0.0.1:8188',
-            clientId: queued.clientId,
-            queueParams: job.params,
-            queueQualityProfile: job.qualityProfile,
-          });
-          void scheduleComfyGalleryPoll(queued.promptId, {
-            comfyUrl: queued.comfyUrl ?? 'http://127.0.0.1:8188',
-            clientId: queued.clientId,
-          });
-          queued.releaseLiveSocket();
-          removeHeldMaxJob(job.id);
-          flushed += 1;
-          continue;
-        }
-
-        const entry = gallery.find(item => item.id === job.entryId);
-        if (!entry) {
-          removeHeldMaxJob(job.id);
-          dropped += 1;
-          continue;
-        }
-        const result =
-          job.kind === 'moire'
-            ? await requeueMoireCleanFromGalleryEntry(entry, {
-                qualityProfile: job.qualityProfile,
-                force: true,
-                onStatus: setStatus,
-              })
-            : job.kind === 'refine'
-              ? await requeueRefineFromGalleryEntry(entry, {
-                  qualityProfile: job.qualityProfile,
-                  force: true,
-                  onStatus: setStatus,
-                })
-              : await requeueUpscaleFromGalleryEntry(entry, {
-                  qualityProfile: job.qualityProfile,
-                  force: true,
-                  onStatus: setStatus,
-                });
-        if (result.ok && !result.held) {
-          removeHeldMaxJob(job.id);
-          flushed += 1;
-        }
-      }
-      if (dropped > 0) notifyHeldMaxDropped(dropped);
-      setStatus(heldMaxFlushStatus(flushed, dropped));
-    } finally {
-      flushingRef.current = false;
-      setFlushing(false);
-      setGalleryRevision(value => value + 1);
-    }
-  }, []);
-
   useEffect(() => {
     if (!health?.ok || !isComfyQueueIdle(health) || heldJobs.length === 0) {
       return;
@@ -250,12 +133,6 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
     );
     setStatus(`Refreshed ${pendingLocal.length} tracked job(s).`);
     setGalleryRevision(value => value + 1);
-  }
-
-  function toggleHoldMax(next: boolean) {
-    setHoldMaxUntilIdle(next);
-    const shared = loadSettingsCache().shared;
-    saveSharedSettings({ ...shared, holdMaxUntilIdle: next });
   }
 
   const vramLabel =
@@ -324,70 +201,14 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
         />
       </div>
 
-      <div className="mt-4 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <ChipButton active={holdMaxUntilIdle} onClick={() => toggleHoldMax(!holdMaxUntilIdle)}>
-            Hold Best until idle
-          </ChipButton>
-          <StepButton
-            size="sm"
-            loading={flushing}
-            disabledReason={heldJobs.length === 0 ? 'No held Best jobs.' : null}
-            onClick={() => void flushHeldJobs(heldJobs)}
-          >
-            Flush held Best
-          </StepButton>
-          <DangerAction
-            // Acts with Undo via loseWithUndo.
-            confirm={null}
-            disabledReason={heldJobs.length === 0 ? 'No held Best jobs' : null}
-            onClick={() => {
-              const snapshot = structuredClone(heldJobs);
-              if (snapshot.length === 0) return;
-              const label = countOf(snapshot.length, 'held Best job');
-              void loseWithUndo({
-                act: () => {
-                  clearHeldMaxJobs();
-                  setStatus('Cleared held Best jobs.');
-                },
-                undo: () => {
-                  if (restoreClearedHeldMaxJobs(snapshot) === 'full') {
-                    const text = `Couldn’t put the ${label} back: the held list would go over ${HELD_MAX_JOBS_LIMIT} jobs.`;
-                    setStatus(text);
-                    pushAppToast({ text, tone: 'danger' });
-                    return;
-                  }
-                  setStatus(`Restored ${label}.`);
-                },
-                text: `Cleared ${label}`,
-                ask: {
-                  what: 'Clear',
-                  lost: [label],
-                  confirmLabel: 'Clear held',
-                  testId: 'queue-clear-held-question',
-                },
-              });
-            }}
-          >
-            Clear held
-          </DangerAction>
-        </div>
-        {heldJobs.length > 0 ? (
-          <p className="type-caption text-[var(--text-muted)]">
-            Waiting:{' '}
-            {heldJobs
-              .slice(0, 4)
-              .map(job => `${job.kind} · ${job.label}`)
-              .join(' · ')}
-            {heldJobs.length > 4 ? ` · +${heldJobs.length - 4} more` : ''}
-          </p>
-        ) : (
-          <p className="type-caption text-[var(--text-muted)]">
-            When on, Best-quality Generate / re-queue / gallery Upscale / Moiré / Refine wait until
-            the ComfyUI queue is empty, then flush automatically (VRAM is re-checked on flush).
-          </p>
-        )}
-      </div>
+      <HeldBestJobsControls
+        heldJobs={heldJobs}
+        holdMaxUntilIdle={holdMaxUntilIdle}
+        flushing={flushing}
+        onToggleHold={toggleHoldMax}
+        onFlush={jobs => void flushHeldJobs(jobs)}
+        onStatus={setStatus}
+      />
 
       <ToolActionRow className="mt-4">
         <StepButton
