@@ -13,6 +13,9 @@ import PlayCampaignStepsSection from '@/components/play/PlayCampaignStepsSection
 import PlayCampaignActionsSection from '@/components/play/PlayCampaignActionsSection';
 import PlayHabitNudgeBanner from '@/components/PlayHabitNudgeBanner';
 import PlayGuideMeOffNote from '@/components/play/PlayGuideMeOffNote';
+import PlayFilmDraft from '@/components/play/PlayFilmDraft';
+import PlayFilmNumbers from '@/components/play/PlayFilmNumbers';
+import OnboardingChecklist from '@/components/OnboardingChecklist';
 import PlayPersistenceTriad from '@/components/PlayPersistenceTriad';
 import PlayIdentityReadyBanner from '@/components/PlayIdentityReadyBanner';
 import type { usePlayCampaignWizardOrchestration } from '@/hooks/usePlayCampaignWizardOrchestration';
@@ -421,6 +424,7 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
                 />
               }
             />
+            <OnboardingChecklist />
             {stepsBlock}
             <PlayFilmsShelf
               films={home.films}
@@ -453,12 +457,15 @@ export default function PlayCampaignWizardSections(props: PlayCampaignWizardView
               onOpenStory={() => props.goToStep('roleplay', props.activeLookPack)}
               solid={solid}
             />
+            <OnboardingChecklist />
             {characterBlock}
             {stepsBlock}
           </>
         )}
 
         {castAsChip ? null : lookPacksBlock}
+        <PlayFilmDraft />
+        <PlayFilmNumbers mapHref={props.mapHref} />
       </ToolLayout>
       {castAsChip ? (
         <SideSheet

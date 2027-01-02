@@ -1,4 +1,5 @@
 import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage';
+import { movedHref } from './moved-routes';
 
 const KEY = 'comfy-nav-favorites-v1';
 const MAX_FAVORITES = 12;
@@ -14,10 +15,10 @@ export function loadNavFavorites(): string[] {
   if (!Array.isArray(raw)) {
     return [];
   }
-  return raw
+  const pinned = raw
     .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
-    .map(entry => entry.trim())
-    .slice(0, MAX_FAVORITES);
+    .map(entry => movedHref(entry.trim()));
+  return [...new Set(pinned)].slice(0, MAX_FAVORITES);
 }
 
 export function saveNavFavorites(hrefs: string[]): void {

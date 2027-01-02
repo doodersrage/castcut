@@ -239,7 +239,7 @@ describe("last tool route", () => {
         remembered: null,
         allowedFeatures: "all",
       }),
-      "/dashboard",
+      "/play",
     );
   });
 
@@ -255,7 +255,7 @@ describe("last tool route", () => {
   for (const address of ELSEWHERE) {
     it(`lands on a page of this app, asked for ${JSON.stringify(address)}`, () => {
       const landed = resolveLandingRoute({ explicitNext: address, remembered: address });
-      assert.equal(landed, "/dashboard");
+      assert.equal(landed, "/play");
       withMockLocalStorage(() => {
         saveLastToolRoute("/gallery");
         saveLastToolRoute(address);
@@ -277,7 +277,7 @@ describe("last tool route", () => {
     }
     // As the browser reads it: sign-in and the API stay out.
     for (const address of ["/x/../login", "/./api/health"]) {
-      assert.equal(resolveLandingRoute({ explicitNext: address }), "/dashboard");
+      assert.equal(resolveLandingRoute({ explicitNext: address }), "/play");
     }
   });
 });

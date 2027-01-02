@@ -57,7 +57,12 @@ function formatRate(rate: number | null): string {
   return `${Math.round(rate * 100)}%`;
 }
 
-export default function PlayFilmMetricsCard() {
+/**
+ * The film numbers, in Film's closed section (PlayFilmNumbers). The page above has the steps and
+ * what's next, so only what it doesn't say is here: a film that stopped, and a cut not yet kept
+ * with its Cast.
+ */
+export default function PlayFilmMetricsCard({ mapHref }: { mapHref: (href: string) => string }) {
   const [metrics, setMetrics] = useState<PlayMetrics>({ version: 1 });
   const [funnel, setFunnel] = useState<LocalObservabilityCounters | null>(null);
   const [campaignStep, setCampaignStep] = useState<{
@@ -141,7 +146,7 @@ export default function PlayFilmMetricsCard() {
     days === null ? (metrics.firstPlayCampaignAt ? 'Film started' : '—') : formatDays(days);
   const detail =
     days === null
-      ? next.reason
+      ? undefined
       : withinWeek
         ? 'First film cut within a week of starting the film.'
         : 'First film cut more than a week after starting the film.';
@@ -153,12 +158,9 @@ export default function PlayFilmMetricsCard() {
       data-testid="play-film-metrics"
     >
       {empty ? (
-        <>
-          {/* The next-step row below already offers Start a film — one button, not two. */}
-          <p className="type-caption text-[var(--text-muted)]" data-testid="play-metrics-empty">
-            No film events yet.
-          </p>
-        </>
+        <p className="type-caption text-[var(--text-muted)]" data-testid="play-metrics-empty">
+          No film events yet.
+        </p>
       ) : (
         // Two across on a phone — eleven cards stacked one per row ran ~1,300 px.
         <div className="grid grid-cols-2 gap-[var(--group-gap)] lg:grid-cols-4">
@@ -259,7 +261,7 @@ export default function PlayFilmMetricsCard() {
         </div>
       )}
 
-      <PlayFunnelStrip />
+      <PlayFunnelStrip stallOnly />
 
       {(rates.dayShare != null || rates.roleplayShare != null || rates.maxStep > 0) && (
         <p className="mt-2 type-caption text-[var(--text-muted)]" data-testid="play-funnel-source">
@@ -268,29 +270,22 @@ export default function PlayFilmMetricsCard() {
         </p>
       )}
 
-      <p className="mt-2 type-caption text-[var(--text-secondary)]" data-testid="play-next-reason">
-        {next.reason}
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <ButtonLink href={next.href} size="sm" variant="primary" data-testid="play-next-cta">
-          {next.label}
-        </ButtonLink>
-        {next.href !== '/play' ? (
-          <ButtonLink href="/play" size="sm" variant="secondary">
-            Open Film
-          </ButtonLink>
-        ) : null}
-        {empty ? (
+      {next.label === 'Save film to Cast' ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="type-caption text-[var(--text-secondary)]" data-testid="play-next-reason">
+            {next.reason}
+          </p>
           <ButtonLink
-            href="/settings?tab=comfyui&section=connection"
+            href={mapHref(next.href)}
             size="sm"
-            variant="ghost"
-            data-testid="play-metrics-heal"
+            variant="secondary"
+            className="ui-focus ui-hit"
+            data-testid="play-next-cta"
           >
-            Heal & ready
+            {next.label}
           </ButtonLink>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </ToolSection>
   );
 }

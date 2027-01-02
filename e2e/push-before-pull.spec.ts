@@ -110,7 +110,7 @@ test('a page that leaves before its startup pull finishes: the server keeps its 
     });
     const galleryPulled = pulled(page, 'comfy-gallery');
     const historyPulled = pulled(page, 'prompt-history');
-    await gotoStable(page, '/dashboard');
+    await gotoStable(page, '/queue');
     await Promise.all([galleryPulled, historyPulled]);
     await expect.poll(() => held.length, { timeout: 30_000 }).toBeGreaterThan(0);
     // Let the pulled history and Gallery reach this browser's storage.
@@ -122,7 +122,7 @@ test('a page that leaves before its startup pull finishes: the server keeps its 
 
     // Page B, the server reachable.
     const settingsPulled = pulled(page, 'settings-cache');
-    await gotoStable(page, '/dashboard');
+    await gotoStable(page, '/queue');
     await dismissBlockingOverlays(page);
     await settingsPulled;
     // Longer than the push's quiet wait (auto-storage-sync.ts, 5 s).
