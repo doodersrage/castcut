@@ -146,10 +146,25 @@ export function startVoiceEngineInstall(): VoiceInstallJob {
   void (async () => {
     const source = bundledVoiceEngineDir();
     const target = installedVoiceEngineDir();
+    // Back up existing engine files and version marker in memory so a failed reinstall
+    // restores the previous working version instead of switching it off (#1113).
+    const previousFiles = new Map<string, Buffer>();
+    for (const file of [...ENGINE_FILES, VERSION_FILE]) {
+      const fullPath = path.join(/* turbopackIgnore: true */ target, file);
+      if (fs.existsSync(/* turbopackIgnore: true */ fullPath)) {
+        try {
+          previousFiles.set(file, fs.readFileSync(/* turbopackIgnore: true */ fullPath));
+        } catch {
+          // Ignore unreadable files; we only restore what we backed up.
+        }
+      }
+    }
+    const previousVersion = previousFiles.get(VERSION_FILE)?.toString('utf8').trim() || null;
+    const hadVenvPython = fs.existsSync(
+      /* turbopackIgnore: true */ path.join(target, '.venv', 'bin', 'python')
+    );
     try {
       fs.mkdirSync(/* turbopackIgnore: true */ target, { recursive: true });
-      // The venv stays (a re-install updates it in place); its version file goes until done.
-      fs.rmSync(/* turbopackIgnore: true */ path.join(target, VERSION_FILE), { force: true });
       for (const file of ENGINE_FILES) {
         fs.copyFileSync(
           /* turbopackIgnore: true */ path.join(source, file),
@@ -162,12 +177,41 @@ export function startVoiceEngineInstall(): VoiceInstallJob {
       await run('bash', [path.join(target, 'install.sh')], target);
       job = { ...job, phase: 'done', finishedAt: Date.now() };
     } catch (error) {
-      job = {
-        ...job,
-        phase: 'failed',
-        error: error instanceof Error ? error.message : 'Install failed.',
-        finishedAt: Date.now(),
-      };
+      const baseMessage = error instanceof Error ? error.message : 'Install failed.';
+      const hasVenvPythonNow = fs.existsSync(
+        /* turbopackIgnore: true */ path.join(target, '.venv', 'bin', 'python')
+      );
+      const canKeepPrevious = Boolean(previousVersion) && (!hadVenvPython || hasVenvPythonNow);
+      if (canKeepPrevious) {
+        for (const [file, content] of previousFiles.entries()) {
+          try {
+            fs.writeFileSync(/* turbopackIgnore: true */ path.join(target, file), content);
+          } catch {
+            // Best-effort restore inside the engine's own folder.
+          }
+        }
+        if (previousFiles.has('run.sh')) {
+          try {
+            fs.chmodSync(/* turbopackIgnore: true */ path.join(target, 'run.sh'), 0o755);
+          } catch {
+            // Best-effort chmod.
+          }
+        }
+        job = {
+          ...job,
+          phase: 'failed',
+          error: `${baseMessage} The previous version (${previousVersion}) is still in use.`,
+          finishedAt: Date.now(),
+        };
+      } else {
+        fs.rmSync(/* turbopackIgnore: true */ path.join(target, VERSION_FILE), { force: true });
+        job = {
+          ...job,
+          phase: 'failed',
+          error: baseMessage,
+          finishedAt: Date.now(),
+        };
+      }
     }
   })();
   return job;

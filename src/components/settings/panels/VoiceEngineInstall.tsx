@@ -52,7 +52,11 @@ export default function VoiceEngineInstall() {
   };
 
   if (!state) return null;
-  const failed = state.job.phase === 'failed' ? state.job.error : null;
+  const rawFailed = state.job.phase === 'failed' ? state.job.error : null;
+  const failed =
+    rawFailed && state.installed && !/still in use/i.test(rawFailed)
+      ? `${rawFailed} — ${state.version ? `version ${state.version}` : 'the older version'} is still in use.`
+      : rawFailed;
   const outdated = state.installed && state.wantedVersion && state.version !== state.wantedVersion;
   return (
     <div className="ui-surface-inset space-y-2 sm:col-span-2" data-testid="voice-engine">
