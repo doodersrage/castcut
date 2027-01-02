@@ -525,6 +525,18 @@ describe('Qwen-Image 2.1: two-person pose maps', () => {
     );
   });
 
+  it('adds a concrete POSE line and cleans contradicting bare-skinned / crouch clauses', async () => {
+    const { withFreeformDuoBodyAnchor } = await import('./qwen-image-21-renderer');
+    const scene =
+      'Both are adults. She arches as his tongue dips into the curve of her hip, dress bunched high, one hand gripping his spine.. She lies bare-skinned on charcoal sheets, hips curved in a crouch.';
+    const out = withFreeformDuoBodyAnchor(scene);
+    assert.match(out, /POSE: Wide side-angle view on the bed/);
+    assert.doesNotMatch(out, /dress bunched high/i);
+    assert.doesNotMatch(out, /hips curved in a crouch/i);
+    assert.match(out, /hips slightly arched/i);
+    assert.doesNotMatch(out, /spine\.\./);
+  });
+
   it('drops a duo pose map and the sentences that point at it', () => {
     const graph = {
       '4': {
