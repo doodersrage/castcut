@@ -1,1 +1,0 @@
-- More disabled buttons across Outfit, Wardrobe, Cut overlays, and ComfyUI setup now say why on hover, keyboard focus, and tap instead of showing no reason.
