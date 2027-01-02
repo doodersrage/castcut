@@ -10,6 +10,7 @@ import { loadDayBoard } from '@/lib/day/day-board-client';
 import { normalizeSavedScenes, SAVED_SHOTS_UNREADABLE } from '@/lib/day/scenes';
 import {
   ensureLinkedShortScript,
+  linkAfterAsking,
   openDaySlotAsScene,
   saveDayAsShort,
   scenePagePath,
@@ -62,8 +63,7 @@ export function useDayOpenAsScene(input: {
             day,
             castId,
             leadName,
-            link,
-            ...(checked.linkGone ? { linkGone: true } : {}),
+            ...linkAfterAsking(link, checked, day.shortLink, castId),
           });
         } catch (err) {
           setError(
@@ -79,7 +79,12 @@ export function useDayOpenAsScene(input: {
           setError(saved.error);
           return;
         }
-        if (!('error' in saved) && saved.link.scriptId !== link.scriptId) {
+        // The link as the board went in just now, kept: still ahead of its script, the board was
+        // written again a moment later, over what was set on the Shot since (#907).
+        if (
+          !('error' in saved) &&
+          (saved.link.scriptId !== link.scriptId || saved.link.fingerprint !== link.fingerprint)
+        ) {
           saveToolSettings('day', { shortLink: saved.link });
           day = { ...day, shortLink: saved.link };
         }

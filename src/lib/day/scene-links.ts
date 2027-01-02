@@ -310,6 +310,21 @@ export function followShortMood(input: {
   return result;
 }
 
+/**
+ * The link to save a Short with once the server was asked for its script: the stored one, if that
+ * names another script by now. Its page makes a new one while a button asks about the old (#1161).
+ */
+export function linkAfterAsking(
+  link: DayShortLink | undefined,
+  checked: { linkGone: boolean; asked: boolean },
+  stored: DayShortLink | undefined,
+  castId: string
+): { link?: DayShortLink; linkGone?: true } {
+  if (checked.asked && stored?.castId === castId && stored.scriptId !== link?.scriptId)
+    return { link: stored };
+  return { ...(link ? { link } : {}), ...(checked.linkGone ? { linkGone: true } : {}) };
+}
+
 const sameScriptIgnoringTime = (a: SavedScript, b: SavedScript): boolean =>
   stableJson({ ...a, updatedAt: 0 }) === stableJson({ ...b, updatedAt: 0 });
 
