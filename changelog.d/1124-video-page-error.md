@@ -1,1 +1,1 @@
-- Video: fixed a startup error (`Cannot access 'SUGGESTED_TOOL_QUALITY_RECIPES' before initialization`) when opening `/video` (#1124).
+- Video: opening the page no longer logs an error at start (#1124).
