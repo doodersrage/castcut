@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, beforeEach, describe, it, mock } from 'node:test';
+import { COMFYUI_GALLERY_KEY } from '../gallery/comfyui-gallery-storage-meta';
 import { installSyncTestBrowser } from '../storage/sync-test-browser';
 
 const kv = new Map<string, unknown>();
@@ -11,6 +12,8 @@ let held: Promise<void> | null = null;
 let readsFail = false;
 /** One row that can't be read. */
 let unreadable = '';
+/** One row that can't be saved. */
+let unsavable = '';
 mock.module('../app/db', {
   namedExports: {
     appDb: {
@@ -21,8 +24,10 @@ mock.module('../app/db', {
           if (readsFail || key === unreadable) throw new Error('UnknownError');
           return row;
         },
-        put: async ({ key, value }: { key: string; value: unknown }) =>
-          void kv.set(key, structuredClone(value)),
+        put: async ({ key, value }: { key: string; value: unknown }) => {
+          if (key === unsavable) throw new Error('QuotaExceededError');
+          kv.set(key, structuredClone(value));
+        },
         delete: async (key: string) => void kv.delete(key),
         toArray: async () => [...kv].map(([key, value]) => ({ key, value })),
       },
@@ -80,6 +85,7 @@ const assertAllKept = async () => {
     held = null;
     readsFail = false;
     unreadable = '';
+    unsavable = '';
     kv.clear();
     storage.resetBrowserStorageCache();
     settings.invalidateSettingsCache();
@@ -233,4 +239,51 @@ const assertAllKept = async () => {
       assert.deepEqual((await storedTools()).scene?.scenes, theirs[1]);
     });
   }
+
+  // How it went is said: a Short that waits for another tab's Shots goes by it.
+  const readAgain = () => storage.reloadBrowserStorageKeys(KEYS);
+
+  it('says the settings were read', async () => {
+    assert.equal(await readAgain(), 'read');
+  });
+
+  it('says one was changed here and isn’t stored yet, before the read or while it goes on', async () => {
+    save('topics', { note: 'edited' });
+    assert.equal(await readAgain(), 'kept here');
+    await storage.flushBrowserStorageNow();
+    assert.equal(await readAgain(), 'read');
+
+    let answer = () => {};
+    held = new Promise(resolve => (answer = resolve));
+    const reading = readAgain();
+    save('topics', { note: 'edited again' });
+    // Stored by the time the read ends: what was read is from before it all the same.
+    await storage.flushBrowserStorageNow();
+    answer();
+    assert.equal(await reading, 'kept here');
+  });
+
+  for (const row of KEYS.slice(0, 4)) {
+    it(`says a settings row couldn’t be read (${row})`, async () => {
+      unreadable = row;
+      assert.equal(await readAgain(), 'unread');
+    });
+  }
+
+  it('says a settings row couldn’t be saved from here, not that it couldn’t be read', async () => {
+    unsavable = settings.SETTINGS_TOOLS_SIDECAR_KEY;
+    save('topics', { note: 'edited' });
+    await storage.flushBrowserStorageNow();
+    assert.equal(await readAgain(), 'not saved');
+    unreadable = settings.SETTINGS_CACHE_KEY;
+    assert.equal(await readAgain(), 'not saved');
+  });
+
+  it('another thing that can’t be saved doesn’t count: the settings were read', async () => {
+    unsavable = COMFYUI_GALLERY_KEY;
+    storage.writeBrowserValue(COMFYUI_GALLERY_KEY, []);
+    await storage.flushBrowserStorageNow();
+    assert.ok(storage.getBrowserStorageHealth().lastError);
+    assert.equal(await readAgain(), 'read');
+  });
 });
