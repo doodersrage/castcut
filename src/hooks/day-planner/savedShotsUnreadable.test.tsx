@@ -189,6 +189,7 @@ let hooks: {
   run: typeof import('./useSceneRun').useSceneRun;
 };
 let ScriptTool: typeof import('@/components/day-planner/ScriptTool').default;
+let MobileSceneTool: typeof import('@/components/mobile/MobileSceneTool').default;
 let gallery: typeof import('@/lib/gallery/comfyui-gallery');
 let patches: typeof import('@/lib/day/run-patches-client');
 const realFetch = globalThis.fetch;
@@ -199,7 +200,7 @@ before(async () => {
     nodeName: '#document',
     activeElement: null as unknown,
     visibilityState: 'visible',
-    documentElement: { style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
+    documentElement: { style: { setProperty() {}, removeProperty() {} }, dataset: {}, classList: { add() {}, remove() {}, toggle() {} } },
     createElement: (name: string): Node => new Node(name.toUpperCase(), doc),
     createElementNS: (_: string, name: string): Node => new Node(name, doc),
     createTextNode: (text: string): Node =>
@@ -262,6 +263,7 @@ before(async () => {
     run: (await import('./useSceneRun')).useSceneRun,
   };
   ScriptTool = (await import('@/components/day-planner/ScriptTool')).default;
+  MobileSceneTool = (await import('@/components/mobile/MobileSceneTool')).default;
   gallery = await import('@/lib/gallery/comfyui-gallery');
   patches = await import('@/lib/day/run-patches-client');
   // Next's links look for it; set before the imports, it breaks the test's own loader.
@@ -579,6 +581,89 @@ describe('the Cast changed with an edit on the open card', () => {
     assert.equal(now.vm.slots[0]?.sceneHints, 'typed just now');
     assert.equal(now.vm.stills[0]?.promptId, 't1');
   });
+});
+
+describe('a saved Shot with no slot', () => {
+  /** Zoe's newest Shot, as a damaged backup holds it. */
+  const hers = (slot: 'good' | 'missing' | 'null') => {
+    const { slot: words, ...rest } = shot('hers', {
+      castId: 'zoe',
+      name: 'Terrace',
+      takes: [{ ...take('t8'), note: 'softer light' }, take('t9')],
+      keptTakeId: 't8',
+      outfit: { footwear: 'boots' },
+      fromScript: { scriptId: 'a', sceneId: 's1', shotId: 'p1' },
+      updatedAt: 9,
+    });
+    return slot === 'good' ? { ...rest, slot: words } : slot === 'null' ? { ...rest, slot: null } : rest;
+  };
+  const saved = () =>
+    (loadSettingsCache().tools.scene?.scenes as SavedScene[]).find(entry => entry.id === 'hers')!;
+  const kept = ({ name, takes, keptTakeId, outfit, fromScript, castId }: Partial<SavedScene>) =>
+    JSON.parse(JSON.stringify({ name, takes, keptTakeId, outfit, fromScript, castId }));
+  const people = (active: string) => {
+    saveCharacters(
+      [CAST, 'zoe'].map(id => ({ ...createBlankCharacter(id), id })) as Parameters<
+        typeof saveCharacters
+      >[0]
+    );
+    saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: active });
+  };
+  /** The Shot is open, nothing was saved over it, and the next save keeps what it holds. */
+  const opensAndKeeps = async (before: string, slotId: string, words: string | undefined) => {
+    assert.equal(now.page.active?.id, 'hers');
+    assert.equal(now.vm.slots[0]?.id, slotId);
+    assert.equal(now.vm.slots[0]?.sceneHints, words);
+    assert.equal(now.vm.stills[0]?.promptId, 't8');
+    assert.equal(storedShots(), before, 'opening alone saves nothing');
+    const held = kept(saved());
+    await act(async () =>
+      now.vm.updateToolSettings({
+        slots: [{ ...now.vm.slots[0]!, sceneHints: 'typed just now' }],
+      } as never)
+    );
+    await wait(300);
+    assert.equal(saved().slot.sceneHints, 'typed just now');
+    assert.deepEqual(kept(saved()), held);
+    assert.equal((loadSettingsCache().tools.scene?.scenes as unknown[]).length, 3);
+  };
+
+  for (const [what, slot, slotId, words] of [
+    ['missing', 'missing', 'afternoon', undefined],
+    ['null', 'null', 'afternoon', undefined],
+    ['there (control)', 'good', 'evening', 'words of hers'],
+  ] as const) {
+    it(`${what}: the page opens it by itself`, async () => {
+      people('zoe');
+      store({ scenes: [...good(), hers(slot)] });
+      const before = storedShots()!;
+      await mount(ShotPage);
+      await opensAndKeeps(before, slotId, words);
+    });
+
+    it(`${what}: a Cast change opens it`, async () => {
+      people(CAST);
+      store({ scenes: [...good(), hers(slot)] });
+      await mount(ShotPage);
+      assert.equal(now.page.active?.castId, CAST);
+      const before = storedShots()!;
+      await act(async () => now.vm.updateShared({ activeCharacterId: 'zoe' }));
+      await wait(300);
+      await opensAndKeeps(before, slotId, words);
+    });
+
+    it(`${what}: the phone page opens it by itself`, async () => {
+      people('zoe');
+      store({ scenes: [...good(), hers(slot)] });
+      const before = storedShots()!;
+      await mount(MobileSceneTool);
+      await wait(300);
+      assert.equal(loadSettingsCache().tools.scene?.activeSceneId, 'hers');
+      assert.equal(storedShots(), before, 'opening alone saves nothing');
+      const drawn = all(page).flatMap(node => Object.values(props(node)).filter(v => typeof v === 'string'));
+      assert.equal(drawn.some(text => String(text).includes('Terrace')), true, 'the Shot is drawn');
+    });
+  }
 });
 
 describe('a damaged copy on the page over good saved Shots', () => {
