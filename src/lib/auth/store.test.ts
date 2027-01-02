@@ -29,8 +29,11 @@ let dbFileExists = false;
 const getStudioDb = mock.fn(() => ({}) as unknown);
 const studioDbFileExists = mock.fn(() => dbFileExists);
 const studioDbPath = mock.fn(() => dbPath);
+/** What the database says of itself: another value after any save. */
+let dbStamp = 'stamp-1';
+const studioDbStamp = mock.fn(() => dbStamp);
 mock.module('@/lib/sqlite/studio-db', {
-  namedExports: { getStudioDb, studioDbFileExists, studioDbPath },
+  namedExports: { getStudioDb, studioDbFileExists, studioDbPath, studioDbStamp },
 });
 
 // --- sqlite/tables ---
@@ -227,6 +230,20 @@ describe('auth/store', async () => {
       } finally {
         Date.now = realNow;
       }
+    });
+
+    it('re-reads at once when the database was written to, or does not say', () => {
+      usersTable = [makeUser({ id: 'one' })];
+      ensureAuthStore();
+      usersTable = [makeUser({ id: 'one' }), makeUser({ id: 'two' })];
+      assert.equal(findUserById('two'), null);
+      dbStamp = 'stamp-2';
+      assert.equal(findUserById('two')?.id, 'two');
+      usersTable = [makeUser({ id: 'one' })];
+      studioDbStamp.mock.mockImplementationOnce(() => {
+        throw new Error('no answer');
+      });
+      assert.equal(findUserById('two'), null);
     });
 
     it('re-reads after invalidateAuthStoreCache is called', () => {
