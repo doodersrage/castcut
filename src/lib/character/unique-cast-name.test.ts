@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { before, beforeEach, describe, it } from 'node:test';
 import { resetBrowserStorageCache } from '../storage/browser-storage';
+import { stillLineOf } from '../film/still-lines';
 import { newCastForLookPack } from '../look/pack-new-cast';
 import {
   characterFromPartnerStandIn,
@@ -42,15 +43,15 @@ describe('uniqueCastName (#627)', () => {
   it('numbers a taken name case-insensitively and skips used numbers', () => {
     saveCharacters([
       { ...createBlankCharacter('Wren'), id: 'w1' },
-      { ...createBlankCharacter('wren 2'), id: 'w2' },
+      { ...createBlankCharacter('wren-2'), id: 'w2' },
     ]);
-    assert.equal(uniqueCastName('Wren'), 'Wren 3');
-    assert.equal(uniqueCastName('wren'), 'wren 3');
+    assert.equal(uniqueCastName('Wren'), 'Wren-3');
+    assert.equal(uniqueCastName('wren'), 'wren-3');
   });
 
   it('defaults blank names to Untitled character and numbers duplicates', () => {
     saveCharacters([{ ...createBlankCharacter('Untitled character'), id: 'u1' }]);
-    assert.equal(uniqueCastName('   '), 'Untitled character 2');
+    assert.equal(uniqueCastName('   '), 'Untitled character-2');
   });
 
   it('newCastForLookPack numbers a new Cast when the name is already taken', () => {
@@ -60,7 +61,7 @@ describe('uniqueCastName (#627)', () => {
       pack: { version: 1 as const, source: 'saved' as const, notes: 'dress', savedAt: 1 },
     } as never);
     assert.ok(made);
-    assert.equal(made.character.name, 'Summer 2');
+    assert.equal(made.character.name, 'Summer-2');
   });
 
   it('partner stand-in kept as Cast uses uniqueCastName when the name is taken', () => {
@@ -70,6 +71,14 @@ describe('uniqueCastName (#627)', () => {
       filename: 'marco.png',
       name: uniqueCastName('Marco'),
     });
-    assert.equal(record.name, 'Marco 2');
+    assert.equal(record.name, 'Marco-2');
+  });
+
+  it('the number keeps the name one that Cut reads a line of', () => {
+    saveCharacters([{ ...createBlankCharacter('Wren'), id: 'w1' }]);
+    const speaker = (name: string) =>
+      stillLineOf({ kind: 'still', caption: `At the door. ${name} says: “Wait here.”` })?.speaker;
+    assert.deepEqual(speaker(uniqueCastName('Wren')), { lead: false, name: 'Wren-2' });
+    assert.equal(speaker('Wren 2'), undefined);
   });
 });

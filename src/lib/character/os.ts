@@ -3,6 +3,7 @@
  * Absorbs identity bundles, session IP-Adapter lock, and Roleplay cast fields.
  */
 
+import { numberedCastName } from './new-cast-name';
 import { CAST_SETTINGS_FIELDS } from '../settings/cast-fields';
 import {
   BROWSER_STORAGE_HEALTH_EVENT,
@@ -845,20 +846,13 @@ export function bundleFromCharacter(character: CharacterRecord): CharacterIdenti
   };
 }
 
-/**
- * Number a new Cast's name when that name is already in use (case-insensitive):
- * "Wren" → "Wren 2" (#627). Existing Casts and backup restores never call this.
- */
+/** A name no other Cast has, for a new Cast: new-cast-name.ts. Never for one that exists. */
 export function uniqueCastName(
   name: string,
   existing: readonly Pick<CharacterRecord, 'name'>[] = loadCharacters()
 ): string {
-  const base = name.trim() || 'Untitled character';
-  const taken = new Set(existing.map(entry => entry.name.trim().toLowerCase()));
-  if (!taken.has(base.toLowerCase())) return base;
-  let n = 2;
-  while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
-  return `${base} ${n}`;
+  const taken = new Set(existing.map(entry => slugCharacterName(entry.name)));
+  return numberedCastName(name, asked => taken.has(slugCharacterName(asked)));
 }
 
 export function characterFromShared(
@@ -1362,7 +1356,7 @@ export function nameIsTaken(name: string, id: string, existing: CharacterRecord[
 
 /**
  * Save one Cast; every other Cast stays. It used to keep one Cast per name by removing the other,
- * so a bible saved under a name in use (an import, "Wren (imported)" with the bible's "Wren", saved
+ * so a bible saved under a name in use (an import, "Wren-2" with the bible's "Wren", saved
  * from Cast or just opened in Story) deleted the Cast that had it, looks and plates included
  * (2026-12-22). A Cast now keeps its own name when the new one is taken. Only the copy an older
  * version made of this same Cast ("char-rp-cast-<id>") is still folded into it.
