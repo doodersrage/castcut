@@ -1,1 +1,0 @@
-- Story, Cut, Cast, and Gallery buttons that are disabled now say why (for example "Write the scene text first.", "Pick a script first.", "Write what to make first.", or "Wait for the upload to finish.").

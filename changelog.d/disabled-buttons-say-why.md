@@ -1,0 +1,1 @@
+- Disabled buttons across Script, Shot, Short, Story, Cut, Cast, and Gallery now say why on hover, keyboard focus, and tap (for example "Write what to change first.", "Edit the scene first.", "Already the first shot.", "Pick a Cast lead first.", "ComfyUI is offline. This works again when it's back.", or "Wait until it is queued.").

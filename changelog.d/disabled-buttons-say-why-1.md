@@ -1,1 +1,0 @@
-- Script, Shot, and Short buttons that are disabled now say why (for example "Write what to change first.", "Edit the scene first.", "Already the first shot.", or "Pick a Cast lead first.").
