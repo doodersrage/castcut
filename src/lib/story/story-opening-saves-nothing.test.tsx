@@ -976,10 +976,12 @@ describe("each of Story's own saves keeps the saved story", () => {
     it(`${who}: a story only opened, the saved one not here yet`, async () => {
       const full = await begin();
       openBrowser(await without(full));
+      notSentYet = true;
       await openLink(page);
       assert.deepEqual(shown(), []);
       await save();
       assert.equal(listed(), null, 'opening it saves nothing');
+      notSentYet = false;
       await push();
       assert.deepEqual(wordsOf(await onServer()), TOLD, 'on the server');
       await load();

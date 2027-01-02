@@ -604,8 +604,8 @@ function writtenMark({ snapshot }: RoleplayLibrarySession): string {
 
 /**
  * What the server has for the stories this browser's list lacks, as it answered this page (null:
- * nothing): the list keeps 24, the server all. The mark is of its scenes and bible. In memory only:
- * after a reload Story asks again.
+ * nothing): the list keeps 24, the server all. The mark tells whether it was changed here (writtenMark).
+ * In memory only: after a reload Story asks again.
  */
 const serverStories = new Map<string, { session: RoleplayLibrarySession; mark: string } | null>();
 
@@ -952,12 +952,14 @@ export function saveOpenStory(
   const cast = castOfStorySession(story.id);
   const removed = !cast && castOfStoryWasRemoved(story.id);
   // A Cast made in Story takes its story along when it is removed. The open draft stays.
-  if (removed && !getRoleplayLibrarySession(story.id)) {
+  // One still waiting for the server was never listed: it is another's, and is kept.
+  const neverListed = Boolean(castIdForStorySession(story.id)) && waitedStories.has(story.id);
+  if (removed && !neverListed && !getRoleplayLibrarySession(story.id)) {
     return null;
   }
   // What was changed in the bible or a setting still goes to the Cast.
-  const notListed =
-    (autosave && autosaveWaits(draft)) || isOnlyOpened(story) || isShownUnchanged(story);
+  const onlyShown = isShownUnchanged(story);
+  const notListed = (autosave && autosaveWaits(draft)) || isOnlyOpened(story) || onlyShown;
   if (notListed && (!cast || openedStory?.sessionId !== story.id)) {
     return null;
   }
@@ -976,7 +978,7 @@ export function saveOpenStory(
     ? STORY_CAST_FIELDS.filter(
         field =>
           JSON.stringify(session.snapshot[field]) !== JSON.stringify(opened?.[field]) ||
-          (field === 'bio' && storyBibleFills(cast, session.snapshot.bio))
+          (field === 'bio' && !onlyShown && storyBibleFills(cast, session.snapshot.bio))
       )
     : [];
   // Story turns to From photo by itself for a Cast with a plate.

@@ -30,6 +30,8 @@ type Setup = {
   active: string;
   draft?: Partial<RoleplayToolCache>;
   search: string;
+  /** The server hasn't said yet which stories it has. */
+  unanswered?: boolean;
   /** What the person does once Story has opened and saved itself. */
   then?: (story: Opened, browser: Browser) => void | Promise<void>;
 };
@@ -135,6 +137,8 @@ before(async () => {
   } = await import('@/lib/settings/cache');
   const { noteStoryOpened } = await import('@/lib/story/roleplay-library');
   const { resetBrowserStorageCache } = await import('@/lib/storage/browser-storage');
+  const { noteStoryListLoaded, noteStoryListPartial } =
+    await import('@/lib/storage/story-list-complete');
 
   /**
    * Story's wiring without the parts that draw: desk (useRoleplayToolOrchestration) and phone
@@ -192,6 +196,8 @@ before(async () => {
     const originalWindow = globalThis.window;
     Object.defineProperty(globalThis, 'window', { configurable: true, value: page });
     resetBrowserStorageCache();
+    if (setup.unanswered) noteStoryListPartial();
+    else noteStoryListLoaded(0);
     try {
       saveCharacters(setup.casts);
       saveSharedSettings({ ...loadSettingsCache().shared, activeCharacterId: setup.active });
@@ -744,7 +750,13 @@ describe('nothing typed in Story is lost, though it only saves a change (#734)',
     }
 
     for (const id of ['a', 'char-rp-a'])
-      for (const how of ['another page', 'the tab closed', 'another Cast', 'stays open'] as const)
+      for (const how of [
+        'another page',
+        'the tab closed',
+        'another Cast',
+        'another Cast, the server not heard yet',
+        'stays open',
+      ] as const)
         it(`${page}: ${id} removed meanwhile is not made again: ${how}`, async () => {
           const { forgetCastWithStorySession } = await import('@/lib/character/cast-remove');
           const { getRoleplayLibrarySession } = await import('@/lib/story/roleplay-library');
@@ -760,13 +772,14 @@ describe('nothing typed in Story is lost, though it only saves a change (#734)',
               story: [{ id: 'one', title: 'A pier', blurb: 'a pier', prompt: 'a pier', at: 1 }],
             },
             search: '',
+            unanswered: how.endsWith('yet'),
             then: async (story, browser) => {
               const { loadCharacters } = await import('@/lib/character/os');
               forgetCastWithStorySession(id);
               story.edit({ bio, setting: 'a night train' });
-              if (how === 'another Cast') story.setActive('b');
-              if (how === 'another Cast' || how === 'stays open') await browser.rest();
-              else await browser.leave(how);
+              if (how.startsWith('another Cast')) story.setActive('b');
+              if (how === 'another page' || how === 'the tab closed') await browser.leave(how);
+              else await browser.rest();
               assert.deepEqual(
                 loadCharacters().map(entry => entry.id),
                 ['b']
