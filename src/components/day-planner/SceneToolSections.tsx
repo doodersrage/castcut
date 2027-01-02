@@ -687,9 +687,18 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                           : 'Animate the kept take first — the new shot starts where its clip ends.'
                       }
                       onClick={() => {
-                        void page.continueScene().then(error => {
-                          if (error) page.setNote(error);
-                        });
+                        void page
+                          .continueScene()
+                          .then(error => {
+                            if (error) page.setNote(error);
+                          })
+                          .catch(error =>
+                            page.setNote(
+                              error instanceof Error
+                                ? error.message
+                                : 'Could not continue the shot.'
+                            )
+                          );
                       }}
                     >
                       Continue shot
