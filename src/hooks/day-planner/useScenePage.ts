@@ -38,7 +38,7 @@ import {
   sceneKeptBy,
   sceneSlotAt,
   SAVED_SHOTS_UNREADABLE,
-  savedShotsOf,
+  savedShotsReadable,
   scenesForCast,
   setSceneTakeReview,
   setSceneTakeNotes,
@@ -123,14 +123,9 @@ export function useScenePage(
    * damaged one of the page's reads as no Shots, and would be saved over a good store.
    */
   const canWriteSavedShots = useCallback((pageShots: unknown): boolean => {
-    try {
-      savedShotsOf(pageShots);
-      savedShotsOf(loadSettingsCache().tools.scene?.scenes);
-      return true;
-    } catch {
-      scheduleAfterCommit(() => setNote(SAVED_SHOTS_UNREADABLE));
-      return false;
-    }
+    if (savedShotsReadable(pageShots, loadSettingsCache().tools.scene?.scenes)) return true;
+    scheduleAfterCommit(() => setNote(SAVED_SHOTS_UNREADABLE));
+    return false;
   }, []);
 
   // Saves on the stored Scenes (writeStored), counted, so an effect left over from a render before

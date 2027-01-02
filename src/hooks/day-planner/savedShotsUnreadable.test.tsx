@@ -241,6 +241,8 @@ before(async () => {
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, BroadcastChannel: undefined });
   globalThis.fetch = serve as typeof fetch;
+  // Play's own clean-up when the Cast changes (cast-change.ts), as the app registers it.
+  await import('@/lib/play/features');
   const episode = await import('@/lib/day/episode-run');
   mock.module('@/lib/day/episode-run', {
     namedExports: {
@@ -454,6 +456,128 @@ describe('the page opened with a card open', () => {
     });
     await mount(ShotPage);
     assert.equal(now.page.active?.id, 'mine');
+  });
+});
+
+describe('the Cast changed with an edit on the open card', () => {
+  const typed = { ...good()[0]!.slot, sceneHints: 'typed just now' };
+  const cardNow = () => {
+    const { activeSceneId, slots, stills } = loadSettingsCache().tools.scene as SceneToolCache;
+    return [activeSceneId, slots?.[0]?.sceneHints, stills?.[0]?.promptId];
+  };
+  const changeCast = async (id: string) => {
+    await act(async () => now.vm.updateShared({ activeCharacterId: id }));
+    await wait(300);
+  };
+  const start = async (extra: Record<string, unknown> = {}) => {
+    saveCharacters(
+      [CAST, 'zoe'].map(id => ({ ...createBlankCharacter(id), id })) as Parameters<
+        typeof saveCharacters
+      >[0]
+    );
+    store({
+      scenes: [...good(), shot('hers', { castId: 'zoe' })],
+      ...card(),
+      stillsCharacterId: CAST,
+      plateImageUrl: '/view/plate-of-mara.png',
+      plateCharacterId: CAST,
+      ...extra,
+    });
+    await mount(ShotPage);
+  };
+  const type = async () => {
+    await act(async () => now.vm.updateToolSettings({ slots: [typed] } as never));
+    await wait();
+  };
+
+  it('only the stored copy damaged: it stays, the edit stays on its card, and the page says so', async () => {
+    await start();
+    store({ scenes: DAMAGED });
+    await type();
+    assert.equal(now.page.scenes.length, 3, 'the page’s own copy is good');
+    await act(async () => now.page.setNote(null));
+    await changeCast('zoe');
+    assert.equal(storedShots(), JSON.stringify(DAMAGED));
+    assert.deepEqual(cardNow(), ['one', 'typed just now', 't1']);
+    assert.equal(now.page.note, MSG);
+    // The Cast did change, and doesn't get the last one's plate.
+    assert.equal(loadSettingsCache().shared.activeCharacterId, 'zoe');
+    assert.equal(loadSettingsCache().tools.scene?.plateImageUrl, undefined);
+    assert.equal(now.page.active === null, true);
+    // Back again: the card is open with the edit on it.
+    await changeCast(CAST);
+    assert.equal(now.page.active?.id, 'one');
+    assert.equal(now.vm.slots[0]?.sceneHints, 'typed just now');
+    assert.equal(storedShots(), JSON.stringify(DAMAGED));
+    // The saved Shots can be read again: the edit goes into its Shot.
+    store({ scenes: [...good(), shot('hers', { castId: 'zoe' })] });
+    await act(async () => now.vm.updateToolSettings({ notes: 'x' } as never));
+    await wait(300);
+    assert.equal(storedShots()?.includes('typed just now'), true);
+  });
+
+  // The saved Shots read again with the other Cast open: whose plate each Shot then has.
+  const plateOf = (cast: string) => ({
+    plateImageUrl: `/view/plate-of-${cast}.png`,
+    plateImageFilename: `plate-of-${cast}.png`,
+    plateOriginalUrl: `/view/photo-of-${cast}.png`,
+    plateOriginalFilename: `photo-of-${cast}.png`,
+    plateIsolateSourceKey: `key-of-${cast}`,
+    plateCharacterId: cast,
+  });
+  const readAgainAsZoe = async (pagePlate?: Record<string, unknown>) => {
+    const saved = [
+      { ...good()[0]!, outfit: plateOf(CAST) },
+      good()[1]!,
+      shot('hers', { castId: 'zoe' }),
+    ];
+    await start({
+      scenes: saved,
+      ...plateOf(CAST),
+      workingBase: sceneWorkingBaseOf(saved[0]!),
+    });
+    store({ scenes: DAMAGED });
+    await type();
+    await changeCast('zoe');
+    assert.equal(storedShots(), JSON.stringify(DAMAGED));
+    if (pagePlate) await act(async () => now.vm.updateToolSettings(pagePlate as never));
+    await wait();
+    store({ scenes: saved });
+    await act(async () => now.vm.updateToolSettings({ notes: 'x' } as never));
+    await wait(300);
+    assert.equal(now.page.active?.id, 'hers');
+    const shots = loadSettingsCache().tools.scene?.scenes as SavedScene[];
+    const one = shots.find(entry => entry.id === 'one');
+    assert.equal(one?.slot.sceneHints, 'typed just now');
+    assert.deepEqual(one?.outfit, plateOf(CAST));
+    return shots.find(entry => entry.id === 'hers')?.outfit ?? {};
+  };
+
+  it('read again with the other Cast open, no plate on the page: the Shot keeps its own plate', async () => {
+    assert.deepEqual(await readAgainAsZoe(), {});
+  });
+
+  it('read again with the other Cast’s plate on the page: each Shot has its own Cast’s', async () => {
+    // As useDayPlateIsolate saves a cut-out.
+    const hers = await readAgainAsZoe({
+      referenceIsolated: true,
+      plateIsolateFailedKey: undefined,
+      ...plateOf('zoe'),
+    });
+    assert.deepEqual(hers, plateOf('zoe'));
+  });
+
+  it('good copies: the edit goes into its Shot, the other Cast’s opens, and back again', async () => {
+    await start();
+    await type();
+    await changeCast('zoe');
+    assert.equal(now.page.active?.id, 'hers');
+    assert.equal(storedShots()?.includes('typed just now'), true);
+    assert.equal(now.page.note, null);
+    await changeCast(CAST);
+    assert.equal(now.page.active?.id, 'one');
+    assert.equal(now.vm.slots[0]?.sceneHints, 'typed just now');
+    assert.equal(now.vm.stills[0]?.promptId, 't1');
   });
 });
 

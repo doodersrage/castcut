@@ -44,7 +44,7 @@ import { saveDayAsShort } from '@/lib/day/scene-links';
 import { swapDayForCast } from '@/lib/day/cast-park';
 import { mergeDubbedSlots } from '@/lib/day/dub-merge';
 import { loadDayBoard, shortBoardOf, withStoredHiddenSlots } from '@/lib/day/day-board-client';
-import { swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
+import { savedShotsReadable, swapSceneForCast, type SceneToolCache } from '@/lib/day/scenes';
 import { useFootwearPhoto } from '@/hooks/useFootwearPhoto';
 import { nextDayThread, planTomorrowSlots } from '@/lib/day/thread';
 import {
@@ -240,17 +240,24 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     const prevId = prevCharacterIdRef.current;
     const clearStills = (day: DayToolCache, dayOwner: string) => {
       // Park this Day under the Cast it belongs to; the active Cast's parked Day comes back.
-      // Scene: the open scene is saved and the Cast's newest scene opens (day/scenes.ts).
-      const swapped = sceneMode
-        ? swapSceneForCast(
-            toolSettings as SceneToolCache,
-            nextId,
-            Date.now(),
-            adultWaitingIds(loadComfyGallery())
-          )
-        : // A Short parked as its short has it, with its link (cast-park.ts, 2026-11-13).
-          swapDayForCast(shortBoardOf(day), dayOwner, nextId);
-      stillsRef.current = swapped.stills ?? [];
+      // Scene: the open scene is saved and the Cast's newest scene opens (day/scenes.ts). Shots
+      // that can't be read (#782): none are saved, and the card keeps its words and still for its
+      // own Cast, an edit not in its Shot yet with them (useScenePage says why). The plate goes.
+      const { scenes } = toolSettings as SceneToolCache;
+      const cardStays =
+        sceneMode && !savedShotsReadable(scenes, loadSettingsCache().tools.scene?.scenes);
+      const swapped = cardStays
+        ? {}
+        : sceneMode
+          ? swapSceneForCast(
+              toolSettings as SceneToolCache,
+              nextId,
+              Date.now(),
+              adultWaitingIds(loadComfyGallery())
+            )
+          : // A Short parked as its short has it, with its link (cast-park.ts, 2026-11-13).
+            swapDayForCast(shortBoardOf(day), dayOwner, nextId);
+      if (!cardStays) stillsRef.current = swapped.stills ?? [];
       updateToolSettings({
         ...swapped,
         referenceIsolated: false,
