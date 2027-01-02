@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { scrubPlayToolCachesOnCastChange } from '../play/cast-change';
 import { buildPlayJobIndex } from '../play/queue-jobs';
 import type { ToolSettingsCache } from '../settings/cache';
-import { createScene, sceneWorkingPatch, type SavedScene } from './scenes';
+import { createScene, recordSceneFromWorking, sceneWorkingPatch, settleWorking, type SavedScene } from './scenes';
 
 const take = (id: string) => ({ id, promptId: id, imageUrl: `/${id}.png`, createdAt: 5 });
 const shot = (castId: string, id: string, change: Record<string, unknown> = {}) =>
@@ -65,5 +65,34 @@ describe('damaged values in a saved Shot (#782)', () => {
   it('changing the Cast: a healthy list with nothing to save is not written again', () => {
     const scenes = [nora, mateo];
     assert.equal(afterCastChange(scenes).scenes, scenes);
+  });
+
+  it('settleWorking: null entry in scenes is skipped and kept untouched while saving active Shot (#782)', () => {
+    const working = {
+      ...sceneWorkingPatch(nora),
+      slots: [{ ...nora.slot, line: 'Updated line' }],
+      scenes: as([null, nora, mateo]),
+      activeSceneId: 'scene-a',
+    };
+    const res = settleWorking(working as never, 99);
+    assert.ok(res.scenes);
+    assert.equal(res.scenes![0], null, 'damaged entry is never deleted');
+    assert.equal(res.scenes![1]!.slot.line, 'Updated line');
+    assert.equal(res.scenes![2]!.id, 'scene-b');
+  });
+
+  it('settleWorking: scenes that is not a list does not throw (#782)', () => {
+    for (const scenes of NOT_LISTS) {
+      const res = settleWorking(
+        { ...sceneWorkingPatch(nora), scenes: as(scenes), activeSceneId: 'scene-a' } as never,
+        99
+      );
+      assert.equal(res.scenes, null);
+    }
+  });
+
+  it('recordSceneFromWorking: open Shot missing slot data does not crash (#782)', () => {
+    const noSlot = { ...nora, slot: undefined } as unknown as SavedScene;
+    assert.equal(recordSceneFromWorking(noSlot, { slots: [] } as never, 99), noSlot);
   });
 });

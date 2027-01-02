@@ -2087,6 +2087,7 @@ export function recordSceneFromWorking(
   options: { shot?: boolean } = {}
 ): SavedScene {
   const cardSlot = hasWorkingSlot(working.slots) ? sceneSlotOf(working.slots) : scene.slot;
+  if (!cardSlot || typeof cardSlot !== 'object') return scene;
   const stills = normalizeDaySlotStills(working.stills);
   const landed = takesOfStill(
     stills.find(still => still.slotId === cardSlot.id),
@@ -2322,8 +2323,10 @@ export function upsertScene(
   scenes: ReadonlyArray<SavedScene> | undefined,
   scene: SavedScene
 ): SavedScene[] {
-  const list = [...(scenes ?? [])];
-  const index = list.findIndex(entry => entry.id === scene.id);
+  const list = Array.isArray(scenes) ? [...scenes] : [];
+  const index = list.findIndex(
+    entry => entry && typeof entry === 'object' && entry.id === scene.id
+  );
   if (index < 0) return [...list, scene];
   // Every save of a scene that changes it raises its revision (Scene revision design, step 1).
   list[index] = sceneRevised(list[index], scene);
@@ -2354,8 +2357,10 @@ export function settleWorking(
   working: Partial<SceneToolCache> | null;
   decision?: WorkingDecision;
 } {
-  const scenes = cache.scenes ?? [];
-  const active = scenes.find(scene => scene.id === cache.activeSceneId);
+  const scenes = Array.isArray(cache.scenes) ? cache.scenes : [];
+  const active = scenes.find(
+    scene => scene && typeof scene === 'object' && scene.id === cache.activeSceneId
+  );
   if (!active) return { scenes: null, working: null };
   const back = workingWriteBack(active, cache, now, options);
   const recorded = withCardJobs(back.scene, cache);
