@@ -687,6 +687,43 @@ describe('The Short that asked is still open', () => {
     assert.deepEqual(notices(), []);
   });
 
+  it('dialogue begun just as the page makes its script: one script, and the lines are on the cards', async () => {
+    // The page's own timers, held: a slow page fires one after the script is stored and before
+    // the page shows it.
+    const view = window as unknown as { setTimeout: unknown; clearTimeout: (id: unknown) => void };
+    const { setTimeout: later, clearTimeout: clear } = view;
+    const waiting = new Map<object, () => void>();
+    view.setTimeout = (run: () => void, ms?: number) => {
+      if (ms !== 1_500) return (later as (run: () => void, ms?: number) => unknown)(run, ms);
+      const id = {};
+      waiting.set(id, run);
+      return id;
+    };
+    view.clearTimeout = id => void (waiting.delete(id as object) || clear(id));
+    let job: { over: boolean };
+    try {
+      await open();
+      assert.equal(loadSceneScriptStore().scripts.length, 0, 'no script yet');
+      assert.ok(waiting.size > 0, 'the page is about to make one');
+      job = await start(async () => {
+        const writing = JOBS.dialogue();
+        for (let tries = 0; tries < 50 && !day().shortLink; tries += 1) await Promise.resolve();
+        assert.ok(day().shortLink, 'the dialogue made the script');
+        for (const run of [...waiting.values()]) run();
+        await writing;
+      });
+    } finally {
+      Object.assign(view, { setTimeout: later, clearTimeout: clear });
+    }
+    await finish(job);
+    await synced();
+    const { scripts } = loadSceneScriptStore();
+    assert.equal(scripts.length, 1, 'one script');
+    assert.equal(shortOf('mia').script, scripts[0]!.id);
+    assert.deepEqual(shortOf('mia').lines, [LINE, LINE, LINE]);
+    assert.deepEqual(notices(), []);
+  });
+
   it('dialogue: words typed on a moment stay, and so does a line typed there', async () => {
     link('mia');
     await open();

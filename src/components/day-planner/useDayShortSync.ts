@@ -411,6 +411,11 @@ export function useDayShortSync(input: {
   useEffect(() => {
     if (!make) return;
     const timer = window.setTimeout(() => {
+      // Its script was made a moment ago (Write it's dialogue) and isn't drawn here yet: a second
+      // one, from the cards as they were, would take its place.
+      const stored = loadToolSettings('day', DEFAULT_DAY_TOOL_CACHE).shortLink;
+      const made = stored?.castId === castId ? stored.scriptId : '';
+      if (made && loadSceneScriptStore().scripts.some(entry => entry.id === made)) return;
       const { day: now, updateDay: update, leadName } = latest.current;
       const result = saveDayAsShort({ day: now, castId, leadName });
       const noted = [...new Set([...(now.shortLinkedFor ?? []), castId])];
