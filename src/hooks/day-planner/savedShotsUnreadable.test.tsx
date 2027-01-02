@@ -457,6 +457,76 @@ describe('the page opened with a card open', () => {
   });
 });
 
+describe('the Cast changed with an edit on the open card', () => {
+  const typed = { ...good()[0]!.slot, sceneHints: 'typed just now' };
+  const cardNow = () => {
+    const { activeSceneId, slots, stills } = loadSettingsCache().tools.scene as SceneToolCache;
+    return [activeSceneId, slots?.[0]?.sceneHints, stills?.[0]?.promptId];
+  };
+  const changeCast = async (id: string) => {
+    await act(async () => now.vm.updateShared({ activeCharacterId: id }));
+    await wait(300);
+  };
+  const start = async () => {
+    saveCharacters(
+      [CAST, 'zoe'].map(id => ({ ...createBlankCharacter(id), id })) as Parameters<
+        typeof saveCharacters
+      >[0]
+    );
+    store({
+      scenes: [...good(), shot('hers', { castId: 'zoe' })],
+      ...card(),
+      stillsCharacterId: CAST,
+      plateImageUrl: '/view/plate-of-mara.png',
+      plateCharacterId: CAST,
+    });
+    await mount(ShotPage);
+  };
+  const type = async () => {
+    await act(async () => now.vm.updateToolSettings({ slots: [typed] } as never));
+    await wait();
+  };
+
+  it('only the stored copy damaged: it stays, the edit stays on its card, and the page says so', async () => {
+    await start();
+    store({ scenes: DAMAGED });
+    await type();
+    assert.equal(now.page.scenes.length, 3, 'the page’s own copy is good');
+    await act(async () => now.page.setNote(null));
+    await changeCast('zoe');
+    assert.equal(storedShots(), JSON.stringify(DAMAGED));
+    assert.deepEqual(cardNow(), ['one', 'typed just now', 't1']);
+    assert.equal(now.page.note, MSG);
+    // The Cast did change, and doesn't get the last one's plate.
+    assert.equal(loadSettingsCache().shared.activeCharacterId, 'zoe');
+    assert.equal(loadSettingsCache().tools.scene?.plateImageUrl, undefined);
+    assert.equal(now.page.active, null);
+    // Back again: the card is open with the edit on it.
+    await changeCast(CAST);
+    assert.equal(now.page.active?.id, 'one');
+    assert.equal(now.vm.slots[0]?.sceneHints, 'typed just now');
+    assert.equal(storedShots(), JSON.stringify(DAMAGED));
+    // The saved Shots can be read again: the edit goes into its Shot.
+    store({ scenes: [...good(), shot('hers', { castId: 'zoe' })] });
+    await act(async () => now.vm.updateToolSettings({ notes: 'x' } as never));
+    await wait(300);
+    assert.equal(storedShots()?.includes('typed just now'), true);
+  });
+
+  it('good copies: the edit goes into its Shot, the other Cast’s opens, and back again', async () => {
+    await start();
+    await type();
+    await changeCast('zoe');
+    assert.equal(now.page.active?.id, 'hers');
+    assert.equal(storedShots()?.includes('typed just now'), true);
+    assert.equal(now.page.note, null);
+    await changeCast(CAST);
+    assert.equal(now.page.active?.id, 'one');
+    assert.equal(now.vm.slots[0]?.sceneHints, 'typed just now');
+    assert.equal(now.vm.stills[0]?.promptId, 't1');
+  });
+});
+
 describe('a damaged copy on the page over good saved Shots', () => {
   const DO: Record<string, () => unknown> = {
     'New shot': () => now.page.newScene(),
