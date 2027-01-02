@@ -73,7 +73,7 @@ describe('HistoryHintSeedPanel hides Prompt-Studio-only tip links in Castcut (Ro
       React.createElement(HistoryHintSeedPanel, {
         tool,
         hintSource: 'history',
-        historySeedScope: 'same',
+        historySeedScope: 'tool',
         hints: '',
         onHintSourceChange: () => undefined,
         onHistorySeedScopeChange: () => undefined,
