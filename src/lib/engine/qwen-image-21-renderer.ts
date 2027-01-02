@@ -1479,6 +1479,31 @@ function namesCloseFraming(prompt: string): boolean {
   );
 }
 
+function freeformDuoPoseLine(prompt: string): string | null {
+  if (/\bPOSE:/i.test(prompt)) return null;
+  const lying = /\b(?:lies?|lying|reclines?|on her back|on his back)\b/i.test(prompt);
+  const hipOral = /\b(?:tongue|mouth|lips|licks?|kisses?)\b[^.]{0,50}\bhip\b/i.test(prompt);
+  if (lying && hipOral) {
+    return 'POSE: Wide side-angle view on the bed — she lies on her back with her back gently arched, while he kneels beside her hips leaning down so his mouth touches the curve of her hip; her hands reach to his shoulder and back.';
+  }
+  if (/\b(?:from behind|ass lifted|on all fours|hands and knees)\b/i.test(prompt) && !lying) {
+    return 'POSE: Side three-quarter view — she kneels forward on hands and knees with back arched, while he kneels directly behind her hips with both hands on her waist.';
+  }
+  if (/\b(?:straddles?|riding|rides)\b/i.test(prompt)) {
+    return 'POSE: Wide side view — one adult lies back while the other straddles their hips facing them, torso upright and hands braced naturally.';
+  }
+  if (
+    /\b(?:kneels?|kneeling)\b/i.test(prompt) &&
+    /\b(?:tongue|mouth|licks?|oral)\b/i.test(prompt)
+  ) {
+    return 'POSE: Clear side-angle view — one adult kneels close beside the other so both bodies and faces remain fully visible and clearly separated.';
+  }
+  if (lying && /\bback arched|arches\b/i.test(prompt)) {
+    return 'POSE: Wide three-quarter view on the bed — she lies on the sheets with her back gently arched, while he leans beside or over her so both full bodies remain visible.';
+  }
+  return null;
+}
+
 /**
  * Freeform duo briefs that miss the explicit recipe keyword table only describe isolated parts
  * of the partner ("his wrist", "his throat", "his ribs") — without a wide full-body anchor and
@@ -1495,15 +1520,28 @@ export function withFreeformDuoBodyAnchor(
   ) {
     return prompt;
   }
-  const cleaned = /\bOpenPose\b|pose map/i.test(prompt)
+  let cleaned = /\bOpenPose\b|pose map/i.test(prompt)
     ? prompt
     : prompt.replace(/touching where the skeletons touch,?\s*/gi, '');
+  // Clean common writer contradictions that blur pose execution on Qwen 2.1.
+  if (/\b(?:bare[- ]?skinned|completely nude|fully nude)\b/i.test(cleaned)) {
+    cleaned = cleaned.replace(
+      /,\s*(?:dress|skirt|gown|blouse|shirt)\s+bunched\s+(?:up|high)/gi,
+      ''
+    );
+  }
+  if (/\b(?:lies?|lying)\b[^.]{0,80}\b(?:sheets?|bed|mattress|couch|sofa|floor)\b/i.test(cleaned)) {
+    cleaned = cleaned.replace(/\bhips curved in a crouch\b/gi, 'hips slightly arched');
+  }
+  cleaned = cleaned.replace(/\.{2,}(?=\s|$)/g, '.');
+  const poseLine = freeformDuoPoseLine(cleaned);
   const hasPartnerPhoto = /<image[2-9]> is the face\b/i.test(cleaned);
   return [
     namesCloseFraming(cleaned) ? null : QWEN_IMAGE_21_FREEFORM_DUO_ANCHOR,
     !hasPartnerPhoto && !options?.leadIsMan && isWomanWithMan(cleaned)
       ? QWEN_IMAGE_21_FREEFORM_MALE_PARTNER_ANCHOR
       : null,
+    poseLine,
     cleaned,
   ]
     .filter(Boolean)

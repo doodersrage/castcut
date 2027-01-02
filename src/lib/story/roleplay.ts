@@ -1137,9 +1137,14 @@ export function storyBeatOmitsGarmentPackshot(
   if (intimateTextDefaultsToNude(haystack)) {
     return true;
   }
-  // Adult beats that explicitly say nude/naked without wardrobe words (e.g. solo shower/window,
-  // threesome, morning-after) drop the garment packshot too — otherwise Image 2 dresses them.
-  return /\b(?:nude|naked)\b/i.test(haystack) && !intimateTextMentionsWardrobe(haystack);
+  // Adult beats that explicitly say nude/naked/bare-skinned without wardrobe words (e.g. solo
+  // shower/window, threesome, morning-after) drop the garment packshot too — otherwise Image 2
+  // dresses them. Explicit bare-skinned/fully-nude phrasing drops it even if a stray garment word
+  // like "dress bunched high" leaked into the beat.
+  if (/\b(?:bare[- ]?skinned|completely nude|fully nude|zero fabric)\b/i.test(haystack)) {
+    return true;
+  }
+  return /\b(?:nude|naked|unclothed)\b/i.test(haystack) && !intimateTextMentionsWardrobe(haystack);
 }
 
 /** Cap IP-Adapter when Image 3 intimate layouts need body freedom (face stays). */

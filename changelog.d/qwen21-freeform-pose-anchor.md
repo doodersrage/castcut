@@ -1,0 +1,3 @@
+- Added concrete `POSE:` lines inside `withFreeformDuoBodyAnchor` for freeform Qwen-Image 2.1 duo beats (lying + hip oral, from behind/all fours, straddle/ride, kneeling oral, lying + back arched) so both bodies get clear camera angle and placement.
+- Cleaned common contradicting clauses in `withFreeformDuoBodyAnchor` (dropping `, dress bunched high` when `bare-skinned`/`completely nude` is stated, rewriting `hips curved in a crouch` to `hips slightly arched` when lying on sheets/bed, collapsing repeated trailing periods).
+- Updated `storyBeatOmitsGarmentPackshot` to drop `<image2>` garment packshots on beats explicitly marked `bare-skinned`, `completely nude`, `fully nude`, `zero fabric`, or `unclothed`.
