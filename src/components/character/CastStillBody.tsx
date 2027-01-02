@@ -93,7 +93,7 @@ export default function CastStillBody({
   const activePerson = people.find(person => person.id === shared.activeCharacterId);
   const displayName = castName ?? activePerson?.name;
   // On a Cast's own page, refuse to write or queue if another Cast became active meanwhile (#148).
-  const wrongCastActive = Boolean(castId && shared.activeCharacterId !== castId);
+  const wrongCastActive = Boolean(mounted && castId && shared.activeCharacterId !== castId);
   const wrongCastMessage = wrongCastActive
     ? `Another Cast is active right now — reopen this page to make a still for ${castName ?? 'this Cast'}.`
     : undefined;
