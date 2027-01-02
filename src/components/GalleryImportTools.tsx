@@ -165,13 +165,17 @@ export default function GalleryImportTools() {
                     void requeueUpscaleFromGalleryEntry(pseudoEntry, {
                       qualityProfile: 'final',
                       onStatus: setImportStatus,
-                    }).then(result => {
-                      if (result.ok && result.held) {
-                        const message = 'Max upscale held until ComfyUI queue is idle';
-                        setImportStatus(message);
-                        toastHeldMax({ text: message });
-                      }
-                    });
+                    })
+                      .then(result => {
+                        if (result.ok && result.held) {
+                          const message = 'Max upscale held until ComfyUI queue is idle';
+                          setImportStatus(message);
+                          toastHeldMax({ text: message });
+                        }
+                      })
+                      .catch(error => {
+                        setImportStatus(error instanceof Error ? error.message : 'Upscale failed.');
+                      });
                   }}
                 >
                   Upscale (Final)
@@ -184,13 +188,17 @@ export default function GalleryImportTools() {
                     void requeueUpscaleFromGalleryEntry(pseudoEntry, {
                       qualityProfile: 'max',
                       onStatus: setImportStatus,
-                    }).then(result => {
-                      if (result.ok && result.held) {
-                        const message = 'Max upscale held until ComfyUI queue is idle';
-                        setImportStatus(message);
-                        toastHeldMax({ text: message });
-                      }
-                    });
+                    })
+                      .then(result => {
+                        if (result.ok && result.held) {
+                          const message = 'Max upscale held until ComfyUI queue is idle';
+                          setImportStatus(message);
+                          toastHeldMax({ text: message });
+                        }
+                      })
+                      .catch(error => {
+                        setImportStatus(error instanceof Error ? error.message : 'Upscale failed.');
+                      });
                   }}
                 >
                   Upscale (Max)
@@ -202,13 +210,17 @@ export default function GalleryImportTools() {
                     setImportStatus('Queueing low-denoise refine…');
                     void requeueRefineFromGalleryEntry(pseudoEntry, {
                       onStatus: setImportStatus,
-                    }).then(result => {
-                      if (result.ok && result.held) {
-                        const message = 'Max refine held until ComfyUI queue is idle';
-                        setImportStatus(message);
-                        toastHeldMax({ text: message });
-                      }
-                    });
+                    })
+                      .then(result => {
+                        if (result.ok && result.held) {
+                          const message = 'Max refine held until ComfyUI queue is idle';
+                          setImportStatus(message);
+                          toastHeldMax({ text: message });
+                        }
+                      })
+                      .catch(error => {
+                        setImportStatus(error instanceof Error ? error.message : 'Refine failed.');
+                      });
                   }}
                 >
                   Refine (low denoise)
