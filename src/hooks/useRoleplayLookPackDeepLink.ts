@@ -31,9 +31,8 @@ import { castIdForStorySession, storyHasOtherCastBeats } from '@/lib/story/sessi
 import { loadSettingsCache, loadToolSettings, type SharedToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
 import { DEFAULT_ROLEPLAY_TOOL_CACHE, type RoleplayToolCache } from '@/lib/play/settings';
-import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import { sayScenesNotKept } from '@/lib/story/story-notices';
+import { sayNotKept, sayScenesNotKept } from '@/lib/story/story-notices';
 import { isOldAddressNavigation, noteCastFromLink } from '@/lib/storage/linked-cast';
 import { subscribeSyncStatus } from '@/lib/storage/sync-status';
 
@@ -57,11 +56,11 @@ function sayDraftGone(
 ): void {
   const whose = `${cast?.characterName?.trim() || cast?.name || 'This Cast'}'s`;
   if (losesPickedClothes(draft)) {
-    pushSystemTrayMessage({
-      text: `${whose} saved story ${leaving ? 'was kept' : 'is open again'}. The clothes you picked meanwhile were not kept.`,
-      ttlMs: 20_000,
-      always: true,
-    });
+    // Nothing tells typed words from ones read off the photo: any are shown.
+    sayNotKept(
+      `${whose} saved story ${leaving ? 'was kept' : 'is open again'}. The clothes you picked meanwhile were not kept.`,
+      [draft.customGarmentDescription]
+    );
   }
   if (!draft.story?.length) return;
   const text = leaving

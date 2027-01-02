@@ -20,6 +20,7 @@ import {
   type CharacterRecord,
 } from '../character/os';
 import { withCharacterQuery } from '../app/mobile-studio';
+import { forgetCastWithStorySession } from '../character/cast-remove';
 import { followCastOutfitInSessions } from '../cast/plate-switch';
 import { handOffOutfitPicks } from '../fitting/outfit-handoff';
 import {
@@ -37,9 +38,14 @@ import {
 } from '../settings/cache';
 import { markSettingsNotSyncedWithServer } from '../settings/push-flush';
 import { flushBrowserStorageNow, resetBrowserStorageCache } from '../storage/browser-storage';
-import { pullNamespaceFromServer, resetServerStorageFingerprints } from '../storage/sync';
+import {
+  pullNamespaceFromServer,
+  resetServerStorageFingerprints,
+  syncNamespaceToServer,
+} from '../storage/sync';
 import type { RoleplayStoryBeat } from './roleplay';
 import {
+  deleteRoleplayLibrarySession,
   getRoleplayLibrarySession,
   saveRoleplayLibrary,
   type RoleplayLibrarySession,
@@ -74,6 +80,8 @@ let route: typeof import('../../app/api/storage/route');
 let sync: typeof import('../storage/auto-storage-sync');
 let root: Root | null = null;
 let story: Story | null = null;
+/** The server can't be reached. */
+let serverDown = false;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
 /** Every message about a scene not kept, by its id: they go again after a while. */
@@ -323,6 +331,21 @@ async function linkFirst(page: () => null, meanwhile = async () => {}) {
   await act(async () => void (await started));
   await settled();
 }
+/** The server's Cast and stories, last saved an hour ago; `change` is what another tab did to them. */
+async function anHourOld(change = (list: RoleplayLibrarySession[]) => list) {
+  type Extras = { roleplayLibrary?: RoleplayLibrarySession[]; updatedAt?: number };
+  const extras = (await pullNamespaceFromServer<Extras>('studio-extras'))!;
+  const old = {
+    ...extras,
+    roleplayLibrary: change(extras.roleplayLibrary ?? []),
+    updatedAt: Date.now() - 3_600_000,
+  };
+  // A push that differs in its time alone is skipped otherwise.
+  resetServerStorageFingerprints();
+  assert.ok(await syncNamespaceToServer('studio-extras', old));
+  const now = await pullNamespaceFromServer<Extras>('studio-extras');
+  assert.equal(now?.updatedAt, old.updatedAt, 'an hour old');
+}
 /** The ways the link's page comes up. */
 const WAYS: Record<string, (page: () => null) => Promise<void>> = {
   'the server first, or pressed in the app': async page => {
@@ -392,6 +415,8 @@ before(async () => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
     if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
+    if (serverDown && url.pathname.startsWith('/api/storage'))
+      return Response.json({ error: 'down' }, { status: 503 });
     if (url.pathname === '/api/health') return Response.json({ storage: { enabled: true } });
     if (url.pathname === '/api/storage' && (method === 'POST' || method === 'PUT')) {
       const { body, headers } = init!;
@@ -428,6 +453,7 @@ beforeEach(() => {
   answers.clear();
 });
 afterEach(async () => {
+  serverDown = false;
   serverSlow = null;
   await closed();
 });
@@ -824,6 +850,8 @@ for (const [name, page] of [
       await autosave();
     }
 
+    const LOST =
+      "Lead 2's saved story is open again. The clothes you picked meanwhile were not kept. Your words: “a red coat”";
     const saidOfClothes = () => [...notices.values()].filter(text => text.includes('clothes'));
     const PICKED: [string, Clothes, () => void][] = [
       [
@@ -920,8 +948,129 @@ for (const [name, page] of [
       assert.deepEqual(clothesOf(story!.draft), clothesOf({}));
       assert.deepEqual(
         saidOfClothes(),
-        ["Lead 2's saved story is open again. The clothes you picked meanwhile were not kept."]
+        [LOST]
       );
+    });
+
+    /** Clothes are picked while the start still loads; this browser hasn't got Lead 2's story. */
+    const pickedMeanwhile = (also = async () => {}, clothes = photo('red')) =>
+      linkFirst(page, async () => {
+        await act(async () => story!.edit(clothes));
+        await until(() => getRoleplayLibrarySession('cast-lead-2') !== null, 'it is saved');
+        await also();
+      });
+    async function addScene() {
+      await act(async () =>
+        story!.edit({
+          story: [
+            ...(story!.draft.story ?? []),
+            { id: 'n', title: 'New', blurb: 'the last ferry', at: 9 },
+          ],
+        })
+      );
+      await autosave();
+      await push();
+    }
+
+    for (const pictures of [true, false])
+      it(`the server's copy an hour old, ${pictures ? 'a used' : 'a new'} browser, then a scene added: the saved scenes stay on the server`, async () => {
+        const browser = await used({ pictures, told: [0, 2], lost: 2 });
+        await anHourOld();
+        openBrowser(browser);
+        await pickedMeanwhile();
+        await addScene();
+        assert.deepEqual((await stories())['cast-lead-2']?.words, [...TOLD, 'the last ferry']);
+        assert.deepEqual(shown(), [...TOLD, 'the last ferry']);
+        assert.deepEqual(saidOfClothes(), [LOST]);
+      });
+
+    for (const [what, clothes, text, buttons, stays] of [
+      [
+        'words typed for the clothes: the message keeps them, to copy',
+        { customGarmentDescription: 'my own words' },
+        ' Your words: “my own words”',
+        ['Copy text'],
+        true,
+      ],
+      ['a photo with no words: the message goes by itself', { customGarmentImageFilename: 'red.png' }, '', [], false],
+    ] as [string, Clothes, string, string[], boolean][])
+      it(what, async () => {
+        openBrowser(await used({ pictures: true, told: [0, 2], lost: 2 }));
+        await pickedMeanwhile(undefined, clothes);
+        const message = getSystemTrayMessages().find(entry => entry.text.includes('clothes'));
+        assert.equal(
+          message?.text,
+          `Lead 2's saved story is open again. The clothes you picked meanwhile were not kept.${text}`
+        );
+        assert.deepEqual((message?.buttons ?? []).map(button => button.label), buttons);
+        assert.equal(message?.sticky === true, stays);
+      });
+
+    it('the same after a start that failed first and is tried again', async () => {
+      const browser = await used({ pictures: true, told: [0, 2], lost: 2 });
+      await anHourOld();
+      openBrowser(browser);
+      serverDown = true;
+      await pickedMeanwhile();
+      assert.deepEqual(shown(), [], 'not loaded yet');
+      serverDown = false;
+      await load();
+      await addScene();
+      assert.deepEqual((await stories())['cast-lead-2']?.words, [...TOLD, 'the last ferry']);
+      assert.deepEqual(saidOfClothes(), [LOST]);
+    });
+
+    it('another tab wrote in Lead 1’s story meanwhile, this one in Lead 0’s: both stay', async () => {
+      const browser = await used({ pictures: true, told: [0, 1, 2], lost: 2 });
+      const withScene = (entry: RoleplayLibrarySession, blurb: string, updatedAt: number) => ({
+        ...entry,
+        updatedAt,
+        snapshot: {
+          ...entry.snapshot,
+          story: [...entry.snapshot.story!, { id: blurb, title: blurb, blurb, at: 9 }],
+        },
+      });
+      await anHourOld(list =>
+        list.map(entry =>
+          entry.id === 'cast-lead-1' ? withScene(entry, 'from the other tab', 200_000) : entry
+        )
+      );
+      openBrowser(browser);
+      await pickedMeanwhile(async () => {
+        saveRoleplayLibrary([
+          withScene(savedStory(0), 'from this tab', 200_000),
+          savedStory(1),
+          getRoleplayLibrarySession('cast-lead-2')!,
+        ]);
+      });
+      await autosave();
+      await push();
+      const now = await stories();
+      assert.deepEqual(now['cast-lead-0']?.words, [...TOLD, 'from this tab']);
+      assert.deepEqual(now['cast-lead-1']?.words, [...TOLD, 'from the other tab']);
+      assert.deepEqual(now['cast-lead-2']?.words, TOLD);
+      assert.equal(
+        getRoleplayLibrarySession('cast-lead-1')!.snapshot.story!.at(-1)!.blurb,
+        'from the other tab'
+      );
+    });
+
+    it('a Cast removed with its story meanwhile: the Cast stays removed, and it is said of none', async () => {
+      const browser = await used({ pictures: true, told: [0, 1, 2], lost: 2 });
+      await anHourOld();
+      openBrowser(browser);
+      await pickedMeanwhile(async () => {
+        await act(async () => {
+          forgetCastWithStorySession('lead-1');
+          deleteRoleplayLibrarySession('cast-lead-1');
+        });
+        assert.equal(getRoleplayLibrarySession('cast-lead-1'), null);
+      });
+      await autosave();
+      await push();
+      assert.equal(getCharacter('lead-1') ?? null, null);
+      assert.deepEqual(open(), on(2));
+      assert.deepEqual(shown(), TOLD);
     });
 
     it('clothes picked in Outfit for the Cast are kept with the story too', async () => {
