@@ -6,8 +6,8 @@
  * Gallery row's own mark. One held, pending or withheld picture, or a check that can't run, and
  * the whole draft is dropped: none of its text is kept or sent to the room.
  *
- * The server keeps no text of a held take (adult-check.ts), so text from one that names no
- * picture can't be recognised here; the page names its sources for that.
+ * The text of a held take is never read back (adult-check.ts), so text from one that names no
+ * picture isn't recognised here; the page names its sources for that.
  */
 
 import { adultHeldIndexFor } from '@/lib/gallery/adult-held-server';

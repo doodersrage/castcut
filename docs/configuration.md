@@ -352,8 +352,8 @@ On, the server decides the room; a page only names the project it asks for:
   by the server for that account and room; a page can't set either.
 - **Drafts:** a draft that names a held, pending or withheld picture (a Gallery picture handed to
   Refine or Compose, or a picture address in its text) is dropped on the server, whole, using the
-  Gallery's adult-check records. The server keeps no text of a held take, so text from one that
-  names no picture can't be recognised.
+  Gallery's adult-check records. The server keeps the details it already had of a
+  held take but never reads them back, so text from one that names no picture isn't recognised.
 - **Sign-in off:** there is one local user, so there is one room for the whole install: every tab
   and device that can reach the server shares it, and project rooms are refused. The presence
   name is "This install".

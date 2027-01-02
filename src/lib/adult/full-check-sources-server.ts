@@ -23,6 +23,7 @@ import {
   onlyWaitsForPictureRead,
   type AdultDerivedLink,
   type AdultShotLike,
+  galleryRowAsRead,
 } from '../gallery/adult-check';
 import type { ComfyGalleryEntry } from '../gallery/comfyui-gallery-entry';
 import { ownSaveMadeOf } from '../gallery/own-saves';
@@ -183,7 +184,7 @@ class Walk {
     const at = db.prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?');
     return this.owners.flatMap(owner => {
       const found = at.get(owner, entryId) as { json: string } | undefined;
-      return found ? [{ owner, row: decodeJson<Row>(found.json) }] : [];
+      return found ? [{ owner, row: galleryRowAsRead(decodeJson<Row>(found.json)) }] : [];
     });
   }
 

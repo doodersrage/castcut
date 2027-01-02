@@ -3,7 +3,12 @@
  * the server's own check saw bare skin (server-verdict-server.ts). Said in a refusal, by shot.
  */
 
-import { adultMediaKeys, adultRefKeys, type AdultMediaRef } from '@/lib/gallery/adult-check';
+import {
+  adultMediaKeys,
+  adultRefKeys,
+  type AdultMediaRef,
+  galleryRowAsRead,
+} from '@/lib/gallery/adult-check';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
 import {
@@ -28,12 +33,14 @@ function sawBareSkin(gateKey: string): boolean {
   return row?.state !== 'clear' && (row?.reason ?? '').endsWith(`|${GATE_BARE_PENDING_WHY}`);
 }
 
-/** A Gallery row as stored: a held one keeps no names, but its files' keys and its job. */
+/** A Gallery row as read: a held one names no files, but has their keys and its job. */
 function storedRow(owner: string, id: string): ComfyGalleryEntry | null {
   const row = getStudioDb()
     .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
     .get(owner, id) as { json?: string } | undefined;
-  return typeof row?.json === 'string' ? decodeJson<ComfyGalleryEntry>(row.json) : null;
+  return typeof row?.json === 'string'
+    ? galleryRowAsRead(decodeJson<ComfyGalleryEntry>(row.json))
+    : null;
 }
 
 /** The jobs that made this picture, by the server's own records, and the keys of its checks. */

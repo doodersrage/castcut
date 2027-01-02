@@ -5,6 +5,7 @@ import {
   type AdultHeldIndex,
   type AdultMarked,
   type AdultParentLookup,
+  galleryRowAsRead,
 } from '@/lib/gallery/adult-check';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { decodeJson, getStudioDb } from '@/lib/sqlite/studio-db';
@@ -19,7 +20,10 @@ function readStored(
   if (!row) return undefined;
   let found: AdultMarked | undefined;
   try {
-    found = typeof row.json === 'string' ? decodeJson<ComfyGalleryEntry>(row.json) : undefined;
+    found =
+      typeof row.json === 'string'
+        ? galleryRowAsRead(decodeJson<ComfyGalleryEntry>(row.json))
+        : undefined;
   } catch {
     found = undefined;
   }

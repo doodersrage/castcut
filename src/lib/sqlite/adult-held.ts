@@ -51,6 +51,7 @@ import {
   ADULT_HELD_REGISTER_MAX,
   isStricterAdultCheck,
   adultParentLookup,
+  galleryRowAsRead,
 } from '@/lib/gallery/adult-check';
 import type { ComfyGalleryEntry } from '@/lib/gallery/comfyui-gallery-entry';
 import { deleteKv, kvKeyExists, kvScopeForUser, writeKv } from './kv';
@@ -413,6 +414,21 @@ export function noteGalleryRowsChanged(): void {
   allOwners = null;
 }
 
+/**
+ * Call it just before a write that asks about many files: what is worked out from the rows then
+ * holds for the whole write, until a row changes. Inside a write that is the first to ask, nothing
+ * could be kept, and every file asked about read all the rows again.
+ * A mark changed in place (gallery.ts storeNewRowsOnly) is not seen until that write ends: ask
+ * nothing about the rows after one.
+ */
+export function readGalleryRowsStateAhead(): void {
+  try {
+    galleryRowsGeneration();
+  } catch {
+    // The write finds out for itself, and says so.
+  }
+}
+
 /** The Gallery's owner column: '' for the shared one. */
 function galleryOwner(owner: string | null | undefined): string {
   const trimmed = owner?.trim() ?? '';
@@ -446,7 +462,7 @@ function galleryRowsForHolds(owner: string): RowsForHolds {
 }
 function decodedRow(json: unknown): AdultLegacyFilmRow | null {
   try {
-    return typeof json === 'string' ? decodeJson<AdultLegacyFilmRow>(json) : null;
+    return typeof json === 'string' ? galleryRowAsRead(decodeJson<AdultLegacyFilmRow>(json)) : null;
   } catch {
     return null;
   }
@@ -2792,7 +2808,9 @@ function galleryRowById(
     .prepare('SELECT json FROM gallery_entries WHERE owner = ? AND id = ?')
     .get(owner, id) as { json?: string } | undefined;
   try {
-    return typeof row?.json === 'string' ? decodeJson(row.json) : null;
+    return typeof row?.json === 'string'
+      ? galleryRowAsRead(decodeJson<AdultLegacyFilmRow & { engineId?: string }>(row.json))
+      : null;
   } catch {
     return null;
   }
