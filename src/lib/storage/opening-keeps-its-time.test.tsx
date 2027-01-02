@@ -68,6 +68,8 @@ const standIn = installSyncTestBrowser();
 const previousDataDir = process.env.PROMPT_DATA_DIR;
 const dataDir = mkdtempSync(join(tmpdir(), 'castcut-opening-'));
 let reachable = true;
+/** What was sent, by name. */
+let sent: string[] = [];
 let storageOn = true;
 
 async function load() {
@@ -75,6 +77,7 @@ async function load() {
     cache: await import('../settings/cache'),
     cast: await import('../character/os'),
     history: await import('../prompt/history'),
+    memory: await import('../app/tool-context-memory'),
     links: await import('../day/scene-links'),
     linked: await import('./linked-cast'),
     play: await import('../play/settings'),
@@ -145,6 +148,7 @@ before(async () => {
     if (url.pathname !== '/api/storage' || (method !== 'POST' && method !== 'PUT'))
       return Response.json({ ok: true });
     assert.ok(storageOn, 'nothing is asked of a server that keeps nothing');
+    if (method === 'POST') sent.push(JSON.parse(String(init?.body)).namespace);
     return app.route[method](new Request(url, { method, body: init?.body, headers: init?.headers }));
   }) as typeof fetch;
   await import('../play/features');
@@ -479,6 +483,40 @@ describe('an older browser is only opened: the newer work of another one stays',
       await send();
       await holds(NEW);
     });
+  for (const [page, tool] of [
+    ['Home', 'scene'],
+    ['Cut', 'cut'],
+    ['Outfit', 'fitting'],
+  ] as const)
+    it(`${page}, which remembers a workflow of its own`, async () => {
+      const [older] = await twoBrowsers();
+      time += HOUR;
+      await loadIn(older);
+      app.memory.saveToolContext(tool, { selectedWorkflowFileId: 'own' });
+      await open(older, page);
+      await holds(NEW);
+    });
+  for (const page of ['Short', 'Shot', 'Story', 'Cut'])
+    it(`${page}, by a link to the Cast that is open there already`, async () => {
+      const [older] = await twoBrowsers();
+      time += HOUR;
+      address.search = '?character=mia';
+      await open(older, page);
+      await holds(NEW);
+    });
+  it('a page that saves before the browser’s storage is read', async () => {
+    const [older] = await twoBrowsers();
+    time += HOUR;
+    await loadIn(older);
+    app.storage.resetBrowserStorageCache();
+    app.cache.invalidateSettingsCache();
+    app.cache.saveToolSettings('cut', { ratio: '16:9' } as never);
+    await app.storage.initBrowserStorage();
+    await settle();
+    await begin();
+    await send();
+    await holds(NEW);
+  });
   it('a browser that only ever looks, opened twice with work elsewhere between', async () => {
     const [older, newer] = await twoBrowsers();
     time += HOUR;
@@ -510,6 +548,13 @@ describe('what somebody does is an edit as before', () => {
         await open(newer, page);
         await holds({ ...NEW, morning: 'my tea' });
       });
+  it('a link to another Cast opens that Cast', async () => {
+    const [older] = await twoBrowsers();
+    time += HOUR;
+    address.search = '?character=nora';
+    await open(older, 'Short');
+    assert.equal(here().shared.activeCharacterId, 'nora');
+  });
   it('a word changed while the start has failed is kept', async () => {
     const [older] = await twoBrowsers();
     time += HOUR;
@@ -556,8 +601,13 @@ describe('what somebody does is an edit as before', () => {
       await open(older, page);
       assert.equal(wordsIn(await onServer()).morning, 'unsent tea');
     });
-  for (const page of ['Short', 'Shot'])
-    it(`${page}: two browsers, each with its own Short of one Cast: both are kept`, async () => {
+  for (const [page, first] of [
+    ['Short', 'not sent'],
+    ['Shot', 'not sent'],
+    ['Short', 'sent'],
+    ['Shot', 'sent'],
+  ] as const)
+    it(`${page}: two browsers, each with its own Short of one Cast, the first ${first}: with a script both are kept`, async () => {
       const [older, newer] = await twoBrowsers();
       const own = (said: string) => {
         touched(true);
@@ -570,6 +620,7 @@ describe('what somebody does is an edit as before', () => {
       time += HOUR;
       await open(older);
       own('first');
+      if (first === 'sent') await send();
       await leave();
       time += HOUR;
       await open(newer);
@@ -592,12 +643,14 @@ describe('one browser alone', () => {
         await seed(alone);
         await open(alone, page);
         const was = here().updatedAt;
+        sent = [];
         for (const _again of [1, 2]) {
           time += HOUR;
           await open(alone, page);
         }
         // With no server to send to, every change counts as not sent: the time moves as before.
         if (on) assert.equal(here().updatedAt, was);
+        assert.ok(!sent.includes('settings-cache'), 'no settings are sent');
         assert.deepEqual(wordsIn(here()), OLD);
         touched(true);
         work({ night: 'my stars' });

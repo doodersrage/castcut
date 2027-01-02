@@ -1931,14 +1931,16 @@ function asRead(shared: SharedToolSettings): SharedToolSettings {
  * time an old browser looked newer than the server only because a page was opened in it, and
  * replaced newer work made elsewhere. That is a save of what is `stored` already; and until this
  * page's start is over, any save while nobody has touched the page (a tool's defaults, the model
- * it remembers), unless a link opened a Cast: that is someone's choice. Until then, changes the
- * server may never have got still get the time of now: the start would replace them. So do
- * settings without a time of their own.
+ * it remembers), unless a link opens another Cast: that is someone's choice, and the start goes
+ * by the time to keep her open. Until then, changes the server may never have got still get the
+ * time of now: the start would replace them. So do settings without a time of their own.
  */
 function isNoEdit(next: SettingsCache, stored: SettingsCache): boolean {
   if (stored.updatedAt === undefined) return false;
   if (startPhase() !== 'done' && mayHoldUnsentSettings(stored.updatedAt)) return false;
-  if (startPhase() === 'waiting' && !hasPersonTouchedPage() && !castFromLink()) return true;
+  const linked = castFromLink()?.activeCharacterId;
+  const opensAnother = Boolean(linked) && linked !== stored.shared.activeCharacterId;
+  if (startPhase() === 'waiting' && !hasPersonTouchedPage() && !opensAnother) return true;
   return (
     sameStored(next.tools, stored.tools) &&
     sameStored(next.installedPlugins ?? [], stored.installedPlugins ?? []) &&
