@@ -24,8 +24,11 @@ export default function MobileStickyQueueBar({
 }: MobileStickyQueueBarProps) {
   const dockRef = useBottomDockRef<HTMLDivElement>();
   return (
-    <div ref={dockRef} className="pointer-events-none fixed inset-x-0 bottom-0 z-40 md:hidden">
-      <div className="pointer-events-auto ui-mobile-dock px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+    <div
+      ref={dockRef}
+      className="pointer-events-none fixed inset-x-0 bottom-[var(--app-dock-height,0px)] z-40 md:hidden"
+    >
+      <div className="pointer-events-auto ui-mobile-dock px-4 pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-var(--app-dock-height,0px)))] pt-3">
         {children}
         <div className="flex items-center gap-3">
           <button

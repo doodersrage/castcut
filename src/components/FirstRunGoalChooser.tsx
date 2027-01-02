@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { FIRST_RUN_GOAL_OPTIONS, saveFirstRunGoal } from '@/lib/app/first-run-goal';
-import { saveWorkspaceMode } from '@/lib/app/workspace-mode';
+import { hasChosenWorkspaceMode, saveWorkspaceMode } from '@/lib/app/workspace-mode';
+import { APP_HAS_PLAY } from '@/lib/app/profile';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 
 type FirstRunGoalChooserProps = {
@@ -31,7 +32,11 @@ export default function FirstRunGoalChooser({
                 return;
               }
               saveFirstRunGoal(option.id);
-              if (option.id === 'character' || option.id === 'film') {
+              // The first choice only: opening a page never changes how many controls show.
+              if (
+                (option.id === 'character' || option.id === 'film') &&
+                !(APP_HAS_PLAY && hasChosenWorkspaceMode())
+              ) {
                 saveWorkspaceMode('play');
               }
             }}

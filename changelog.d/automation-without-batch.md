@@ -1,1 +1,0 @@
-- Settings → Automation and the settings search no longer mention a scheduled batch: Castcut has no place to set one up.
