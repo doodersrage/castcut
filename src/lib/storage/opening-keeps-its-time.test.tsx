@@ -68,6 +68,7 @@ const standIn = installSyncTestBrowser();
 const previousDataDir = process.env.PROMPT_DATA_DIR;
 const dataDir = mkdtempSync(join(tmpdir(), 'castcut-opening-'));
 let reachable = true;
+let answerOnly = false;
 /** What was sent, by name. */
 let sent: string[] = [];
 let storageOn = true;
@@ -76,6 +77,8 @@ async function load() {
   return {
     cache: await import('../settings/cache'),
     cast: await import('../character/os'),
+    gallery: await import('../gallery/comfyui-gallery'),
+    galleryStore: await import('../gallery/db-store'),
     history: await import('../prompt/history'),
     memory: await import('../app/tool-context-memory'),
     links: await import('../day/scene-links'),
@@ -147,6 +150,7 @@ before(async () => {
     if (url.pathname === '/api/health') return Response.json({ storage: { enabled: storageOn } });
     if (url.pathname !== '/api/storage' || (method !== 'POST' && method !== 'PUT'))
       return Response.json({ ok: true });
+    if (answerOnly) return Response.json({ ok: true });
     assert.ok(storageOn, 'nothing is asked of a server that keeps nothing');
     if (method === 'POST') sent.push(JSON.parse(String(init?.body)).namespace);
     return app.route[method](new Request(url, { method, body: init?.body, headers: init?.headers }));
@@ -308,10 +312,10 @@ function wordsIn(settings: SettingsCache | null): Words {
     shot: scenes.find(entry => entry.id === 'own')?.slot.sceneHints,
   };
 }
-async function onServer(): Promise<SettingsCache | null> {
-  const url = 'http://localhost/api/storage?namespace=settings-cache';
+async function onServer<T = SettingsCache>(namespace = 'settings-cache'): Promise<T | null> {
+  const url = `http://localhost/api/storage?namespace=${namespace}`;
   const answer = await app.route.PUT(new Request(url, { method: 'PUT' }));
-  return ((await answer.json()) as { data: SettingsCache | null }).data;
+  return ((await answer.json()) as { data: T | null }).data;
 }
 const here = () => app.cache.loadSettingsCache();
 
@@ -413,6 +417,35 @@ async function twoBrowsers({
 async function holds(words: Words) {
   assert.deepEqual(wordsIn(await onServer()), words, 'on the server');
   assert.deepEqual(wordsIn(here()), words, 'in the browser that is open');
+}
+/**
+ * A tab of `which` that has been open since its copy was the server's: it started then, and has
+ * nothing to send.
+ */
+async function goBackTo(which: Browser) {
+  await loadIn(which);
+  // What it has is what the server had then: a send that is answered, and changes nothing.
+  answerOnly = true;
+  await app.pulls.syncNamespaceToServer('settings-cache', here());
+  answerOnly = false;
+  app.pushes.markSettingsSyncedWithServer();
+  app.status.noteStartupPull(true);
+  touched(true);
+}
+/** The Short written over in the browser that is open, as somebody does; `script`: with one made. */
+function ownShort(said: string, script: boolean) {
+  touched(true);
+  const slots = day().slots!.map(slot => ({ ...slot, sceneHints: `${said} ${slot.id}` }));
+  app.cache.saveToolSettings('day', { ...day(), slots, shortLink: undefined } as never);
+  if (!script) return;
+  const made = app.links.saveDayAsShort({ day: day(), castId: 'mia', leadName: 'mia' });
+  assert.ok('link' in made);
+  app.cache.saveToolSettings('day', { ...day(), shortLink: made.link });
+}
+/** Which of the two Shorts the server has, by their words. */
+async function shortsKept() {
+  const kept = JSON.stringify(await onServer());
+  return ['first', 'second'].filter(said => kept.includes(`${said} night`));
 }
 /** The morning's words changed on the Short that is open, from what it shows. */
 async function change(word: string) {
@@ -621,22 +654,14 @@ describe('what somebody does is an edit as before', () => {
   ] as const)
     it(`${page}: two browsers, each with its own Short of one Cast, the first ${first}: with a script both are kept`, async () => {
       const [older, newer] = await twoBrowsers();
-      const own = (said: string) => {
-        touched(true);
-        const slots = day().slots!.map(slot => ({ ...slot, sceneHints: `${said} ${slot.id}` }));
-        app.cache.saveToolSettings('day', { ...day(), slots, shortLink: undefined } as never);
-        const made = app.links.saveDayAsShort({ day: day(), castId: 'mia', leadName: 'mia' });
-        assert.ok('link' in made);
-        app.cache.saveToolSettings('day', { ...day(), shortLink: made.link });
-      };
       time += HOUR;
       await open(older);
-      own('first');
+      ownShort('first', true);
       if (first === 'sent') await send();
       await leave();
       time += HOUR;
       await open(newer);
-      own('second');
+      ownShort('second', true);
       await send();
       time += HOUR;
       await open(older, page);
@@ -644,6 +669,118 @@ describe('what somebody does is an edit as before', () => {
       for (const words of ['first morning', 'first night', 'second morning', 'second night'])
         assert.ok(kept.includes(words), words);
     });
+});
+
+describe('two Shorts of one Cast, neither with a script', () => {
+  for (const page of ['Short', 'Shot', 'Cut'])
+    it(`${page}: one Short changed again elsewhere: the older browser's copy of it doesn't come back`, async () => {
+      const [older, newer] = await twoBrowsers();
+      time += HOUR;
+      await open(older);
+      ownShort('first', false);
+      await send();
+      time += HOUR;
+      await open(newer);
+      ownShort('second', false);
+      await send();
+      time += HOUR;
+      await open(older, page);
+      assert.deepEqual(await shortsKept(), ['second']);
+    });
+  for (const script of [true, false])
+    for (const page of ['Short', 'Shot', 'Cut'])
+      it(
+        `${page}: both browsers open before either changed it${script ? '; each made a script' : ''}: both are kept`,
+        // One is lost, as before; which one differs. Keeping both is a change of its own.
+        { todo: !script },
+        async () => {
+          const [first, second] = await twoBrowsers();
+          time += HOUR;
+          await open(first);
+          await open(second);
+          const left = copyOf(second);
+          await loadIn(second);
+          time += HOUR;
+          await goBackTo(first);
+          ownShort('first', script);
+          await send();
+          time += HOUR;
+          await goBackTo(left);
+          ownShort('second', script);
+          await send();
+          time += HOUR;
+          await open(first, page);
+          assert.deepEqual(await shortsKept(), ['first', 'second']);
+        }
+      );
+});
+
+describe('a tab left open since before the newer work, a page opened in it', () => {
+  for (const page of ['Short', 'Shot', 'Shot on a phone', 'Script', 'Story', 'Story on a phone', 'Cut', 'Outfit'])
+    for (const before of [true, false])
+      it(
+`${page}${before ? ', opened there before' : ', for the first time'}`,
+{ todo: !before && /Shot|Script|Story/.test(page) ? '#1152' : false },
+async () => {
+        const [older, newer] = await twoBrowsers();
+        time += HOUR;
+        await open(older, 'Home', ...(before ? [page] : []));
+        await loadIn(older);
+        const left = copyOf(older);
+        time += HOUR;
+        await open(newer);
+        touched(true);
+        work({ morning: 'third tea' });
+        await send();
+        await goBackTo(left);
+        await draw(page);
+        await send();
+        assert.deepEqual(wordsIn(await onServer()), { ...NEW, morning: 'third tea' });
+      }
+);
+});
+
+it('a picture that arrives by itself before the start is over stays in the Gallery', async () => {
+  const { gallery, galleryStore } = app;
+  const [older, newer] = await twoBrowsers();
+  time += HOUR;
+  await loadIn(older);
+  galleryStore.setGalleryCache([]);
+  gallery.addComfyGalleryEntry({ promptId: 'late', prompt: 'tea', tool: 'day', model: 'qwen' } as never);
+  app.cache.saveToolSettings('day', {
+    ...day(),
+    stills: [{ slotId: 'morning', promptId: 'late', status: 'pending' }],
+  } as never);
+  await draw('Short');
+  // As the job's own follow-up does when its render is done.
+  await act(async () => {
+    gallery.updateComfyGalleryByPromptId('late', {
+      status: 'completed',
+      completedAt: Date.now(),
+      images: [{ filename: 'late.png', subfolder: '', type: 'output' }],
+    } as never);
+  });
+  await wait(300);
+  assert.equal(app.status.startPhase(), 'waiting');
+  assert.ok(JSON.stringify(here().tools.day).includes('late'), 'it is on the Short');
+  await begin();
+  // The page takes in what the start brought after half a second. Until the picture has been read
+  // it isn't sent, as always.
+  await wait(600);
+  gallery.releaseGalleryPictureHold(
+    gallery.loadComfyGallery().find(entry => entry.promptId === 'late')!.id
+  );
+  await send();
+  await holds(NEW);
+  const late = (entries: ReturnType<typeof gallery.loadComfyGallery> | null) =>
+    entries?.find(entry => entry.promptId === 'late' && entry.images[0]?.filename === 'late.png')?.status;
+  assert.equal(late(gallery.loadComfyGallery()), 'completed', 'in this browser');
+  assert.equal(late(await onServer('comfy-gallery')), 'completed', 'on the server');
+  galleryStore.setGalleryCache([]);
+  time += HOUR;
+  await open(newer);
+  assert.equal(late(gallery.loadComfyGallery()), 'completed', 'in the other browser');
+  galleryStore.setGalleryCache([]);
 });
 
 describe('one browser alone', () => {
