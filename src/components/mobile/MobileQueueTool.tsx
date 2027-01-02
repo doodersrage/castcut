@@ -21,6 +21,9 @@ import {
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { subscribeSharedHealth, type RawHealthResponse } from '@/lib/storage/shared-health-poll';
 import { ServerJobsPageSection } from '@/components/system-tray/ServerJobsSection';
+import HeldBestJobsControls from '@/components/queue/HeldBestJobsControls';
+import { useHeldBestJobsActions } from '@/hooks/useHeldBestJobsActions';
+import { useHeldMaxJobs } from '@/hooks/useHeldMaxJobs';
 
 type ComfyHealth = {
   ok: boolean;
@@ -47,10 +50,16 @@ export default function MobileQueueTool() {
   const [entries, setEntries] = useState<ComfyGalleryEntry[]>([]);
   const [previews, setPreviews] = useState(0);
   const [polling, setPolling] = useState(false);
+  const [heldStatus, setHeldStatus] = useState<string | null>(null);
+  const heldJobs = useHeldMaxJobs();
 
   const refresh = useCallback(() => {
     setEntries(loadComfyGallery());
   }, []);
+  const { holdMaxUntilIdle, flushing, toggleHoldMax, flushHeldJobs } = useHeldBestJobsActions({
+    onStatus: setHeldStatus,
+    onFlushed: refresh,
+  });
 
   useEffect(() => {
     void initGalleryStore().then(refresh);
@@ -170,6 +179,18 @@ export default function MobileQueueTool() {
           })}
         </ul>
       )}
+
+      <HeldBestJobsControls
+        heldJobs={heldJobs}
+        holdMaxUntilIdle={holdMaxUntilIdle}
+        flushing={flushing}
+        onToggleHold={toggleHoldMax}
+        onFlush={jobs => void flushHeldJobs(jobs)}
+        onStatus={setHeldStatus}
+        showCount
+        onlyToggleWhenIdle
+      />
+      {heldStatus ? <p className="text-xs ui-status-success">{heldStatus}</p> : null}
 
       <ServerJobsPageSection />
 

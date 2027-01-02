@@ -1,0 +1,1 @@
+- Phone Queue: added the shared held Best jobs controls (count, Hold Best until idle, Flush held Best, and Clear held with confirmation and Undo). When nothing is held and Hold Best until idle is off, only the toggle is shown (#1121).
