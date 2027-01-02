@@ -83,106 +83,171 @@ describe('install.sh run again', { skip: process.platform === 'win32' }, () => {
   }
 });
 
-describe('failed reinstall keeps the working engine (#1113)', { skip: process.platform === 'win32' }, () => {
-  const realCwd = process.cwd();
-  const realPath = process.env.PATH;
+describe(
+  'failed reinstall keeps the working engine only when proven (#1113)',
+  { skip: process.platform === 'win32' },
+  () => {
+    const realCwd = process.cwd();
+    const realPath = process.env.PATH;
 
-  const waitForDone = async () => {
-    for (let i = 0; i < 100; i += 1) {
-      const state = voiceEngineAvailability();
-      if (state.job.phase === 'done' || state.job.phase === 'failed') return state;
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    return voiceEngineAvailability();
-  };
+    const waitForDone = async () => {
+      for (let i = 0; i < 150; i += 1) {
+        const state = voiceEngineAvailability();
+        if (state.job.phase === 'done' || state.job.phase === 'failed') return state;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return voiceEngineAvailability();
+    };
 
-  const seedInstalled = (engine: string) => {
-    fs.mkdirSync(path.join(engine, '.venv', 'bin'), { recursive: true });
-    fs.writeFileSync(path.join(engine, '.venv', 'bin', 'python'), '#!/bin/sh\nexit 0\n', {
-      mode: 0o755,
+    const seedInstalled = (engine: string, probeExit = 0, withVenv = true) => {
+      fs.mkdirSync(engine, { recursive: true });
+      if (withVenv) {
+        fs.mkdirSync(path.join(engine, '.venv', 'bin'), { recursive: true });
+        fs.writeFileSync(
+          path.join(engine, '.venv', 'bin', 'python'),
+          `#!/bin/sh\nexit ${probeExit}\n`,
+          { mode: 0o755 }
+        );
+      }
+      for (const file of ['server.py', 'install.sh', 'run.sh', 'requirements.txt', 'VERSION']) {
+        fs.writeFileSync(path.join(engine, file), `old-${file}\n`, { mode: 0o755 });
+      }
+      fs.writeFileSync(path.join(engine, '.castcut-version'), '1.0\n');
+    };
+
+    const makeFakeSource = (root: string, includeAll: boolean) => {
+      const src = path.join(root, 'addons', 'voice');
+      fs.mkdirSync(src, { recursive: true });
+      const files = includeAll
+        ? ['server.py', 'install.sh', 'run.sh', 'requirements.txt', 'VERSION']
+        : ['server.py'];
+      for (const file of files) {
+        fs.writeFileSync(path.join(src, file), `new-${file}\n`, { mode: 0o755 });
+      }
+    };
+
+    const makeFakeBin = (root: string, bashBody: string) => {
+      const bin = path.join(root, 'bin');
+      fs.mkdirSync(bin, { recursive: true });
+      fs.writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\necho True\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, 'bash'), `#!/bin/sh\n${bashBody}\n`, { mode: 0o755 });
+      return bin;
+    };
+
+    afterEach(() => {
+      process.chdir(realCwd);
+      process.env.PATH = realPath;
     });
-    for (const file of ['server.py', 'install.sh', 'run.sh', 'requirements.txt', 'VERSION']) {
-      fs.writeFileSync(path.join(engine, file), `old-${file}\n`, { mode: 0o755 });
-    }
-    fs.writeFileSync(path.join(engine, '.castcut-version'), '1.0\n');
-  };
 
-  const makeFakeSource = (root: string, includeAll: boolean) => {
-    const src = path.join(root, 'addons', 'voice');
-    fs.mkdirSync(src, { recursive: true });
-    const files = includeAll
-      ? ['server.py', 'install.sh', 'run.sh', 'requirements.txt', 'VERSION']
-      : ['server.py'];
-    for (const file of files) {
-      fs.writeFileSync(path.join(src, file), `new-${file}\n`, { mode: 0o755 });
-    }
-  };
+    it('a run during the install sees no engine and .castcut-version.previous exists', async () => {
+      const engine = installedVoiceEngineDir();
+      seedInstalled(engine, 0);
+      makeFakeSource(dir, true);
+      const bin = makeFakeBin(
+        dir,
+        'if [ -e .castcut-version ]; then echo LIVE_MARKER_PRESENT >&2; exit 9; fi\n' +
+          'if [ ! -e .castcut-version.previous ]; then echo PREVIOUS_MISSING >&2; exit 8; fi\n' +
+          'echo 2.0 > .castcut-version\nexit 0'
+      );
+      process.chdir(dir);
+      process.env.PATH = `${bin}:${realPath}`;
 
-  const makeFakeBin = (root: string, bashBody: string) => {
-    const bin = path.join(root, 'bin');
-    fs.mkdirSync(bin, { recursive: true });
-    fs.writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\necho True\n', { mode: 0o755 });
-    fs.writeFileSync(path.join(bin, 'bash'), `#!/bin/sh\n${bashBody}\n`, { mode: 0o755 });
-    return bin;
-  };
+      startVoiceEngineInstall();
+      const state = await waitForDone();
 
-  afterEach(() => {
-    process.chdir(realCwd);
-    process.env.PATH = realPath;
-  });
+      assert.equal(state.job.phase, 'done');
+      assert.equal(resolveVoiceEngineDir(), engine);
+      assert.equal(state.version, '2.0');
+      assert.equal(fs.existsSync(path.join(engine, '.castcut-version.previous')), false);
+    });
 
-  it('copy failure restores old files, keeps version marker, and says previous version is in use', async () => {
-    const engine = installedVoiceEngineDir();
-    seedInstalled(engine);
-    makeFakeSource(dir, false);
-    const bin = makeFakeBin(dir, 'exit 0');
-    process.chdir(dir);
-    process.env.PATH = `${bin}:${realPath}`;
+    it('install.sh fails and probe passes: restores old files, marker, and says still in use', async () => {
+      const engine = installedVoiceEngineDir();
+      seedInstalled(engine, 0);
+      makeFakeSource(dir, true);
+      const bin = makeFakeBin(dir, 'echo offline >&2; exit 1');
+      process.chdir(dir);
+      process.env.PATH = `${bin}:${realPath}`;
 
-    startVoiceEngineInstall();
-    const state = await waitForDone();
+      startVoiceEngineInstall();
+      const state = await waitForDone();
 
-    assert.equal(state.job.phase, 'failed');
-    assert.equal(resolveVoiceEngineDir(), engine);
-    assert.equal(state.installed, true);
-    assert.equal(state.version, '1.0');
-    assert.equal(fs.readFileSync(path.join(engine, 'server.py'), 'utf8'), 'old-server.py\n');
-    assert.match(state.job.error ?? '', /previous version \(1\.0\) is still in use/i);
-  });
+      assert.equal(state.job.phase, 'failed');
+      assert.equal(resolveVoiceEngineDir(), engine);
+      assert.equal(state.installed, true);
+      assert.equal(state.version, '1.0');
+      assert.equal(fs.existsSync(path.join(engine, '.castcut-version.previous')), false);
+      assert.equal(fs.readFileSync(path.join(engine, 'server.py'), 'utf8'), 'old-server.py\n');
+      assert.match(state.job.error ?? '', /previous version \(1\.0\) is still in use/i);
+    });
 
-  it('install.sh failure with intact venv restores old files and keeps version marker', async () => {
-    const engine = installedVoiceEngineDir();
-    seedInstalled(engine);
-    makeFakeSource(dir, true);
-    const bin = makeFakeBin(dir, 'echo offline >&2; exit 1');
-    process.chdir(dir);
-    process.env.PATH = `${bin}:${realPath}`;
+    it('packages half replaced (probe fails): no marker, asks to install again', async () => {
+      const engine = installedVoiceEngineDir();
+      seedInstalled(engine, 1);
+      makeFakeSource(dir, true);
+      const bin = makeFakeBin(dir, 'exit 1');
+      process.chdir(dir);
+      process.env.PATH = `${bin}:${realPath}`;
 
-    startVoiceEngineInstall();
-    const state = await waitForDone();
+      startVoiceEngineInstall();
+      const state = await waitForDone();
 
-    assert.equal(state.job.phase, 'failed');
-    assert.equal(resolveVoiceEngineDir(), engine);
-    assert.equal(state.installed, true);
-    assert.equal(state.version, '1.0');
-    assert.equal(fs.readFileSync(path.join(engine, 'server.py'), 'utf8'), 'old-server.py\n');
-    assert.match(state.job.error ?? '', /previous version \(1\.0\) is still in use/i);
-  });
+      assert.equal(state.job.phase, 'failed');
+      assert.equal(resolveVoiceEngineDir(), null);
+      assert.equal(state.installed, false);
+      assert.equal(fs.existsSync(path.join(engine, '.castcut-version')), false);
+      assert.equal(fs.existsSync(path.join(engine, '.castcut-version.previous')), true);
+      assert.match(state.job.error ?? '', /could not be verified and needs installing again/i);
+    });
 
-  it('install.sh failure after removing .venv clears version marker', async () => {
-    const engine = installedVoiceEngineDir();
-    seedInstalled(engine);
-    makeFakeSource(dir, true);
-    const bin = makeFakeBin(dir, 'rm -rf .venv; exit 1');
-    process.chdir(dir);
-    process.env.PATH = `${bin}:${realPath}`;
+    it('Castcut closed in the middle: .castcut-version.previous does not auto-enable', () => {
+      const engine = installedVoiceEngineDir();
+      fs.mkdirSync(engine, { recursive: true });
+      fs.writeFileSync(path.join(engine, 'run.sh'), '', { mode: 0o755 });
+      fs.writeFileSync(path.join(engine, '.castcut-version.previous'), '1.0\n');
 
-    startVoiceEngineInstall();
-    const state = await waitForDone();
+      const state = voiceEngineAvailability();
+      assert.equal(state.installed, false);
+      assert.equal(resolveVoiceEngineDir(), null);
+      assert.equal(state.interruptedVersion, '1.0');
+    });
 
-    assert.equal(state.job.phase, 'failed');
-    assert.equal(resolveVoiceEngineDir(), null);
-    assert.equal(state.installed, false);
-    assert.equal(fs.existsSync(path.join(engine, '.castcut-version')), false);
-  });
-});
+    it('a file that cannot be written back: no marker and error names the file', async () => {
+      const engine = installedVoiceEngineDir();
+      seedInstalled(engine, 0);
+      makeFakeSource(dir, true);
+      const bin = makeFakeBin(
+        dir,
+        'rm -f server.py; mkdir server.py; exit 1'
+      );
+      process.chdir(dir);
+      process.env.PATH = `${bin}:${realPath}`;
+
+      startVoiceEngineInstall();
+      const state = await waitForDone();
+
+      assert.equal(state.job.phase, 'failed');
+      assert.equal(resolveVoiceEngineDir(), null);
+      assert.equal(state.installed, false);
+      assert.equal(fs.existsSync(path.join(engine, '.castcut-version')), false);
+      assert.match(state.job.error ?? '', /Could not restore server\.py/i);
+    });
+
+    it('no .venv/bin/python before install: does not restore marker on failure', async () => {
+      const engine = installedVoiceEngineDir();
+      seedInstalled(engine, 0, false);
+      makeFakeSource(dir, true);
+      const bin = makeFakeBin(dir, 'exit 1');
+      process.chdir(dir);
+      process.env.PATH = `${bin}:${realPath}`;
+
+      startVoiceEngineInstall();
+      const state = await waitForDone();
+
+      assert.equal(state.job.phase, 'failed');
+      assert.equal(resolveVoiceEngineDir(), null);
+      assert.equal(state.installed, false);
+      assert.equal(fs.existsSync(path.join(engine, '.castcut-version')), false);
+    });
+  }
+);

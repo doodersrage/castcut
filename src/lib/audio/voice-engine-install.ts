@@ -13,6 +13,9 @@ import path from 'node:path';
 import { resolvePromptDataDir } from '@/lib/prompt/data-paths';
 
 const VERSION_FILE = '.castcut-version';
+const PREVIOUS_VERSION_FILE = '.castcut-version.previous';
+const VOICE_ENGINE_PROBE_CODE = 'import torch, huggingface_hub; from qwen_tts import Qwen3TTSModel';
+const VOICE_ENGINE_PROBE_TIMEOUT_MS = 15_000;
 const LOG_LINES = 40;
 
 export type VoiceInstallPhase = 'idle' | 'copying' | 'installing' | 'done' | 'failed';
@@ -32,6 +35,8 @@ export type VoiceEngineAvailability = {
   version: string | null;
   /** The version this Castcut ships (addons/voice/VERSION). */
   wantedVersion: string | null;
+  /** Previous version marker left behind when an install was interrupted (#1113). */
+  interruptedVersion?: string | null;
   /** VOICE_ENGINE_URL set: an engine elsewhere, used as it is. */
   configuredUrl: boolean;
   python?: string | null;
@@ -99,11 +104,17 @@ export function voiceEngineAvailability(options?: {
   checkPython?: boolean;
 }): VoiceEngineAvailability {
   const dir = resolveVoiceEngineDir();
+  const running = job.phase === 'copying' || job.phase === 'installing';
+  const interruptedVersion =
+    !dir && !running
+      ? readVersion(path.join(installedVoiceEngineDir(), PREVIOUS_VERSION_FILE))
+      : null;
   return {
     installed: Boolean(dir),
     dir,
     version: dir ? readVersion(path.join(dir, VERSION_FILE)) : null,
     wantedVersion: readVersion(path.join(bundledVoiceEngineDir(), 'VERSION')),
+    ...(interruptedVersion ? { interruptedVersion } : {}),
     configuredUrl: Boolean(process.env.VOICE_ENGINE_URL?.trim()),
     ...(options?.checkPython ? { python: findPython() } : {}),
     job,
@@ -115,15 +126,32 @@ function note(line: string) {
   job = { ...job, log: [...job.log, ...lines].slice(-LOG_LINES) };
 }
 
-function run(command: string, args: string[], cwd: string): Promise<void> {
+function run(command: string, args: string[], cwd: string, timeoutMs?: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(/* turbopackIgnore: true */ command, args, { cwd, env: process.env });
+    let timedOut = false;
+    const timer =
+      timeoutMs && timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            child.kill('SIGKILL');
+          }, timeoutMs)
+        : null;
     child.stdout.on('data', chunk => note(String(chunk)));
     child.stderr.on('data', chunk => note(String(chunk)));
-    child.on('error', reject);
-    child.on('exit', code =>
-      code === 0 ? resolve() : reject(new Error(`${path.basename(command)} exited with ${code}`))
-    );
+    child.on('error', error => {
+      if (timer) clearTimeout(timer);
+      reject(error);
+    });
+    child.on('exit', code => {
+      if (timer) clearTimeout(timer);
+      if (timedOut) {
+        reject(new Error(`${path.basename(command)} timed out`));
+        return;
+      }
+      if (code === 0) resolve();
+      else reject(new Error(`${path.basename(command)} exited with ${code}`));
+    });
   });
 }
 
@@ -146,25 +174,35 @@ export function startVoiceEngineInstall(): VoiceInstallJob {
   void (async () => {
     const source = bundledVoiceEngineDir();
     const target = installedVoiceEngineDir();
-    // Back up existing engine files and version marker in memory so a failed reinstall
-    // restores the previous working version instead of switching it off (#1113).
+    const versionPath = path.join(/* turbopackIgnore: true */ target, VERSION_FILE);
+    const previousVersionPath = path.join(
+      /* turbopackIgnore: true */ target,
+      PREVIOUS_VERSION_FILE
+    );
+    const venvPython = path.join(/* turbopackIgnore: true */ target, '.venv', 'bin', 'python');
+    // Back up existing engine files so a failed reinstall can restore and prove the old engine (#1113).
     const previousFiles = new Map<string, Buffer>();
-    for (const file of [...ENGINE_FILES, VERSION_FILE]) {
+    for (const file of ENGINE_FILES) {
       const fullPath = path.join(/* turbopackIgnore: true */ target, file);
       if (fs.existsSync(/* turbopackIgnore: true */ fullPath)) {
         try {
           previousFiles.set(file, fs.readFileSync(/* turbopackIgnore: true */ fullPath));
         } catch {
-          // Ignore unreadable files; we only restore what we backed up.
+          // Leave out files that cannot be read; failure reporting handles incomplete restores.
         }
       }
     }
-    const previousVersion = previousFiles.get(VERSION_FILE)?.toString('utf8').trim() || null;
-    const hadVenvPython = fs.existsSync(
-      /* turbopackIgnore: true */ path.join(target, '.venv', 'bin', 'python')
-    );
+    const previousVersion = readVersion(versionPath);
+    const hadVenvPython = fs.existsSync(/* turbopackIgnore: true */ venvPython);
     try {
       fs.mkdirSync(/* turbopackIgnore: true */ target, { recursive: true });
+      // Move the version marker aside while installing so a half-made engine is never started,
+      // and so `.castcut-version.previous` survives if Castcut closes mid-install (#1113).
+      if (previousVersion) {
+        fs.renameSync(/* turbopackIgnore: true */ versionPath, previousVersionPath);
+      } else {
+        fs.rmSync(/* turbopackIgnore: true */ versionPath, { force: true });
+      }
       for (const file of ENGINE_FILES) {
         fs.copyFileSync(
           /* turbopackIgnore: true */ path.join(source, file),
@@ -175,40 +213,74 @@ export function startVoiceEngineInstall(): VoiceInstallJob {
       fs.chmodSync(/* turbopackIgnore: true */ path.join(target, 'run.sh'), 0o755);
       job = { ...job, phase: 'installing' };
       await run('bash', [path.join(target, 'install.sh')], target);
+      fs.rmSync(/* turbopackIgnore: true */ previousVersionPath, { force: true });
       job = { ...job, phase: 'done', finishedAt: Date.now() };
     } catch (error) {
       const baseMessage = error instanceof Error ? error.message : 'Install failed.';
-      const hasVenvPythonNow = fs.existsSync(
-        /* turbopackIgnore: true */ path.join(target, '.venv', 'bin', 'python')
-      );
-      const canKeepPrevious = Boolean(previousVersion) && (!hadVenvPython || hasVenvPythonNow);
-      if (canKeepPrevious) {
-        for (const [file, content] of previousFiles.entries()) {
-          try {
-            fs.writeFileSync(/* turbopackIgnore: true */ path.join(target, file), content);
-          } catch {
-            // Best-effort restore inside the engine's own folder.
-          }
+      // Never leave a live version marker until the old files are restored AND proven (#1113).
+      fs.rmSync(/* turbopackIgnore: true */ versionPath, { force: true });
+      if (!previousVersion || !hadVenvPython) {
+        job = {
+          ...job,
+          phase: 'failed',
+          error: baseMessage,
+          finishedAt: Date.now(),
+        };
+        return;
+      }
+      let restoreFailedFile: string | null = null;
+      for (const [file, content] of previousFiles.entries()) {
+        try {
+          fs.writeFileSync(/* turbopackIgnore: true */ path.join(target, file), content);
+        } catch {
+          restoreFailedFile = file;
+          break;
         }
-        if (previousFiles.has('run.sh')) {
-          try {
-            fs.chmodSync(/* turbopackIgnore: true */ path.join(target, 'run.sh'), 0o755);
-          } catch {
-            // Best-effort chmod.
-          }
+      }
+      if (!restoreFailedFile && previousFiles.has('run.sh')) {
+        try {
+          fs.chmodSync(/* turbopackIgnore: true */ path.join(target, 'run.sh'), 0o755);
+        } catch {
+          restoreFailedFile = 'run.sh';
         }
+      }
+      if (restoreFailedFile) {
+        job = {
+          ...job,
+          phase: 'failed',
+          error: `${baseMessage} Could not restore ${restoreFailedFile}; the voice engine needs installing again.`,
+          finishedAt: Date.now(),
+        };
+        return;
+      }
+      if (!fs.existsSync(/* turbopackIgnore: true */ venvPython)) {
+        job = {
+          ...job,
+          phase: 'failed',
+          error: `${baseMessage} The previous version could not be verified and needs installing again.`,
+          finishedAt: Date.now(),
+        };
+        return;
+      }
+      try {
+        await run(
+          venvPython,
+          ['-c', VOICE_ENGINE_PROBE_CODE],
+          target,
+          VOICE_ENGINE_PROBE_TIMEOUT_MS
+        );
+        fs.renameSync(/* turbopackIgnore: true */ previousVersionPath, versionPath);
         job = {
           ...job,
           phase: 'failed',
           error: `${baseMessage} The previous version (${previousVersion}) is still in use.`,
           finishedAt: Date.now(),
         };
-      } else {
-        fs.rmSync(/* turbopackIgnore: true */ path.join(target, VERSION_FILE), { force: true });
+      } catch {
         job = {
           ...job,
           phase: 'failed',
-          error: baseMessage,
+          error: `${baseMessage} The previous version could not be verified and needs installing again.`,
           finishedAt: Date.now(),
         };
       }

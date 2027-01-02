@@ -79,6 +79,15 @@ export default function VoiceEngineInstall() {
           {state.version ? ` Version ${state.version}.` : ''}
         </p>
       ) : null}
+      {!state.installed && !running && !failed && state.interruptedVersion ? (
+        <p
+          className="text-xs text-[var(--tint-warning-text)]"
+          data-testid="voice-engine-interrupted"
+        >
+          The last install didn&rsquo;t finish (previous version {state.interruptedVersion}).
+          Install again to finish or restore it.
+        </p>
+      ) : null}
       {/* An engine set by VOICE_ENGINE_URL runs elsewhere: nothing to install here. */}
       {state.configuredUrl ? null : state.python === null && !state.installed ? (
         <p className="text-xs text-[var(--tint-warning-text)]" data-testid="voice-engine-no-python">
