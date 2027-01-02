@@ -42,7 +42,7 @@ import {
   type FigureSlot,
 } from '@/lib/prompt/compose-figure-slot';
 import { resolveLocalImageFile, scanStillWithVision } from '@/lib/vision/still-scan-client';
-import { scanComposeTransferWithVision } from '@/lib/prompt/compose-transfer-scan-client';
+import { useComposePictureNames } from '@/hooks/compose/useComposePictureNames';
 import {
   normalizeComposeTransferRecipe,
   type ComposeTransferRecipe,
@@ -139,39 +139,19 @@ export function useComposeToolOrchestrationCore() {
     [updateToolSettings]
   );
 
-  const scanTransferWithVision = useCallback(async () => {
-    const filled = slots
-      .map((slot, index) => ({ slot, index: index + 1 }))
-      .filter(({ slot }) => slot.file || slot.previewUrl);
-    if (filled.length < 2) {
-      setError('Add Image 1 and at least one donor (Image 2–4) for a transfer scan.');
-      return;
-    }
-    setScanning(true);
-    setError(null);
-    try {
-      if (mode !== 'transfer') {
-        setMode('transfer');
-      }
-      const prompt = await scanComposeTransferWithVision({
-        slots: filled.map(({ slot, index }) => ({
-          index,
-          file: slot.file,
-          previewUrl: slot.previewUrl,
-        })),
-        recipe: transferScanRecipe,
-        model: shared.model,
-        detail: shared.detail,
-        extraHints: instruction.trim() || undefined,
-        shared,
-      });
-      setInstruction(prompt);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Transfer scan failed.');
-    } finally {
-      setScanning(false);
-    }
-  }, [instruction, mode, setInstruction, setMode, shared, slots, transferScanRecipe]);
+  const pictureNames = useComposePictureNames({
+    slots,
+    mode,
+    setMode,
+    recipe: transferScanRecipe,
+    shared,
+    instruction,
+    setInstruction,
+    output,
+    setOutput,
+    setError,
+    setScanning,
+  });
 
   useSeedToolDraft(mounted, {
     toolKey: 'compose',
@@ -515,7 +495,7 @@ export function useComposeToolOrchestrationCore() {
     setMode,
     isolateSubject,
     scanWithVision,
-    scanTransferWithVision,
+    ...pictureNames,
     transferScanRecipe,
     setTransferScanRecipe,
     actions,

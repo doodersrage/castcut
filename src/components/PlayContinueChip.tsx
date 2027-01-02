@@ -17,7 +17,6 @@ import { loadOnboardingState, ONBOARDING_UPDATED_EVENT } from '@/lib/app/onboard
 import { loadLookPack } from '@/lib/look/pack';
 import { resolvePlayHabitNudge } from '@/lib/play/habit-nudge';
 import { isMobileStudioPath, toMobileStudioHref } from '@/lib/app/mobile-studio';
-import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
 
 /** The film steps in order; a page that is not a step (Gallery, Queue, …) is -1. */
 const FILM_STEP_PATHS = ['/characters', '/fitting', '/day', '/story', '/cut'] as const;
@@ -35,7 +34,7 @@ type PlayContinueChipProps = {
   hideWhenIdle?: boolean;
   /** Hide when the 24h habit nudge is showing (Dashboard owns that voice). */
   hideWhenHabit?: boolean;
-  /** In-page copy: hidden while the Film header (Play kiosk) already shows the chip. */
+  /** In-page copy: hidden where the top bar already shows the chip (every page but the phone view's). */
   hideUnderKioskHeader?: boolean;
 };
 
@@ -48,7 +47,6 @@ export default function PlayContinueChip({
   hideWhenHabit = false,
   hideUnderKioskHeader = false,
 }: PlayContinueChipProps) {
-  const workspaceMode = useWorkspaceMode();
   const pathname = usePathname();
   const [cta, setCta] = useState<{ label: string; href: string } | null>(null);
 
@@ -120,7 +118,7 @@ export default function PlayContinueChip({
   if (there >= 0 && here > there) {
     return null;
   }
-  if (hideUnderKioskHeader && workspaceMode === 'play' && !isMobileStudioPath(pathname)) {
+  if (hideUnderKioskHeader && !isMobileStudioPath(pathname)) {
     return null;
   }
 

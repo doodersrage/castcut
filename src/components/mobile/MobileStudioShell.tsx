@@ -70,7 +70,7 @@ const TAB_IDLE_CLASS =
 const MENU_ITEM_CLASS = 'flex min-h-11 items-center px-3 text-sm';
 
 export default function MobileStudioShell({ children }: { children: ReactNode }) {
-  const dockRef = useBottomDockRef<HTMLElement>();
+  const dockRef = useBottomDockRef<HTMLElement>('app');
   const pathname = usePathname() ?? '/m';
   const router = useRouter();
   const tab = mobileStudioTabFromPath(pathname);

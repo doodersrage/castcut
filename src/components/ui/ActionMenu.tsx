@@ -48,7 +48,7 @@ type ActionMenuProps = {
   onOpenChange?: (open: boolean) => void;
   /** Portal mode: the tallest the panel gets before it scrolls (px). */
   maxPanelHeight?: number;
-  /** Portal mode: extra classes for the panel. */
+  /** Extra classes for the panel. */
   panelClassName?: string;
 };
 
@@ -71,11 +71,17 @@ function InlineActionMenu({
   summaryAriaLabel,
   caret = true,
   handleRef,
+  panelClassName = '',
 }: ActionMenuProps) {
   const ref = useRef<HTMLDetailsElement>(null);
+  // What opened the menu from elsewhere: Escape gives the focus back to it.
+  const opener = useRef<HTMLElement | null>(null);
   useImperativeHandle(handleRef, () => ({
     open: () => {
-      if (ref.current) ref.current.open = true;
+      if (!ref.current) return;
+      opener.current = document.activeElement as HTMLElement | null;
+      ref.current.open = true;
+      requestAnimationFrame(() => focusMenuItem(panelRef.current));
     },
   }));
   const panelRef = useRef<HTMLDivElement>(null);
@@ -93,7 +99,7 @@ function InlineActionMenu({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && node.open) {
         close();
-        node.querySelector('summary')?.focus();
+        (opener.current ?? node.querySelector('summary'))?.focus();
       }
     };
     document.addEventListener('pointerdown', onPointer);
@@ -114,6 +120,7 @@ function InlineActionMenu({
         const node = ref.current;
         const panel = panelRef.current;
         if (!node?.open || !panel) {
+          opener.current = null;
           setFlip(false);
           return;
         }
@@ -125,6 +132,13 @@ function InlineActionMenu({
         className={`${summaryClassName} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
         aria-label={summaryAriaLabel}
         data-testid={triggerTestId ?? (testId ? `${testId}-trigger` : undefined)}
+        onKeyDown={event => {
+          // ArrowDown on the trigger opens the menu and moves into it, as in portal mode.
+          if (event.key !== 'ArrowDown' || !ref.current) return;
+          event.preventDefault();
+          ref.current.open = true;
+          requestAnimationFrame(() => focusMenuItem(panelRef.current));
+        }}
       >
         {label}
         {caret ? ' ▾' : null}
@@ -134,7 +148,13 @@ function InlineActionMenu({
         data-testid={panelTestId}
         className={`ui-menu-panel absolute z-40 mt-1 flex max-h-[70vh] min-w-[12rem] flex-col items-stretch gap-0.5 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-1 shadow-lg ${
           (align === 'right') !== flip ? 'right-0' : 'left-0'
-        }`}
+        } ${panelClassName}`}
+        onKeyDown={event => {
+          // A field in the panel keeps its own arrow keys.
+          if ((event.target as HTMLElement).closest('input, select, textarea, [role="radiogroup"]'))
+            return;
+          moveMenuFocus(event.currentTarget, event);
+        }}
         onClick={event => {
           // Picking an item (button or link) closes the menu; a checkbox item stays open.
           if (closesMenu(event.target)) {
@@ -148,7 +168,19 @@ function InlineActionMenu({
   );
 }
 
-const MENU_ITEM_SELECTOR = '[role="menuitem"], button:not([disabled]), a[href], summary';
+const MENU_ITEM_SELECTOR =
+  '[role="menuitem"], button:not([disabled], [data-menu-aside]), a[href], summary';
+
+function menuItems(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR)).filter(
+    item => item.offsetParent !== null
+  );
+}
+
+/** The panel's first item on screen (one hidden at this width can't take focus). */
+function focusMenuItem(panel: HTMLElement | null): void {
+  if (panel) menuItems(panel)[0]?.focus();
+}
 
 /**
  * Picking a button or link in the panel closes the menu — except a `role="menuitemcheckbox"`
@@ -160,16 +192,22 @@ function closesMenu(target: EventTarget | null): boolean {
   return Boolean(item) && item!.getAttribute('role') !== 'menuitemcheckbox';
 }
 
-/** Arrow keys / Home / End move focus between the panel's items. */
+/**
+ * Arrow keys / Home / End move focus between the panel's items. A button beside an item (a pin,
+ * `data-menu-aside`) is reached with Tab; the arrows go on from its item.
+ */
 function moveMenuFocus(panel: HTMLElement, event: ReactKeyboardEvent) {
   const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
   if (!keys.includes(event.key)) return;
-  const items = Array.from(panel.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR)).filter(
-    item => item.offsetParent !== null
-  );
+  const items = menuItems(panel);
   if (items.length === 0) return;
   event.preventDefault();
-  const index = items.indexOf(document.activeElement as HTMLElement);
+  const active = document.activeElement as HTMLElement;
+  const index = items.indexOf(
+    active.hasAttribute('data-menu-aside')
+      ? (active.parentElement?.querySelector<HTMLElement>(MENU_ITEM_SELECTOR) ?? active)
+      : active
+  );
   const next =
     event.key === 'Home'
       ? 0

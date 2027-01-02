@@ -45,7 +45,7 @@ Regenerating the baseline is for removals only, never to admit a new crossing. T
    - queue pipeline: prompt steering, pose maps, dress plates and face finish become hooks Play registers (`queue-prompt-prep`, `queue-job-context`, `comfyui-requeue`);
    - home, nav, onboarding and mobile shell: they take their Play entries from a registration list instead of importing screens;
    - type-only imports: shared types move to a shared types module.
-3. **Split the shell (done 2026-10-09).** `AppShell` names no feature: the root layout passes Castcut's Film kiosk in (`kiosk={{ workspace, header, contentClassName }}`), and Play's watchers, slots and bundle hoists load from `PlayFeatures`. The classic app's layout renders `AppShell` without a kiosk and without `PlayFeatures`.
+3. **Split the shell (done 2026-10-09).** `AppShell` names no feature: the root layout passes Castcut's top bar in (`kiosk={{ header, contentClassName }}`, on every page but the phone view), and Play's watchers, slots and bundle hoists load from `PlayFeatures`. The classic app's layout renders `AppShell` without a kiosk and without `PlayFeatures`.
 4. **Packages (done 2026-10-09).** The shared code is published as `prompt-studio-core`; the classic app ran in this repo (`apps/prompt-studio`) until step 5.
 5. **Prompt Studio owns its tools (done 2026-10-16).** Its own pages and the code only they use moved to its repository (below); this repo keeps Castcut and the shared code.
 

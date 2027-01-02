@@ -33,7 +33,7 @@ export type AppSlotProps = {
   'settings.firstRunChecks': { refreshKey: string };
   /** Settings → Overview, under the health status: a feature's unsaved work (Play: scripts only in this browser). */
   'settings.healthNotices': Record<never, never>;
-  /** Top of the sidebar (Studio): a feature's current-work context (Play: the film in progress). */
+  /** Top of the sidebar: a feature's current-work context (none today: Castcut has no sidebar). */
   'nav.top': { onNavigate?: () => void };
   /** Profile → Appearance, under the workspace picker: a feature's preferences (Play: Guide me). */
   'profile.preferences': Record<never, never>;

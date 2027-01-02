@@ -7,7 +7,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { findRetiredWords, retiredWordsChecksFile } from '../src/lib/app/retired-words';
 
-const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+const files = execFileSync('git', ['ls-files', '-z'], {
+  encoding: 'utf8',
+  // The list passed 1 MB, Node's limit unless it's given, on 2027-01-01.
+  maxBuffer: 64 * 1024 * 1024,
+})
   .split('\0')
   .filter(file => file && retiredWordsChecksFile(file));
 

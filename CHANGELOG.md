@@ -9,6 +9,156 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [v4.93.0] - 2027-01-02
+
+- Settings → Automation and the settings search no longer mention a scheduled batch: Castcut has no place to set one up.
+- Compose: a transfer with two or more pictures on Qwen-Image 2.1 no longer comes back as a copy of Image 1. When you queue, Castcut reads the pictures and adds to your words what goes and what comes ("Replace the red sweater with the clothes from Image 2: the green rain jacket"). The page shows what was queued, and says so when the pictures couldn't be read.
+- Compose: **Scan all images → instruction** now names the clothes, people and places it swaps, and says who is no longer in the photo. If it replaces your own instruction, you can put your words back.
+- Compose: on Qwen-Image 2.1, Edit strength no longer asks to keep Image 1's face or framing when the person, pose or place comes from another picture.
+- Reading a picture right after a render works again when ComfyUI still holds the graphics memory: Castcut asks an idle ComfyUI to let go of it and tries once more.
+- Cut: a longer copy, new take or bridge that finishes after you went on editing no longer undoes what you changed meanwhile, also when you left Cut and came back. If it isn't in the cut that is open, a notice says where its clip is.
+- Cut: when its pictures are from another Short than the one that is open, the page says so, and making, queueing or exporting the film asks first. You can use the open Short's pictures instead, or go to the other Short. The autopilot makes no such film and says why.
+- Script: a shot you add, or the second half of one you split, no longer takes over the place, length or hidden mark that a removed shot had in Cut. Drafting a scene's shots again can still do that.
+- Gallery: a finished take whose copy has waited for more than a week gets one last try, and a notice if it fails. It was dropped without a word.
+- Short: "Make the short", "Open as Shot" and "Write its dialogue" no longer make a second script when the Short's own isn't in this browser yet. They fetch it first, and make nothing if it can't be loaded. Only when it is gone or archived is a new one made.
+- Voice engine: installing it again over an older install works. Before, it stopped at the first step where `uv` is used, and the engine stayed off until the folder was removed.
+- Runs on the server: when the graphics card is too full to read a line in the kept voice, the run waits up to 2 minutes for ComfyUI's jobs, frees its models and reads the line again.
+- What it did says why a kept voice wasn't used: the graphics card was full, the engine isn't installed, its install didn't finish, it took too long. Before, it only said "the voice engine failed".
+- After signing in, Castcut opens the page you asked for, or the first one you may open.
+- **Cut: narration and widened stills stay with the Short they were made for.** If you opened another Cast, or started a new Short, while a film was being prepared in Cut, they landed on the Short that was open by then, and one Short could take another's place. The film still has them, its episode under Seasons has its own pictures, and Cut says which narration isn't on its Short (#856).
+- The Adult generator's links are gone from the sidebar and the command palette; its page had already been removed, so they led nowhere. Story's adult ratings, the adult moods and the adult check work as before, and your saved presets are kept.
+- A scheduled batch on the server that was set to the Adult generator no longer runs. A notice says so, and Settings → Automation lets you turn it off.
+- Short: editing one card no longer puts the framing, length or purpose you set for another card's shot back.
+- Short: a title you were typing when you changed Cast stays with the moment it was typed for.
+- Short: after a quick Cast change, the last words reach the first Cast's script within seconds, also when you leave Short right away.
+- Short: when a Cast has no Short of their own, the page says whose moments are on the board.
+- Script: following a link or closing the page with unsaved words in an open scene asks first. Links offer to save and go, leave without saving, or stay. The browser's Back and Forward buttons don't ask yet.
+- Short: what you type while Dub is running, or while a clothing photo is being added, stays. If another Cast is open when the photo is ready, a notice says it wasn't used.
+- Short: a dubbed line you emptied stays empty at the next Dub, and gets no clip. Before you dub again the page says that changes to dubbed lines are replaced. Undo brings them back.
+- Short: Queue day, Suggest, a new scene for one card, leaving an event, and a change of mood, people or mix no longer add moments you didn't ask for.
+- Short: a picture uploaded for a Cast no longer brings that Cast back when you opened another one meanwhile.
+- Story: a scene still being written is no longer called interrupted when you leave the page and come back.
+- Story: a scene's picture and clip buttons say why they're off while another tool is working.
+- Story on a phone: a Cast's own picture is no longer marked as another Cast's.
+- Cut: a trim you just typed no longer goes away when you move, drop or change a shot right after it.
+- Six server addresses that only Prompt Studio uses (ControlNet, Logo, Image → Prompt, Background, Pet, Fantasy) are off in Castcut. A script that calls one gets "not in Castcut".
+- Short: two browsers with different Casts open no longer lose each other's Shorts. The open one and all that were put away are kept, here and on the server. Opening a Cast shows their own Short.
+- A put-away Short that is older here than in the other browser takes the newer one, whichever browser saves. Which is newer goes by when its words last went into its script.
+- If two browsers made different Shorts of the same Cast, the one that went into its script last is shown. The other one's shots and their pictures stay on Shot, and its script stays on Script. A picture that was never on a shot stays in the Gallery only.
+- A new picture alone doesn't make a Short the newer one: until that Short is opened, its put-away copy can show the picture from before. A picture that arrives just before you open another Cast, in a browser with an older copy of that Short, can drop off the Short. It stays in the Gallery.
+- Restoring a backup still brings back the file's Shorts, also where the server has newer ones. Another browser that still has the newer one can bring it back at its next save.
+- If the same Cast's Short is open and changed in both browsers, the one saved last still replaces the other, as before. A Short with only words, no pictures and no script yet, can also still be lost when another browser has a different Cast open. So can a Short waiting under "Bring back the short you had" in the browser that saved first.
+- A Short you emptied before it had a script can come back at the next start.
+- Restoring a backup no longer removes Shorts, Shots and scripts the server still has: Shorts that aren't in the file are put away beside the restored ones. The page now reloads by itself once the backup is saved here and on the server. If the page hasn't loaded the server's data yet, or the server can't be reached, nothing is restored and the page says what to do.
+- When a Shot was deleted in one browser and saved before the other browser's open Short came in, that Short's card for it can arrive empty.
+- Going back to an older version needs no conversion. Two things to do first: open each Short that came from another browser once. Otherwise an older version can show its moments empty in a Cast file, or after one Shot is sent to it, until it is opened and saved. And export a backup: versions before v4.71.4 keep only six put-away Shorts, and opening another Cast there drops the oldest beyond six. In the older version, look at a Short's words before you write on it if the other browser changed it: the page can show the older ones for a while.
+- Short: Undo pressed right after typing takes back what you just typed.
+- Short and Shot: a suggested line, reply or narration, a place photo, or a pose read from a photo no longer replaces what you changed while it was on its way. The field says it wasn't used.
+- Short: a still that finished while another Cast was open no longer stays on "rendering" when you come back.
+- Cast: a look pack with a name already in use gets a number instead of replacing the other one. At 16 look packs the next one is refused, and the page says so; before, the oldest one went without a word.
+- Shot: before you remove a take, the page says when Recently deleted is full and its oldest file will go.
+- Inpaint: adding a pose keeps your negative prompt. In some workflows the other prompt took its place.
+
+### Commits
+
+- docs(changelog): what to look at after going back to an older version
+- fix(app): the page after sign-in is read as the browser reads it
+- fix(ci): the docs and private-names checks read a file list over 1 MB
+- fix(short): a place's photo isn't lost when its card is closed
+- fix(voice): a run waits for a full card, says why, and the engine installs again
+- docs(changelog): one plain note for the six small fixes
+- fix(shot): warn before removing a take when Recently deleted is full (#446)
+- test(play): cover PlayCampaignShareLookPackSection look pack importer (#641)
+- fix(cast): catch look pack limit error and show numbered name in all importers (#641)
+- test(day): prove #876 fails RED without stillsOwner and update changelog note
+- fix(cast): number duplicate look packs and refuse past 16 (#641)
+- fix(day): include stillsOwner in Gallery sync effect deps (#876)
+- fix(workflow): update second ControlNet apply site to use positiveLink/negativeLink (#711)
+- chore(changelog): add notes for #984, #829 and #711
+- test(pose): add late-upload rows for PosePreview.readPhoto (#829)
+- test(story): a page opened anew remembers no job the last one was running (#922)
+- fix(day): Suggest, a new scene for one card and leaving an event add no moment (#841)
+- fix(workflow): preserve conditioning output index when inserting ControlNet (#711)
+- fix(pose): ignore late pose-from-photo result after pose changes (#829)
+- test(day): add component tests for #829 stale suggestion and place-photo guards
+- fix(day): a clothing photo leaves a Short's hidden moments as they are (#841)
+- fix(day): flush same-tick slot edits before undoing (#984)
+- fix(day): announce late clothing photo and keep hand-picked garments (#862)
+- fix(day): ignore stale line, narration and place-photo answers (#829)
+- fix(day): keep active Cast when late plate upload finishes (#936)
+- fix(day): skip edited lines when re-queueing dub clips and preserve edits on clothing photo (#849, #862)
+- test(day): prove setIntimateMix and queueAll keep hidden moments (#841)
+- test(story): mount SceneFlow and BioFlow for #922 still-written tracking
+- fix(day): keep emptied dubbed lines empty and warn before replacing edits (#849)
+- fix(day): preserve edits typed while Dub runs (Part of #862)
+- fix(story): note opening and picked-card stills while written in this tab (#922)
+- fix(story): replace stale referenceCharacterId when picture matches current Cast (#708)
+- fix(day): clear kept original lines and dub language when clearing a moment line (Part of #849)
+- fix(llm): a model that stopped loading for want of GPU memory gets room too
+- test(server): the abandoned-call checks ask Prompt Studio's addresses as it runs them; docs
+- fix(server): addresses only Prompt Studio uses are off in Castcut
+- fix(settings): Automation no longer offers a scheduled batch in Castcut
+- fix(compose): a picture changed during a reading keeps its own names; word and size limits
+- fix(app): the Dashboard and sign-in no longer offer the removed page
+- feat(day): a fixed area counts as a picture of its own, and less is remembered
+- Castcut no longer offers the Adult generator
+- fix(story): do not mark a first still being written in this tab as interrupted (#922)
+- fix(compose): a person swap names Image 1's pose; a picture read makes room on the GPU
+- test(story): collapse duplicate width loop into one honest notice row (#956)
+- test(short): assert real state changes and setDayLength removal (#841)
+- fix(compose): an empty place is a place, and a beard is not a whole face
+- test(cut): autopilot's stand-in knows whose pictures a cut shows
+- feat(day): which of two copies of a Short is newer, or ask
+- fix(compose): a transfer names what goes and what comes from each picture
+- test(story): prove unsaved clip notice and Save to the Gallery retry on desktop and phone (#956)
+- test(gallery): check star contrast over light and dark pictures (#1084)
+- test(short): prove real orchestration hook keeps hidden moments (#841)
+- feat(day): a fingerprint for each part of a Cast's Short
+- refactor(day): a Short's stored board read without the settings
+- fix(story): unify storyBeatKey to id@at and say why other cards' tool buttons are disabled (#947)
+- fix(short): keep hidden moments on mood, people, mix, look and queue writes (#841)
+- docs(changelog): no second script for a Short (#962)
+- fix(short): handle active run, post-wait board change, and real caller tests (#962)
+- fix(short): wire keptOutfitSlots and withStoredHiddenSlots to keep hidden moments (#841)
+- fix(cut): late results, another Short's pictures and names kept in a cut
+- Late results, waiting copies, new shot names and Cut's question: the reviewer's corrections
+- docs(changelog): five small fixes on Short and Script
+- fix(short): find parked plan owner after Cast change (#778)
+- fix(short): check server for missing linked script before refusing (#962)
+- fix(script): use body in leave dialog and guard beforeunload on leave (Part of #950)
+- fix(day): let parked-board write finish after leaving Short early (#1031)
+- fix(cut): a change in the shot list leaves a trim made just before it (#851)
+- fix(day): keep typed title when blur fires after Cast change before redraw
+- test(day): stub fetch so other-cards-shots-stay exits cleanly
+- fix(cut): a film's episode keeps its own Short's pictures (#856)
+- docs(changelog): where a Short's pictures stay, and a restore with another browser open
+- Cut's question says whose pictures the film would show, and asks when needed
+- A restored backup's put-away Shorts go over newer ones on the server
+- Cut: use the open Short's pictures, or go to the Short they are from
+- Cut says when its pictures are from another Short, and asks before a film
+- fix(script): reserve planned-shot keys used by saved cuts (#981)
+- An older put-away copy of a Short never replaces the newer one
+- fix(short): fill only shown moments and keep hidden moments from stored Short (Part of #841)
+- fix(gallery): try week-old waiting copies once more and report failures (#1030)
+- fix(cut): apply late bridge and extend results to stored edit (#828)
+- fix(short): say whose moments are on the board when Cast has no Short of its own (Part of #778)
+- fix(short): refuse to make a second script when linked script is not here yet (#962)
+- fix(short): drop cardBase check so edits without inStep update own shot (Part of #946)
+- fix(cut): late narration and widened stills stay on their own Short (#856)
+- fix(day): keep moment Title input scoped to its Cast across Back navigation
+- test(short): add Cast-change-only and early-leave rows (#1031)
+- fix(script): use location.assign and add 5 unsaved-leave test rows (#950)
+- fix(short): start parked-board script write once after Cast change (#1031)
+- fix(short): preserve unchanged card's shot framing, seconds, and purpose (#946)
+- fix(script): warn on unload and ask before leaving an unsaved scene editor (#950)
+- A start that finds no difference leaves the open cut that is here
+- A restore asks first when signed out, and says what it replaces
+- A start that finds no difference leaves the Shots that are here as they are
+- A put-away Short keeps a card whose Shot was deleted here
+- A Short another browser had open reads whole once it is put away here
+- A restored backup is saved and sent before the page reloads by itself
+- Two browsers with different Casts keep each other's Shorts
+
 ## [v4.92.0] - 2027-01-01
 
 - **Gallery: the star on a picture is easy to see on any picture.** It now has a solid background (#1084).

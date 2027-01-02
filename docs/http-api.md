@@ -28,7 +28,7 @@ curl -sS "http://localhost:47832/api/models?id=sdxl" | jq .
 | `/api/random-scene` | POST   | Random cohesive scene prompt (also available via Generate → Random surprise) |
 | `/api/character`    | POST   | Detailed single-person prompt                                                |
 | `/api/roleplay`     | POST   | Roleplay bio, scenes, or still prompt (`action`: bio / scenes / prompt)      |
-| `/api/compose/transfer-scan` | POST | Multi-image vision → Compose transfer instruction (pose/people recipes) |
+| `/api/compose/transfer-scan` | POST | Names what 2–4 pictures show and writes the `recipe`'s transfer instruction, or completes `instruction` with those names. Returns `prompt`, `parts` (send back as `known` instead of a picture already read) and `unnamed` |
 
 Errors use a consistent shape: `{ "error": "message" }` with an appropriate HTTP status (400, 404, 405, 500).
 
