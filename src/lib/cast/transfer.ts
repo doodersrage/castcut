@@ -8,6 +8,7 @@
  * (Day, Story and Scene takes) stay where they were rendered; the plan, the scenes' shots and the
  * story text come along.
  */
+import { numberedCastName } from '../character/new-cast-name';
 import type { ParkedDay } from '../day/cast-park';
 import type { CharacterLookOutfit, CharacterRecord } from '../character/os';
 import type { RoleplayLibrarySession } from '../story/roleplay-library';
@@ -308,7 +309,7 @@ export function placeImportedCast(
   file: CastFile,
   options: {
     idTaken: (id: string) => boolean;
-    /** Another Cast already has this name (the import is then named "<name> (imported)"). */
+    /** Another Cast already has this name (the import then gets a number, "Wren-2"). */
     nameTaken: (name: string) => boolean;
     newId: () => string;
     sessionIdFor: (castId: string) => string;
@@ -323,7 +324,7 @@ export function placeImportedCast(
   const sessionId = options.sessionIdFor(id);
   const oldSessionId = wanted ? options.sessionIdFor(wanted) : '';
   const name = options.nameTaken(file.character.name)
-    ? `${file.character.name.trim()} (imported)`
+    ? numberedCastName(file.character.name, options.nameTaken)
     : file.character.name;
   const character: CharacterRecord = {
     ...file.character,

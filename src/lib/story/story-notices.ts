@@ -1,16 +1,23 @@
 import { pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { pushAppToast } from '@/lib/app/toast';
 import type { RoleplayStoryBeat } from '@/lib/story/roleplay';
+import { castOfStorySession } from '@/lib/story/roleplay-library';
 
 /**
  * Story says that `scenes` were not kept. What a person typed is nowhere else, so the message keeps
  * those words until it is dismissed. Shown with Activity notifications off too.
  */
 export function sayScenesNotKept(text: string, scenes: readonly RoleplayStoryBeat[]): void {
-  const typed = scenes
-    .filter(scene => scene.id.startsWith('own-') || scene.textEdited)
-    .map(scene => scene.blurb.trim())
-    .filter(Boolean);
+  const typed = scenes.filter(scene => scene.id.startsWith('own-') || scene.textEdited);
+  sayNotKept(
+    text,
+    typed.map(scene => scene.blurb)
+  );
+}
+
+/** Story says that something was not kept; the message keeps `words`, if any, as above. */
+export function sayNotKept(text: string, words: readonly (string | undefined)[]): void {
+  const typed = words.map(entry => entry?.trim()).filter(Boolean);
   if (typed.length === 0) {
     pushSystemTrayMessage({ text, ttlMs: 20_000, always: true });
     return;
@@ -58,6 +65,24 @@ export function sayBibleNotUsed(): void {
 export function sayNothingCleared(what: 'story' | 'bible' = 'story'): void {
   pushSystemTrayMessage({
     text: `The ${what} has changed since, so nothing was cleared.`,
+    ttlMs: 20_000,
+    always: true,
+  });
+}
+
+const whose = (sessionId: string) => {
+  const cast = castOfStorySession(sessionId);
+  return `${cast?.characterName?.trim() || cast?.name || 'this Cast'}'s`;
+};
+export const lookingForStory = (sessionId: string) =>
+  `Looking for ${whose(sessionId)} saved story…`;
+export const storyNotChecked = (sessionId: string) =>
+  `Couldn't check the server for ${whose(sessionId)} saved story.`;
+
+/** Scenes were to go before the server said what it has (may-clear-story.ts). */
+export function sayNotCheckedNothingCleared(sessionId: string): void {
+  pushSystemTrayMessage({
+    text: `${storyNotChecked(sessionId)} Nothing was cleared.`,
     ttlMs: 20_000,
     always: true,
   });

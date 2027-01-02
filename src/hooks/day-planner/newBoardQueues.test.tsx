@@ -27,6 +27,7 @@ import {
   saveToolSettings,
 } from '../../lib/settings/cache';
 import { resetBrowserStorageCache } from '../../lib/storage/browser-storage';
+import { scriptsNotOnServer } from '@/lib/day/__tests__/scripts-not-on-server';
 
 mock.module('next/navigation', {
   namedExports: {
@@ -53,6 +54,8 @@ const reply = async (input: RequestInfo | URL, init?: RequestInit) => {
   // (A real answer takes a while: the page shows the new board meanwhile.)
   await new Promise(done => setTimeout(done, 5));
   if (QUEUES.test(url)) return new Response(JSON.stringify({ promptId: `job-${sent.length}` }));
+  const script = scriptsNotOnServer(input, init);
+  if (script) return script;
   // (The check of the workflow before each job.)
   if (url.endsWith('/api/comfyui/preview'))
     return new Response('{"ok":true,"workflowSource":"minimal","workflowJson":"{}"}');

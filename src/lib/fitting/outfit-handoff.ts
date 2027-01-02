@@ -172,6 +172,21 @@ export function lookOutfitSwitchPatch(
   });
 }
 
+/**
+ * What of a hand-off goes into Story's draft while another Cast's story is in it: the shoes only. No
+ * story keeps its shoes, but the clothing photo with its words, and the kit, are saved with the
+ * story the next time Story opens, so they stay that story's own (#1123).
+ */
+export function storyShoesPatch(patch: OutfitHandoffPatch | null): OutfitPicks | null {
+  return (
+    patch && {
+      footwear: patch.footwear,
+      footwearImageUrl: patch.footwearImageUrl,
+      footwearImageFilename: patch.footwearImageFilename,
+    }
+  );
+}
+
 export type OutfitHandoffOptions = {
   /** The Day's kit after the hand-off (default: the session's outfit lock as saved). */
   kitId?: string | null;
@@ -188,6 +203,7 @@ export type OutfitHandoffOptions = {
  * new outfit (day-outfit-scope.ts): what an earlier Day-wide choice left on them goes, a slot's
  * own look or kit picked by hand stays and is listed for Day's notice. `source` null: only the
  * kit or the look changed — Day's slots follow, the photo / shoes and Story are untouched.
+ * Another Cast's story in Story's draft keeps its clothes (storyShoesPatch).
  */
 export async function handOffOutfitPicks(
   source: OutfitPicks | null,
@@ -196,7 +212,7 @@ export async function handOffOutfitPicks(
   const [
     { loadSettingsCache, loadToolSettings, saveToolSettings },
     { DEFAULT_ROLEPLAY_TOOL_CACHE },
-    { activeLook, getCharacter, looksOf },
+    { activeLook, getCharacter, looksOf, roleplaySessionIdForCast },
     { dayAfterOutfitHandoff },
     { loadDayBoard },
   ] = await Promise.all([
@@ -229,6 +245,13 @@ export async function handOffOutfitPicks(
   const patch = outfitHandoffPatch(source);
   const hasPhoto = Boolean(patch.customGarmentImageFilename || patch.customGarmentImageUrl);
   const story = loadToolSettings('roleplay', DEFAULT_ROLEPLAY_TOOL_CACHE);
+  const castId =
+    options.characterId?.trim() || loadSettingsCache().shared.activeCharacterId?.trim();
+  const session = story.activeSessionId?.trim();
+  if (session && (!castId || session !== roleplaySessionIdForCast(castId))) {
+    saveToolSettings('roleplay', { ...story, ...storyShoesPatch(patch) });
+    return;
+  }
   saveToolSettings('roleplay', {
     ...story,
     ...patch,

@@ -27,13 +27,14 @@ import {
   type RoleplayStoryBeat,
 } from '@/lib/story/roleplay';
 import type { RoleplayPlayAs } from '@/lib/story/roleplay';
+import { mayClearStory, storyClearWaits } from '@/lib/story/may-clear-story';
 import {
   castOfStorySession,
   clearListedScenes,
   saveLateBible,
   watchOpenBible,
 } from '@/lib/story/roleplay-library';
-import { sayBibleNotUsed, sayLateBible } from '@/lib/story/story-notices';
+import { sayBibleNotUsed, sayLateBible, storyNotChecked } from '@/lib/story/story-notices';
 import { storyHasBeat } from '@/lib/story/roleplay-story-write';
 import { askedStory, isAskedStory, isStillAskedStory } from '@/lib/story/story-question';
 import type { RoleplayToolCache } from '@/lib/play/settings';
@@ -77,6 +78,8 @@ type UseRoleplayBioFlowOptions = {
    * its own Cast.
    */
   sessionRef?: MutableRefObject<string | undefined>;
+  /** A first scene can't be written yet (useStoryFirstScene): a new bible begins with one. */
+  firstSceneWaits?: () => boolean;
 };
 
 export function useRoleplayBioFlow({
@@ -95,6 +98,7 @@ export function useRoleplayBioFlow({
   referenceMissingMessage = 'Upload a photo or pick a gallery still first.',
   photoOnly = false,
   sessionRef,
+  firstSceneWaits,
 }: UseRoleplayBioFlowOptions) {
   const [bioLoading, setBioLoading] = useState(false);
   const leftRef = useRef(false);
@@ -210,17 +214,22 @@ export function useRoleplayBioFlow({
       /** Starting over for the same Cast lead: the new bible keeps this name. */
       characterName?: string;
     }) => {
+      if (firstSceneWaits?.() || storyClearWaits()) return;
       if (playAsResolved === 'photo' && !hasReferenceImage) {
         setError(referenceMissingMessage);
         return;
       }
-      setBioLoading(true);
-      setError(null);
+      const open = () => ({ sessionId: sessionRef?.current, story: storyRef.current });
       const writtenFor = sessionRef?.current;
+      // The scenes the person saw as they asked, also when the server's answer is waited for.
+      const asked = askedStory(open());
       const askedCast = activeStoryCastId() ?? null;
-      const asked = askedStory({ sessionId: writtenFor, story: storyRef.current });
       const bibleCast = castOfStorySession(writtenFor ?? '');
       const bibleChanged = watchOpenBible(bibleCast);
+      const may = mayClearStory(open);
+      if (may !== true && !(await may)) return;
+      setBioLoading(true);
+      setError(null);
       try {
         const response = await fetch('/api/roleplay', {
           method: 'POST',
@@ -259,6 +268,13 @@ export function useRoleplayBioFlow({
         if (!leftRef.current && bibleChanged()) {
           throw new Error('The bible has changed since, so the new one was not used.');
         }
+        if (firstSceneWaits?.()) {
+          // Left: it is on the Cast by now.
+          if (leftRef.current && bibleCast) sayLateBible(bibleCast.name, 'saved');
+          else
+            throw new Error(`${storyNotChecked(now.sessionId ?? '')} The new bible was not used.`);
+          return;
+        }
         // Only now: had the writer failed, the story would still be there.
         clearListedScenes(sessionRef?.current, storyRef.current);
         await beginStoryFromBio(data.bio, askedCast);
@@ -270,6 +286,7 @@ export function useRoleplayBioFlow({
     },
     [
       beginStoryFromBio,
+      firstSceneWaits,
       hasReferenceImage,
       playAsResolved,
       referenceMissingMessage,
@@ -293,6 +310,7 @@ export function useRoleplayBioFlow({
         setOwnBibleOpen(false);
         return;
       }
+      if (firstSceneWaits?.()) return;
       setBioLoading(true);
       try {
         await beginStoryFromBio(nextBio, activeStoryCastId() ?? null);
@@ -305,6 +323,7 @@ export function useRoleplayBioFlow({
     },
     [
       beginStoryFromBio,
+      firstSceneWaits,
       hasReferenceImage,
       playAsResolved,
       referenceMissingMessage,

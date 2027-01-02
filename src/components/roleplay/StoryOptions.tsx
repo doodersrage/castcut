@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import StoryClearButton from '@/components/roleplay/StoryClearButton';
 import { Button } from '@/components/ui/Button';
 
 /**
@@ -203,7 +204,7 @@ export function StoryEndLine({
         </>
       ) : null}
       <span aria-hidden="true">·</span>
-      <Button
+      <StoryClearButton
         variant="danger-text"
         className={action}
         disabled={busy}
@@ -211,7 +212,7 @@ export function StoryEndLine({
         onClick={onStartOver}
       >
         Start over…
-      </Button>
+      </StoryClearButton>
     </p>
   );
 }

@@ -37,6 +37,7 @@ import {
 } from '../../lib/settings/cache';
 import { removeBrowserKey, resetBrowserStorageCache } from '../../lib/storage/browser-storage';
 import { withMergedSettingsRecords } from '../../lib/storage/tool-record-merge';
+import { scriptsNotOnServer } from '@/lib/day/__tests__/scripts-not-on-server';
 
 mock.module('next/navigation', {
   namedExports: {
@@ -58,7 +59,8 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   asked.push(url);
   if (QUEUES.test(url)) sent.push(String(init?.body));
-  if (!/day-premise|day-event|script-episode/.test(url)) return new Response('{}');
+  if (!/day-premise|day-event|script-episode/.test(url))
+    return scriptsNotOnServer(input, init) ?? new Response('{}');
   const { slotIds = [] } = JSON.parse(String(init?.body)) as { slotIds?: string[] };
   const { promise, resolve } = Promise.withResolvers<void>();
   held.push(resolve);

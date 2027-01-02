@@ -42,7 +42,6 @@ Legacy: `/moodboard` opens the Cast's looks on its Cast page.
 
 | Tool | Route |
 | --- | --- |
-| Dashboard | `/dashboard` |
 | Generate | `/` |
 | Gallery | `/gallery` |
 | Queue | `/queue` |

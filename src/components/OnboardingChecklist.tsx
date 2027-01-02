@@ -16,7 +16,14 @@ import {
   ONBOARDING_UPDATED_EVENT,
   type OnboardingStep,
 } from '@/lib/app/onboarding-store';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import { APP_HAS_PLAY } from '@/lib/app/profile';
+import {
+  HEAL_READY_DOES,
+  HEAL_READY_HREF,
+  HEAL_READY_LABEL,
+  MODEL_DOWNLOADS_HREF,
+} from '@/lib/app/setup-copy';
 import {
   dismissFirstRunSetupSurfaces,
   FIRST_QUEUE_SETUP_RESET_EVENT,
@@ -84,7 +91,6 @@ export default function OnboardingChecklist() {
   const router = useRouter();
   const workspaceMode = useWorkspaceMode();
   const isSimple = workspaceMode === 'simple';
-  const isPlay = workspaceMode === 'play';
   const allowedFeatures = useAllowedFeatures();
   const [steps, setSteps] = useState<OnboardingStep[]>([]);
   const [hidden, setHidden] = useState(false);
@@ -143,44 +149,78 @@ export default function OnboardingChecklist() {
     return null;
   }
 
-  // Play: first-run setup only — the film's own steps are Film's (its step tracker and the
-  // header's next step); listed here too they were a second, struck-through copy (2026-11-04).
-  const playFocusIds = new Set(['system-workflows']);
-  const core = accessibleSteps.filter(step => {
-    if (!isOnboardingCoreStep(step.id)) {
-      return false;
+  const dismiss = () => {
+    // One dismiss: the first-queue modal and tool banners stop asking too.
+    dismissOnboarding();
+    dismissFirstRunSetupSurfaces();
+    setHidden(true);
+  };
+
+  // Castcut shows it on Film, and only the setup: the film's own steps are on that page already.
+  if (APP_HAS_PLAY) {
+    const setup = accessibleSteps.find(step => step.id === 'system-workflows');
+    if (!setup || setup.done) {
+      return null;
     }
-    if (isPlay) {
-      return playFocusIds.has(step.id);
-    }
-    return true;
-  });
-  const chrome =
-    isSimple || isPlay ? [] : accessibleSteps.filter(step => isOnboardingChromeStep(step.id));
+    return (
+      <section
+        aria-labelledby="film-setup-title"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-4 py-3"
+        data-testid="film-setup"
+      >
+        <div className="min-w-0">
+          <h2 id="film-setup-title" className="type-overline text-[var(--text-muted)]">
+            Get set up
+          </h2>
+          <p className="type-caption text-[var(--text-secondary)]">
+            {HEAL_READY_LABEL} {HEAL_READY_DOES}.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink
+            href={HEAL_READY_HREF}
+            size="sm"
+            variant="secondary"
+            className="ui-focus ui-hit"
+            data-testid="film-setup-heal"
+          >
+            {HEAL_READY_LABEL}
+          </ButtonLink>
+          <ButtonLink
+            href={MODEL_DOWNLOADS_HREF}
+            size="sm"
+            variant="secondary"
+            className="ui-focus ui-hit"
+            data-testid="film-setup-models"
+          >
+            Download models
+          </ButtonLink>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ui-focus ui-hit"
+            data-testid="film-setup-dismiss"
+            onClick={dismiss}
+          >
+            Dismiss
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  const core = accessibleSteps.filter(step => isOnboardingCoreStep(step.id));
+  const chrome = isSimple ? [] : accessibleSteps.filter(step => isOnboardingChromeStep(step.id));
   const simpleTips = isSimple
     ? accessibleSteps.filter(step => step.id === 'discover-palette' || step.id === 'pin-tool')
     : [];
   const nextOpen = core.find(step => !step.done);
-  if (isPlay && !nextOpen) {
-    return null;
-  }
 
   return (
     <div className="mb-6 rounded-[var(--radius-xl)] border border-[var(--accent-border)] bg-[var(--accent-muted)] p-4 shadow-[var(--shadow-surface)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium text-[var(--accent-text)]">
-          {isPlay ? 'Get set up' : 'Getting started'}
-        </p>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            // One dismiss: the first-queue modal and tool banners stop asking too.
-            dismissOnboarding();
-            dismissFirstRunSetupSurfaces();
-            setHidden(true);
-          }}
-        >
+        <p className="text-sm font-medium text-[var(--accent-text)]">Getting started</p>
+        <Button size="sm" variant="ghost" onClick={dismiss}>
           Dismiss
         </Button>
       </div>
@@ -225,15 +265,6 @@ export default function OnboardingChecklist() {
           <StepRow key={step.id} step={step} />
         ))}
       </ul>
-      {isPlay ? (
-        <p className="mt-2 type-caption text-[var(--text-muted)]">
-          Then make your film on{' '}
-          <Link href="/play" className="text-[var(--accent-text)] hover:text-[var(--text-primary)]">
-            Film
-          </Link>
-          .
-        </p>
-      ) : null}
       {simpleTips.some(step => !step.done) ? (
         <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
           <p className="type-caption mb-2 text-[var(--text-muted)]">Quick tips</p>
