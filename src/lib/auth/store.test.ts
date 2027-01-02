@@ -352,6 +352,51 @@ describe('auth/store', async () => {
       assert.equal(usersTable[0]!.passwordHash, 'hashed:changed-in-app');
     });
 
+    it('checks an env password that matches once, not at every read', () => {
+      authExplicitlyEnabled = true;
+      defaultAdminPassword = 'once-pw';
+      usersTable = [
+        makeUser({
+          id: 'user-admin-default',
+          username: 'admin',
+          role: 'admin',
+          passwordHash: 'hashed:app-pw',
+          envPasswordHash: 'hashed:once-pw',
+        }),
+      ];
+      const before = verifyPassword.mock.callCount();
+      for (let read = 0; read < 5; read += 1) ensureAuthStore();
+      invalidateAuthStoreCache();
+      ensureAuthStore();
+      assert.equal(verifyPassword.mock.callCount() - before, 1);
+      assert.equal(usersTable[0]!.passwordHash, 'hashed:app-pw');
+    });
+
+    it('checks again when the env password or the stored one is another', () => {
+      authExplicitlyEnabled = true;
+      defaultAdminPassword = 'first-pw';
+      const admin = (env: string) =>
+        makeUser({
+          id: 'user-admin-default',
+          username: 'admin',
+          role: 'admin',
+          passwordHash: 'hashed:app-pw',
+          envPasswordHash: `hashed:${env}`,
+        });
+      usersTable = [admin('first-pw')];
+      ensureAuthStore();
+      // The stored one is another by now (a restored backup): the env password goes on it.
+      usersTable = [admin('older-pw')];
+      invalidateAuthStoreCache();
+      assert.equal(ensureAuthStore().users.users[0]!.passwordHash, 'hashed:first-pw');
+      // Another env password, within the same cached read.
+      defaultAdminPassword = 'second-pw';
+      assert.equal(ensureAuthStore().users.users[0]!.passwordHash, 'hashed:second-pw');
+      // Back to the first: not taken for applied because it matched once.
+      defaultAdminPassword = 'first-pw';
+      assert.equal(ensureAuthStore().users.users[0]!.passwordHash, 'hashed:first-pw');
+    });
+
     it('applies a new env password once, over the app one', () => {
       authExplicitlyEnabled = true;
       defaultAdminPassword = 'new-env-pass';
