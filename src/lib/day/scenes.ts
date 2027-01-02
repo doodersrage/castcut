@@ -2295,7 +2295,7 @@ export function removeSceneTake(scene: SavedScene, takeId: string, now = Date.no
  * The saved Shots, to save among. A value that is there but is no list (a damaged or hand-edited
  * backup) may hold every Cast's Shots: the save stops, and it stays as it is (#782).
  */
-function savedShotsOf(scenes: unknown): readonly SavedScene[] {
+export function savedShotsOf(scenes: unknown): readonly SavedScene[] {
   if (scenes === undefined || scenes === null) return [];
   if (Array.isArray(scenes)) return scenes;
   throw new Error('The saved Shots can’t be read, so nothing was saved over them.');

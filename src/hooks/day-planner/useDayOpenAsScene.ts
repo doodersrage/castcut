@@ -56,13 +56,23 @@ export function useDayOpenAsScene(input: {
         if (checked.asked) day = loadDayBoard();
         // The board's latest edit into its short first, so the Scene opens as the card reads now.
         // (A missing or unloaded script was already handled above, #962.)
-        const saved = saveDayAsShort({
-          day,
-          castId,
-          leadName,
-          link,
-          ...(checked.linkGone ? { linkGone: true } : {}),
-        });
+        let saved: ReturnType<typeof saveDayAsShort>;
+        try {
+          saved = saveDayAsShort({
+            day,
+            castId,
+            leadName,
+            link,
+            ...(checked.linkGone ? { linkGone: true } : {}),
+          });
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'The saved Shots can’t be read, so nothing was saved over them.'
+          );
+          return;
+        }
         // An empty board or a run in flight: the moment still opens. Any other error: its Shot would
         // open without the card's last words.
         if ('error' in saved && !/^(Nothing to make|A run is) /.test(saved.error)) {

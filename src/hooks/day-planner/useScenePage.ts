@@ -37,6 +37,7 @@ import {
   sceneCutUse,
   sceneKeptBy,
   sceneSlotAt,
+  savedShotsOf,
   scenesForCast,
   setSceneTakeReview,
   setSceneTakeNotes,
@@ -116,6 +117,19 @@ export function useScenePage(
   const inFlight = rendering || checking;
   const stillPromptId = still?.promptId;
   const [note, setNote] = useState<string | null>(null);
+  const canWriteSavedShots = useCallback((raw: unknown): boolean => {
+    try {
+      savedShotsOf(raw);
+      return true;
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'The saved Shots can’t be read, so nothing was saved over them.';
+      scheduleAfterCommit(() => setNote(message));
+      return false;
+    }
+  }, []);
 
   // Saves on the stored Scenes (writeStored), counted, so an effect left over from a render before
   // one doesn't put its older list back: it runs again with the render that has the save.
@@ -136,6 +150,12 @@ export function useScenePage(
   const unsavedScenesRef = useRef<SavedScene[] | null>(null);
   const write = useCallback(
     (patch: Partial<SceneToolCache>) => {
+      if (
+        patch.scenes !== undefined &&
+        !canWriteSavedShots(loadSettingsCache().tools.scene?.scenes)
+      ) {
+        return;
+      }
       if (patch.stills) stillsRef.current = patch.stills;
       updateToolSettings(patch as Partial<DayToolCache>);
       const { scenes: unsaved } = patch;
@@ -146,7 +166,7 @@ export function useScenePage(
         if (unsavedScenesRef.current === unsaved) unsavedScenesRef.current = null;
       });
     },
-    [stillsRef, updateToolSettings]
+    [canWriteSavedShots, stillsRef, updateToolSettings]
   );
 
   /**
@@ -273,13 +293,14 @@ export function useScenePage(
     if (!mounted) return;
     const settle = () => {
       if (storedWrites !== storedWritesRef.current) return;
+      if (!canWriteSavedShots(cache.scenes)) return;
       const next = settleChecks(scenes);
       if (next !== scenes) write({ scenes: next });
     };
     settle();
     window.addEventListener(COMFYUI_GALLERY_UPDATED_EVENT, settle);
     return () => window.removeEventListener(COMFYUI_GALLERY_UPDATED_EVENT, settle);
-  }, [mounted, scenes, settleChecks, storedWrites, write]);
+  }, [cache.scenes, canWriteSavedShots, mounted, scenes, settleChecks, storedWrites, write]);
 
   const newScene = useCallback(() => {
     if (!castId) return;
@@ -296,9 +317,10 @@ export function useScenePage(
       // Dressed as the page is now, on the same plate.
       outfit: cache as Record<string, unknown>,
     });
+    if (!canWriteSavedShots(cache.scenes)) return;
     write(addScenePatch({ ...cache, scenes }, scene));
     setNote(checking ? 'The last take is still being checked — it lands in its own shot.' : null);
-  }, [cache, castId, checking, rendering, scenes, write]);
+  }, [cache, canWriteSavedShots, castId, checking, rendering, scenes, write]);
 
   // The page as it is now, for work that finishes after an await (Continue scene's frame grab).
   const latest = useRef({ cache, scenes });
@@ -341,6 +363,7 @@ export function useScenePage(
         join: normalizeJoinFrame(data.frame, data.fps),
         name: continuedSceneName(now.scenes, castId, from.name),
       });
+      if (!canWriteSavedShots(now.cache.scenes)) return null;
       write(addScenePatch({ ...now.cache, scenes: now.scenes }, scene));
       setNote(`${scene.name}: starts where ${from.name}’s clip ends — write what happens next.`);
       return null;
@@ -349,7 +372,7 @@ export function useScenePage(
     } finally {
       setContinuing(false);
     }
-  }, [active, castId, rendering, write]);
+  }, [active, canWriteSavedShots, castId, rendering, write]);
 
   /**
    * A new scene from a planned script shot (M3 S4 "Make it a Scene"): the shot filled in from the
@@ -386,6 +409,7 @@ export function useScenePage(
       });
       // The script's part (its shot made) goes to the script store; the rest with the scene.
       const { scripts: madeScripts, removedScriptAt, ...rest } = also?.(scene.id) ?? {};
+      if (!canWriteSavedShots(cache.scenes)) return null;
       write({ ...addScenePatch({ ...cache, scenes }, scene), ...rest });
       if (madeScripts || removedScriptAt) {
         applySceneScriptsPatch({ scripts: madeScripts, removedScriptAt });
@@ -393,7 +417,7 @@ export function useScenePage(
       setNote(null);
       return scene.id;
     },
-    [cache, castId, rendering, scenes, write]
+    [cache, canWriteSavedShots, castId, rendering, scenes, write]
   );
 
   /**

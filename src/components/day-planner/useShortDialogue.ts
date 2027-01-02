@@ -128,13 +128,25 @@ export function useShortDialogue(input: { character: CharacterRecord | null | un
         });
         return;
       }
-      const synced = saveDayAsShort({
-        day,
-        castId,
-        leadName,
-        ...(checkedLink ? { link: checkedLink } : {}),
-        ...(checked.linkGone ? { linkGone: true } : {}),
-      });
+      let synced: ReturnType<typeof saveDayAsShort>;
+      try {
+        synced = saveDayAsShort({
+          day,
+          castId,
+          leadName,
+          ...(checkedLink ? { link: checkedLink } : {}),
+          ...(checked.linkGone ? { linkGone: true } : {}),
+        });
+      } catch (err) {
+        setState({
+          writing: null,
+          note:
+            err instanceof Error
+              ? err.message
+              : 'The saved Shots can’t be read, so nothing was saved over them.',
+        });
+        return;
+      }
       if (!('link' in synced)) {
         setState({
           writing: null,
