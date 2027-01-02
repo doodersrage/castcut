@@ -141,6 +141,17 @@ describe('useScenePage stops on damaged non-list Shots (#782 Round 147)', () => 
         assert.equal(writes.length, 0, 'must not write over damaged scenes');
         assert.deepEqual(loadSettingsCache().tools.scene?.scenes, damaged);
         assert.equal(page.note, MSG);
+
+        let made: string | null = 'sentinel';
+        await act(async () => {
+          made = page.makeSceneFrom({
+            name: 'Shot 1',
+            slot: { id: 's1', label: 'Shot 1', location: '', timeOfDay: '', sceneHints: '' },
+          } as never);
+        });
+        assert.equal(made, null, 'makeSceneFrom must return null on damaged scenes');
+        assert.equal(writes.length, 0, 'makeSceneFrom must not write over damaged scenes');
+        assert.equal(page.note, MSG);
         await act(async () => {
           root.unmount();
         });
