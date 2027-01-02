@@ -9,7 +9,7 @@ import { noteStoryListPartial } from '../storage/story-list-complete';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock, type TestContext } from 'node:test';
 import { act, createElement, useEffect, useState, type ReactElement } from 'react';
 import type { Root } from 'react-dom/client';
 import { normalizeDaySlots } from '../day/planner';
@@ -180,6 +180,8 @@ let storageOff = false;
 let onRead: (() => Promise<void>) | null = null;
 /** Each request takes this long once the list has this Cast's story: a load makes more then. */
 let slowOnceListed = 0;
+/** Every request takes this long, in real ms. */
+let lateBy = 0;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
 /** The scene writer's answer. */
@@ -667,6 +669,7 @@ before(async () => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
     if (serverAway) throw new TypeError('Failed to fetch');
+    if (lateBy) await new Promise(done => setTimeout(done, lateBy));
     if (slowOnceListed && listed()) await new Promise(done => setTimeout(done, slowOnceListed));
     if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
     if (url.pathname === '/api/health') {
@@ -731,6 +734,7 @@ beforeEach(() => {
   storageOff = false;
   onRead = null;
   slowOnceListed = 0;
+  lateBy = 0;
   writer = async () => Response.json({ ok: true });
   sender = null;
   pictures = null;
@@ -5441,6 +5445,51 @@ describe("a Cast's first scene waits until the server has said whether there is 
       });
     }
 
+    for (const [what, clothes] of [
+      ['a clothing photo', { customGarmentImageUrl: '/view/red.png', customGarmentImageFilename: 'red.png', customGarmentDescription: 'a red coat' }],
+      ['words for the clothes', { customGarmentDescription: 'a red coat' }],
+      ['a kit', { wardrobeId: 'kit-p' }],
+    ] as [string, Partial<RoleplayToolCache>][])
+      it(`${page}: the oldest of 25 is shown, then ${what} picked: saved with the story`, async () => {
+        openBrowser(await begin25());
+        await load();
+        await openLink(element);
+        await autosave();
+        assert.equal(listed(), null);
+        await act(async () => story!.updateToolSettings(clothes));
+        await autosave();
+        await push();
+        const { snapshot } = (await onServer())!;
+        for (const [field, value] of Object.entries(clothes)) {
+          assert.equal(snapshot[field as keyof typeof snapshot], value, field);
+        }
+        assert.deepEqual(wordsOf(await onServer()), TOLD);
+        assert.equal(listed()?.createdAt, 5000, 'still begun when it was');
+      });
+
+    it(`${page}: a story only the server has, with settings of its own, is shown: the Cast stays as it was`, async () => {
+      openBrowser(await begin());
+      await load();
+      saveRoleplayLibrary(
+        loadRoleplayLibrary().map(entry =>
+          entry.id === SESSION
+            ? { ...entry, updatedAt: Date.now(), snapshot: { ...entry.snapshot, setting: 'an old harbour', tone: 'noir' } }
+            : entry
+        )
+      );
+      await push();
+      openBrowser(await without(await closed()));
+      const cast = JSON.stringify(getCharacter(CAST));
+      const reads = heldReads();
+      await openLink(element);
+      onRead = null;
+      await act(async () => reads.forEach(read => read.answer()));
+      await settled();
+      assert.deepEqual(shown(), TOLD);
+      await autosave();
+      assert.equal(JSON.stringify(getCharacter(CAST)), cast);
+    });
+
     /** The oldest of 25 open in Story, then the page reloaded there; the load runs meanwhile. */
     async function reloaded(meanwhile: () => Promise<void> = async () => {}) {
       openBrowser(await begin25());
@@ -5576,6 +5625,99 @@ describe("a Cast's first scene waits until the server has said whether there is 
       const words = [...TOLD, 'from the other browser'];
       assert.equal(saved, 4, 'in the list as the save was due');
       assert.deepEqual(shown(), words);
+      assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
+    });
+
+    /** From here on as in use: Story's timers at their own speed, every request `ms` late. */
+    const atRealSpeed = (t: TestContext, ms: number) => {
+      fast = saveFast = 1;
+      lateBy = ms;
+      t.after(() => {
+        fast = saveFast = FAST;
+        lateBy = 0;
+      });
+    };
+    /** Until the app has sent the story by itself, and the server has these words. */
+    async function sentByItself(words: string[]) {
+      const end = Date.now() + 40_000;
+      let now: string[] = [];
+      while (Date.now() < end) {
+        await wait(500);
+        now = wordsOf(await onServer());
+        if (JSON.stringify(now) === JSON.stringify(words)) return;
+      }
+      assert.deepEqual(now, words, 'on the server');
+    }
+
+    for (const late of [600, 1500])
+      it(`${page}: at real speed, every request ${late} ms late: a scene added elsewhere stays through a reload`, async t => {
+        await reloaded(addedElsewhere);
+        atRealSpeed(t, late);
+        const loading = sync.autoPullStorageIfEmpty();
+        await visit(createElement(element));
+        await wait(4000);
+        await act(async () => void (await loading));
+        const [first, ...rest] = story!.story;
+        await act(async () =>
+          story!.updateToolSettings({ story: [{ ...first!, blurb: 'edited' }, ...rest] })
+        );
+        const words = ['edited', ...TOLD.slice(1), 'from the other browser'];
+        await sentByItself(words);
+        assert.deepEqual(shown(), words, 'in Story');
+        assert.deepEqual(wordsOf(listed()), words, 'in the list');
+      });
+
+    if (page === 'desk')
+      it('desk: at real speed, every request 2 s late: Start over pressed twice right after a reload clears once', async t => {
+        await reloaded();
+        atRealSpeed(t, 2000);
+        const loading = sync.autoPullStorageIfEmpty();
+        await visit(createElement(element));
+        notices.clear();
+        await act(async () => story!.restartStory());
+        await wait(200);
+        await act(async () => story!.restartStory());
+        await until(() => storyClearLine() === LOOKING, LOOKING);
+        assert.deepEqual(shown(), TOLD, 'not before the answer');
+        await until(() => shown().length === 0, 'the scenes are gone');
+        assert.equal(storyClearLine(), null);
+        await act(async () => void (await loading));
+        await sentByItself([]);
+        assert.ok(![...notices.values()].some(text => text.includes('nothing was cleared')));
+        openBrowser(await closed());
+        const again = sync.autoPullStorageIfEmpty();
+        await visit(createElement(element));
+        await wait(5000);
+        await act(async () => void (await again));
+        assert.deepEqual(shown(), [], 'after another reload');
+        assert.deepEqual(wordsOf(await onServer()), []);
+      });
+
+    it(`${page}: the oldest of 25, a scene added elsewhere comes only after the answer: it stays`, { todo: '#883' }, async () => {
+      await reloaded();
+      await visit(createElement(element));
+      await settled();
+      const extras = (await pullNamespaceFromServer<{ roleplayLibrary?: RoleplayLibrarySession[] }>(
+        'studio-extras'
+      ))!;
+      const story_ = [...savedStory(0).snapshot.story!, scene('from the other browser', 50)];
+      await syncNamespaceToServer('studio-extras', {
+        ...extras,
+        roleplayLibrary: extras.roleplayLibrary!.map(entry =>
+          entry.id === SESSION
+            ? { ...entry, updatedAt: Date.now(), snapshot: { ...entry.snapshot, story: story_ } }
+            : entry
+        ),
+        updatedAt: Date.now(),
+      });
+      const [first, ...rest] = story!.story;
+      await act(async () =>
+        story!.updateToolSettings({ story: [{ ...first!, blurb: 'edited' }, ...rest] })
+      );
+      await autosave();
+      await load();
+      await push();
+      const words = ['edited', ...TOLD.slice(1), 'from the other browser'];
       assert.deepEqual(wordsOf(await onServer()), words, 'on the server');
     });
 
