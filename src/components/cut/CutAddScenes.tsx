@@ -3,7 +3,7 @@
 import { useState, type ComponentProps } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepButton } from '@/components/ui/clickables';
 
 const SELECT =
   'rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1 py-0.5 text-sm';
@@ -92,15 +92,22 @@ export default function CutAddScenes({
               </option>
             ))}
           </select>
-          <Button
+          <StepButton
             size="sm"
-            variant="secondary"
-            disabled={busy || !script || !scene}
-            data-testid="cut-add-scenes-add"
+            disabledReason={
+              busy
+                ? 'Wait for the current step to finish.'
+                : !script
+                  ? 'Pick a script first.'
+                  : !scene
+                    ? 'Pick a scene first.'
+                    : null
+            }
+            testId="cut-add-scenes-add"
             onClick={() => script && scene && onAdd(script.id, [scene.sceneId], after || null)}
           >
             Add
-          </Button>
+          </StepButton>
         </div>
       ) : null}
       {added.map((entry, index) => (

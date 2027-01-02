@@ -1,6 +1,7 @@
 'use client';
 
 import { StoryEndLine } from '@/components/roleplay/StoryOptions';
+import { StepButton } from '@/components/ui/clickables';
 import StoryOutlineSheet from '@/components/roleplay/StoryOutlineSheet';
 import { branchRoleplayStory } from '@/lib/story/roleplay-library';
 import { CastMoodBoardMenu } from '@/components/character/CastMoodBoard';
@@ -327,15 +328,20 @@ export default function RoleplayToolSections({
   }, []);
 
   const downloadButton = (
-    <Button
-      variant="secondary"
+    <StepButton
       loading={session.exporting}
       loadingLabel="Packing story"
-      disabled={(!bio && story.length === 0) || (busy && !session.exporting)}
+      disabledReason={
+        !bio && story.length === 0
+          ? 'Start a story first.'
+          : busy && !session.exporting
+            ? 'Wait for the current step to finish.'
+            : null
+      }
       onClick={() => void session.downloadStory()}
     >
       Download story + stills + clips
-    </Button>
+    </StepButton>
   );
   // What the download left out and why (the ZIP's left-out.txt says it too).
   const downloadNote = session.downloadNote ? (
@@ -546,14 +552,21 @@ export default function RoleplayToolSections({
                   data-testid="story-animate"
                 >
                   <ToolActionRow>
-                    <Button
-                      variant="secondary"
-                      disabled={busy || film.assemblingFilm || renderOffline}
-                      data-testid="story-animate-all"
+                    <StepButton
+                      disabledReason={
+                        renderOffline
+                          ? "ComfyUI is offline. This works again when it's back."
+                          : film.assemblingFilm
+                            ? 'Wait for the film to finish assembling.'
+                            : busy
+                              ? 'Wait for the current step to finish.'
+                              : null
+                      }
+                      testId="story-animate-all"
                       onClick={() => void animateAllReady()}
                     >
                       Animate all ready stills
-                    </Button>
+                    </StepButton>
                   </ToolActionRow>
                   <ClipEngineNote twoPersonAdultPossible story />
                 </ToolSection>
