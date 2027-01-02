@@ -482,6 +482,23 @@ describe('a damaged copy on the page over good saved Shots', () => {
     });
   }
 
+  for (const [what, drawn] of [
+    ['its takes are not added, and it says so', DAMAGED],
+    ['both copies good: added and kept', null],
+  ] as const)
+    it(`Shoot from the masters, ${what}`, async () => {
+      await opened(ShotPage, drawn, null);
+      const before = storedShots();
+      let result: unknown;
+      await act(async () => {
+        result = now.page.keepNewTakes([{ sceneId: 'two', take: take('cut'), from: {} }], 'run');
+      });
+      await wait();
+      assert.deepEqual(result, { gone: [], beside: [], ...(drawn ? { unread: true } : {}) });
+      assert.equal(storedShots() === before, Boolean(drawn));
+      assert.equal(now.page.note, drawn ? MSG : null);
+    });
+
   it('Restore a removed take: it stays in Recently deleted, and comes back once they can be read', async () => {
     const { addToTrash, loadTrash, sceneTakeTrashItem } = await import('@/lib/gallery/trash');
     const item = sceneTakeTrashItem({
