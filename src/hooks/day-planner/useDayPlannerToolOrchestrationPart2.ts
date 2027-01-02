@@ -1,5 +1,6 @@
 'use client';
 
+import { filmOfRemovedCastNote } from '@/lib/film/film-of-removed-cast';
 import { type ClipCameraMove } from '@/lib/video/camera-move';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import {
@@ -1004,6 +1005,24 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
     async (options?: { excludeKeys?: string[] }) => {
       // The shot list (order, leave-outs, captions, holds), plus any shots left out at the
       // pre-cut check.
+      // Capture everything belonging to this episode before the first await so opening another
+      // Cast while it renders never mixes pictures into the episode (#1137).
+      const startStills = stillsRef.current;
+      const startSlots = slots;
+      const startToolSettings = toolSettings;
+      const startCharacter = character;
+      const startTheme = dayThemeRef.current;
+      const episodePosterUrl =
+        startSlots
+          .map(slot => dayStillShownImage(startStills.find(still => still.slotId === slot.id)))
+          .find(url => url && !url.startsWith('data:')) || undefined;
+      const episodePlaces = startSlots.map(slot => slot.location?.trim() ?? '').filter(Boolean);
+      const episodeBeats = startSlots.map(slot => slot.sceneHints?.trim() ?? '').filter(Boolean);
+      const episodeDay = dayEpisodeSnapshot({
+        ...startToolSettings,
+        slots: startSlots,
+        stills: startStills,
+      });
       const edits = filmCutOptions.shotEdits;
       const excluded = options?.excludeKeys ?? [];
       const shots = applyCutShotEdits(
@@ -1102,28 +1121,23 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
           cutRecipe: result.cutRecipe,
         };
         lastFilmEntryRef.current = result.entryId;
-        if (character && result.persisted) {
+        if (startCharacter && result.persisted) {
           recordDayFilmEpisode({
-            characterId: character.id,
-            characterName: character.name,
+            characterId: startCharacter.id,
+            characterName: startCharacter.name,
             filename: result.filename,
             galleryEntryId: result.entryId,
-            theme: dayThemeRef.current,
-            // For the season page: what this episode looked like and where it went.
-            posterUrl:
-              slots
-                .map(slot =>
-                  dayStillShownImage(stillsRef.current.find(still => still.slotId === slot.id))
-                )
-                .find(url => url && !url.startsWith('data:')) || undefined,
-            places: slots.map(slot => slot.location?.trim() ?? '').filter(Boolean),
-            beats: slots.map(slot => slot.sceneHints?.trim() ?? '').filter(Boolean),
+            theme: startTheme,
+            // For the season page: what this episode looked like and where it went (#1137).
+            posterUrl: episodePosterUrl,
+            places: episodePlaces,
+            beats: episodeBeats,
             // The Day itself, so the Cast page can show it and open it again.
-            day: dayEpisodeSnapshot({ ...toolSettings, slots, stills: stillsRef.current }),
+            day: episodeDay,
           });
           setFilmNeedsCast(false);
           setFilmStatus(
-            `Saved ${result.filename} to ${character.name} (${filmEncodeLabel(result.encodePath)}${
+            `Saved ${result.filename} to ${startCharacter.name} (${filmEncodeLabel(result.encodePath)}${
               result.cutNotes.length ? ` · ${result.cutNotes.join(' · ')}` : ''
             }) and started the download.`
           );
@@ -1167,6 +1181,10 @@ export function useDayPlannerToolOrchestrationPart2(ctx: DayPlannerToolOrchestra
               ? `First film cut — watch it on Cast, then cut another short.`
               : `First film cut — pick a Cast lead to save it, or download above.`
           );
+        }
+        // Last, so the first film says it too.
+        if (startCharacter && result.persisted && !getCharacter(startCharacter.id)) {
+          setFilmStatus(filmOfRemovedCastNote(result.filename, startCharacter.name));
         }
       } catch (err) {
         const playbook = resolveFilmFailurePlaybook(
