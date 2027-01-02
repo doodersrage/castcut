@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import { act, createElement } from 'react';
-import { clearSystemTrayMessages } from '../lib/app/system-tray-messages';
-import { applyCutShotEdits } from '../lib/film/cut-plan';
+import { clearSystemTrayMessages, getSystemTrayMessages } from '../lib/app/system-tray-messages';
+import { applyCutShotEdits, orderedCutShots } from '../lib/film/cut-plan';
 import { DEFAULT_CUT_TOOL_CACHE, type CutExtra } from '../lib/film/cut-room';
 import {
   DEFAULT_DAY_TOOL_CACHE,
@@ -252,6 +252,21 @@ const generated: CutExtra = {
   url: U('n'),
 };
 
+const lastSaid = () => getSystemTrayMessages().at(-1)?.text ?? '';
+const order = () => orderedCutShots(page.shots, page.options.shotEdits).map(shot => shot.key);
+async function change(shotEdits: object) {
+  const { options } = page;
+  await act(async () =>
+    page.setOptions({ ...options, shotEdits: { ...options.shotEdits, ...shotEdits } })
+  );
+}
+const leaveOut = (key: string) =>
+  change({
+    shots: { ...page.options.shotEdits?.shots, [key]: { ...editOf(key), include: false } },
+  });
+const toFront = (key: string) =>
+  change({ order: [key, ...order().filter(entry => entry !== key)] });
+
 /** What the film plays after Cut is opened again, with each piece's cut-out part. */
 async function pieces() {
   await openCut();
@@ -356,6 +371,137 @@ describe('Cut: pieces of a shot added or made on Cut', () => {
     assert.deepEqual(await pieces(), ['l1[1-end]', 'two']);
     await act(async () => page.removeAdded(half));
     assert.deepEqual(await pieces(), ['one', 'two']);
+  });
+  for (const [what, make, clip] of [
+    ['a longer copy', () => longer('day:morning', 'l1'), 'l1'],
+    ['a new take', () => take('day:morning', 't1'), 't1'],
+  ] as const) {
+    const halves = async () => {
+      world('day');
+      await openCut();
+      const first = await make();
+      await act(async () => page.split(first, 1));
+      const second = last().key;
+      assert.deepEqual(playing(), [`${clip}[0-1]`, `${clip}[1-end]`, 'two']);
+      return [first, second] as const;
+    };
+    it(`${what}, one half left out by hand, the other taken out: the shot itself comes back`, async () => {
+      for (const at of [0, 1] as const) {
+        const keys = await halves();
+        await leaveOut(keys[at]);
+        assert.equal(playing().length, 2);
+        await act(async () => page.removeAdded(keys[1 - at]!));
+        assert.deepEqual(await pieces(), ['one', 'two']);
+        // And a take of the shot itself, taken out again, doesn't bring the half either.
+        const again = await take('day:morning', 't9');
+        assert.deepEqual(playing(), ['t9', 'two']);
+        await act(async () => page.removeAdded(again));
+        assert.deepEqual(playing(), ['one', 'two']);
+      }
+    });
+    it(`${what}, a take of one half taken out: that half comes back, also after a second take`, async () => {
+      for (const at of [0, 1] as const) {
+        const keys = await halves();
+        const whole = playing();
+        const made = await take(keys[at], 't7');
+        const other = await take(made, 't8');
+        assert.deepEqual(playing().map(shot => shot.split('[')[0]), at ? [clip, 't8', 'two'] : ['t8', clip, 'two']);
+        await act(async () => page.removeAdded(other));
+        await act(async () => page.removeAdded(made));
+        assert.deepEqual(await pieces(), whole);
+      }
+    });
+    it(`${what}, a take of one half dragged away and taken out: that half comes back, and it is said`, async () => {
+      const keys = await halves();
+      const made = await take(keys[1], 't7');
+      await toFront(made);
+      clearSystemTrayMessages();
+      await act(async () => page.removeAdded(made));
+      assert.deepEqual(await pieces(), [`${clip}[0-1]`, `${clip}[1-end]`, 'two']);
+      assert.match(lastSaid(), /is back in the film/);
+    });
+    it(`${what}, one half dragged away and taken out: the other still plays alone`, async () => {
+      const keys = await halves();
+      await toFront(keys[1]);
+      await act(async () => page.removeAdded(keys[1]));
+      assert.deepEqual(await pieces(), [`${clip}[0-1]`, 'two']);
+      await act(async () => page.removeAdded(keys[0]));
+      assert.deepEqual(await pieces(), ['one', 'two']);
+    });
+  }
+  for (const added of [lamp, generated]) {
+    it(`${added.kind}: a take of one half taken out: that half comes back`, async () => {
+      for (const at of [0, 1] as const) {
+        world('day', [added]);
+        gallery.push(entry('g'), entry('n'));
+        await openCut();
+        await act(async () => page.split(added.key, 1));
+        const whole = playing();
+        const made = await take([added.key, last().key][at]!, 't7');
+        assert.equal(playing().length, 4);
+        await act(async () => page.removeAdded(made));
+        assert.deepEqual(await pieces(), whole);
+      }
+    });
+    it(`${added.kind}: a take of one half dragged away and taken out: it is said`, async () => {
+      world('day', [added]);
+      gallery.push(entry('g'), entry('n'));
+      await openCut();
+      await act(async () => page.split(added.key, 1));
+      const made = await take(added.key, 't7');
+      await toFront(made);
+      clearSystemTrayMessages();
+      await act(async () => page.removeAdded(made));
+      assert.equal(playing().length, 3);
+      assert.match(lastSaid(), /stays? left out of the film/);
+    });
+  }
+  it('a copy of a copy has one "(copy)"', async () => {
+    world('day', [lamp]);
+    await openCut();
+    let copy = '';
+    await act(async () => void (copy = page.duplicate('x:g')));
+    await act(async () => void page.duplicate(copy));
+    assert.deepEqual(page.shots.filter(shot => shot.key.startsWith('x:')).map(shot => shot.title), [
+      'Lamp',
+      'Lamp (copy)',
+      'Lamp (copy)',
+    ]);
+  });
+  describe('a bridge that knows its frame', () => {
+    const joined: CutExtra = { ...bridge, fromFrame: 48, fromFps: 24 };
+    const start = async () => {
+      world('day', [joined], {
+        order: ['day:morning', 'x:b', 'day:afternoon'],
+        shots: { 'day:afternoon': { transition: 'cut' } },
+      });
+      await openCut();
+    };
+    const cuts = () =>
+      applyCutShotEdits(page.shots, page.options.shotEdits).map(
+        ({ url, trimStartSec = 0, trimEndSec = 'end' }) =>
+          `${file(url)}[${trimStartSec > 0 && trimStartSec < 0.1 ? 'drop' : trimStartSec}-${typeof trimEndSec === 'number' ? Math.round(trimEndSec) : trimEndSec}]`
+      );
+    it('split: no frame twice at either end, and a piece alone keeps its own part', async () => {
+      await start();
+      assert.deepEqual(cuts(), ['one[0-2]', 'b[drop-end]', 'two[drop-end]']);
+      await act(async () => page.split('x:b', 1));
+      const half = last().key;
+      await openCut();
+      assert.deepEqual(cuts(), ['one[0-2]', 'b[drop-1]', 'b[1-end]', 'two[drop-end]']);
+      await act(async () => page.removeAdded('x:b'));
+      assert.deepEqual(cuts(), ['one[0-end]', 'b[1-end]', 'two[drop-end]']);
+      assert.equal(editOf('day:afternoon')?.transition, 'cut');
+      await act(async () => page.removeAdded(half));
+      assert.deepEqual(cuts(), ['one[0-end]', 'two[0-end]']);
+      assert.equal(editOf('day:afternoon')?.transition, undefined);
+    });
+    it('duplicated: no frame twice at either end', async () => {
+      await start();
+      await act(async () => void page.duplicate('x:b'));
+      await openCut();
+      assert.deepEqual(cuts(), ['one[0-2]', 'b[drop-end]', 'b[0-end]', 'two[drop-end]']);
+    });
   });
   it('a cut saved before with a piece that never played: the same film, also after a new split', async () => {
     const hidden: CutExtra = { key: 'x:g~2', kind: 'copy', of: 'x:g' };

@@ -1349,13 +1349,7 @@ export function useCutRoom() {
     keys: readonly string[],
     extras: readonly CutExtra[] = stateRef.current.extras
   ) => cutCopyKey(key, new Set([...keys, ...extras.map(extra => extra.key)]));
-  const pieceOf = (key: string, copy: string) =>
-    cutPieceExtra(
-      key,
-      copy,
-      stateRef.current.extras,
-      shots.find(shot => shot.key === key)
-    );
+  const pieceOf = (key: string, copy: string) => cutPieceExtra(key, copy, stateRef.current.extras);
   /** The same shot again, right after it (its own hold / trim / caption from here on). */
   const duplicate = useCallback(
     (key: string) => {
@@ -1507,10 +1501,24 @@ export function useCutRoom() {
               extra.of === of &&
               extra.status === 'ready'
           );
+        const all = stateRef.current.extras;
+        const fileOf = (entry: string | undefined) => {
+          const extra = all.find(one => one.key === entry);
+          return extra?.kind === 'extended' ? extra.url : undefined;
+        };
+        /** Another piece of the same render (split or duplicated). */
+        const samePiece = (a: string, b: string) => a !== b && fileOf(a) === fileOf(b);
+        const isPiece = (entry: string) =>
+          all.some(extra => taken(extra.key) && samePiece(extra.key, entry));
         // A take of a copy is stored as one of the source shot: the copy is the shot before it.
+        // So is a take of one piece of a split take or longer copy.
         const standsInFor = (entry: string) => {
           let at = order.indexOf(entry);
-          while (taken(order[at])) at -= 1;
+          while (taken(order[at])) {
+            const before = order[at]!;
+            if (before !== entry && !samePiece(before, entry) && isPiece(before)) return before;
+            at -= 1;
+          }
           const copy = extras.find(extra => extra.key === order[at]);
           return copy?.kind === 'copy' && copy.of === of ? copy.key : of;
         };
@@ -1521,14 +1529,23 @@ export function useCutRoom() {
             taken(extra.key) && standsInFor(extra.key) === base ? [extra.key] : []
           ),
         ];
+        /** `base`, a version of it, or a version of one of its pieces is in the film. */
+        const filled = (base: string): boolean =>
+          versionsOf(base).some(entry => plays(entry) || (entry !== base && filled(entry)));
         const base = standsInFor(key);
         // One left out already played in no shot's place.
-        if (plays(key) && !versionsOf(base).some(plays)) back = versionsOf(base).at(-1);
-        else if (plays(key) && plays(base)) {
+        if (plays(key) && !filled(base)) {
+          // A piece left out by hand stays out: what the whole render stood in for comes back.
+          const versions = versionsOf(base).filter(entry => entry === base || !isPiece(entry));
+          const before = versions.filter(entry => order.indexOf(entry) < order.indexOf(key));
+          back = (before.length ? before : versions).at(-1);
+        } else if (plays(key) && !isPiece(key)) {
           // Its guessed shot plays, so it may have been dragged away from the one it stood in for.
           const copies = extras.filter(extra => extra.kind === 'copy' && extra.of === of);
-          const out = [of, ...copies.map(copy => copy.key)].filter(
-            entry => order.includes(entry) && !versionsOf(entry).some(plays)
+          const pieces = extras.filter(extra => taken(extra.key) && isPiece(extra.key));
+          const unsure = plays(base) || pieces.length > 0;
+          const out = [of, ...[...copies, ...pieces].map(piece => piece.key)].filter(
+            entry => unsure && order.includes(entry) && !filled(entry)
           );
           guessed = out.length === 1;
           if (guessed) back = versionsOf(out[0]!).at(-1);
@@ -1544,11 +1561,28 @@ export function useCutRoom() {
           shot => shot.title === of && extras.some(extra => extra.key === shot.key)
         );
         const only = named.length === 1 && !again ? named[0] : undefined;
-        if (only && !plays(only.key) && order.indexOf(only.key) < order.indexOf(key))
+        // Of a shot in pieces, the one right before it is the one it played for.
+        const pieces = shots.filter(
+          shot =>
+            splitCutRoomKey(shot.key).source === 'added' &&
+            shot.url !== removed.url &&
+            shot.title.replace(/ \(copy\)$/, '') === of.replace(/ \(copy\)$/, '') &&
+            shots.some(other => other.key !== shot.key && other.url === shot.url)
+        );
+        const out = pieces.filter(shot => !plays(shot.key)).map(shot => shot.key);
+        const before = order[order.indexOf(key) - 1];
+        if (before && out.includes(before)) back = before;
+        else if (out.length) unclear = out;
+        else if (only && !plays(only.key) && order.indexOf(only.key) < order.indexOf(key))
           leftOut = only;
       }
       const rest =
-        removed?.kind === 'bridge' && removed.status === 'ready'
+        removed?.kind === 'bridge' &&
+        removed.status === 'ready' &&
+        // (Another piece of it still leads into the next shot.)
+        !extras.some(
+          extra => extra.kind === 'bridge' && extra.url === removed.url && plays(extra.key)
+        )
           ? cutBridgeJoinEdits(kept, removed.to, { ready: false, toWas: removed.toWas })
           : // A take or longer copy out: its newest other one, else the original, comes back in.
             back
@@ -1725,12 +1759,16 @@ export function useCutRoom() {
         const id = typeof promptId === 'string' ? promptId.trim() : '';
         if (!id) throw new Error('ComfyUI did not take the bridge.');
         // One bridge per join: a new one replaces the old.
-        const old = stateRef.current.extras.find(
-          extra => extra.kind === 'bridge' && extra.from === from.key && extra.to === to.key
+        const old = new Set(
+          stateRef.current.extras.flatMap(extra =>
+            extra.kind === 'bridge' && extra.from === from.key && extra.to === to.key
+              ? [extra.key]
+              : []
+          )
         );
         const key = newKey();
         const placed = placeCutBridge({
-          order: orderNow().filter(entry => entry !== old?.key),
+          order: orderNow().filter(entry => !old.has(entry)),
           shots: edits?.shots,
           fromKey: from.key,
           toKey: to.key,
@@ -1739,7 +1777,7 @@ export function useCutRoom() {
         commitEdit(
           {
             extras: [
-              ...stateRef.current.extras.filter(extra => extra.key !== old?.key),
+              ...stateRef.current.extras.filter(extra => !old.has(extra.key)),
               {
                 key,
                 kind: 'bridge',
