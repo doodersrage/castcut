@@ -1,5 +1,0 @@
-- Short: editing one card no longer puts the framing, length or purpose you set for another card's shot back.
-- Short: a title you were typing when you changed Cast stays with the moment it was typed for.
-- Short: after a quick Cast change, the last words reach the first Cast's script within seconds, also when you leave Short right away.
-- Short: when a Cast has no Short of their own, the page says whose moments are on the board.
-- Script: following a link or closing the page with unsaved words in an open scene asks first. Links offer to save and go, leave without saving, or stay. The browser's Back and Forward buttons don't ask yet.

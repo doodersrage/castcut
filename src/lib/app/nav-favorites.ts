@@ -3,6 +3,9 @@ import { readBrowserValue, writeBrowserValue } from '../storage/browser-storage'
 const KEY = 'comfy-nav-favorites-v1';
 const MAX_FAVORITES = 12;
 
+/** A page was pinned or unpinned in this tab (the palette's star, the menu's). */
+export const NAV_FAVORITES_CHANGED_EVENT = 'nav-favorites-changed';
+
 export function loadNavFavorites(): string[] {
   if (typeof window === 'undefined') {
     return [];
@@ -23,6 +26,7 @@ export function saveNavFavorites(hrefs: string[]): void {
   }
   const next = [...new Set(hrefs.map(href => href.trim()).filter(Boolean))].slice(0, MAX_FAVORITES);
   writeBrowserValue(KEY, next);
+  window.dispatchEvent?.(new Event(NAV_FAVORITES_CHANGED_EVENT));
 }
 
 export function isNavFavorite(href: string, favorites = loadNavFavorites()): boolean {

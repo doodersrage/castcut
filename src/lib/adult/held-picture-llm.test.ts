@@ -265,6 +265,8 @@ const STILL_ROUTES: Array<{
   name: string;
   load: () => Promise<{ POST: (request: Request) => Promise<Response> }>;
   body: (image: string) => Record<string, unknown>;
+  /** What the stand-in answers, when the route needs more than "yes" to go on. */
+  reply?: string;
 }> = [
   {
     name: '/api/outfit-check',
@@ -326,11 +328,25 @@ const STILL_ROUTES: Array<{
     load: () => import('../../app/api/gallery/vision-review/route'),
     body: imageDataUrl => ({ imageDataUrl, prompt: 'a portrait' }),
   },
+  {
+    // Words it can't read itself: the text model is asked as well, after the pictures.
+    name: '/api/compose/transfer-scan',
+    load: () => import('../../app/api/compose/transfer-scan/route'),
+    body: image => ({
+      images: [
+        { index: 1, image },
+        { index: 2, image },
+      ],
+      instruction: 'Make her look like Image 2',
+    }),
+    reply: '{"place":"white kitchen"}',
+  },
 ];
 
 describe('every other route that sends a still to an LLM', () => {
   for (const route of STILL_ROUTES) {
     it(`${route.name}: a held still goes to the server LLM only; an ordinary one to the page's pick`, async () => {
+      reply = route.reply ?? 'yes';
       const { POST } = await route.load();
       for (const picture of [held, heldWithheld]) {
         sent = [];

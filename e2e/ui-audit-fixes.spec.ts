@@ -220,7 +220,9 @@ test('Film steps: Cast, Short and Cut are counted; the optional steps are named'
   await expect(page.getByTestId('play-campaign-step-moodboard')).toHaveCount(0);
 });
 
-test('Studio keeps the film in view, with a way back to Film', async ({ page }) => {
+test('a tool’s page keeps the film in view: its steps in the bar, whose film it is under More', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     localStorage.setItem('comfy-workspace-mode-v1', 'studio');
     localStorage.setItem('comfy-workspace-mode-chosen-v1', '1');
@@ -230,11 +232,18 @@ test('Studio keeps the film in view, with a way back to Film', async ({ page }) 
     characters: cast,
     tools: { day: finishedDay() },
   });
-  await gotoStable(page, '/gallery');
+  await gotoStable(page, '/inpaint');
   await dismissBlockingOverlays(page);
-  const context = page.getByTestId('studio-film-context').first();
-  await expect(context).toBeVisible({ timeout: 30_000 });
-  await expect(context).toContainText('Audit Cast');
-  await expect(context).toContainText('of 3');
-  await expect(page.getByTestId('studio-film-context-back').first()).toBeVisible();
+  const steps = page.getByRole('navigation', { name: 'Film sections' });
+  for (const step of ['Film', 'Short', 'Shot', 'Cut'])
+    await expect(steps.getByRole('link', { name: step, exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+  const about = page.getByTestId('more-film-about');
+  await expect(about).toHaveText('Film about Audit Cast', { timeout: 30_000 });
+  await page.getByTestId('play-kiosk-more').click();
+  await expect(about).toBeVisible();
+  // Whole also when the menu is taller than the screen and scrolls (it was squeezed to nothing).
+  await page.setViewportSize({ width: 1280, height: 500 });
+  expect((await about.boundingBox())!.height).toBeGreaterThan(12);
 });

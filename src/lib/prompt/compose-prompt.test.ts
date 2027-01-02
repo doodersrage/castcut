@@ -437,6 +437,21 @@ describe("compose instruction builder", () => {
     assert.match(built, /swap the jacket/);
   });
 
+  it("isolated Image 1 is pose only when Image 2 brings the person (Qwen-Image 2.1)", () => {
+    const lead = (instruction: string, model = "qwen-image-2.1-edit-turbo-8") =>
+      buildComposeInstruction({
+        mode: "transfer",
+        instruction,
+        figureCount: 2,
+        model,
+        isolatedSubject: true,
+      }).match(/\((?:identity|pose) only\)/)?.[0];
+    const people = "Use the pose from Image 1. Replace the person with the person from Image 2.";
+    assert.equal(lead(people), "(pose only)");
+    assert.equal(lead("Dress her in the coat from Image 2."), "(identity only)");
+    assert.equal(lead(people, "qwen-image-edit-2511-lightning-8"), "(identity only)");
+  });
+
   it("does not double-prefix when the isolate cue is already present", () => {
     const text =
       "Image 1 is the subject isolated on a blank white backdrop. Replace the white with a forest.";

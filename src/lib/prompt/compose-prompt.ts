@@ -18,6 +18,8 @@ import {
   type TurboEditStrength,
   usesTurboEditStrengthUi,
 } from '../engine/turbo-edit-strength';
+import { isQwenImage21Model } from '../engine/qwen-image-21-renderer';
+import { composeMovesFromWords } from './compose-picture-words';
 import {
   MAX_INPUT_IMAGE_FILENAMES,
   normalizeInputImageFilenames,
@@ -115,7 +117,8 @@ const COMPOSE_ISOLATE_TRANSFER_PREFIX =
 function withIsolatedSubjectPrefix(
   text: string,
   isolated: boolean | undefined,
-  mode: ComposeMode
+  mode: ComposeMode,
+  poseOnly = false
 ): string {
   if (!isolated || !text) {
     return text;
@@ -125,7 +128,7 @@ function withIsolatedSubjectPrefix(
   }
   const prefix =
     mode === 'modify' ? COMPOSE_ISOLATE_MODIFY_PREFIX : COMPOSE_ISOLATE_TRANSFER_PREFIX;
-  return `${prefix} ${text}`;
+  return `${poseOnly ? prefix.replace('(identity only)', '(pose only)') : prefix} ${text}`;
 }
 
 const MULTI_INPUT_IMAGE_TOKENS = [
@@ -1412,7 +1415,12 @@ export function buildComposeInstruction(input: {
     }
   }
 
-  return withIsolatedSubjectPrefix(text, input.isolatedSubject, input.mode);
+  // Qwen-Image 2.1, and the person comes from another picture: Image 1 is not the identity.
+  const poseOnly =
+    input.mode === 'transfer' &&
+    isQwenImage21Model(input.model) &&
+    composeMovesFromWords(raw, [2, 3, 4]).moves.some(move => move.kind === 'person' && !move.joins);
+  return withIsolatedSubjectPrefix(text, input.isolatedSubject, input.mode, poseOnly);
 }
 
 export function composeFigureCountFromFilenames(

@@ -115,6 +115,7 @@ export async function buildServerQueueRequest(
     explicitNegative: options?.explicitNegative,
     embeddingTokens: shared.sessionEmbeddingTokens,
     turboEditStrength: options?.turboEditStrength ?? shared.turboEditStrength,
+    anotherPictureLeads: options?.anotherPictureLeads,
     settings: { shared, comfyUi: settings.comfyUi },
   });
 

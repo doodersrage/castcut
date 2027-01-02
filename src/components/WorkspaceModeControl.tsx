@@ -73,10 +73,10 @@ export default function WorkspaceModeControl({
   return (
     <div className="space-y-3">
       <div>
-        <p className="type-heading">Workspace</p>
+        <p className="type-heading">{APP_HAS_PLAY ? 'Controls on the page' : 'Workspace'}</p>
         <p className="type-caption mt-1 text-[var(--text-muted)]">
           {DEFAULT_MODE === 'play'
-            ? 'Film for making, Studio for more control — and inside Studio, More tools for specialist tools and workflow graphs. Your film carries across.'
+            ? 'How much each page shows. Every page and tool stays in the top bar and its More menu either way.'
             : 'Make · Control · Build — how much of the app shows in the sidebar and shared controls.'}
         </p>
       </div>
@@ -99,9 +99,11 @@ export default function WorkspaceModeControl({
             >
               <span className="block text-sm font-medium text-[var(--text-primary)]">
                 {option.label}
-                <span className="type-caption ml-2 font-normal text-[var(--text-muted)]">
-                  {option.shortTag}
-                </span>
+                {APP_HAS_PLAY ? null : (
+                  <span className="type-caption ml-2 font-normal text-[var(--text-muted)]">
+                    {option.shortTag}
+                  </span>
+                )}
               </span>
               <span className="type-caption mt-1 block text-[var(--text-muted)]">
                 {option.description}
@@ -112,7 +114,9 @@ export default function WorkspaceModeControl({
       </div>
       {!chosen ? (
         <p className="type-caption text-[var(--text-muted)]">
-          Tip: pick once here — you can change anytime from the sidebar or Profile.
+          {APP_HAS_PLAY
+            ? 'You can change this here at any time.'
+            : 'Tip: pick once here — you can change anytime from the sidebar or Profile.'}
         </p>
       ) : null}
       <Button
@@ -122,7 +126,7 @@ export default function WorkspaceModeControl({
         className="!px-0"
         onClick={() => apply(DEFAULT_MODE)}
       >
-        {DEFAULT_MODE === 'play' ? 'Back to Film (the default)' : 'Reset to Studio'}
+        {DEFAULT_MODE === 'play' ? 'Back to fewer controls (the default)' : 'Reset to Studio'}
       </Button>
     </div>
   );

@@ -13,6 +13,7 @@ import {
   isAggressiveComposeInstruction,
   type ComposeStarterTemplate,
 } from '@/lib/prompt/compose-prompt';
+import { composeAnotherPictureLeads } from '@/lib/prompt/compose-picture-words';
 import {
   formatComposeIdentityLockHint,
   formatKleinEnhancerComposeHint,
@@ -55,6 +56,8 @@ export function useComposeToolOrchestrationPart2(ctx: ComposeToolOrchestrationCo
     cloudComposeModelId,
     autoIsolateAttemptedRef,
     assignFigure,
+    nameForQueue,
+    namesPictures,
   } = ctx;
 
   const identityLock = toolSettings.identityLock === true;
@@ -206,6 +209,29 @@ export function useComposeToolOrchestrationPart2(ctx: ComposeToolOrchestrationCo
     setError,
   ]);
 
+  /**
+   * Every way to queue from this page goes through here (main button, phone bar, pipeline, seed
+   * variants): the checks, then the pictures' names, then `send`.
+   */
+  const queueNamed = async (
+    send: (
+      prompt: string,
+      options: typeof queueImageOptions & { anotherPictureLeads?: true }
+    ) => void
+  ) => {
+    if (!assertReadyToQueue()) return;
+    const prompt = await nameForQueue(output);
+    if (prompt === null) return;
+    const donors = slots.flatMap((slot, index) =>
+      index > 0 && (slot.file || slot.previewUrl) ? [index + 1] : []
+    );
+    const leads = namesPictures && composeAnotherPictureLeads(prompt, donors);
+    send(prompt, {
+      ...queueImageOptions,
+      ...(leads ? { anotherPictureLeads: true as const } : {}),
+    });
+  };
+
   const applyTemplate = useCallback(
     (text: string) => {
       setInstruction(text);
@@ -252,6 +278,7 @@ export function useComposeToolOrchestrationPart2(ctx: ComposeToolOrchestrationCo
     regionalSlots,
     queueImageOptions,
     assertReadyToQueue,
+    queueNamed,
     applyTemplate,
     copyOutput,
     templateGroups,
