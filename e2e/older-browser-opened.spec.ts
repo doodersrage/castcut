@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { e2eApiHeaders, ensureAuthenticated } from './helpers/auth';
-import { closeDaySheets, openDaySlotSheet } from './helpers/day';
+import { closeDaySheets, openDaySlotSheet, openShortSetup } from './helpers/day';
 import { gotoStable } from './helpers/navigation';
 import { dismissBlockingOverlays } from './helpers/overlays';
 import { apiDelete, apiGet, apiPost, apiPut } from './helpers/read-retry';
@@ -15,6 +15,7 @@ import { apiDelete, apiGet, apiPost, apiPut } from './helpers/read-retry';
 
 type Tools = {
   day?: {
+    dayMood?: string;
     slots?: Array<{ id: string; sceneHints?: string }>;
     shortLink?: { scriptId?: string; castId?: string };
   };
@@ -50,8 +51,15 @@ async function writeServer(page: Page, namespace: string, data: unknown): Promis
   expect(response.ok(), `write ${namespace}`).toBe(true);
 }
 
-/** The words of the Short's two cards on the server: on the card, or on its Shot once it has a script. */
-async function onServer(page: Page): Promise<{ morning: string; night: string }> {
+type Short = { morning: string; night: string; mood?: string };
+const OLD: Short = { morning: 'old morning', night: 'old night', mood: 'sport' };
+const NEW: Short = { morning: 'new morning', night: 'new night', mood: 'vacation' };
+
+/**
+ * The Short on the server. Its words are on its Shots once it has a script, and Shots are joined
+ * one by one. Its mood is the Short's own: an older copy that wins brings the old one back.
+ */
+async function onServer(page: Page): Promise<Short> {
   const tools = (await readServer<Settings>(page, 'settings-cache'))?.tools;
   const link = tools?.day?.shortLink;
   const words = (id: string) =>
@@ -63,7 +71,7 @@ async function onServer(page: Page): Promise<{ morning: string; night: string }>
         scene.fromScript?.scriptId === link?.scriptId
     )?.slot?.sceneHints ||
     '';
-  return { morning: words('morning'), night: words('night') };
+  return { morning: words('morning'), night: words('night'), mood: tools?.day?.dayMood };
 }
 
 /** Castcut loaded in a new tab of this profile. */
@@ -73,18 +81,18 @@ async function load(profile: BrowserContext, path: string): Promise<Page> {
   return page;
 }
 
-/** The Short's cards written in this profile, as a person does, and the tab closed once saved. */
-async function write(profile: BrowserContext, admin: Page, said: string): Promise<void> {
+/** The Short changed in this profile, as a person does, and the tab closed once it is sent. */
+async function write(profile: BrowserContext, admin: Page, short: Short): Promise<void> {
   const page = await load(profile, '/day');
   await dismissBlockingOverlays(page);
-  for (const id of ['morning', 'night']) {
+  for (const id of ['morning', 'night'] as const) {
     await openDaySlotSheet(page, id);
-    await page.getByTestId('day-slot-beat').first().fill(`${said} ${id}`);
+    await page.getByTestId('day-slot-beat').first().fill(short[id]);
     await closeDaySheets(page);
   }
-  await expect
-    .poll(() => onServer(admin), SAVED)
-    .toEqual({ morning: `${said} morning`, night: `${said} night` });
+  await openShortSetup(page);
+  await page.getByTestId('day-mood').selectOption(short.mood!);
+  await expect.poll(() => onServer(admin), SAVED).toEqual(short);
   // The Short's script is made after the first edit: that is saved and sent too.
   await page.waitForTimeout(8_000);
   await page.close();
@@ -135,21 +143,18 @@ test('an older browser that only opens Short and Shot leaves the newer work on t
 
     const { profile: older } = await newProfile();
     profiles.push(older);
-    await write(older, admin, 'old');
+    await write(older, admin, OLD);
     await admin.waitForTimeout(MORE_THAN_A_MINUTE);
     const { profile: newer } = await newProfile();
     profiles.push(newer);
-    await write(newer, admin, 'new');
+    await write(newer, admin, NEW);
 
     // The older one is only opened: nothing is clicked or typed.
     for (const path of ['/day', '/scene']) {
       const page = await load(older, path);
       // Past the start, and the push that follows a change.
       await page.waitForTimeout(12_000);
-      expect(await onServer(admin), `after ${path} was opened`).toEqual({
-        morning: 'new morning',
-        night: 'new night',
-      });
+      expect(await onServer(admin), `after ${path} was opened`).toEqual(NEW);
       await page.close();
     }
   } finally {
