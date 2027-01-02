@@ -1808,6 +1808,8 @@ export function sceneWorkingPatch(
   current?: Partial<SceneToolCache>,
   waiting?: WaitingTakeIds
 ): Partial<SceneToolCache> {
+  // None saved (a damaged backup, #782): an empty one, so the page opens.
+  const slot = scene.slot ?? sceneSlotOf([]);
   const shown = keptTakeOf(scene) ?? scene.takes.at(-1);
   // A take left at the adult check comes back on the card, held, and is checked there; one still
   // rendering comes back rendering (its job lands on the card).
@@ -1820,7 +1822,7 @@ export function sceneWorkingPatch(
   const stills: DaySlotStill[] = checking
     ? [
         {
-          slotId: scene.slot.id,
+          slotId: slot.id,
           promptId: checking,
           status: 'running',
           adultHold: 'checking',
@@ -1830,15 +1832,15 @@ export function sceneWorkingPatch(
         },
       ]
     : rendering
-      ? [{ slotId: scene.slot.id, promptId: rendering, status: 'running' }]
+      ? [{ slotId: slot.id, promptId: rendering, status: 'running' }]
       : shown
-        ? [takeAsStill(scene.slot.id, shown)]
+        ? [takeAsStill(slot.id, shown)]
         : [];
   const patch: Partial<SceneToolCache> = {
     activeSceneId: scene.id,
     // Which scene, at which revision and shot, the working copy now holds (revision design, step 1).
     workingBase: sceneWorkingBaseOf(scene),
-    slots: [scene.slot],
+    slots: [slot],
     stills,
     stillsCharacterId: scene.castId,
     partnerStandIn: undefined,
