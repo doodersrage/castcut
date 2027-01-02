@@ -1,1 +1,1 @@
-- Cast: added a closed "Make a still" section on each Cast's Film & media tab and at the bottom of the Cast list (with a Cast picker including None). The old `/character` page keeps working unchanged for now.
+- Cast: "Make a still" is on each Cast's Film & media tab and at the bottom of the Cast list, where you can also choose None. The Character stills page still works.
