@@ -30,6 +30,8 @@ import { useSystemTrayState } from '@/hooks/useSystemTrayState';
 import { loadComfyGallery } from '@/lib/gallery/comfyui-gallery';
 import { galleryCardCaption } from '@/lib/gallery/card-caption';
 import { estimateQueueEta, formatEta } from '@/lib/queue/eta';
+import { flushHeldBestJobs } from '@/lib/queue/flush-held-best';
+import { isComfyQueueIdle } from '@/lib/queue/held-max-queue';
 import { openSystemTrayPanel, systemTrayPanelCanOpen } from '@/lib/app/system-tray-panel';
 import {
   appStatusHealth,
@@ -275,6 +277,20 @@ export default function AppStatusLine({
       window.removeEventListener('focus', onFocus);
     };
   }, []);
+
+  // One global auto-flush for held Best jobs across every page (desk and phone, #1130).
+  // Reuses the shared health poll above; flushHeldBestJobs locks across open tabs.
+  useEffect(() => {
+    if (
+      !health?.comfyOk ||
+      !queueHealth?.ok ||
+      !isComfyQueueIdle(queueHealth) ||
+      heldJobs.length === 0
+    ) {
+      return;
+    }
+    void flushHeldBestJobs(heldJobs);
+  }, [health, queueHealth, heldJobs]);
 
   // A rough time left, only where the jobs data has one: this browser's renders, timed against
   // how long recent ones took (never a guess from no history), as the jobs chip showed it.

@@ -51,13 +51,18 @@ export default function MobileQueueTool() {
   const [previews, setPreviews] = useState(0);
   const [polling, setPolling] = useState(false);
   const [heldStatus, setHeldStatus] = useState<string | null>(null);
+  const [heldStatusError, setHeldStatusError] = useState(false);
   const heldJobs = useHeldMaxJobs();
 
   const refresh = useCallback(() => {
     setEntries(loadComfyGallery());
   }, []);
+  const reportHeldStatus = useCallback((message: string | null, isError = false) => {
+    setHeldStatus(message);
+    setHeldStatusError(isError);
+  }, []);
   const { holdMaxUntilIdle, flushing, toggleHoldMax, flushHeldJobs } = useHeldBestJobsActions({
-    onStatus: setHeldStatus,
+    onStatus: reportHeldStatus,
     onFlushed: refresh,
   });
 
@@ -190,7 +195,11 @@ export default function MobileQueueTool() {
         showCount
         onlyToggleWhenIdle
       />
-      {heldStatus ? <p className="text-xs ui-status-success">{heldStatus}</p> : null}
+      {heldStatus ? (
+        <p className={`text-xs ${heldStatusError ? 'ui-status-danger' : 'ui-status-success'}`}>
+          {heldStatus}
+        </p>
+      ) : null}
 
       <ServerJobsPageSection />
 

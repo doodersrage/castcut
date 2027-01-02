@@ -14,7 +14,6 @@ import {
 } from '@/lib/gallery/comfyui-gallery';
 import { scheduleComfyGalleryPoll } from '@/lib/gallery/comfyui-gallery-poller';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
-import { isComfyQueueIdle } from '@/lib/queue/held-max-queue';
 import { useHeldMaxJobs } from '@/hooks/useHeldMaxJobs';
 import { loadSettingsCache } from '@/lib/settings/cache';
 import { formatPoolQueueStrip, summarizePoolQueueDepth } from '@/lib/comfyui/host-ready';
@@ -46,12 +45,17 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
   const [poolEndpoints, setPoolEndpoints] = useState<PoolHealthEndpoint[]>([]);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState(false);
   const [galleryRevision, setGalleryRevision] = useState(0);
   const heldJobs = useHeldMaxJobs();
+  const reportStatus = useCallback((message: string | null, isError = false) => {
+    setStatus(message);
+    setStatusError(isError);
+  }, []);
   // Stable SSR/client first paint — hydrate hold flag + gallery after mount.
   const { holdMaxUntilIdle, setHoldMaxUntilIdle, flushing, toggleHoldMax, flushHeldJobs } =
     useHeldBestJobsActions({
-      onStatus: setStatus,
+      onStatus: reportStatus,
       onFlushed: () => setGalleryRevision(value => value + 1),
     });
   const [localJobs, setLocalJobs] = useState<ComfyGalleryEntry[]>([]);
@@ -116,13 +120,6 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
     () => localJobs.filter(entry => entry.status === 'running'),
     [localJobs]
   );
-
-  useEffect(() => {
-    if (!health?.ok || !isComfyQueueIdle(health) || heldJobs.length === 0) {
-      return;
-    }
-    void flushHeldJobs(heldJobs);
-  }, [health, heldJobs, flushHeldJobs]);
 
   async function refreshPendingJobs() {
     setStatus(null);
@@ -228,7 +225,11 @@ export default function QueueOrchestrationPanel(props: { compact?: boolean }) {
         ) : null}
       </ToolActionRow>
 
-      {status ? <p className="mt-3 text-xs ui-status-success">{status}</p> : null}
+      {status ? (
+        <p className={`mt-3 text-xs ${statusError ? 'ui-status-danger' : 'ui-status-success'}`}>
+          {status}
+        </p>
+      ) : null}
     </section>
   );
 }
