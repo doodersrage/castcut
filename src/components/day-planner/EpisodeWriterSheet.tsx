@@ -591,9 +591,13 @@ export default function EpisodeWriterSheet({
 
             testId="episode-write-outline"
             onClick={async () => {
-              const question = outline ? newOutlineQuestion(written.length) : null;
-              if (question && !(await confirmLoss(question))) return;
-              void writeOutline();
+              try {
+                const question = outline ? newOutlineQuestion(written.length) : null;
+                if (question && !(await confirmLoss(question))) return;
+                void writeOutline();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Could not start the outline.');
+              }
             }}
           >
             {outline ? 'Write a new outline' : 'Write the outline'}
@@ -663,17 +667,27 @@ export default function EpisodeWriterSheet({
                       }
 
                       onClick={async () => {
-                        const question = takeOutSceneQuestion(index, scene.heading, written.length);
-                        if (!(await confirmLoss(question))) return;
-                        setOutline(current =>
-                          current
-                            ? {
-                                ...current,
-                                scenes: current.scenes.filter((_, i) => i !== index),
-                              }
-                            : current
-                        );
-                        setWritten(list => list.slice(0, index));
+                        try {
+                          const question = takeOutSceneQuestion(
+                            index,
+                            scene.heading,
+                            written.length
+                          );
+                          if (!(await confirmLoss(question))) return;
+                          setOutline(current =>
+                            current
+                              ? {
+                                  ...current,
+                                  scenes: current.scenes.filter((_, i) => i !== index),
+                                }
+                              : current
+                          );
+                          setWritten(list => list.slice(0, index));
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Could not remove that scene.'
+                          );
+                        }
                       }}
                     />
                   </div>

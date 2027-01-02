@@ -1,7 +1,7 @@
 'use client';
 
 import { useAdvancedChecksLink } from '@/components/day-planner/useAdvancedChecksLink';
-import { DangerAction } from '@/components/ui/clickables';
+import { DangerAction, StepOrMain } from '@/components/ui/clickables';
 import { shotDeletePromptText } from '@/lib/day/shot-loss';
 import { bestEngineSwitchPath } from '@/lib/app/ui-labels';
 import ShotNeighboursStrip from '@/components/day-planner/ShotNeighboursStrip';
@@ -316,15 +316,21 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                 })}
               />
             ) : null}
-            <Button
+            <StepOrMain
+              main={solid('new-shot') === 'primary'}
               size="sm"
-              variant={solid('new-shot')}
-              disabled={!character || rendering}
-              data-testid="scene-new"
+              disabledReason={
+                !character
+                  ? 'Pick a Cast lead first.'
+                  : rendering
+                    ? 'Wait for the current render to finish.'
+                    : null
+              }
+              testId="scene-new"
               onClick={newScene}
             >
               New shot
-            </Button>
+            </StepOrMain>
           </div>
           {!active ? (
             <p className="type-caption mt-2 text-[var(--text-muted)]" data-testid="scene-empty">
@@ -381,6 +387,11 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                             aria-checked={timeOfDay === part}
                             data-active={timeOfDay === part ? 'true' : 'false'}
                             disabled={busy || inFlight}
+                            title={
+                              busy || inFlight
+                                ? 'Wait for the current render to finish.'
+                                : undefined
+                            }
                             data-testid={`scene-time-${part}`}
                             onClick={() => setTimeOfDay(part)}
                           >
@@ -687,9 +698,18 @@ export default function SceneToolSections({ vm, page, runner }: Props) {
                           : 'Animate the kept take first — the new shot starts where its clip ends.'
                       }
                       onClick={() => {
-                        void page.continueScene().then(error => {
-                          if (error) page.setNote(error);
-                        });
+                        void page
+                          .continueScene()
+                          .then(error => {
+                            if (error) page.setNote(error);
+                          })
+                          .catch(error =>
+                            page.setNote(
+                              error instanceof Error
+                                ? error.message
+                                : 'Could not continue the shot.'
+                            )
+                          );
                       }}
                     >
                       Continue shot

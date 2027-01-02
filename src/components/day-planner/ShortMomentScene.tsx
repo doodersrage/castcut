@@ -430,6 +430,11 @@ function RulesReplan({ moment }: { moment: ShortMoment }) {
           setError(null);
           void planShortMomentWithLlm({ scriptId, sceneId: moment.sceneId, adultAllowed })
             .then(setError)
+            .catch(err =>
+              setError(
+                err instanceof Error ? err.message : 'Could not plan the moment with the LLM.'
+              )
+            )
             .finally(() => setBusy(false));
         }}
       />

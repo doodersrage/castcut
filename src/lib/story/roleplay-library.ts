@@ -857,7 +857,7 @@ export function castOfStorySession(sessionId: string): CharacterRecord | undefin
   return owners.find(cast => !cast.id.startsWith('char-rp-')) ?? owners[0];
 }
 
-function castOfStoryWasRemoved(sessionId: string): boolean {
+export function castOfStoryWasRemoved(sessionId: string): boolean {
   return castSyncSnapshot().characterRemovedIds.some(
     id => roleplaySessionIdForCast(id) === sessionId
   );

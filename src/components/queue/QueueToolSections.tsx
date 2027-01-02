@@ -29,6 +29,7 @@ import { APP_HAS_PLAY, appHasRoute } from '@/lib/app/profile';
 import { galleryFailureSummary } from '@/lib/gallery/failure-summary';
 import { engineFamilyLabel } from '@/lib/model/files';
 import { confirmAction } from '@/components/ui/ConfirmDialog';
+import { pushAppToast } from '@/lib/app/toast';
 import { ServerJobsPageSection } from '@/components/system-tray/ServerJobsSection';
 
 // Prompt Studio has these on its Dashboard. Held Best jobs start only where this panel is.
@@ -207,15 +208,25 @@ export default function QueueToolSections({
                           className="shrink-0"
                           data-testid="queue-cancel-batch"
                           onClick={async () => {
-                            if (
-                              await confirmAction({
-                                title: `Cancel all ${group.entries.length} jobs in this batch?`,
-                                confirmLabel: 'Cancel batch',
-                                cancelLabel: 'Keep them',
+                            try {
+                              if (
+                                await confirmAction({
+                                  title: `Cancel all ${group.entries.length} jobs in this batch?`,
+                                  confirmLabel: 'Cancel batch',
+                                  cancelLabel: 'Keep them',
+                                  tone: 'danger',
+                                })
+                              ) {
+                                await cancelBatch(group.entries);
+                              }
+                            } catch (err) {
+                              pushAppToast({
                                 tone: 'danger',
-                              })
-                            ) {
-                              void cancelBatch(group.entries);
+                                text:
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not cancel the batch.',
+                              });
                             }
                           }}
                         >

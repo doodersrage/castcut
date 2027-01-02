@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  describePageRunFallbacks,
+  readCastcutFallbackSnapshot,
+  withinFallbackTimeout,
+} from '@/lib/castcut/page-run-fallbacks';
 import { isOversizedRunBundleMessage } from '@/lib/day/run-bundle-size';
 import {
   claimRunLock,
@@ -648,6 +653,8 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
       return;
     }
     setLooping(true);
+    // Start reading fallback counts without holding up the run (#606).
+    const fallbacksBeforePromise = readCastcutFallbackSnapshot();
     // Renewed while it renders; a tab that dies lets it go stale (RUN_LOCK_FRESH_MS, and the
     // server's lease RUN_LEASE_FRESH_MS). A lease taken over meanwhile (this one stalled past it)
     // stops this loop: the other renderer has the run.
@@ -715,7 +722,25 @@ export function useSceneRun(vm: DayEngineView, page: ScenePage) {
                 : run.animatePreviews
                   ? 'every preview in it has been animated'
                   : 'every shot in it has had its take';
-          save(withRunLog({ ...run, state: 'done' }, { at: Date.now(), event: 'done', detail }));
+          const [fallbacksBefore, fallbacksAfter] = await Promise.all([
+            withinFallbackTimeout(fallbacksBeforePromise),
+            readCastcutFallbackSnapshot(),
+          ]);
+          const latest = runRef.current;
+          if (!latest || latest.id !== run.id || latest.state !== 'running') {
+            return;
+          }
+          const fallbackLine = describePageRunFallbacks(fallbacksBefore, fallbacksAfter);
+          save(
+            withRunLog(
+              { ...latest, state: 'done' },
+              {
+                at: Date.now(),
+                event: 'done',
+                detail: fallbackLine ? `${detail} — ${fallbackLine}` : detail,
+              }
+            )
+          );
           return;
         }
         const sceneId = step.sceneId;

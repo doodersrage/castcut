@@ -45,7 +45,7 @@ import {
   type TakeUncheckedCheck,
 } from '@/lib/gallery/play-checks';
 import { slotRerollsUsed } from '@/lib/play/slot-quality';
-import { readServerMarks } from './run-checks-server';
+import { readServerMarks, roomScriptsOf } from './run-checks-server';
 import {
   checkPoseOnServer,
   serverPoseCheckTools,
@@ -128,6 +128,8 @@ export type RunRecheckDeps = {
   /** A vision model is there to look. */
   visionReady: () => Promise<boolean>;
   checks: RecheckChecks;
+  /** The run's scripts, for the same-room check (roomReferenceOf). */
+  roomScript?: Parameters<typeof roomReferenceFor>[2];
   comfyUrl?: string;
   now?: () => number;
 };
@@ -169,6 +171,8 @@ export async function recheckTake(input: {
   state: ServerRunState;
   checks: RecheckChecks;
   now: number;
+  /** The run's scripts, for the same-room check (roomReferenceOf). */
+  roomScript?: RunRecheckDeps['roomScript'];
 }): Promise<TakeRecheck> {
   const { entry, state, checks, now } = input;
   const kinds = new Set(input.pending.map(item => item.check));
@@ -179,7 +183,7 @@ export async function recheckTake(input: {
   const noReport = 'what it was checked against wasn’t kept';
 
   if (kinds.has('room')) {
-    const reference = roomReferenceFor(state.sceneTool, entry.sceneId)?.trim();
+    const reference = roomReferenceFor(state.sceneTool, entry.sceneId, input.roomScript)?.trim();
     if (!reference || reference === entry.imageUrl) {
       fail('room', 'other', 'no room of its scene to compare it with');
     } else {
@@ -421,7 +425,14 @@ async function recheckPass(deps: RunRecheckDeps): Promise<'done' | 'waiting' | '
       continue;
     }
     state.sceneTool = raw.sceneTool!;
-    const result = await recheckTake({ entry, pending, state, checks: deps.checks, now: now() });
+    const result = await recheckTake({
+      entry,
+      pending,
+      state,
+      checks: deps.checks,
+      now: now(),
+      roomScript: deps.roomScript,
+    });
     // The LLM busy again: tried later (three times at most), the rest of it now.
     const tries = (entry.tries ?? 0) + 1;
     const retry = result.failed.filter(
@@ -644,6 +655,7 @@ export function serverRecheckDeps(input: {
       writeSceneRun(scope, patch.run);
     },
     isRendering: input.isRendering,
+    roomScript: roomScriptsOf(scope),
     llmBusy: isLlmBusy,
     llmOn: () => Boolean(shared) && resolveRequestLlmEnabled(llm),
     visionReady: async () => Boolean(await resolveVisionModel(llm)),

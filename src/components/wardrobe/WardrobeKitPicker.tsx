@@ -6,6 +6,7 @@ import ClothingTile, { CLOTHING_STRIP_CLASS } from '@/components/wardrobe/Clothi
 import WardrobeKitBrowser from '@/components/wardrobe/WardrobeKitBrowser';
 import WearingCard from '@/components/wardrobe/WearingCard';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import UiIcon from '@/components/ui/UiIcon';
 import type { FittingSwipeKit } from '@/lib/fitting/room';
@@ -230,11 +231,10 @@ export default function WardrobeKitPicker({
           />
         </div>
         {toolbarExtra ? <div className="order-last col-span-2 flex">{toolbarExtra}</div> : null}
-        <Button
-          variant="secondary"
-          disabled={disabled}
+        <StepButton
+          disabledReason={disabled ? 'Wait for the current step to finish.' : null}
           onClick={openBrowser}
-          data-testid={testId ? `${testId}-browse` : undefined}
+          testId={testId ? `${testId}-browse` : undefined}
           className="shrink-0"
         >
           {/* Preflight makes SVGs block-level; keep the icon on the label's line. */}
@@ -242,7 +242,7 @@ export default function WardrobeKitPicker({
             <UiIcon name="grid" size={14} />
             Browse
           </span>
-        </Button>
+        </StepButton>
       </div>
 
       <div ref={stripRef} className={CLOTHING_STRIP_CLASS}>

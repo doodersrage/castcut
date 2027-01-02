@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { EmptyState } from '@/components/ui/ViewState';
 import { createTrainJob, upsertTrainJob } from '@/lib/lora/train-job';
 import {
@@ -79,15 +80,14 @@ export function LoraTrainPanelJobsList({
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {job.status !== 'completed' || !job.loraLibraryId ? (
-                    <Button
+                    <StepButton
                       type="button"
-                      variant="secondary"
                       size="sm"
-                      disabled={busy}
+                      disabledReason={busy ? 'Wait for the current step to finish.' : null}
                       onClick={() => markManualComplete(job)}
                     >
                       Register LoRA
-                    </Button>
+                    </StepButton>
                   ) : null}
                 </div>
               </div>

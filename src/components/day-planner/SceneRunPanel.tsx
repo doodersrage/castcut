@@ -12,6 +12,7 @@ import { useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Choice, DangerAction, StepButton } from '@/components/ui/clickables';
 import { confirmLoss } from '@/components/ui/confirm-loss';
+import { pushAppToast } from '@/lib/app/toast';
 import { shotRunDiscardQuestion } from '@/lib/day/shot-loss';
 import { ToolSection } from '@/components/ui/ToolPageShell';
 import { EPISODE_REDO_MAX } from '@/lib/day/episode-run';
@@ -680,9 +681,16 @@ export default function SceneRunPanel({
             busy={disabled && run.state !== 'running'}
             testId="scene-run-discard"
             onClick={() =>
-              void confirmLoss(shotRunDiscardQuestion(run.items.length)).then(ok => {
-                if (ok) onChange(null);
-              })
+              void confirmLoss(shotRunDiscardQuestion(run.items.length))
+                .then(ok => {
+                  if (ok) onChange(null);
+                })
+                .catch(error =>
+                  pushAppToast({
+                    tone: 'danger',
+                    text: error instanceof Error ? error.message : 'Could not discard the run.',
+                  })
+                )
             }
           >
             Discard run

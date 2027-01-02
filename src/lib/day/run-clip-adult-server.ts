@@ -15,6 +15,7 @@ import {
   sha256Hex,
 } from '../adult/nudity-classifier-server';
 import { ADULT_REGISTER_UNREADABLE } from '../gallery/adult-check';
+import { adultHeldIndexFor } from '../gallery/adult-held-server';
 import {
   adultHeldIndexForUser,
   adultJobSources,
@@ -52,6 +53,23 @@ export function serverStillHold(
   } catch (error) {
     reportAdultRegisterUnreadable(error, 'a run animating a still');
     return { state: 'pending', unreadable: true };
+  }
+}
+
+/**
+ * A run waits for this still's check: it is put to the server's own release step, as a way out that
+ * meets it does (adult-held-server.ts). Reading the hold alone (serverStillHold) asks nothing, so a
+ * still could wait for a check nobody had asked for. Lets nothing go itself: the run reads the hold
+ * again before it animates. Never throws.
+ */
+export function askServerStillCheck(
+  owner: string | null,
+  still: { promptId?: string; url?: string }
+): void {
+  try {
+    adultHeldIndexFor(owner).marks?.(still);
+  } catch (error) {
+    console.error('[run-clip-adult] a still was not put to its check:', error);
   }
 }
 

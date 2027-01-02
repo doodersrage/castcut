@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState, type UIEvent } from 'react';
 import Dialog from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
+import { StepButton } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import UiIcon from '@/components/ui/UiIcon';
 import type { FittingSwipeKit } from '@/lib/fitting/room';
@@ -221,10 +222,9 @@ function WardrobeKitBrowserDialog({
         )}
         {hiddenCount > 0 ? (
           <div className="mt-4 flex justify-center">
-            <Button
+            <StepButton
               size="sm"
-              variant="secondary"
-              disabled={disabled}
+              disabledReason={disabled ? 'Wait for the current step to finish.' : null}
               onClick={() =>
                 setVisibleCount(previous =>
                   Math.min(matches.length, previous + WARDROBE_KIT_BROWSER_PAGE)
@@ -232,7 +232,7 @@ function WardrobeKitBrowserDialog({
               }
             >
               Load {Math.min(WARDROBE_KIT_BROWSER_PAGE, hiddenCount)} more
-            </Button>
+            </StepButton>
           </div>
         ) : null}
       </div>

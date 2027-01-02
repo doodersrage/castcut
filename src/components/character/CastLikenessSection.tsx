@@ -237,9 +237,17 @@ export default function CastLikenessSection({
               label={comparing ? 'Comparing plates…' : "Compare the looks' plates"}
               loading={comparing}
               onClick={() => {
+                setNote(null);
                 setComparing(true);
                 void compareLookPlates(character)
                   .then(setPlates)
+                  .catch(error =>
+                    setNote(
+                      error instanceof Error
+                        ? error.message
+                        : "Could not compare the looks' plates."
+                    )
+                  )
                   .finally(() => setComparing(false));
               }}
             />

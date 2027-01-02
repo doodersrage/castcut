@@ -1,0 +1,1 @@
+- About thirty buttons and file pickers that did nothing when something went wrong now say so, in Setup, Gallery, Cast, Short, Script, Shot, Story, Queue, Cut, Outfit, Capture on the phone, and Profile. What you typed stays.

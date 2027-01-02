@@ -137,10 +137,16 @@ export default function ProfileSecurityPanel() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ label: newKeyLabel || 'API key' }),
               })
-                .then(response => response.json())
+                .then(response => {
+                  if (!response.ok) throw new Error('request failed');
+                  return response.json();
+                })
                 .then((data: { token?: string }) => {
                   setCreatedToken(data.token ?? null);
                   void refresh();
+                })
+                .catch(() => {
+                  setStatus('Could not create the API key. Try again.');
                 })
             }
           >
@@ -165,20 +171,25 @@ export default function ProfileSecurityPanel() {
                 // Asks via confirmLoss naming the key label and prefix.
                 confirm={null}
                 onClick={async () => {
-                  const ok = await confirmLoss({
-                    what: 'Revoke',
-                    lost: [`the API key “${key.label} · ${key.prefix}…”`],
-                    kept: 'Anything using this key stops working right away. The token was shown only once and cannot be restored.',
-                    confirmLabel: 'Revoke key',
-                    testId: 'api-key-revoke-question',
-                  });
-                  if (!ok) return;
-                  await fetch('/api/auth/api-keys', {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ keyId: key.id }),
-                  });
-                  await refresh();
+                  try {
+                    const ok = await confirmLoss({
+                      what: 'Revoke',
+                      lost: [`the API key “${key.label} · ${key.prefix}…”`],
+                      kept: 'Anything using this key stops working right away. The token was shown only once and cannot be restored.',
+                      confirmLabel: 'Revoke key',
+                      testId: 'api-key-revoke-question',
+                    });
+                    if (!ok) return;
+                    const response = await fetch('/api/auth/api-keys', {
+                      method: 'DELETE',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ keyId: key.id }),
+                    });
+                    if (!response.ok) throw new Error('request failed');
+                    await refresh();
+                  } catch {
+                    setStatus('Could not revoke that API key. Try again.');
+                  }
                 }}
               >
                 Revoke
@@ -204,7 +215,14 @@ export default function ProfileSecurityPanel() {
                   method: 'DELETE',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ all: true }),
-                }).then(() => refresh())
+                })
+                  .then(response => {
+                    if (!response.ok) throw new Error('request failed');
+                    return refresh();
+                  })
+                  .catch(() => {
+                    setStatus('Could not sign out other sessions. Try again.');
+                  })
               }
             >
               Sign out all others
@@ -233,7 +251,14 @@ export default function ProfileSecurityPanel() {
                       method: 'DELETE',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ sessionId: session.id }),
-                    }).then(() => refresh())
+                    })
+                      .then(response => {
+                        if (!response.ok) throw new Error('request failed');
+                        return refresh();
+                      })
+                      .catch(() => {
+                        setStatus('Could not revoke that session. Try again.');
+                      })
                   }
                 >
                   Revoke
@@ -268,12 +293,18 @@ export default function ProfileSecurityPanel() {
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ action: 'begin-setup' }),
                 })
-                  .then(response => response.json())
+                  .then(response => {
+                    if (!response.ok) throw new Error('request failed');
+                    return response.json();
+                  })
                   .then((data: { secret?: string; uri?: string }) =>
                     setTotpSetup(
                       data.secret && data.uri ? { secret: data.secret, uri: data.uri } : null
                     )
                   )
+                  .catch(() => {
+                    setStatus('Could not start two-step sign-in setup. Try again.');
+                  })
               }
             >
               Begin setup

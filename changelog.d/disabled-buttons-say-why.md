@@ -1,0 +1,1 @@
+- Buttons that are greyed out now say why on hover, keyboard focus or tap, in Script, Shot, Story, Cut, Cast, Outfit, Gallery and Settings ("Write what to change first.", "Pick a script first."). In Short's card menu the reason shows on hover only.

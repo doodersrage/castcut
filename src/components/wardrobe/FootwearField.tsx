@@ -6,6 +6,7 @@ import FootwearEditorSheet, {
 } from '@/components/wardrobe/FootwearEditorSheet';
 import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { pushAppToast } from '@/lib/app/toast';
 import { ChipButton, FieldLabel, SelectInput, TextInput } from '@/components/ui/Field';
@@ -213,15 +214,14 @@ export default function FootwearField({
               </SelectInput>
               {/* The strip shows a handful at a time; Browse shows them all, searchable — as the
                   clothing kits have. */}
-              <Button
+              <StepButton
                 size="sm"
-                variant="secondary"
-                disabled={busy}
-                data-testid={`${testIdPrefix}-footwear-browse`}
+                disabledReason={busy ? 'Wait for the current step to finish.' : null}
+                testId={`${testIdPrefix}-footwear-browse`}
                 onClick={() => setBrowse('kits')}
               >
                 Browse
-              </Button>
+              </StepButton>
               {canEdit && kit && !ownPhoto ? (
                 <Button
                   size="sm"
@@ -408,15 +408,12 @@ export default function FootwearField({
                 <p className="type-caption text-[var(--text-muted)]">
                   Saved shoes · {savedShoes.length}
                 </p>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  data-testid={`${testIdPrefix}-footwear-browse-saved`}
+                <CardAction
+                  label="Browse"
+                  disabledReason={busy ? 'Wait for the current step to finish.' : null}
+                  testId={`${testIdPrefix}-footwear-browse-saved`}
                   onClick={() => setBrowse('saved')}
-                >
-                  Browse
-                </Button>
+                />
               </div>
               <WardrobeKitBrowser
                 open={browse === 'saved'}
