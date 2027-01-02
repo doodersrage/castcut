@@ -26,3 +26,18 @@ it('Prompt Studio: the same levels, the same words, the worded Alerts button', a
   assert.match(bell, />Alerts</);
   assert.doesNotMatch(bell, /<svg/);
 });
+
+it('Prompt Studio keeps its Dashboard: the page, its link, a pin and where sign-in lands', async () => {
+  const { appHasRoute } = await import('./profile');
+  const { flattenAppNavLinks } = await import('./nav-catalog');
+  const { resolveLandingRoute } = await import('./last-tool-route');
+  const { isMovedDashboard, movedHref } = await import('./moved-routes');
+  assert.equal(appHasRoute('/dashboard'), true);
+  assert.equal(
+    flattenAppNavLinks().some(link => link.href === '/dashboard'),
+    true
+  );
+  assert.equal(resolveLandingRoute({}), '/dashboard');
+  assert.equal(isMovedDashboard('/dashboard'), false);
+  assert.equal(movedHref('/dashboard'), '/dashboard');
+});

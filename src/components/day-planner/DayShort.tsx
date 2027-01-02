@@ -203,7 +203,7 @@ export function useDayShort(input: {
         return;
       }
       setError(null);
-      updateDay({ shortLink: result.link satisfies DayShortLink });
+      updateDay({ ...result.stills, shortLink: result.link satisfies DayShortLink });
       if (result.runId) {
         // Its run renders here (ShortRun): started by ?start=, as on Scene.
         const url = new URL(window.location.href);

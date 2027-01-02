@@ -1,0 +1,1 @@
+- Shot: when you choose between two versions, you also see what the script says now, where it says something else.

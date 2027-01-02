@@ -313,13 +313,11 @@ Jump to: [Prompt generation](#prompt-generation) · [Scene tools](#scene-tools) 
 - **Gallery group management** — Groups rail plus rename/delete for custom groups
 - **Semantic search inline** — Match chip sits next to gallery search (non-lean)
 - **First-success tray nudge** — first lean-mode completed render uses notification + celebrate even when toasts are muted
-- **Visual polish** — restrained button/chip motion (no lift/glow), solid docks instead of stacked glass bars, quieter gallery overlays and menu labels, ToolBadge without pill chrome, Settings jump via select. Default (comfortable) density tightened toward studio tooling; Film active steps use real accent tokens; Dashboard elevates Film as the primary path when not resuming a draft.
+- **Visual polish** — restrained button/chip motion (no lift/glow), solid docks instead of stacked glass bars, quieter gallery overlays and menu labels, ToolBadge without pill chrome, Settings jump via select. Default (comfortable) density tightened toward studio tooling; Film active steps use real accent tokens.
 - **First-run queue deep link** — post-Heal checklist and `/?source=random&autogen=1&autoqueue=1` auto-generate + queue a random scene
-- **Dashboard output actions** — Re-queue, Refine, Story, Edit, Hints on recent stills
 - **Command palette context** — active project, recent gallery outputs, Heal & ready action
 - **Mobile gallery filters** — layout/density/rating as selects on narrow viewports
-- **Home dashboard** — pending ComfyUI jobs, recent outputs, and active project on `/dashboard`
-- **Onboarding checklist** — Dashboard getting-started steps
+- **Film has the numbers and the setup** — **Get set up** (Heal & ready, Download models) until setup is finished, the last draft from another tool, and a closed **Film numbers & Gallery overview**; the queue controls are on `/queue`, and `/dashboard` opens Film
 - **Command palette** — `Ctrl+K` / `⌘K` quick navigation across tools
 - **Keyboard shortcuts** — Ctrl+Enter generate, Ctrl+Shift+C copy pair, Ctrl+Shift+G queue ComfyUI; `/` focuses scene preset search
 - **Keyboard shortcut editor** — customize bindings on Profile

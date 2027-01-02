@@ -243,7 +243,7 @@ subject.
 
 | Symptom | Fix |
 | --- | --- |
-| Dashboard stall at **Outfit** | Open Outfit from stall CTA; Keep a try-on plate |
+| Film's numbers say **Stalled at Outfit** | Press **Continue Outfit** there; Keep a try-on plate |
 | Stall at **Cut** | Complete Short stills or Story scenes; open the **Cut** tab |
 | **Cut film** disabled | Every shot is left out, or none has finished — tick a source under *What's in it* |
 | Metrics empty | Start Film (`/play`); metrics update on Film start / first cut |

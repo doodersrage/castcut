@@ -55,8 +55,7 @@ export function useDayOpenAsScene(input: {
         if (activeNow && activeNow !== castId) return;
         if (checked.asked) day = loadDayBoard();
         // The board's latest edit into its short first, so the Scene opens as the card reads now.
-        // A run in flight causes saveDayAsShort to return an error — ignore it on Open as Shot so
-        // the moment still opens (#962; missing/unloaded scripts were already handled above).
+        // (A missing or unloaded script was already handled above, #962.)
         const saved = saveDayAsShort({
           day,
           castId,
@@ -64,9 +63,19 @@ export function useDayOpenAsScene(input: {
           link,
           ...(checked.linkGone ? { linkGone: true } : {}),
         });
+        // An empty board or a run in flight: the moment still opens. Any other error: its Shot would
+        // open without the card's last words.
+        if ('error' in saved && !/^(Nothing to make|A run is) /.test(saved.error)) {
+          setError(saved.error);
+          return;
+        }
         if (!('error' in saved) && saved.link.scriptId !== link.scriptId) {
           saveToolSettings('day', { shortLink: saved.link });
           day = { ...day, shortLink: saved.link };
+        }
+        if ('link' in saved && saved.stills) {
+          saveToolSettings('day', saved.stills);
+          day = { ...day, ...saved.stills };
         }
         const scenes = normalizeSavedScenes(
           loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes

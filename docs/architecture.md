@@ -125,7 +125,7 @@ Enabled when `PROMPT_AUTH_ENABLED=true` or leftover `users.json` / imported user
 Roles (`src/lib/auth/types.ts`): `admin` | `user` | `viewer`.
 
 - **admin** — all features
-- **viewer** — `dashboard`, `gallery`, `studio` only
+- **viewer** — `dashboard`, `gallery`, `studio` only (Castcut has only the Gallery of these; the other two are Prompt Studio's pages)
 - **user** — all features minus personal + group `blockedFeatures`
 
 Feature IDs and page/API maps: `src/lib/auth/features.ts` (e.g. `/` → `generate`, `/api/comfyui` → `comfyui-api`, LLM routes → `llm-api`).

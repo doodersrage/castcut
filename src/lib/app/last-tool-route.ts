@@ -1,19 +1,11 @@
 import { isMissingNsfwGeneratorHref } from '../adult/nsfw-generator-plugin';
-import { featureForPath, type AppFeatureId } from '../auth/features';
+import type { AppFeatureId } from '../auth/features';
 import { readBrowserString, writeBrowserString } from '../storage/browser-storage';
+import { LANDING_PAGES, movedHref, routeAllowedForFeatures } from './moved-routes';
 
 const KEY = 'comfy-last-tool-route-v1';
 
 const BLOCKED_PREFIXES = ['/login', '/forbidden', '/api'];
-
-const FALLBACK_LANDING_CANDIDATES = [
-  '/dashboard',
-  '/',
-  '/gallery',
-  '/queue',
-  '/profile',
-  '/settings',
-] as const;
 
 /** The address as a page of this app, resolved as a browser does, or null. */
 function pageHere(href: string): string | null {
@@ -33,17 +25,6 @@ function pageHere(href: string): string | null {
   return `${path}${url.search}${url.hash}`;
 }
 
-function routeAllowedForFeatures(href: string, allowed: AppFeatureId[] | 'all'): boolean {
-  const feature = featureForPath(href.split(/[?#]/)[0] || '/');
-  if (!feature) {
-    return true;
-  }
-  if (allowed === 'all') {
-    return true;
-  }
-  return allowed.includes(feature);
-}
-
 /** Whether a deep link is allowed for the user's feature set (nav, onboarding, palette). */
 export function isRouteAllowedForFeatures(href: string, allowed: AppFeatureId[] | 'all'): boolean {
   return routeAllowedForFeatures(href, allowed);
@@ -59,10 +40,11 @@ export function resolveLandingRoute(input: {
   allowedFeatures?: AppFeatureId[] | 'all' | null;
 }): string {
   const allowed = input.allowedFeatures ?? 'all';
-  const candidates = [input.explicitNext, input.remembered, ...FALLBACK_LANDING_CANDIDATES];
+  const candidates = [input.explicitNext, input.remembered, ...LANDING_PAGES];
 
   for (const candidate of candidates) {
-    const href = pageHere(candidate?.trim() ?? '');
+    const page = pageHere(candidate?.trim() ?? '');
+    const href = page && movedHref(page);
     if (!href || isMissingNsfwGeneratorHref(href)) {
       continue;
     }
@@ -103,7 +85,8 @@ export function loadLastToolRoute(): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  return pageHere(readBrowserString(KEY)?.trim() ?? '');
+  const page = pageHere(readBrowserString(KEY)?.trim() ?? '');
+  return page && movedHref(page);
 }
 
 export function clearLastToolRoute(): void {

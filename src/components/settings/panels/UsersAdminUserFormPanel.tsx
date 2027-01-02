@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { DangerAction, StepButton } from '@/components/ui/clickables';
 import { TextInput } from '@/components/ui/Field';
 import FeaturePicker from '@/components/settings/panels/FeaturePicker';
+import { appHasRoute } from '@/lib/app/profile';
 import type { UserFormState } from '@/hooks/useUsersAdminState';
 
 export type UsersAdminUserFormPanelProps = {
@@ -177,7 +178,9 @@ export default function UsersAdminUserFormPanel({
         </p>
       ) : userForm.role === 'viewer' ? (
         <p className="rounded-xl border border-[var(--border-default)]/80 bg-[var(--bg-base)]/40 px-3 py-2 text-sm text-[var(--text-muted)]">
-          Viewers can browse Dashboard, Gallery, and Studio only.
+          {appHasRoute('/dashboard')
+            ? 'Viewers can browse Dashboard, Gallery, and Studio only.'
+            : 'Viewers can browse the Gallery only.'}
         </p>
       ) : (
         <div className="space-y-2">
