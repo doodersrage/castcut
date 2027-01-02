@@ -1,0 +1,1 @@
+- If you use Castcut in two browsers, opening Short, Shot, Script, Story or a Cast's page in the one you hadn't used for a while no longer puts its older copy over the newer work from the other (#716).
