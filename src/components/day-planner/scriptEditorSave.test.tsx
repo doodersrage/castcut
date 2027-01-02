@@ -567,7 +567,8 @@ describe('a scene’s editor open on Script while the script changes', () => {
   it('two scenes known by one id: each is saved in its own place', async () => {
     await openSharedId();
     await press((await scene(2))('script-scene-edit-'));
-    assert.ok(props((await scene(2))('script-scene-save')).disabled, 'nothing to save yet');
+    const saveButton = props((await scene(2))('script-scene-save'));
+    assert.equal(saveButton['aria-disabled'], true, 'nothing to save yet');
     await type((await scene(2))('script-scene-text'), `${SECOND[0]}\n\nTYPED here.`);
     await save(2);
     assert.deepEqual(says(), [ONE[1], TWO[1], 'TYPED here.', ATTIC[1]]);

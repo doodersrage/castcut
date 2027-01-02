@@ -15,4 +15,15 @@ describe('Video page module initialization order (#1124)', () => {
     assert.ok(Array.isArray(cache.DEFAULT_SHARED_SETTINGS.toolQualityRecipes));
     assert.ok(cache.DEFAULT_SHARED_SETTINGS.toolQualityRecipes.length > 0);
   });
+
+  it('the recipes are an ordinary field: one list, and it can be set (#1124)', async () => {
+    const { DEFAULT_SHARED_SETTINGS: shared } = await import('./cache');
+    assert.equal(shared.toolQualityRecipes, shared.toolQualityRecipes);
+    const copy = { ...shared };
+    const before = shared.toolQualityRecipes;
+    Object.assign(shared, { toolQualityRecipes: [] });
+    assert.deepEqual(shared.toolQualityRecipes, []);
+    Object.assign(shared, copy);
+    assert.equal(shared.toolQualityRecipes, before);
+  });
 });

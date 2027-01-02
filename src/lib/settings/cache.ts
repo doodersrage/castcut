@@ -1210,6 +1210,11 @@ export type SettingsCache = {
   updatedAt?: number;
 };
 
+function ownField<T>(on: object, key: string, value: T): T {
+  Object.defineProperty(on, key, { value, writable: true, enumerable: true, configurable: true });
+  return value;
+}
+
 export const DEFAULT_SHARED_SETTINGS: SharedToolSettings = {
   // ComfyUI owns generate (Lightning bf16 + enrich); Diffusers is optional.
   inferenceEngine: 'comfyui',
@@ -1252,8 +1257,13 @@ export const DEFAULT_SHARED_SETTINGS: SharedToolSettings = {
   freeVramAfterMax: false,
   modelSamplerMemory: {},
   toolQueueQualityProfiles: SUGGESTED_TOOL_QUEUE_QUALITY_PROFILES,
+  // Worked out at the first read, not as the module loads: with the import circle the Video page
+  // takes, the recipes weren't there yet (#1124). From then on an ordinary field, as the others.
   get toolQualityRecipes() {
-    return mergeToolQualityRecipes(undefined);
+    return ownField(this, 'toolQualityRecipes', mergeToolQualityRecipes(undefined));
+  },
+  set toolQualityRecipes(value) {
+    ownField(this, 'toolQualityRecipes', value);
   },
   modelCheckpointMap: {},
   modelVaeMap: {},
