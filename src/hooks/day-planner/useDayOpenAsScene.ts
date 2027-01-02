@@ -7,7 +7,7 @@ import { DEFAULT_SCENE_TOOL_CACHE, type DayToolCache } from '@/lib/play/settings
 import type { DaySlot, DaySlotId, DaySlotStill } from '@/lib/day/planner';
 import { loadSettingsCache, loadToolSettings, saveToolSettings } from '@/lib/settings/cache';
 import { loadDayBoard } from '@/lib/day/day-board-client';
-import { normalizeSavedScenes } from '@/lib/day/scenes';
+import { normalizeSavedScenes, SAVED_SHOTS_UNREADABLE } from '@/lib/day/scenes';
 import {
   ensureLinkedShortScript,
   openDaySlotAsScene,
@@ -98,7 +98,13 @@ export function useDayOpenAsScene(input: {
           return;
         }
       }
-      const scene = openDaySlotAsScene({ day, slotId, castId });
+      let scene: ReturnType<typeof openDaySlotAsScene>;
+      try {
+        scene = openDaySlotAsScene({ day, slotId, castId });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : SAVED_SHOTS_UNREADABLE);
+        return;
+      }
       if (!scene) {
         setError('Could not open that moment as a shot.');
         return;

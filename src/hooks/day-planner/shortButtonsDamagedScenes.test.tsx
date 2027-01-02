@@ -177,7 +177,7 @@ describe('Short buttons stop on damaged non-list Shots (#782 Round 153)', async 
         castId: 'mia',
         now: 1,
       });
-      applySceneScriptsPatch({ scripts: [script] });
+      applySceneScriptsPatch({ scripts: [script!] });
     }
     void loadSceneScriptStore;
     saveToolSettings('scene', {
