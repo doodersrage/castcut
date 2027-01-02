@@ -295,7 +295,15 @@ export default function CharacterHomeSections(props: CharacterHomeViewModel) {
             entries={props.entries}
           />
           <CastSeasonsSection characterId={character.id} />
-          <CastStillSection castName={character.name} />
+        </>
+      ) : null}
+      <CastStillSection
+        castId={character.id}
+        castName={character.name}
+        active={props.homeTab === 'film'}
+      />
+      {props.homeTab === 'film' ? (
+        <>
           <CharacterMediaSection
             character={character}
             mediaTab={props.mediaTab}

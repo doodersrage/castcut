@@ -636,9 +636,11 @@ export default function CharacterCastRoster() {
             each character&apos;s page) — picture, looks, bible, story and short; stills stay in the
             gallery they were made in.
           </p>
-          <CastStillSection castPicker />
         </section>
       )}
+      <div className="mt-6">
+        <CastStillSection castPicker />
+      </div>
     </ToolLayout>
   );
 }
