@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { before, beforeEach, describe, it } from 'node:test';
+import { createScene } from './scenes';
 
 const kept = new Map<string, string>();
 const storage = {
@@ -16,6 +17,7 @@ const storage = {
 
 let DEFAULT_DAY_TOOL_CACHE: typeof import('../play/settings').DEFAULT_DAY_TOOL_CACHE;
 let DEFAULT_SCENE_TOOL_CACHE: typeof import('../play/settings').DEFAULT_SCENE_TOOL_CACHE;
+let loadToolSettings: typeof import('../settings/cache').loadToolSettings;
 let saveToolSettings: typeof import('../settings/cache').saveToolSettings;
 let resetBrowserStorageCache: typeof import('../storage/browser-storage').resetBrowserStorageCache;
 let saveDayAsShort: typeof import('./scene-links').saveDayAsShort;
@@ -35,7 +37,7 @@ before(async () => {
     }),
   });
   ({ DEFAULT_DAY_TOOL_CACHE, DEFAULT_SCENE_TOOL_CACHE } = await import('../play/settings'));
-  ({ saveToolSettings } = await import('../settings/cache'));
+  ({ loadToolSettings, saveToolSettings } = await import('../settings/cache'));
   ({ resetBrowserStorageCache } = await import('../storage/browser-storage'));
   ({ saveDayAsShort, ensureLinkedShortScript } = await import('./scene-links'));
   ({ loadSceneScriptStore } = await import('./scene-script-store-client'));
@@ -181,5 +183,30 @@ describe('saveDayAsShort never makes a second script when the Short’s own isn�
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+});
+
+describe('saving a Short when the saved Shots are damaged (#782)', () => {
+  const shot = { ...createScene({ castId: 'cast-b', name: 'b', id: 'scene-b', now: 10 }) };
+  const store = (scenes: unknown) => {
+    saveToolSettings('scene', { ...DEFAULT_SCENE_TOOL_CACHE, scenes } as never);
+    resetBrowserStorageCache();
+  };
+  const stored = () => loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE).scenes as unknown;
+  const save = () => saveDayAsShort({ day: day() as never, castId: 'cast-a', leadName: 'Alice' });
+
+  it('no list at all: the save stops, and what is stored stays as it is', () => {
+    for (const scenes of [JSON.stringify([shot]), { 0: shot }]) {
+      store(scenes);
+      assert.throws(save, /saved Shots can’t be read/);
+      assert.deepEqual(stored(), scenes);
+      assert.equal(loadSceneScriptStore().scripts.length, 0);
+    }
+  });
+
+  it('one empty entry: the Short is saved and the other Cast keeps their Shot', () => {
+    store([null, shot]);
+    assert.ok(!('error' in save()));
+    assert.ok((stored() as Array<{ id: string }>).some(entry => entry?.id === 'scene-b'));
   });
 });
