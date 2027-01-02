@@ -182,6 +182,8 @@ let onRead: (() => Promise<void>) | null = null;
 let slowOnceListed = 0;
 /** Every request takes this long, in real ms. */
 let lateBy = 0;
+/** Those still on their way. */
+let lateOut = 0;
 /** The server answers a read once this is done. */
 let serverSlow: Promise<void> | null = null;
 /** The scene writer's answer. */
@@ -669,7 +671,11 @@ before(async () => {
     const url = new URL(String(input), 'http://localhost');
     const method = init?.method?.toUpperCase() ?? 'GET';
     if (serverAway) throw new TypeError('Failed to fetch');
-    if (lateBy) await new Promise(done => setTimeout(done, lateBy));
+    if (lateBy) {
+      lateOut += 1;
+      await new Promise(done => setTimeout(done, lateBy));
+      lateOut -= 1;
+    }
     if (slowOnceListed && listed()) await new Promise(done => setTimeout(done, slowOnceListed));
     if (serverSlow && url.pathname === '/api/storage' && method === 'PUT') await serverSlow;
     if (url.pathname === '/api/health') {
@@ -5636,9 +5642,16 @@ describe("a Cast's first scene waits until the server has said whether there is 
     const atRealSpeed = (t: TestContext, ms: number) => {
       fast = saveFast = 1;
       lateBy = ms;
-      t.after(() => {
+      t.after(async () => {
         fast = saveFast = FAST;
         lateBy = 0;
+        // The app's own send may be under way: it must not reach into the next row.
+        await leave();
+        sync.cancelScheduledAutoPush();
+        for (let quiet = 0; quiet < 20; quiet += 1) {
+          await wait(10);
+          if (lateOut || requests) quiet = 0;
+        }
       });
     };
     /** Until the app has sent the story by itself, and the server has these words. */
