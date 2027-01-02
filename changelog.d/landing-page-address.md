@@ -1,1 +1,0 @@
-- After signing in, Castcut opens the page you asked for, or the first one you may open.
