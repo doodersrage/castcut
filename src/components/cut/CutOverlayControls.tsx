@@ -311,11 +311,10 @@ export function CutShotOverlayEditor({
                 testId={`${testId}-pip-corner`}
               />
             )}
-            <Button
+            <CardAction
               type="button"
-              size="sm"
-              variant="ghost"
-              disabled={disabled}
+              label="Remove picture"
+              disabledReason={disabled ? 'Wait until this cut is ready.' : null}
               onClick={() =>
                 onPatch({
                   pipUrl: undefined,
@@ -326,9 +325,7 @@ export function CutShotOverlayEditor({
                   pipKind: undefined,
                 })
               }
-            >
-              Remove picture
-            </Button>
+            />
           </>
         ) : null}
       </ToolActionRow>

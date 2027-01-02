@@ -7,7 +7,7 @@ import { loseWithUndo } from '@/components/ui/confirm-loss';
 import { pushAppToast } from '@/lib/app/toast';
 import { FieldLabel, SelectInput, TextArea } from '@/components/ui/Field';
 import { accentFocusClass } from '@/components/ui/ToolPageShell';
-import { Tabs } from '@/components/ui/clickables';
+import { CardAction, StepButton, Tabs } from '@/components/ui/clickables';
 import UiIcon from '@/components/ui/UiIcon';
 import ClothingTile, { CLOTHING_STRIP_CLASS } from '@/components/wardrobe/ClothingTile';
 import FootwearField, { type FootwearFieldValue } from '@/components/wardrobe/FootwearField';
@@ -173,9 +173,13 @@ export default function ClothingPicker({
               <p className="type-caption text-[var(--text-secondary)]">
                 Your clothing photo is on, so kits are paused.
               </p>
-              <Button size="sm" variant="secondary" disabled={photoBusy} onClick={garment.onClear}>
+              <StepButton
+                size="sm"
+                disabledReason={photoBusy ? 'Wait for the current step to finish.' : null}
+                onClick={garment.onClear}
+              >
                 Wear a kit instead
-              </Button>
+              </StepButton>
             </div>
           ) : null}
           {hasPhoto ? null : kitsHeader}
@@ -272,11 +276,16 @@ export default function ClothingPicker({
                 }
               />
               <div className="flex flex-wrap items-center gap-1 px-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={photoBusy || alreadySaved}
-                  data-testid={`${testIdPrefix}-save-garment`}
+                <CardAction
+                  label={alreadySaved ? 'Saved' : 'Save for later'}
+                  disabledReason={
+                    photoBusy
+                      ? 'Wait for the current step to finish.'
+                      : alreadySaved
+                        ? 'Already saved.'
+                        : null
+                  }
+                  testId={`${testIdPrefix}-save-garment`}
                   onClick={() => {
                     try {
                       garment.onSave();
@@ -286,9 +295,7 @@ export default function ClothingPicker({
                       );
                     }
                   }}
-                >
-                  {alreadySaved ? 'Saved' : 'Save for later'}
-                </Button>
+                />
                 {savedActive ? (
                   <Button
                     size="sm"
@@ -361,15 +368,12 @@ export default function ClothingPicker({
                 <p className="type-caption text-[var(--text-muted)]">
                   Saved photos · {savedGarments.length}
                 </p>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={photoBusy}
-                  data-testid={`${testIdPrefix}-browse-saved-garments`}
+                <CardAction
+                  label="Browse"
+                  disabledReason={photoBusy ? 'Wait for the current step to finish.' : null}
+                  testId={`${testIdPrefix}-browse-saved-garments`}
                   onClick={() => setBrowseSavedOpen(true)}
-                >
-                  Browse
-                </Button>
+                />
               </div>
               <WardrobeKitBrowser
                 open={browseSavedOpen}

@@ -5,7 +5,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { TryOnReviewLine } from '@/components/fitting/TryOnReviewLine';
 import { StageFrame } from '@/components/fitting/FittingStagePending';
 import { Button } from '@/components/ui/Button';
-import { StepButton } from '@/components/ui/clickables';
+import { CardAction, StepButton } from '@/components/ui/clickables';
 import FittingCompareCard from '@/components/fitting/FittingCompareCard';
 import BeforeAfterSlider from '@/components/ui/BeforeAfterSlider';
 import type { ImageLightboxState, ImageLightboxSlideChrome } from '@/components/ui/ImageLightbox';
@@ -344,23 +344,33 @@ export default function FittingCompareSection({
                 >
                   Keep
                 </StepButton>
-                <Button
+                <StepButton
                   size="sm"
-                  variant="secondary"
-                  disabled={busy || !done}
+                  disabledReason={
+                    busy
+                      ? 'Wait for the current step to finish.'
+                      : !done
+                        ? 'There is no try-on picture yet.'
+                        : null
+                  }
                   title="The same clothes again, new seed"
-                  data-testid="fitting-requeue-try-on"
+                  testId="fitting-requeue-try-on"
                   onClick={() => picked && void onRequeueTryOn(picked)}
                 >
                   Again
-                </Button>
+                </StepButton>
                 {onUseFixedTryOn ? (
-                  <Button
+                  <StepButton
                     size="sm"
-                    variant="secondary"
-                    disabled={busy || !done}
+                    disabledReason={
+                      busy
+                        ? 'Wait for the current step to finish.'
+                        : !done
+                          ? 'There is no try-on picture yet.'
+                          : null
+                    }
                     title="Open full size and fix an area (a hand, the shoes…)"
-                    data-testid="fitting-fix-try-on"
+                    testId="fitting-fix-try-on"
                     onClick={() => {
                       if (!picked) return;
                       openLightbox(picked);
@@ -368,7 +378,7 @@ export default function FittingCompareSection({
                     }}
                   >
                     Fix
-                  </Button>
+                  </StepButton>
                 ) : null}
                 {characterId && picked?.imageUrl ? (
                   <OutfitTurnButton
@@ -380,28 +390,28 @@ export default function FittingCompareSection({
                   />
                 ) : null}
                 {plateUrl ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={!done}
+                  <CardAction
+                    label="Before / after"
+                    disabledReason={!done ? 'There is no try-on picture yet.' : null}
                     aria-pressed={beforeAfter}
                     title="The plate and the try-on under one handle — drag to see what changed"
-                    data-testid="fitting-before-after-toggle"
+                    testId="fitting-before-after-toggle"
                     onClick={() => setBeforeAfter(value => !value)}
-                  >
-                    Before / after
-                  </Button>
+                  />
                 ) : null}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy || !done}
+                <CardAction
+                  label="Pass"
+                  disabledReason={
+                    busy
+                      ? 'Wait for the current step to finish.'
+                      : !done
+                        ? 'There is no try-on picture yet.'
+                        : null
+                  }
                   title="Dismiss this try-on"
-                  data-testid="fitting-pass-try-on"
+                  testId="fitting-pass-try-on"
                   onClick={() => picked && onDismissTryOn(picked)}
-                >
-                  Pass
-                </Button>
+                />
               </div>
             </figure>
           ) : (
