@@ -1,4 +1,8 @@
 import { isSettingsSyncedWithServer, markSettingsPushPending } from './push-flush';
+import { hasPersonTouchedPage } from './page-touched';
+import { sameStored } from './same-settings';
+import { castFromLink } from '../storage/linked-cast';
+import { mayHoldUnsentSettings, startPhase } from '../storage/sync-status';
 import { migrateToolSchemas } from './tool-schema';
 import { DEFAULT_COMFY_MODEL, type ComfyImageModel } from '../comfy-models/client';
 import {
@@ -427,7 +431,9 @@ function flushPendingSettingsCache(): void {
   pendingSettingsCache = null;
   invalidateSettingsCache();
   const fromStore = loadSettingsCache();
-  saveSettingsCache(mergePendingSettingsCache(fromStore, pending));
+  const { updatedAt } = fromStore;
+  const next = { ...mergePendingSettingsCache(fromStore, pending), updatedAt };
+  saveSettingsCache(next, { keepTime: isNoEdit(next, fromStore) });
 }
 
 export type SharedToolSettings = {
@@ -1923,6 +1929,37 @@ export function scrubToolCachesOnCastChange(
   );
 }
 
+/**
+ * Whether this save is no one's edit, so the settings keep their time (#716): with the current
+ * time an old browser looked newer than the server only because a page was opened in it, and
+ * replaced newer work made elsewhere. That is a save of what is `stored` already; and until this
+ * page's start is over, any save while nobody has touched the page (a tool's defaults, the model
+ * it remembers), unless a link opens another Cast: that is someone's choice, and the start goes
+ * by the time to keep her open. Until then, changes the server may never have got still get the
+ * time of now: the start would replace them. So do settings without a time of their own.
+ */
+function isNoEdit(next: SettingsCache, stored: SettingsCache): boolean {
+  if (stored.updatedAt === undefined) return false;
+  if (startPhase() !== 'done' && mayHoldUnsentSettings(stored.updatedAt)) return false;
+  const linked = castFromLink()?.activeCharacterId;
+  const opensAnother = Boolean(linked) && linked !== stored.shared.activeCharacterId;
+  if (startPhase() === 'waiting' && !hasPersonTouchedPage() && !opensAnother) return true;
+  return (
+    sameStored(next.tools, stored.tools) &&
+    sameStored(next.installedPlugins ?? [], stored.installedPlugins ?? []) &&
+    sameStored(next.shared, stored.shared)
+  );
+}
+
+/** Saves what a page made of `stored`. */
+function savePageSettings(
+  next: SettingsCache,
+  stored: SettingsCache,
+  options?: SaveSettingsOptions
+): void {
+  saveSettingsCache(next, isNoEdit(next, stored) ? { ...options, keepTime: true } : options);
+}
+
 export function saveSharedSettings(
   shared: SharedToolSettings,
   options?: SaveSettingsOptions
@@ -1951,7 +1988,7 @@ export function saveSharedSettings(
     tools = scrubToolCachesOnCastChange(tools, prevCharacterId, nextCharacterId);
   }
 
-  saveSettingsCache({ ...cache, shared: merged, tools }, options);
+  savePageSettings({ ...cache, shared: merged, tools }, cache, options);
 }
 
 /** Persist LoRA stack picks and await storage flush — survives immediate page reload. */
@@ -2039,16 +2076,7 @@ export function saveToolSettings<K extends keyof ToolSettingsCache>(
   const merged = codec
     ? codec.toStore({ ...(codec.fromStore(stored) ?? {}), ...settings })
     : { ...cache.tools[tool], ...settings };
-  saveSettingsCache(
-    {
-      ...cache,
-      tools: {
-        ...cache.tools,
-        [tool]: merged,
-      },
-    },
-    options
-  );
+  savePageSettings({ ...cache, tools: { ...cache.tools, [tool]: merged } }, cache, options);
 }
 
 /**
