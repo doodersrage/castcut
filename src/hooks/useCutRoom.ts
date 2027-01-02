@@ -4067,7 +4067,8 @@ export function useCutRoom() {
             : null
         );
         // A Day in the film is an episode of the Cast's season (the Cast page and recaps).
-        if (withDay && cast && result.persisted) {
+        // (A Cast removed while it was made has no season.)
+        if (withDay && cast && getCharacter(cast.id) && result.persisted) {
           recordDayFilmEpisode({
             characterId: cast.id,
             characterName: cast.name,

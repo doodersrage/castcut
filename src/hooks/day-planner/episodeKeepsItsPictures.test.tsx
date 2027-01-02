@@ -1,4 +1,3 @@
-// Run as src/hooks/day-planner/lb-b-film.test.tsx. Candidate B (e9bde5e6 in 4776d134): set-up copied from the branch's filmKeepsItsOwn.test.tsx; rows cut down, only what is stored is asked.
 /**
  * A film cut from the Short, finished after another Cast was opened: the season's episode keeps
  * the pictures it was started with. The real Short and Cut hooks, run by React on a page with no
@@ -11,15 +10,12 @@ import * as realAssemble from '../../lib/film/character-film-assemble-lazy';
 import * as realNarration from '../../lib/film/narration-client';
 import {
   createBlankCharacter,
-  getCharacter,
   removeCharacter,
   saveCharacters,
 } from '../../lib/character/os';
-import { clearSystemTrayMessages, getSystemTrayMessages } from '../../lib/app/system-tray-messages';
-import { loadComfyGallery, saveComfyGallery } from '../../lib/gallery/comfyui-gallery';
+import { clearSystemTrayMessages } from '../../lib/app/system-tray-messages';
+import { saveComfyGallery } from '../../lib/gallery/comfyui-gallery';
 import type { ComfyGalleryEntry } from '../../lib/gallery/comfyui-gallery-entry';
-import { loadPlayCampaignState } from '../../lib/play/campaign';
-import { markOnboardingFirstFilmCut } from '../../lib/play/onboarding';
 import { loadPlaySeriesStore } from '../../lib/play/series';
 import { DEFAULT_DAY_TOOL_CACHE, type DayToolCache } from '../../lib/play/settings';
 import {
@@ -193,7 +189,6 @@ const openCast = async (page: Page, id: string) => {
   );
   await settle();
 };
-const status = (page: Page) => (page === 'Cut' ? cut.status : short.filmStatus);
 /** Presses Cut film and waits until it is being encoded; `end` lets the encoder finish. */
 async function cutFilm(page: Page) {
   const index = films.length;
@@ -273,10 +268,6 @@ beforeEach(async () => {
 });
 after(leave);
 
-const report = (page: string, row: string) => {
-  const got = episodes().map(({ cast, poster, stills, clips, words }) => ({ cast, poster, stills, clips, words }));
-  console.log(`# B | ${page} | ${row} | ${JSON.stringify(got)} | status: ${status(page as Page)}`);
-};
 const same = (film: string) => assert.equal(JSON.stringify(episodes()), JSON.stringify([episodeOf('mia', film)]));
 for (const page of ['Short', 'Cut'] as const)
   describe(`A film cut on ${page}`, () => {
@@ -284,7 +275,6 @@ for (const page of ['Short', 'Cut'] as const)
       await open(page);
       const end = await cutFilm(page);
       await end();
-      report(page, 'control');
       same('film-1');
     });
     it('another Cast is opened while it is made', async () => {
@@ -294,7 +284,6 @@ for (const page of ['Short', 'Cut'] as const)
       await openCast(page, 'nora');
       assert.equal(day().stills?.[0]?.imageUrl, '/nora-morning.png');
       await end();
-      report(page, 'another Cast opened');
       same('film-1');
     });
     it('another Cast is opened and the page is left', async () => {
@@ -303,7 +292,6 @@ for (const page of ['Short', 'Cut'] as const)
       await openCast(page, 'nora');
       await leave();
       await end();
-      report(page, 'another Cast opened, page left');
       same('film-1');
     });
     it('a new still is made meanwhile', async () => {
@@ -315,16 +303,14 @@ for (const page of ['Short', 'Cut'] as const)
       await act(async () => saveToolSettings('day', { stills } as never));
       await settle();
       await end();
-      report(page, 'newer still');
       same('film-1');
     });
-    (page === 'Cut' ? it.skip : it)('its Cast is removed: in no season', async () => {
+    it('its Cast is removed: in no season', async () => {
       await open(page);
       const end = await cutFilm(page);
       await openCast(page, 'nora');
       await act(async () => void removeCharacter('mia'));
       await end();
-      report(page, 'Cast removed');
       assert.equal(episodes().length, 0);
     });
   });
