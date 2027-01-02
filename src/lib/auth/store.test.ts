@@ -352,6 +352,54 @@ describe('auth/store', async () => {
       assert.equal(usersTable[0]!.passwordHash, 'hashed:changed-in-app');
     });
 
+    /** Made-up words, told apart only by their names. */
+    const words = { first: 'one', second: 'two', older: 'three', app: 'four' };
+
+    it('checks an env password that matches once, not at every read', () => {
+      authExplicitlyEnabled = true;
+      defaultAdminPassword = words.first;
+      usersTable = [
+        makeUser({
+          id: 'user-admin-default',
+          username: 'admin',
+          role: 'admin',
+          passwordHash: hashPassword(words.app),
+          envPasswordHash: hashPassword(words.first),
+        }),
+      ];
+      const before = verifyPassword.mock.callCount();
+      for (let read = 0; read < 5; read += 1) ensureAuthStore();
+      invalidateAuthStoreCache();
+      ensureAuthStore();
+      assert.equal(verifyPassword.mock.callCount() - before, 1);
+      assert.equal(usersTable[0]!.passwordHash, hashPassword(words.app));
+    });
+
+    it('checks again when the env password or the stored one is another', () => {
+      authExplicitlyEnabled = true;
+      defaultAdminPassword = words.first;
+      const admin = (env: string) =>
+        makeUser({
+          id: 'user-admin-default',
+          username: 'admin',
+          role: 'admin',
+          passwordHash: hashPassword(words.app),
+          envPasswordHash: hashPassword(env),
+        });
+      usersTable = [admin(words.first)];
+      ensureAuthStore();
+      // The stored one is another by now (a restored backup): the env password goes on it.
+      usersTable = [admin(words.older)];
+      invalidateAuthStoreCache();
+      assert.equal(ensureAuthStore().users.users[0]!.passwordHash, hashPassword(words.first));
+      // Another env password, within the same cached read.
+      defaultAdminPassword = words.second;
+      assert.equal(ensureAuthStore().users.users[0]!.passwordHash, hashPassword(words.second));
+      // Back to the first: not taken for applied because it matched once.
+      defaultAdminPassword = words.first;
+      assert.equal(ensureAuthStore().users.users[0]!.passwordHash, hashPassword(words.first));
+    });
+
     it('applies a new env password once, over the app one', () => {
       authExplicitlyEnabled = true;
       defaultAdminPassword = 'new-env-pass';
