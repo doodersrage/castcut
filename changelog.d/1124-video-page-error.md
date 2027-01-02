@@ -1,0 +1,1 @@
+- Video: fixed a startup error (`Cannot access 'SUGGESTED_TOOL_QUALITY_RECIPES' before initialization`) when opening `/video` (#1124).
