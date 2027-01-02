@@ -537,7 +537,7 @@ describe('a Short that can’t be saved into its script', () => {
         assert.deepEqual(notices(), []);
       });
 
-    for (const damage of ['a damaged Shot', 'Shots that can’t be read'])
+    for (const damage of ['Shots that are no list', 'Shots that can’t be read'])
       it(`${where}, ${damage}: said once without "try again", the words kept, saved when it is over`, async () => {
         await go();
         await wait(SETTLED);
@@ -545,14 +545,14 @@ describe('a Short that can’t be saved into its script', () => {
         const { scenes } = tool();
         const put = (list: typeof scenes) =>
           act(async () => cache.saveToolSettings('scene', { ...tool(), scenes: list }));
-        if (damage === 'a damaged Shot') await put([null as never, ...scenes!]);
+        if (damage === 'Shots that are no list') await put('damaged' as never);
         else unreadable = true;
         fail(() => false);
         await write(bea, 'bea walks');
         await wait(4000);
         const why =
-          damage === 'a damaged Shot'
-            ? "Cannot read properties of null (reading 'id')"
+          damage === 'Shots that are no list'
+            ? 'The saved Shots can’t be read, so nothing was saved over them.'
             : 'The Shots can’t be read.';
         const text = `Bea's Short could not be saved into its script: something saved can't be read. Your changes are still on its cards. (${why})`;
         assert.deepEqual(notices(), [text]);
@@ -566,7 +566,7 @@ describe('a Short that can’t be saved into its script', () => {
         await wait(SETTLED);
         assert.equal(cardOf(bea), 'bea walks');
         works();
-        if (damage === 'a damaged Shot') await put(scenes);
+        if (damage === 'Shots that are no list') await put(scenes);
         else await write(bea, 'bea walks');
         await wait(SETTLED);
         savedWith(bea, 'bea walks');
