@@ -1,0 +1,2 @@
+- In a new browser, a picture you queue or a prompt you save before your saved work has loaded, or while the server can't be reached, now stays. Before, the server's lists replaced it (#885).
+- A prompt saved on another device no longer goes missing from the server when this browser starts and the prompt history can't be read, or is still being read. This browser's history waits until then, and both are kept (#886).
