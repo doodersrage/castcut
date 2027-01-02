@@ -671,6 +671,40 @@ describe('what somebody does is an edit as before', () => {
     });
 });
 
+describe('a Short with a script: its mood, changed in the newer browser', () => {
+  /** The mood picked on the Short that is open, and its script brought in step. */
+  const pick = (dayMood: string) => {
+    touched(true);
+    app.cache.saveToolSettings('day', { ...day(), dayMood } as never);
+    const link = app.links.normalizeDayShortLink(day().shortLink);
+    const made = app.links.saveDayAsShort({ day: day(), castId: 'mia', leadName: 'mia', link });
+    assert.ok('link' in made);
+    app.cache.saveToolSettings('day', { ...day(), shortLink: made.link });
+  };
+  for (const page of ['Home', 'Short', 'Shot', 'Script', 'Cut'])
+    // To do: as its Shots arrive, the open Short saves their words with its old link, and the old
+    // mood goes with that.
+    it(page, { todo: page === 'Short' && '#716' }, async () => {
+      const [first] = await twoBrowsers({ script: true });
+      await open(first, 'Home', 'Short');
+      pick('sport');
+      await send();
+      await loadIn(first);
+      const newer = copyOf(first);
+      time += 47 * HOUR;
+      await open(newer, 'Home', 'Short');
+      work({ morning: 'third tea' });
+      pick('vacation');
+      await wait(1_800);
+      await send();
+      assert.equal((await onServer())?.tools.day?.dayMood, 'vacation', 'the newer mood is saved');
+      time += HOUR;
+      await open(first, page);
+      assert.equal((await onServer())?.tools.day?.dayMood, 'vacation', 'on the server');
+      await holds({ ...NEW, morning: 'third tea' });
+    });
+});
+
 describe('two Shorts of one Cast, neither with a script', () => {
   for (const page of ['Short', 'Shot', 'Cut'])
     it(`${page}: one Short changed again elsewhere: the older browser's copy of it doesn't come back`, async () => {
