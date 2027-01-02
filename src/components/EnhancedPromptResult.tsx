@@ -65,6 +65,7 @@ export default function EnhancedPromptResult({
   rawPrompt,
   onBatchPromptChange,
   compactActions: compactActionsProp,
+  queueVariant,
   ...panelProps
 }: EnhancedPromptResultProps) {
   const state = useEnhancedPromptResultState({
@@ -153,6 +154,7 @@ export default function EnhancedPromptResult({
       workflowPreview={workflowPreview}
       comfyUiJob={comfyUiJob}
       comfyUiPreviewUrl={comfyUiPreviewUrl}
+      queueVariant={queueVariant}
     />
   );
 }
