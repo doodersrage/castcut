@@ -2087,6 +2087,7 @@ export function recordSceneFromWorking(
   options: { shot?: boolean } = {}
 ): SavedScene {
   const cardSlot = hasWorkingSlot(working.slots) ? sceneSlotOf(working.slots) : scene.slot;
+  if (!cardSlot || typeof cardSlot !== 'object') return scene;
   const stills = normalizeDaySlotStills(working.stills);
   const landed = takesOfStill(
     stills.find(still => still.slotId === cardSlot.id),
@@ -2291,6 +2292,16 @@ export function removeSceneTake(scene: SavedScene, takeId: string, now = Date.no
 }
 
 /**
+ * The saved Shots, to save among. A value that is there but is no list (a damaged or hand-edited
+ * backup) may hold every Cast's Shots: the save stops, and it stays as it is (#782).
+ */
+function savedShotsOf(scenes: unknown): readonly SavedScene[] {
+  if (scenes === undefined || scenes === null) return [];
+  if (Array.isArray(scenes)) return scenes;
+  throw new Error('The saved Shots can’t be read, so nothing was saved over them.');
+}
+
+/**
  * Put a removed take back (M10 T2, from the trash) under a new id — the old id's removal is a
  * synced tombstone — where it stood, and kept again when it was and nothing is kept now.
  */
@@ -2322,8 +2333,10 @@ export function upsertScene(
   scenes: ReadonlyArray<SavedScene> | undefined,
   scene: SavedScene
 ): SavedScene[] {
-  const list = [...(scenes ?? [])];
-  const index = list.findIndex(entry => entry.id === scene.id);
+  const list = [...savedShotsOf(scenes)];
+  const index = list.findIndex(
+    entry => entry && typeof entry === 'object' && entry.id === scene.id
+  );
   if (index < 0) return [...list, scene];
   // Every save of a scene that changes it raises its revision (Scene revision design, step 1).
   list[index] = sceneRevised(list[index], scene);
@@ -2354,8 +2367,10 @@ export function settleWorking(
   working: Partial<SceneToolCache> | null;
   decision?: WorkingDecision;
 } {
-  const scenes = cache.scenes ?? [];
-  const active = scenes.find(scene => scene.id === cache.activeSceneId);
+  const scenes = savedShotsOf(cache.scenes);
+  const active = scenes.find(
+    scene => scene && typeof scene === 'object' && scene.id === cache.activeSceneId
+  );
   if (!active) return { scenes: null, working: null };
   const back = workingWriteBack(active, cache, now, options);
   const recorded = withCardJobs(back.scene, cache);
@@ -2737,7 +2752,8 @@ export function runSceneFromSaved(
 /** Takes still at the adult check, or still rendering, on the card: they go with its scene. */
 function withCardJobs(scene: SavedScene, cache: Partial<SceneToolCache>): SavedScene {
   let recorded = scene;
-  const cardSlotId = hasWorkingSlot(cache.slots) ? sceneSlotOf(cache.slots).id : scene.slot.id;
+  // A damaged Shot may have no card (#782).
+  const cardSlotId = hasWorkingSlot(cache.slots) ? sceneSlotOf(cache.slots).id : scene.slot?.id;
   const card = normalizeDaySlotStills(cache.stills).find(still => still.slotId === cardSlotId);
   // A take still at the adult check goes with its scene (resolveSceneChecks adds it on a pass).
   const checking = checkingTakeIdsOf(card);
