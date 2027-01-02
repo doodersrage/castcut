@@ -318,6 +318,7 @@ describe('round trip: every synced key reaches the server', () => {
           sent.push(JSON.parse(init.body));
           return new Response('{}');
         }
+        if (String(url).startsWith('/api/storage')) return new Response('{"data":null}');
         return new Response('{}', { status: 404 });
       },
     });
