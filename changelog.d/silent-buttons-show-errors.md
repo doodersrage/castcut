@@ -1,0 +1,1 @@
+- Buttons and file pickers across setup, Gallery, Cast, Film, Script, Story, Queue, Cut, phone Capture, Outfit, and Profile security now show an error message instead of failing silently when an action errors out, while keeping anything already typed. Profile API key, session, and two-step sign-in errors never show keys, codes, or raw server details.
