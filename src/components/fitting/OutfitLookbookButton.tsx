@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { pushAppToast } from '@/lib/app/toast';
 import { loadSavedFittingGarments } from '@/lib/fitting/saved-garments';
 import { heldPrintPictures } from '@/lib/print/print-held';
 import { storyboardHtml } from '@/lib/print/print-sheets';
@@ -57,7 +58,13 @@ export default function OutfitLookbookButton({ className }: { className?: string
               ],
             })
           );
-        })().catch(() => sheet.close());
+        })().catch(err => {
+          sheet.close();
+          pushAppToast({
+            tone: 'danger',
+            text: err instanceof Error ? err.message : 'Could not open the lookbook.',
+          });
+        });
       }}
     >
       Lookbook

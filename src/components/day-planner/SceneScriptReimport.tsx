@@ -117,7 +117,14 @@ export default function SceneScriptReimport({
           label="Upload a file…"
           accept=".fountain,.spmd,.txt,.md,text/plain"
           testId="script-reimport-file"
-          onFile={file => void file.text().then(value => setText(value))}
+          onFile={file =>
+            void file
+              .text()
+              .then(value => setText(value))
+              .catch(err =>
+                setError(err instanceof Error ? err.message : 'Could not read that file.')
+              )
+          }
         />
         <DangerAction
           // Asks via confirmLoss(scriptReimportQuestion) when anything is changed or removed.

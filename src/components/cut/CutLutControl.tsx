@@ -76,15 +76,20 @@ export default function CutLutControl({
             return;
           }
           setError(null);
-          void file.text().then(text => {
-            const lut = parseCubeLut(text);
-            if ('error' in lut) {
-              setError(lut.error);
-              return;
-            }
-            const stored = storeLut(file.name, lut);
-            onChange(now => ({ ...now, lut: stored }));
-          });
+          void file
+            .text()
+            .then(text => {
+              const lut = parseCubeLut(text);
+              if ('error' in lut) {
+                setError(lut.error);
+                return;
+              }
+              const stored = storeLut(file.name, lut);
+              onChange(now => ({ ...now, lut: stored }));
+            })
+            .catch(err =>
+              setError(err instanceof Error ? err.message : 'Could not read that LUT.')
+            );
         }}
       />
       {error ? <p className="type-caption text-[var(--tint-danger-text)]">{error}</p> : null}
