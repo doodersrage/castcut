@@ -1,0 +1,1 @@
+- Saving a large Gallery no longer keeps the server busy for minutes: the first save after a start read the whole Gallery again for almost every picture in it.
