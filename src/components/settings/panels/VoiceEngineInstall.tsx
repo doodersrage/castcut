@@ -52,7 +52,11 @@ export default function VoiceEngineInstall() {
   };
 
   if (!state) return null;
-  const failed = state.job.phase === 'failed' ? state.job.error : null;
+  const rawFailed = state.job.phase === 'failed' ? state.job.error : null;
+  const failed =
+    rawFailed && state.installed && !/still in use/i.test(rawFailed)
+      ? `${rawFailed} — ${state.version ? `version ${state.version}` : 'the older version'} is still in use.`
+      : rawFailed;
   const outdated = state.installed && state.wantedVersion && state.version !== state.wantedVersion;
   return (
     <div className="ui-surface-inset space-y-2 sm:col-span-2" data-testid="voice-engine">
@@ -73,6 +77,15 @@ export default function VoiceEngineInstall() {
               ? 'Set by VOICE_ENGINE_URL, but not answering.'
               : 'Installed — it starts when a line needs it.'}
           {state.version ? ` Version ${state.version}.` : ''}
+        </p>
+      ) : null}
+      {!state.installed && !running && !failed && state.interruptedVersion ? (
+        <p
+          className="text-xs text-[var(--tint-warning-text)]"
+          data-testid="voice-engine-interrupted"
+        >
+          The last install didn&rsquo;t finish (previous version {state.interruptedVersion}).
+          Install again to finish or restore it.
         </p>
       ) : null}
       {/* An engine set by VOICE_ENGINE_URL runs elsewhere: nothing to install here. */}

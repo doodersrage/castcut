@@ -1,0 +1,1 @@
+- Settings → Voice engine: if a reinstall or update fails (for example offline), the previous working version and its files are restored and stay active, and the error says the previous version is still in use (#1113).
