@@ -6,15 +6,16 @@ Routes, workspace modes, keyboard shortcuts, and common npm commands. For narrat
 
 ## Workspace modes
 
-Castcut has three levels:
+One top bar is on every page: **Film · Short · Outfit · Story · Script · Shot · Cut**, then **Cast · Gallery**, the status line, alerts and **More**. More has a **Tools** part with every other page (Compose, Inpaint, Video, Refine and so on; ☆ pins one to the top), search, Settings and Profile. On a phone the bar at the bottom is Film · Short · Shot · Cut · Gallery · More, on a tablet the film's steps; what isn't there is under More.
 
-| Level | What it is for | Where |
-| --- | --- | --- |
-| **Film** (default) | Everyday filmmaking — Cast, Outfit, Short, Script, Story, Shot, Cut and Gallery | Film dock: Film · Short · Outfit · Story · Script · Shot · Cut, then Cast · Gallery; the rest under More (on a phone: Film · Short · Shot · Cut · Gallery · More, with Outfit and Story under More; on a tablet: Film · Short · Outfit · Story · Shot · Cut · More) |
-| **Studio** | More control — prompts, references, model settings, every tool | Sidebar groups; the film in progress stays at the top of the sidebar with its next step and **Back to Film** |
-| **More tools** (inside Studio) | Specialist tools, workflow graphs, integrations | Studio's *More tools* group, ⌘K, Settings → All settings |
+How many controls a page shows is a setting of its own, and opening a tool never changes it:
 
-Switch in **Profile → Appearance**. Older saved modes map over: Simple → Film, Full → Studio.
+| Setting | What it does |
+| --- | --- |
+| **Fewer controls** (default) | The choices you make for a film; a page's advanced parts stay folded or out of sight |
+| **More controls** | Pages also show their advanced settings and longer explanations |
+
+Switch in **Profile → Appearance → Controls on the page**. What you had saved stays: Film and Simple are fewer controls, Studio and Full are more.
 
 ---
 

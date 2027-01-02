@@ -1,2 +1,0 @@
-- The Adult generator's links are gone from the sidebar and the command palette; its page had already been removed, so they led nowhere. Story's adult ratings, the adult moods and the adult check work as before, and your saved presets are kept.
-- A scheduled batch on the server that was set to the Adult generator no longer runs. A notice says so, and Settings → Automation lets you turn it off.

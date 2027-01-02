@@ -21,7 +21,7 @@ export default function GalleryReviewTouchBar({
   return (
     <div
       ref={dockRef}
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)]/80 bg-[var(--bg-elevated)] px-3 py-3 lg:hidden"
+      className="fixed inset-x-0 bottom-[var(--app-dock-height,0px)] z-30 border-t border-[var(--border-subtle)]/80 bg-[var(--bg-elevated)] px-3 py-3 lg:hidden"
     >
       <div className="mx-auto flex max-w-lg items-center justify-between gap-2">
         <button

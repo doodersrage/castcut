@@ -90,11 +90,17 @@ export default function PlayCampaignShareLookPackSection({
               setStatus(`Created Cast "${record.name}" and imported the look pack.`);
               return;
             }
-            const saved = addCharacterLookPack(
-              character.id,
-              portable.name || 'Imported look',
-              portable.pack
-            );
+            let saved: ReturnType<typeof addCharacterLookPack>;
+            try {
+              saved = addCharacterLookPack(
+                character.id,
+                portable.name || 'Imported look',
+                portable.pack
+              );
+            } catch (err) {
+              setStatus(err instanceof Error ? err.message : 'Could not import look pack.');
+              return;
+            }
             const entry = saved ? lookPacksOf(saved)[0] : undefined;
             saveLookPack({ ...portable.pack, characterId: character.id, source: 'saved' });
             if (entry) {
@@ -102,7 +108,8 @@ export default function PlayCampaignShareLookPackSection({
                 `/play?character=${encodeURIComponent(character.id)}&lookPack=${encodeURIComponent(entry.id)}`
               );
             }
-            setStatus(`Imported "${portable.name || 'look pack'}" onto ${character.name}.`);
+            const importedName = entry?.name || portable.name || 'look pack';
+            setStatus(`Imported "${importedName}" onto ${character.name}.`);
           });
         }}
       />

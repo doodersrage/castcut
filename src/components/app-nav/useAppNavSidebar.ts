@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { featureForPath } from '@/lib/auth/features';
 import { canAccessNavFeature, useAuth } from '@/hooks/useAuth';
-import { BUILTIN_TOOL_PLUGINS, type ToolPlugin } from '@/lib/app/tool-plugin-registry';
 import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import {
   APP_NAV_GROUPS,
@@ -13,18 +12,18 @@ import {
   type AppNavLink,
 } from '@/lib/app/nav-catalog';
 import { defaultExpandedNavGroups, navGroupsForPath } from '@/lib/app/workspace-mode';
-import { PLUGIN_MANIFEST_UPDATED_EVENT } from '@/lib/plugin/manifest';
 import { nsfwGeneratorNavLinks } from '@/lib/adult/nsfw-generator-nav';
 import { useNsfwGeneratorEnabled } from '@/hooks/useNsfwGeneratorEnabled';
 import { useWorkspaceMode } from '@/hooks/useWorkspaceMode';
-import { loadNavFavorites, toggleNavFavorite } from '@/lib/app/nav-favorites';
+import { useNavFavorites } from '@/hooks/useNavFavorites';
+import { usePluginNavLinks } from '@/hooks/usePluginNavLinks';
+import { useRecordVisitedTool } from '@/hooks/useRecordVisitedTool';
+import { useEndImpersonation } from '@/hooks/useEndImpersonation';
 import {
   loadExpandedNavGroups,
   saveExpandedNavGroups,
   toggleExpandedNavGroup,
 } from '@/lib/app/nav-expanded-groups';
-import { pushRecentDestination } from '@/lib/history/recent-destinations';
-import { saveLastToolRoute } from '@/lib/app/last-tool-route';
 import { linkIsActive } from '@/components/app-nav/linkIsActive';
 
 export function useAppNavSidebar() {
@@ -42,7 +41,6 @@ export function useAppNavSidebar() {
     logout,
     impersonating,
     impersonatorUsername,
-    refresh,
     loading,
   } = rawAuth ?? {
     loading: true,
@@ -50,84 +48,24 @@ export function useAppNavSidebar() {
     user: null,
     allowedFeatures: 'all' as const,
     impersonating: false,
-    refresh: async () => {},
     logout: async () => {},
     isAdmin: false,
   };
 
-  const [customPlugins, setCustomPlugins] = useState<ToolPlugin[]>([]);
-  const [manifestNavLinks, setManifestNavLinks] = useState<AppNavLink[]>([]);
-  const [favorites, setFavorites] = useState<string[]>([]);
+  const addedLinks = usePluginNavLinks(!isNullContext);
+  const { favorites, toggleFavorite } = useNavFavorites();
+  const endImpersonation = useEndImpersonation();
   const [expandedGroups, setExpandedGroups] = useState<string[] | null>(null);
   const workspaceMode = useWorkspaceMode();
   const nsfwGeneratorEnabled = useNsfwGeneratorEnabled();
-
-  useEffect(() => {
-    scheduleAfterCommit(() => {
-      setFavorites(loadNavFavorites());
-    });
-    const onStorage = () => {
-      setFavorites(loadNavFavorites());
-    };
-    window.addEventListener('storage', onStorage);
-    window.addEventListener('focus', onStorage);
-    return () => {
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener('focus', onStorage);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (isNullContext) return;
-    const builtinIds = new Set(BUILTIN_TOOL_PLUGINS.map(entry => entry.id));
-    const knownHrefs = new Set(
-      APP_NAV_GROUPS.flatMap(group => group.links.map(link => link.href.split('?')[0] ?? link.href))
-    );
-
-    const loadPlugins = () => {
-      void Promise.all([
-        import('@/lib/app/tool-plugin-registry'),
-        import('@/lib/plugin/manifest'),
-      ]).then(([{ loadToolPlugins }, { navLinksFromInstalledPlugins }]) => {
-        setCustomPlugins(
-          loadToolPlugins().filter(
-            entry =>
-              !builtinIds.has(entry.id) && !knownHrefs.has(entry.href.split('?')[0] ?? entry.href)
-          )
-        );
-        setManifestNavLinks(navLinksFromInstalledPlugins());
-      });
-    };
-
-    window.addEventListener(PLUGIN_MANIFEST_UPDATED_EVENT, loadPlugins);
-
-    if (typeof window.requestIdleCallback === 'function') {
-      const idleId = window.requestIdleCallback(loadPlugins, { timeout: 5000 });
-      return () => {
-        window.cancelIdleCallback(idleId);
-        window.removeEventListener(PLUGIN_MANIFEST_UPDATED_EVENT, loadPlugins);
-      };
-    }
-
-    const timeoutId = window.setTimeout(loadPlugins, 1500);
-    return () => {
-      window.clearTimeout(timeoutId);
-      window.removeEventListener(PLUGIN_MANIFEST_UPDATED_EVENT, loadPlugins);
-    };
-  }, [isNullContext]);
 
   const visibleGroups = useMemo(() => {
     if (isNullContext || loading) {
       return [{ label: '__placeholder__', links: [] as AppNavLink[] }];
     }
 
-    const bookmarkLinks: AppNavLink[] = customPlugins.map(plugin => ({
-      href: plugin.href,
-      label: plugin.label,
-      description: plugin.description,
-    }));
     const envGatedLinks = nsfwGeneratorNavLinks(nsfwGeneratorEnabled);
-    const pluginLinks = [...bookmarkLinks, ...manifestNavLinks, ...envGatedLinks];
+    const pluginLinks = [...addedLinks, ...envGatedLinks];
     const catalog = navGroupsForPath(
       workspaceMode,
       pathname,
@@ -146,8 +84,7 @@ export function useAppNavSidebar() {
     isNullContext,
     allowedFeatures,
     loading,
-    customPlugins,
-    manifestNavLinks,
+    addedLinks,
     pathname,
     workspaceMode,
     nsfwGeneratorEnabled,
@@ -222,16 +159,7 @@ export function useAppNavSidebar() {
     });
   }, [workspaceMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    const match =
-      allLinks.find(link => linkIsActive(link, pathname, search)) ??
-      allLinks.find(link => (link.href.split('?')[0] || '/') === pathname);
-    if (!match) {
-      return;
-    }
-    pushRecentDestination({ href: match.href, label: match.label });
-    saveLastToolRoute(match.href);
-  }, [allLinks, pathname, search]);
+  useRecordVisitedTool(allLinks, pathname, search);
 
   useEffect(() => {
     if (expandedGroups === null) {
@@ -256,21 +184,9 @@ export function useAppNavSidebar() {
   const navReady = !loading && (!authEnabled || Boolean(user));
   const openGroups = expandedGroups ?? visibleGroups.map(group => group.label);
 
-  function handleToggleFavorite(href: string) {
-    setFavorites(toggleNavFavorite(href));
-  }
-
   function handleToggleGroup(label: string) {
     const next = toggleExpandedNavGroup(label, openGroups);
     setExpandedGroups(next);
-  }
-
-  async function endImpersonation() {
-    await fetch('/api/auth/impersonate', { method: 'DELETE' });
-    await refresh();
-    // Full reload on purpose: the session switched users, so nothing client-side may survive.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = '/settings?tab=users';
   }
 
   return {
@@ -290,7 +206,7 @@ export function useAppNavSidebar() {
     guestShell,
     navReady,
     openGroups,
-    handleToggleFavorite,
+    handleToggleFavorite: toggleFavorite,
     handleToggleGroup,
     endImpersonation,
     setExpandedGroups,

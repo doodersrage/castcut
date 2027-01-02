@@ -3047,7 +3047,9 @@ html[data-theme='light'] *::-webkit-scrollbar-thumb {
 }
 
 .page-enter {
-  animation: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* backwards, not both: a transform kept after the entrance makes the page the frame of its own
+     fixed bars (a tool's Queue bar on a phone sat at the page's end, not the screen's). */
+  animation: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .page-enter-delayed {
@@ -3424,7 +3426,8 @@ button.ui-badge:disabled {
 
 /* ─── Motion: section stagger + media reveal ────────────────────────────── */
 .ui-section-stack > * {
-  animation: page-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* backwards: see .page-enter */
+  animation: page-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .ui-section-stack > *:nth-child(1) {

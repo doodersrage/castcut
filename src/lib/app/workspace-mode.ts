@@ -41,10 +41,11 @@ type WorkspaceModeOption = {
 const ALL_WORKSPACE_MODE_OPTIONS: WorkspaceModeOption[] = [
   {
     id: 'play',
-    label: 'Film',
+    // Castcut's only (Prompt Studio has no 'play'): how many controls its pages show.
+    label: 'Fewer controls',
     shortTag: 'Make',
     description:
-      'Everyday filmmaking (the default): Cast, Look & Outfit, Short / Story, Gallery and Cut — the creative decisions, nothing else.',
+      'The choices you make for a film. Advanced parts of a page stay folded or out of sight.',
   },
   {
     id: 'simple',
@@ -54,10 +55,10 @@ const ALL_WORKSPACE_MODE_OPTIONS: WorkspaceModeOption[] = [
   },
   {
     id: 'studio',
-    label: 'Studio',
+    label: APP_HAS_PLAY ? 'More controls' : 'Studio',
     shortTag: 'Control',
     description: APP_HAS_PLAY
-      ? 'More control: prompts, references, model settings and every tool, with your film kept in view. Specialist tools, workflow graphs and integrations sit under More tools.'
+      ? 'Pages also show their advanced settings and longer explanations, and the Gallery all its filters.'
       : 'Control how they are made — full catalog in Create / Edit / Library / More tools. Advanced collapsed.',
   },
   {
@@ -133,8 +134,8 @@ export const ROLEPLAY_FOCUS_NAV_HREFS = [
 ] as const;
 
 /**
- * Escape hatch so Play focus is not a trap, labeled All tools: Castcut's sidebar layout (its "/"
- * is Film), opening on the Gallery; Generate in the classic app.
+ * The page a slimmed menu always keeps, so it is not a trap: the Gallery in Castcut (its "/" is
+ * Film), Generate in the classic app.
  */
 export const ROLEPLAY_FOCUS_ESCAPE_HREF = APP_HAS_PLAY ? '/gallery' : '/';
 
@@ -157,8 +158,8 @@ export function normalizeWorkspaceMode(value: unknown): WorkspaceMode {
   if (value === 'play' && !APP_HAS_PLAY) {
     return DEFAULT_WORKSPACE_MODE;
   }
-  // Castcut has two layouts: Film and Studio (the sidebar). Simple was lean (→ Film); Full was
-  // Studio with advanced controls open (→ Studio).
+  // Castcut has two: 'play' (fewer controls) and 'studio' (more). Simple was lean (→ play); Full
+  // was Studio with advanced controls open (→ studio).
   if (APP_HAS_PLAY && value === 'simple') return 'play';
   if (APP_HAS_PLAY && value === 'full') return 'studio';
   if (value === 'simple' || value === 'play' || value === 'studio' || value === 'full') {

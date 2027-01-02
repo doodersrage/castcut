@@ -242,6 +242,44 @@ describe("last tool route", () => {
       "/dashboard",
     );
   });
+
+  const ELSEWHERE = [
+    "//elsewhere.test/x",
+    "/\\elsewhere.test",
+    "/\t/elsewhere.test",
+    "/.//elsewhere.test",
+    "/x/..//elsewhere.test",
+    "https://elsewhere.test/",
+    "javascript:alert(1)",
+  ];
+  for (const address of ELSEWHERE) {
+    it(`lands on a page of this app, asked for ${JSON.stringify(address)}`, () => {
+      const landed = resolveLandingRoute({ explicitNext: address, remembered: address });
+      assert.equal(landed, "/dashboard");
+      withMockLocalStorage(() => {
+        saveLastToolRoute("/gallery");
+        saveLastToolRoute(address);
+        assert.equal(loadLastToolRoute(), "/gallery");
+      });
+    });
+  }
+
+  it("a viewer asked to a page with a # they may not open lands on one they may", () => {
+    assert.equal(
+      resolveLandingRoute({ explicitNext: "/play#a", allowedFeatures: ["gallery", "profile"] }),
+      "/gallery",
+    );
+  });
+
+  it("keeps what an address of this app asks for", () => {
+    for (const address of ["/cut?character=a%20b&x=//y#take", "/day?next=/story", "/"]) {
+      assert.equal(resolveLandingRoute({ explicitNext: address }), address);
+    }
+    // As the browser reads it: sign-in and the API stay out.
+    for (const address of ["/x/../login", "/./api/health"]) {
+      assert.equal(resolveLandingRoute({ explicitNext: address }), "/dashboard");
+    }
+  });
 });
 
 describe("tool draft memory", () => {

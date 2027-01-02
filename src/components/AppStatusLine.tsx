@@ -396,12 +396,13 @@ export default function AppStatusLine({
     // right edge) keeps the tabs still while the words change (they slid 90 px between idle,
     // offline and rendering). Below lg there is no tab row, so it is as wide as its words.
     // 1024–1279 px is the tightest (owner, 4C): the tabs are padded less there and the line is
-    // 13.5rem, room for "ComfyUI ready" whole. The sidebar's line is as wide as the sidebar.
+    // 13.5rem, room for "ComfyUI ready" whole. Up to 1440 px the bell and Continue need the
+    // room. The sidebar's line is as wide as the sidebar.
     <div
       className={
         sidebar
           ? 'flex w-full min-w-0 items-stretch'
-          : `${phoneCompact ? 'hidden sm:flex' : 'flex'} min-w-0 items-stretch justify-end lg:w-[13.5rem] xl:w-[23rem]`
+          : `${phoneCompact ? 'hidden sm:flex' : 'flex'} min-w-0 items-stretch justify-end lg:w-[13.5rem] xl:w-[18.5rem] min-[90rem]:w-[23rem]`
       }
       data-testid="app-status"
       ref={frameRef}

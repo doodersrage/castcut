@@ -28,13 +28,35 @@ export const VOICE_READ_NO_VOICE = 'no voice kept';
 export const VOICE_READ_SAMPLE_UNREADABLE = 'this account can’t use the voice sample';
 /** Why not read: the read came back without a file ComfyUI can use. */
 export const VOICE_READ_NOTHING = 'the voice engine gave back nothing';
-/** Why not read: the read threw (the voice engine off, or failing). */
+/** Why not read: the read threw, and what it said isn't one of the reasons below. */
 export const VOICE_READ_FAILED = 'the voice engine failed';
+
+/** What a read threw (narration-server.ts, voice-engine-server.ts) → why, in plain words. */
+const VOICE_READ_WHY: readonly (readonly [RegExp, string])[] = [
+  [/out of memory|allocation on device/i, 'the graphics card was full'],
+  [
+    /install didn.t finish/i,
+    'the voice engine’s install didn’t finish (install it again in Settings)',
+  ],
+  [/voice engine is not installed/i, 'the voice engine isn’t installed'],
+  [/voice engine is not running/i, 'the voice engine isn’t running'],
+  [/voice sample is gone/i, 'the voice sample is gone from ComfyUI'],
+  [/couldn.t fetch voice model/i, 'the voice engine couldn’t get its model'],
+  [/line wasn.t kept/i, 'what its voice was made from couldn’t be recorded'],
+  [/timed? ?out/i, 'the voice engine took too long'],
+  [/fetch failed|ECONNREFUSED|ECONNRESET|socket/i, 'the voice engine stopped answering'],
+];
+
+/** Never the error's own words: they can hold paths and addresses. */
+function voiceReadWhy(error: unknown): string {
+  const said = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return VOICE_READ_WHY.find(([pattern]) => pattern.test(said))?.[1] ?? VOICE_READ_FAILED;
+}
 
 /** What came of a read (its URL, or what it threw): the ComfyUI input file, or why there is none. */
 export function voiceReadOutcome(
   read: { url?: string } | { error: unknown }
 ): string | VoiceReadMiss {
-  if ('error' in read) return { notRead: VOICE_READ_FAILED };
+  if ('error' in read) return { notRead: voiceReadWhy(read.error) };
   return comfyInputFileOfViewUrl(read.url) ?? { notRead: VOICE_READ_NOTHING };
 }

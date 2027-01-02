@@ -291,7 +291,10 @@ async function expectNothingSent(page: Page, setup: Setup, opened: CastRecord): 
   const extras = () => readServer<StudioExtras>(page, 'studio-extras');
   await expect(async () => {
     for (const [name, path] of [['Gallery', '/gallery'], ['Queue', '/queue']] as const) {
-      await page.getByRole('link', { name, exact: true }).first().click();
+      // Gallery is in the top bar, Queue under its More.
+      const link = page.locator('header').getByRole('link', { name, exact: true });
+      if (!(await link.isVisible())) await page.getByTestId('play-kiosk-more').click();
+      await link.click({ timeout: 10_000 });
       await page.waitForURL(`**${path}**`);
     }
     await expect

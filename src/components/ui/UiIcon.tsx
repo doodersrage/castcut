@@ -20,6 +20,8 @@ export type UiIconName =
   | 'book'
   | 'page'
   | 'more'
+  // The top bar's alerts.
+  | 'bell'
   // The Cast step on the Film page's steps row (film-step-cards.ts).
   | 'person';
 
@@ -161,6 +163,12 @@ export default function UiIcon({
         <>
           <circle cx="8" cy="5.25" r="2.5" />
           <path d="M3 13.25c.5-2.6 2.6-4.25 5-4.25s4.5 1.65 5 4.25" />
+        </>
+      ) : null}
+      {name === 'bell' ? (
+        <>
+          <path d="M3.5 11.25h9l-1.1-1.6V6.9a3.4 3.4 0 0 0-6.8 0v2.75z" />
+          <path d="M6.75 13.5h2.5" />
         </>
       ) : null}
       {name === 'more' ? (

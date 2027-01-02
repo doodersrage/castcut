@@ -21,10 +21,10 @@ export default function PlayFilmFunnelChrome({
   compact = false,
   hideWhenHabit = false,
 }: PlayFilmFunnelChromeProps) {
-  // The Film layout's bottom tabs are these same five steps — a second copy on the page was
-  // noise. Studio keeps a slim inline strip (no card).
-  const kiosk = useWorkspaceMode() === 'play';
-  const slim = compact || !kiosk;
+  // The bar's tabs are these same steps, so with fewer controls the page has no second copy.
+  // With more controls it keeps its slim inline strip (no card), as it had.
+  const fewer = useWorkspaceMode() === 'play';
+  const slim = compact || !fewer;
   return (
     <div
       className={`${
@@ -35,7 +35,7 @@ export default function PlayFilmFunnelChrome({
       data-testid="play-film-funnel-chrome"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {kiosk ? null : <PlayFunnelStrip compact />}
+        {fewer ? null : <PlayFunnelStrip compact />}
         <PlayContinueChip
           variant={slim ? 'secondary' : 'primary'}
           hideWhenHabit={hideWhenHabit}
