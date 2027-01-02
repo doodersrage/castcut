@@ -8,7 +8,7 @@ import ScenePromptResultPanel from '@/components/scene-tool/ScenePromptResultPan
 import { VariationSliderField } from '@/components/scene-tool/SceneToolSections';
 import { SubjectShotScaleControl } from '@/components/ShotScaleControl';
 import { StepButton } from '@/components/ui/clickables';
-import { FieldLabel, SelectInput } from '@/components/ui/Field';
+import { ChipButton, FieldLabel, SelectInput } from '@/components/ui/Field';
 import { CollapsibleSection } from '@/components/ui/ToolPageShell';
 import {
   useCharacterToolOrchestration,
@@ -118,18 +118,14 @@ export default function CastStillBody({ castName, castPicker = false }: CastStil
           {WHO_OPTIONS.map(option => {
             const active = sceneMode === option.value;
             return (
-              <StepButton
+              <ChipButton
                 key={option.value}
-                size="sm"
-                testId={`cast-still-mode-${option.value}`}
-                aria-pressed={active}
-                className={
-                  active ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]' : undefined
-                }
+                active={active}
+                data-testid={`cast-still-mode-${option.value}`}
                 onClick={() => updateToolSettings({ sceneMode: option.value })}
               >
                 {option.label}
-              </StepButton>
+              </ChipButton>
             );
           })}
         </div>

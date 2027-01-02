@@ -1,7 +1,8 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { scheduleAfterCommit } from '@/lib/batch/schedule-after-commit';
 import { StepButton } from '@/components/ui/clickables';
 
 const CastStillBody = dynamic(() => import('@/components/character/CastStillBody'), {
@@ -32,6 +33,16 @@ export default function CastStillSection({
 }: CastStillSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [everOpened, setEverOpened] = useState(defaultOpen);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).get('make') === 'still') {
+      scheduleAfterCommit(() => {
+        setOpen(true);
+        setEverOpened(true);
+      });
+    }
+  }, []);
 
   const toggle = () => {
     setOpen(prev => {
