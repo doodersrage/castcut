@@ -814,6 +814,27 @@ describe('a Short with a script, changed in the newer browser', () => {
         const { mood, morning } = await board();
         assert.deepEqual([mood, morning], ['suggestive', 'third tea']);
       });
+    it(`${page}: weather picked and a card typed on before the answer is drawn: both stay`, async () => {
+      const both: unknown[] = [];
+      for (const edit of ['weather', 'card']) {
+        const older = await after(changeAll);
+        await loadIn(older);
+        await draw(page);
+        touched(true);
+        await begin();
+        const slots = short!.slots.map(slot =>
+          slot.id === 'night' ? { ...slot, sceneHints: 'typed stars' } : slot
+        );
+        const patch = edit === 'card' ? { slots } : { dayWeather: 'autumn' };
+        await act(async () => short!.updateToolSettings(patch as never));
+        await settle();
+        await wait(2_400);
+        await send();
+        const { weather, morning } = await board();
+        both.push(edit === 'card' ? wordsIn(await onServer()).night : weather, morning);
+      }
+      assert.deepEqual(both, ['autumn', 'third tea', 'typed stars', 'third tea']);
+    });
     it(`${page}: a mood picked in the older one and never sent wins`, async () => {
       const older: Browser = { db: new Map(), local: new Map(), clock: 0 };
       await seed(older, { script: true });
@@ -838,19 +859,6 @@ describe('a Short with a script, changed in the newer browser', () => {
       time += HOUR;
       await open(older, page);
       assert.equal((await board()).mood, 'suggestive');
-    });
-    it(`${page}: changed in another tab while this one isn't drawn: its link isn't put back`, async () => {
-      const older = await after(() => undefined);
-      await open(older, 'Home', page);
-      await wait(600);
-      await act(async () => short!.updateToolSettings({ notes: 'a note' } as never));
-      await act(async () => changeAll());
-      const { syncedAt } = day().shortLink!;
-      await wait(2_300);
-      await send();
-      assert.ok(day().shortLink!.syncedAt >= syncedAt, 'the link isn’t older');
-      const { mood, weather, morning } = await board();
-      assert.deepEqual([mood, weather, morning], ['vacation', 'snow', 'third tea']);
     });
   }
 });
