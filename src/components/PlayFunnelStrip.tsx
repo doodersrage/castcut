@@ -41,10 +41,15 @@ function formatDays(days: number): string {
 type PlayFunnelStripProps = {
   /** Compact chip row for mobile headers. */
   compact?: boolean;
+  /** Only the "Stalled at …" notice, its button outlined: on Film, which draws the steps itself. */
+  stallOnly?: boolean;
 };
 
-/** Shared Look → Outfit → Day funnel chips + stall CTA (desk dashboard + mobile). */
-export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProps) {
+/** Shared Look → Outfit → Day funnel chips + stall CTA (the film's tools, the phone view, Film's numbers). */
+export default function PlayFunnelStrip({
+  compact = false,
+  stallOnly = false,
+}: PlayFunnelStripProps) {
   const pathname = usePathname();
   const [metrics, setMetrics] = useState<PlayMetrics>({ version: 1 });
   const [funnel, setFunnel] = useState<LocalObservabilityCounters | null>(null);
@@ -152,71 +157,75 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
 
   return (
     <div className={compact ? 'space-y-2' : 'mt-3 space-y-2'} data-testid="play-funnel-strip">
-      {/* Compact (phone): one scrollable row — wrapped chips took two rows under the header. */}
-      <ol
-        className={
-          compact
-            ? '-mx-1 flex snap-x gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]'
-            : 'flex flex-wrap gap-2'
-        }
-        data-testid="play-funnel-steps"
-        aria-label="Film steps"
-      >
-        {journey.steps.map(step => {
-          const done = step.state === 'done';
-          const isActiveStep = step.state === 'current' && (hasCampaign || hasFunnel);
-          const isStallStep =
-            Boolean(stall) &&
-            (stall!.stepId === step.id || (stall!.stepId === 'cut' && step.id === 'cut'));
-          const isHighlighted = isActiveStep || isStallStep;
-          // `!` — the ghost button's own border / padding otherwise win and the chips read as
-          // bare links. Optional steps (Look, Outfit, Story) are named, not numbered, and dashed.
-          const chipClass = `!rounded-[var(--radius-md)] !border ${step.optional ? '!border-dashed ' : ''}${
-            compact ? '!min-h-8 !px-2 !py-1' : '!px-2.5 !py-1.5'
-          } type-caption whitespace-nowrap ${
-            isHighlighted
-              ? '!border-[var(--accent-border)] !bg-[var(--accent-muted)] !text-[var(--accent-text)]'
-              : done
-                ? '!border-[var(--tint-success-border)] !text-[var(--tint-success-text)]'
-                : '!border-[var(--border-subtle)] !text-[var(--text-muted)]'
-          }`;
-          const label = step.number != null ? `${step.number}. ${step.label}` : step.label;
-          const stepHref = hrefs.get(step.id) ?? '';
-          // The tint marks the film's next step; the ring marks the page you are on. Without it
-          // Outfit showed "4. Day" highlighted and nothing said where you were. Steps that open
-          // the same page (Script and Run, and Who's who, on the script's row) ring the one the
-          // film is at, else the first.
-          const sharing = journey.steps.filter(
-            other => pagePath(hrefs.get(other.id) ?? '') === pathname
-          );
-          const ringed =
-            sharing.find(other => other.id === journey.current) ??
-            sharing.find(other => other.id === 'day') ??
-            sharing[0];
-          const isHere = ringed?.id === step.id;
+      {stallOnly ? null : (
+        <>
+          {/* Compact (phone): one scrollable row — wrapped chips took two rows under the header. */}
+          <ol
+            className={
+              compact
+                ? '-mx-1 flex snap-x gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]'
+                : 'flex flex-wrap gap-2'
+            }
+            data-testid="play-funnel-steps"
+            aria-label="Film steps"
+          >
+            {journey.steps.map(step => {
+              const done = step.state === 'done';
+              const isActiveStep = step.state === 'current' && (hasCampaign || hasFunnel);
+              const isStallStep =
+                Boolean(stall) &&
+                (stall!.stepId === step.id || (stall!.stepId === 'cut' && step.id === 'cut'));
+              const isHighlighted = isActiveStep || isStallStep;
+              // `!` — the ghost button's own border / padding otherwise win and the chips read as
+              // bare links. Optional steps (Look, Outfit, Story) are named, not numbered, and dashed.
+              const chipClass = `!rounded-[var(--radius-md)] !border ${step.optional ? '!border-dashed ' : ''}${
+                compact ? '!min-h-8 !px-2 !py-1' : '!px-2.5 !py-1.5'
+              } type-caption whitespace-nowrap ${
+                isHighlighted
+                  ? '!border-[var(--accent-border)] !bg-[var(--accent-muted)] !text-[var(--accent-text)]'
+                  : done
+                    ? '!border-[var(--tint-success-border)] !text-[var(--tint-success-text)]'
+                    : '!border-[var(--border-subtle)] !text-[var(--text-muted)]'
+              }`;
+              const label = step.number != null ? `${step.number}. ${step.label}` : step.label;
+              const stepHref = hrefs.get(step.id) ?? '';
+              // The tint marks the film's next step; the ring marks the page you are on. Without it
+              // Outfit showed "4. Day" highlighted and nothing said where you were. Steps that open
+              // the same page (Script and Run, and Who's who, on the script's row) ring the one the
+              // film is at, else the first.
+              const sharing = journey.steps.filter(
+                other => pagePath(hrefs.get(other.id) ?? '') === pathname
+              );
+              const ringed =
+                sharing.find(other => other.id === journey.current) ??
+                sharing.find(other => other.id === 'day') ??
+                sharing[0];
+              const isHere = ringed?.id === step.id;
 
-          return (
-            <li key={step.id} className={compact ? 'shrink-0 snap-start' : undefined}>
-              <ButtonLink
-                href={stepHref}
-                aria-current={isHere ? 'page' : undefined}
-                aria-label={step.optional ? `${step.label} (optional)` : undefined}
-                data-here={isHere ? 'true' : 'false'}
-                size="sm"
-                variant="ghost"
-                data-testid={`play-funnel-step-${step.id}`}
-                data-active={isActiveStep ? 'true' : 'false'}
-                data-stall={isStallStep ? 'true' : 'false'}
-                data-done={done ? 'true' : 'false'}
-                data-optional={step.optional ? 'true' : 'false'}
-                className={`${chipClass} ${isHere ? '!font-semibold !ring-2 !ring-[var(--accent)] ' : ''}no-underline hover:no-underline`}
-              >
-                {label}
-              </ButtonLink>
-            </li>
-          );
-        })}
-      </ol>
+              return (
+                <li key={step.id} className={compact ? 'shrink-0 snap-start' : undefined}>
+                  <ButtonLink
+                    href={stepHref}
+                    aria-current={isHere ? 'page' : undefined}
+                    aria-label={step.optional ? `${step.label} (optional)` : undefined}
+                    data-here={isHere ? 'true' : 'false'}
+                    size="sm"
+                    variant="ghost"
+                    data-testid={`play-funnel-step-${step.id}`}
+                    data-active={isActiveStep ? 'true' : 'false'}
+                    data-stall={isStallStep ? 'true' : 'false'}
+                    data-done={done ? 'true' : 'false'}
+                    data-optional={step.optional ? 'true' : 'false'}
+                    className={`${chipClass} ${isHere ? '!font-semibold !ring-2 !ring-[var(--accent)] ' : ''}no-underline hover:no-underline`}
+                  >
+                    {label}
+                  </ButtonLink>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
 
       {stall ? (
         <div
@@ -236,7 +245,7 @@ export default function PlayFunnelStrip({ compact = false }: PlayFunnelStripProp
               resolvePlayFunnelStepHref(stall.stepId, characterId || undefined, packForLinks)
             )}
             size="sm"
-            variant="primary"
+            variant={stallOnly ? 'secondary' : 'primary'}
             data-testid="play-stall-cta"
           >
             {stall.stepId === 'cut'

@@ -6,7 +6,7 @@ import { pageIsHeld } from '@/lib/app/page-hold';
 import { dismissSystemTrayMessage, pushSystemTrayMessage } from '@/lib/app/system-tray-messages';
 import { COMFYUI_GALLERY_UPDATED_EVENT } from '@/lib/gallery/comfyui-gallery-storage-meta';
 import { notifySettingsCacheUpdated } from '@/lib/settings/cache';
-import { readSettingsAgain } from '@/lib/settings/read-again';
+import { readSettingsAgain, tellSettingsRead } from '@/lib/settings/read-again';
 import {
   AVOIDED_TOKENS_KEY,
   AVOIDED_TOKENS_SNAPSHOT_KEY,
@@ -42,6 +42,7 @@ async function takeIn(): Promise<void> {
     await takeScripts(script.changes);
     scriptsToTake.delete(script);
   }
+  tellSettingsRead(true);
   notifySettingsCacheUpdated();
 }
 

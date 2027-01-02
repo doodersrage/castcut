@@ -1,9 +1,29 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/Button';
+import { momentInScriptNow } from '@/lib/day/day-as-short';
+import { SCENE_SCRIPTS_CHANGED_EVENT } from '@/lib/day/scene-script-store';
+import { loadSceneScriptStore } from '@/lib/day/scene-script-store-client';
 import type { SavedScene, SceneVersionChoice as Choice } from '@/lib/day/scenes';
 import { pendingFromLabel, sceneVersionRows } from '@/lib/day/scene-versions';
+
+function onScripts(read: () => void): () => void {
+  window.addEventListener(SCENE_SCRIPTS_CHANGED_EVENT, read);
+  return () => window.removeEventListener(SCENE_SCRIPTS_CHANGED_EVENT, read);
+}
+
+/** What the script says now where the saved shot doesn't, by the row it is shown in. */
+function useInScriptNow(scene: SavedScene): Record<string, string | undefined> {
+  const { scripts } = useSyncExternalStore(onScripts, loadSceneScriptStore, loadSceneScriptStore);
+  // Only a Short card's version is written into the script when kept.
+  const script =
+    scene.pendingEdit?.from === 'short'
+      ? scripts.find(entry => entry.id === scene.fromScript?.scriptId)
+      : undefined;
+  const { heading, beat, line } = script ? momentInScriptNow(script, scene) : {};
+  return { place: heading, beat, line };
+}
 
 function ago(at: number, now = Date.now()): string {
   const minutes = Math.round((now - at) / 60_000);
@@ -27,6 +47,7 @@ function VersionPair({
   onOpen?: (sceneId: string) => void;
 }) {
   const titleId = useId();
+  const inScript = useInScriptNow(scene);
   const edit = scene.pendingEdit;
   if (!edit) return null;
   const rows = sceneVersionRows(scene, edit);
@@ -67,7 +88,7 @@ function VersionPair({
                 data-testid={`scene-version-row-${row.key}`}
                 data-differs={row.differs ? 'true' : 'false'}
                 className={
-                  row.differs
+                  row.differs || inScript[row.key] !== undefined
                     ? 'bg-[var(--tint-warning-bg)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)]'
                 }
@@ -84,6 +105,12 @@ function VersionPair({
                 </td>
                 <td className="rounded-r-[var(--radius-sm)] px-2 py-1 align-top break-words">
                   {row.saved || <span className="text-[var(--text-muted)]">—</span>}
+                  {inScript[row.key] !== undefined ? (
+                    <p className="mt-1" data-testid={`scene-version-script-${row.key}`}>
+                      <span className="font-medium">In the script now:</span>{' '}
+                      {inScript[row.key] || 'nothing'}
+                    </p>
+                  ) : null}
                 </td>
               </tr>
             ))}

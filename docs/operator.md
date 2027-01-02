@@ -45,7 +45,6 @@ Recent releases tightened first-run and day-to-day polish:
 
 - **Calm chrome** — flatter shadows, solid gallery docks, quieter card overlays (secondary chips on hover).
 - **First-run funnel** — post-Heal checklist links to `/?source=random&autogen=1&autoqueue=1` for a one-click random generate + ComfyUI queue; Welcome and palette **Heal & ready** mirror Settings.
-- **Dashboard outputs** — recent stills expose Re-queue, Refine, Story, Edit, and Hints on hover.
 - **Command palette** (`Ctrl+K`) — Continue section lists active project, recent gallery outputs, and **Heal & ready**.
 - **Mobile gallery** — layout, density, and min-rating filters collapse to selects on narrow viewports; the Phone view header/tab bar uses solid surfaces instead of glass blur.
 - **Phone film loop** — `/m` (Phone view) is a first-class Cast → Outfit → Short → Cut path, with Story after the first cut (stills + clips, Cut on phone). Header **Desk** bridge is optional large-screen handoff to Film. Add to Home Screen via the mobile manifest when you want a phone-sized dock.
@@ -62,7 +61,7 @@ Use **Film** (`/play`) for a guided film loop on one Cast character:
 1. Pick or create a Cast character on `/play` (optional Part + From photo).
 2. **Look** (`/moodboard`) — extract a look pack, or import/share JSON or a `#lookpack=` portable link.
 3. **Outfit → Short → Story** — each step carries the staged look pack; **Continue** resumes where you left off (step + saved look pack id sync with studio backup). Story unlocks after the first short is cut and continues the Cast lead.
-4. **Cut film** in Short or Story closes the loop; the Dashboard **Film loop** card shows time from first Film start to first cut.
+4. **Cut film** in Short or Story closes the loop; the **Film loop** card in Film's numbers shows time from first Film start to first cut.
 5. **Share** — **Copy share link** for cross-machine handoff; large packs should use **Export JSON** instead.
 
 If resume shows a character mismatch, use **Switch to resume character** or restart at Look.

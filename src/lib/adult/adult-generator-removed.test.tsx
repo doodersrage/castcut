@@ -51,7 +51,7 @@ describe('Castcut does not offer the Adult generator, with the adult setting on'
 
   it('signing in: a page remembered from before is skipped, also as a link', async () => {
     const { resolveLandingRoute } = await import('../app/last-tool-route');
-    assert.equal(resolveLandingRoute({ remembered: PAGE }), '/dashboard');
+    assert.equal(resolveLandingRoute({ remembered: PAGE }), '/play');
     assert.equal(resolveLandingRoute({ explicitNext: `${PAGE}?a=1`, remembered: '/cut' }), '/cut');
   });
 

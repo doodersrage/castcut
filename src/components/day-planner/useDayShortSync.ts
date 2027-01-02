@@ -48,6 +48,20 @@ const NOT_LOADED =
 const EDIT_INTO_SCENES_MS = 250;
 
 /**
+ * The app's own write of every Short that waits, a moment later: also when Short is left
+ * meanwhile, and safe to repeat.
+ */
+function writeShortsSoon(): void {
+  window.setTimeout(() => {
+    void import('@/lib/day/short-asks-server')
+      .then(({ writeShortsOnceAsked }) => writeShortsOnceAsked())
+      .catch(() => {
+        /* the next change tries again */
+      });
+  }, SYNC_AFTER_MS);
+}
+
+/**
  * The board on the script road (2026-11-06): a Day with a short and the short stay one.
  * - Short ← short: each moment's kept take on its Scene is the moment's still here (Make the
  *   short's renders on the board, its reel, Cut's Short source).
@@ -93,20 +107,7 @@ export function useDayShortSync(input: {
     const was = prevCastIdRef.current;
     prevCastIdRef.current = castId;
     if (!was || !castId || was === castId) return;
-    // Let the timer run on even if the user leaves Short early; the write is safe to repeat.
-    window.setTimeout(() => {
-      void import('@/lib/day/short-write-through')
-        .then(({ writeParkedBoardsIntoShorts }) => {
-          try {
-            writeParkedBoardsIntoShorts();
-          } catch {
-            /* the next change tries again; Short writes it when opened */
-          }
-        })
-        .catch(() => {
-          /* the next change tries again */
-        });
-    }, SYNC_AFTER_MS);
+    writeShortsSoon();
   }, [castId]);
 
   // Short ← short: the short's kept takes as the Day's stills.
@@ -243,13 +244,16 @@ export function useDayShortSync(input: {
     const { leadName } = latest.current;
     return saveDayAsShort({ day, castId: link.castId, leadName, link, inStep });
   }, []);
-  useEffect(
-    () =>
-      shortPageSyncing(day =>
-        day.shortLink ? save(day, day.shortLink) : { error: 'This Short has no script yet.' }
-      ),
-    [save]
-  );
+  useEffect(() => {
+    const left = shortPageSyncing(day =>
+      day.shortLink ? save(day, day.shortLink) : { error: 'This Short has no script yet.' }
+    );
+    return () => {
+      left();
+      // What still waited for the server here is the app's to write now.
+      writeShortsSoon();
+    };
+  }, [save]);
   useEffect(() => {
     if (script && fingerprint && fingerprint === linkedFingerprint)
       inStepRef.current = { scriptId: script.id, day: latest.current.day };
@@ -276,14 +280,62 @@ export function useDayShortSync(input: {
   }, [castId, editedSince, fingerprint, linkedFingerprint, script]);
   useEffect(() => {
     if (!script || !fingerprint || fingerprint === linkedFingerprint) return;
-    const timer = window.setTimeout(() => {
-      const { day: now, link: current, updateDay: update } = latest.current;
-      if (!current) return;
-      const result = save(now, current);
-      // Changed on Script too: the card's own fields go in, the script's other edits stay.
-      if ('link' in result) update({ shortLink: result.link });
-    }, SYNC_AFTER_MS);
-    return () => window.clearTimeout(timer);
+    let over = false;
+    let asking = false;
+    let waits = false;
+    let timer = 0;
+    // The server's copy of the script is asked for first (#729): without an answer the edit stays
+    // on its card, and it is asked again.
+    const write = async () => {
+      if (asking) return;
+      asking = true;
+      window.clearTimeout(timer);
+      try {
+        const [{ askThenWrite }, { forgetShort, shortTryFailed }] = await Promise.all([
+          import('@/lib/day/short-asks-server'),
+          import('@/lib/day/short-write-through'),
+        ]);
+        const asked = await askThenWrite({ castId, scriptId: script.id }, () => {
+          const { day: now, link: current, updateDay: update } = latest.current;
+          // Changed again meanwhile: that has its own turn.
+          if (over || !current) return false;
+          // It couldn't be saved: said here, as the app's own write leaves an open Short alone.
+          try {
+            const result = save(now, current);
+            if ('error' in result) {
+              shortTryFailed(castId, result.error, true);
+              return false;
+            }
+            // Changed on Script too: the card's own fields go in, the script's other edits stay.
+            update({ ...result.stills, shortLink: result.link });
+            forgetShort(castId);
+            return true;
+          } catch (error) {
+            console.error('Short: could not be saved into its script', error);
+            shortTryFailed(castId, error, true);
+            return false;
+          }
+        });
+        waits = !asked;
+      } catch (error) {
+        console.error('Short: could not be written into its script', error);
+        waits = true;
+      }
+      asking = false;
+      if (waits && !over) timer = window.setTimeout(write, ASK_AGAIN_MS);
+    };
+    const back = () => {
+      if (waits) void write();
+    };
+    timer = window.setTimeout(write, SYNC_AFTER_MS);
+    window.addEventListener('focus', back);
+    window.addEventListener('online', back);
+    return () => {
+      over = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', back);
+      window.removeEventListener('online', back);
+    };
   }, [castId, fingerprint, linkedFingerprint, save, script]);
 
   // No short for this Cast yet: the board's first edit makes it (the Day as it was when the page

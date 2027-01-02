@@ -59,10 +59,10 @@ describe('app-nav-catalog', () => {
       assert.ok(library.links.some(link => link.href === '/gallery'));
       // Castcut lists the classic tools the film loop uses; the rest are Prompt Studio's.
       const hrefs = allHrefs(APP_NAV_GROUPS);
-      for (const kept of ['/video', '/compose', '/refine', '/inpaint', '/dashboard']) {
+      for (const kept of ['/video', '/compose', '/refine', '/inpaint']) {
         assert.ok(hrefs.includes(kept), kept);
       }
-      for (const gone of ['/', '/prompt', '/plugins', '/workflow-editor', '/audio', '/studio']) {
+      for (const gone of ['/', '/prompt', '/plugins', '/workflow-editor', '/audio', '/studio', '/dashboard']) {
         assert.equal(hrefs.includes(gone), false, gone);
       }
     });
