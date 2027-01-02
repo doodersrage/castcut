@@ -4,40 +4,45 @@
  * (video-server-encode.ts) and the monitor (useCutPreview.ts) place them from the same numbers.
  */
 
-import { LONG_FORM_MIN_SHOTS } from './film-finish';
-
 /** What an encode laid nothing down for though the cut asked for it (server-encode.ts). */
 export type FilmLeftOut = {
   /** The shots (by index) made without the picture or clip over them: it couldn't be had. */
   overlays: number[];
-  /** The film has no logo: it couldn't be had, or the film is made in pieces (which draw none). */
-  logo?: 'unread' | 'long film';
+  /** The film has no logo: it couldn't be had. */
+  logo?: 'unread';
+  /** How many placed sounds, a room tone included, couldn't be had. */
+  sounds?: number;
+  /** How many shots' narration couldn't be had. */
+  lines?: number;
+  /** Titles, captions, credits or burnt-in subtitles were asked for and there's no font here. */
+  titles?: boolean;
 };
 
 const LEFT_OUT = 'left out ';
 
+const listed = (words: string[]) =>
+  words.length > 2 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join(' and ');
+
 /** What the encode left out, for the film's notes; undefined when nothing was. */
 export function filmLeftOutNote(left: FilmLeftOut | null | undefined): string | undefined {
   const count = left?.overlays.length ?? 0;
+  const sounds = left?.sounds ?? 0;
+  const lines = left?.lines ?? 0;
   const unread = [
     ...(count > 0 ? [count === 1 ? 'an overlay' : `${count} overlays`] : []),
     ...(left?.logo === 'unread' ? ['the logo'] : []),
+    ...(sounds > 0 ? [sounds === 1 ? 'a sound' : `${sounds} sounds`] : []),
+    ...(lines > 0 ? [lines === 1 ? 'a narration line' : `${lines} narration lines`] : []),
   ];
   const parts = [
-    ...(unread.length > 0 ? [`${unread.join(' and ')} (couldn’t be read)`] : []),
-    ...(left?.logo === 'long film' ? ['the logo (a film this long is made without it)'] : []),
+    ...(unread.length > 0 ? [`${listed(unread)} (couldn’t be read)`] : []),
+    ...(left?.titles ? ['the titles and captions (this server has no font to draw them)'] : []),
   ];
   return parts.length > 0 ? `${LEFT_OUT}${parts.join(' and ')}` : undefined;
 }
 
 /** Is this note filmLeftOutNote's? (A finished render keeps it with the sound's, in one text.) */
 export const isFilmLeftOutNote = (note: string): boolean => note.startsWith(LEFT_OUT);
-
-/** Warning shown before encoding when a film has more than LONG_FORM_MIN_SHOTS shots and a logo (#772). */
-export function longFilmLogoWarning(shotCount: number, hasLogo: boolean): string | null {
-  if (!hasLogo || shotCount <= LONG_FORM_MIN_SHOTS) return null;
-  return `Films over ${LONG_FORM_MIN_SHOTS} shots are made in pieces and without its logo.`;
-}
 
 /** Notice for a film recorded in the browser (which draws neither overlay pictures nor logo) (#773). */
 export function browserRecordedFilmLeftOutNote(input: {
