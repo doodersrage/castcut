@@ -19,6 +19,10 @@ scene makes Still / Still + clip**, **Story settings**, and once there are scene
 4. Repeat. **Open Cut →** opens [Cut](guide-film.md) with the Story's shots — greyed out, it says
    why (*Needs a scene first*).
 
+When this browser doesn't have a Cast's story yet, Story first asks the server for it (*Looking for
+Lio's saved story…*). Until the answer a first scene can't be played, so that a saved story isn't
+replaced; what you type stays in the box. Without an answer there is **Try again**.
+
 Who the story follows sits above it as a chip — **Lio · Yellow raincoat ▾** — opening the Cast, the
 photo, the bible links and **Outfit for stills** in a sheet. In the strip under the scene, a dot
 marks one still rendering and ▶ one with a clip; hover a scene for **Redo** (the still again) and
