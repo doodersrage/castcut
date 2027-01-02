@@ -588,7 +588,9 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
     }
     // What this browser made while it waited, or since a try that failed, stays beside the
     // server's: these lists were replaced (#885).
-    if (await readServerHistory()) synced.push('prompt-history');
+    const historyOk = await readServerHistory();
+    if (historyOk) synced.push('prompt-history');
+    else noteSyncPush('prompt-history', false);
     const serverGallery = await pullNamespaceFromServer<ComfyGalleryEntry[]>('comfy-gallery');
     if (serverGallery) {
       const { mergeGalleryWithServer } = await import('../gallery/server-sync');
@@ -668,6 +670,8 @@ async function autoPullStorageIfEmptyInner(): Promise<AutoSyncResult> {
       if (keptLocalEdits > 0 || keptSettingsEdits) {
         scheduleAutoPushStorage();
       }
+      // Tried again with nothing edited, as a push that failed is.
+      if (!historyOk) scheduleAutoPushRetry();
     }
     synced.push('settings-cache');
     return { synced, conflicts: [], skipped: false, pulledIntoEmpty: synced.length > 0 };

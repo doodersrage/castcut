@@ -423,6 +423,36 @@ describe('the server’s history can’t be read as the page starts', () => {
     });
   });
 
+  it('a first start with nothing edited: Settings names the history, and it is tried again', async () => {
+    await setUp({});
+    const m = await modules();
+    m.status.resetSyncStatus();
+    server.cutOff.add('prompt-history');
+    m.sync.cancelScheduledAutoPush();
+    const realTimeout = globalThis.setTimeout;
+    const inAMinute: Array<() => void> = [];
+    globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+      if (ms === 60_000) inAMinute.push(run);
+      return realTimeout(run, ms, ...(rest as []));
+    }) as typeof setTimeout;
+    try {
+      await m.sync.autoPullStorageIfEmpty();
+    } finally {
+      globalThis.setTimeout = realTimeout;
+    }
+    // No push has been due yet: both are the start's own.
+    assert.deepEqual(m.status.getSyncStatus().failed?.namespaces, ['prompt-history']);
+    assert.equal(inAMinute.length, 1, 'a retry waits');
+
+    server.cutOff.clear();
+    m.sync.cancelScheduledAutoPush();
+    inAMinute[0]();
+    await sendWhatWaits(m);
+    assert.deepEqual(here(m).history, ['line', 'starred-line*']);
+    assert.deepEqual(onServer().history, ['line', 'starred-line*']);
+    assert.equal(m.status.getSyncStatus().failed, undefined);
+  });
+
   it('a used browser: a push due while the history is still read waits for it', async () => {
     await setUp({ pictures: [picture('theirs')], history: [line('line')] });
     const m = await modules();
