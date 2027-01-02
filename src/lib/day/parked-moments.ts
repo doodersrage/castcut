@@ -205,6 +205,34 @@ export function momentsWithShotChanges(
   });
 }
 
+/**
+ * The cards Short is left with that are back, in part, as they last matched the short (`inStep`)
+ * while their Shot still holds what Short itself wrote there before: each Shot's moment with that
+ * put back too. Else it reads as changed on the Shot (momentsWithShotChanges). The rest of the
+ * card still waits. Empty when none.
+ */
+export function momentsPutBack(
+  board: DayToolCache,
+  inStep: DayToolCache,
+  scenes: readonly SavedScene[],
+  link: DayShortLink
+): DaySlot[] {
+  const matched = normalizeDaySlots(inStep.slots, inStep.dayLength);
+  return normalizeDaySlots(board.slots, board.dayLength).flatMap(card => {
+    const was = matched.find(slot => slot.id === card.id);
+    const scene = momentShot(scenes, link, card.id);
+    // Only a Shot with an edit of Short's its script hasn't taken yet.
+    if (!was || !scene?.shortSynced || !hasWords(card)) return [];
+    const back = momentGroupsChanged(scene.slot, scene.shortSynced).filter(
+      group => !differ(card, was, group).length
+    );
+    if (!back.length) return [];
+    const next = { ...scene.slot, id: card.id } as Record<string, unknown>;
+    for (const group of back) for (const field of group) next[field] = card[field];
+    return [next as DaySlot];
+  });
+}
+
 /** A moment's first Shot, as the board reads it. */
 const momentShot = (scenes: readonly SavedScene[], link: DayShortLink, id: string) =>
   scenes.find(

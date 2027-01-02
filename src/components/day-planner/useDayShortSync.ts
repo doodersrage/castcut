@@ -31,6 +31,7 @@ import {
 import { shortMomentsOf, shortSlotOrder } from '@/lib/day/short-moments';
 import { saveDayAsShort, type DayShortLink } from '@/lib/day/scene-links';
 import { storedDayStills } from '@/lib/day/day-board-store';
+import { momentsPutBack } from '@/lib/day/parked-moments';
 import { shortPageSyncing } from '@/lib/day/short-page-syncing';
 import { withMoodFlavor } from '@/lib/day/mood-flavor';
 import { boardArrived } from '@/lib/day/short-start';
@@ -244,11 +245,20 @@ export function useDayShortSync(input: {
     const { leadName } = latest.current;
     return saveDayAsShort({ day, castId: link.castId, leadName, link, inStep });
   }, []);
+  // A card's edit still waiting for its Scene, Short left before then (#907): what is back as the
+  // short has it goes back in its Shot at once. The rest is the app's to write, as before.
+  const putBackRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const left = shortPageSyncing(day =>
       day.shortLink ? save(day, day.shortLink) : { error: 'This Short has no script yet.' }
     );
     return () => {
+      try {
+        putBackRef.current?.();
+      } catch (error) {
+        // Still on its card: the app's own write, below, says so when it can't be saved.
+        console.error('Short: what was put back could not be saved into its Shot', error);
+      }
       left();
       // What still waited for the server here is the app's to write now.
       writeShortsSoon();
@@ -260,7 +270,19 @@ export function useDayShortSync(input: {
   });
   useEffect(() => {
     if (!script || !fingerprint || fingerprint === linkedFingerprint || editedSince) return;
+    putBackRef.current = () => {
+      const { day: now, link: current } = latest.current;
+      const inStep = inStepRef.current?.scriptId === script.id ? inStepRef.current.day : null;
+      if (!current || !inStep) return;
+      const cache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
+      const slots = momentsPutBack(now, inStep, normalizeSavedScenes(cache.scenes), current);
+      if (!slots.length) return;
+      const link = { castId, scriptId: script.id };
+      const patch = shortSceneCachePatch({ cache, day: { ...now, slots }, inStep, link });
+      if (patch) saveToolSettings('scene', { ...cache, ...patch });
+    };
     const timer = window.setTimeout(() => {
+      putBackRef.current = null;
       const { day: now, link: current } = latest.current;
       if (!current) return;
       const sceneCache = loadToolSettings('scene', DEFAULT_SCENE_TOOL_CACHE);
@@ -276,7 +298,10 @@ export function useDayShortSync(input: {
       // Stored again now its Scenes hold the cards: slim, the edit still waiting (day-board-store).
       saveToolSettings('day', { slots: now.slots });
     }, EDIT_INTO_SCENES_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      putBackRef.current = null;
+      window.clearTimeout(timer);
+    };
   }, [castId, editedSince, fingerprint, linkedFingerprint, script]);
   useEffect(() => {
     if (!script || !fingerprint || fingerprint === linkedFingerprint) return;

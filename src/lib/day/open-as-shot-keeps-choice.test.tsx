@@ -184,6 +184,30 @@ describe("from a Short’s card to its Shot, and back", () => {
       assert.deepEqual(only(card(), all), all, "on its card");
     });
 
+  // Short had put the first value into the Shot itself: that isn't a change made there.
+  const PUT_BACK: Record<string, [Partial<DaySlot>, (was: DaySlot) => Partial<DaySlot>]> = {
+    'a pose': [{ poseLayout: 'cook' }, was => ({ poseLayout: was.poseLayout })],
+    'a place': [{ location: 'pier' }, was => ({ location: was.location })],
+  };
+  for (const [what, [first, back]] of Object.entries(PUT_BACK))
+    it(`${what} changed, put back 500 ms later with new words, the menu 100 ms later: it stays put back`, async () => {
+      await onShort();
+      const was = back(card());
+      await act(async () => short.vm.updateSlot('morning', first));
+      await wait(500);
+      assert.deepEqual(only(saved().slot, first), first, 'Short put it into the Shot');
+      await act(async () => short.vm.updateSlot('morning', { ...was, sceneHints: 'bea walks' }));
+      await wait(100);
+      await goTo('shot');
+      await wait(4000);
+      const all = { ...was, sceneHints: 'bea walks' };
+      assert.deepEqual(only(saved().slot, all), all, 'on the Shot');
+      await goTo('short');
+      await wait(3000);
+      assert.deepEqual(only(saved().slot, all), all, 'on the Shot, Short open again');
+      assert.deepEqual(only(card(), all), all, 'on its card');
+    });
+
   const scriptsOfBea = () =>
     loadSceneScriptStore().scripts.filter((entry) => entry.castId === bea);
   const PRESS: Record<string, () => Promise<void>> = {
